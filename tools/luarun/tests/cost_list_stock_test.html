@@ -1,0 +1,157 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>cost list (stock file) test</title></head>
+<body>
+<!-- Offline test of our baked stock cost_list.js (patches\smod\stonehearth\ui\game\modes\build_mode\building_designer_3\
+     cost_list\cost_list.js, PATCH 78 cost_list_hidden, AOC list V-1258), served like ace_ui_fixes_test.html: /repo/ = this
+     worktree, /src/ = the extracted stock / radiant smods. Each run is a fresh iframe with the stock radiant object.js on
+     ui_fake_engine.js, our trace.js, Ember 1.8.1, the stock view.js and data_trace.js, and one cost_list.js. Build mode and
+     the building designer are two hidden containers at load; open / close as build_mode.js does (close: the designer
+     hidden, then build mode - Ember then sends the list no becameHidden):
+       stock       the game's file: traced while hidden at load, and the trace stays after closing (the bugs must show)
+       baked       ours: no trace at load; after closing the trace ends at the first update (not applied); reopened = the
+                   latest count; the designer hidden alone = becameHidden, as stock
+       mutation N  ours with one part removed: the baked checks must FAIL
+     Shows PASS or the failed checks in #out. -->
+<pre id="out">running</pre>
+<div id="area"></div>
+<script>
+var out = document.getElementById('out');
+function param(name, dflt) { var m = new RegExp('[?&]' + name + '=([^&]*)').exec(location.search); return m ? decodeURIComponent(m[1]) : dflt; }
+var STOCK = '/src/stock/stonehearth/ui/game/modes/build_mode/building_designer_3/cost_list/cost_list.js';
+var BAKED = '/repo/patches/smod/stonehearth/ui/game/modes/build_mode/building_designer_3/cost_list/cost_list.js';
+var BASE = [
+   '/src/radiant/radiant/js/external/jquery-2.1.4.js',
+   '/src/radiant/radiant/js/external/underscore-1.5.2.js',
+   '/src/radiant/radiant/js/external/simple_class.js',
+   '/src/radiant/radiant/js/radiant/core.js',
+   '/repo/tools/luarun/tests/ui_fake_engine.js',
+   '/src/radiant/radiant/js/radiant/object.js',
+   '/repo/patches/smod/radiant/js/radiant/trace.js',
+   '/src/stock/stonehearth/ui/root/js/libs/handlebars-v1.3.0.js',
+   '/src/stock/stonehearth/ui/root/js/libs/ember-1.8.1.min.js'
+];
+var MUTATIONS = [
+   ['if (!self.tracker || !self._shperfShown()) {', 'if (!self.tracker) {'],                                     // traced at load
+   ['if (!self.isDestroyed && !self.isDestroying && self._playerUsableInventoryTrace && !self._shperfShown()) {', 'if (false) {']   // kept after closing
+];
+function loadScript(src) {
+   return new Promise(function (resolve, reject) {
+      var s = document.createElement('script'); s.src = src; s.onload = resolve;
+      s.onerror = function () { reject('could not load ' + src); };
+      document.head.appendChild(s);
+   });
+}
+function fetchText(src) { return fetch(src, { cache: 'no-store' }).then(function (r) { if (!r.ok) { throw 'could not fetch ' + src; } return r.text(); }); }
+function inject(text, name) { var s = document.createElement('script'); s.textContent = text + '\n//# sourceURL=' + name; document.head.appendChild(s); }
+
+async function runOne(variant) {
+   for (var i = 0; i < BASE.length; i++) { await loadScript(BASE[i]); }
+   window.App = Ember.Namespace.create({
+      stonehearth: { modalStack: [] },
+      hotkeyManager: { bindActionsWithin: function () {}, unbindActionsWithin: function () {} }
+   });
+   window.i18n = { t: function (k) { return String(k); } };
+   await loadScript('/src/stock/stonehearth/ui/root/js/stonehearth/view.js');
+   await loadScript('/src/stock/stonehearth/ui/game/traces/data_trace.js');
+   var t = await fetchText(variant === 'stock' ? STOCK : BAKED);
+   var mm = /^mutation(\d+)$/.exec(variant);
+   if (mm) {
+      var M = MUTATIONS[Number(mm[1])], n = t.replace(/\r/g, ''), at = n.indexOf(M[0]);
+      if (at < 0 || n.indexOf(M[0], at + 1) >= 0) { throw 'mutation text not found exactly once: ' + M[0]; }
+      t = n.substring(0, at) + M[1] + n.substring(at + M[0].length);
+   }
+   inject(t, 'cost_list.js');
+   var E = FakeEngine, d = {}, TRACKER = 'object://game/usable_tracker';
+   E.handlers['stonehearth.inventory get_item_tracker_command'] = function () { return { tracker: TRACKER }; };
+   E.handlers['stonehearth:get_client_service'] = function () { return { result: 'object://game/building_service' }; };
+   var items = function (n) { return { tracking_data: { 'stonehearth:resources:wood:oak_log': { count: n } } }; };
+   var seen = function (v) { var x = v.usableInventoryTracker; return x && x['stonehearth:resources:wood:oak_log'] ? x['stonehearth:resources:wood:oak_log'].count : null; };
+   var tpl = function () { return Ember.Handlebars.compile('<div class="costList"></div>'); };
+   E.values[TRACKER] = items(3);
+   var mode = Ember.ContainerView.create({ isVisible: false });
+   var designer = Ember.ContainerView.create({ isVisible: false });
+   var list = App.StonehearthBuildingCostListView.create({ template: tpl() });
+   Ember.run(function () { designer.pushObject(list); mode.pushObject(designer); mode.appendTo('#area'); });
+   await E.settle(10);
+   d.hidden_live = E.live(TRACKER); d.load_installs = E.installs.filter(function (u) { return u === TRACKER; }).length;
+   for (var k = 4; k <= 6; k++) { E.push(TRACKER, items(k)); await E.settle(); }
+   d.hidden_seen = seen(list);
+   var open = function () { Ember.run(function () { mode.set('isVisible', true); designer.set('isVisible', true); }); };
+   var close = function () { Ember.run(function () { designer.set('isVisible', false); mode.set('isVisible', false); }); };
+   open(); await E.settle(10);
+   d.open_live = E.live(TRACKER); d.open_seen = seen(list);
+   E.push(TRACKER, items(9)); await E.settle();
+   d.open_update = seen(list);
+   close(); await E.settle(4);
+   d.close_live_before = E.live(TRACKER);
+   E.push(TRACKER, items(10)); await E.settle(6);
+   d.closed_live = E.live(TRACKER);
+   E.push(TRACKER, items(12)); await E.settle(4);
+   d.closed_seen = seen(list);
+   E.values[TRACKER] = items(14);
+   open(); await E.settle(10);
+   d.reopen_live = E.live(TRACKER); d.reopen_seen = seen(list);
+   Ember.run(function () { designer.set('isVisible', false); });
+   await E.settle(4);
+   d.switch_live = E.live(TRACKER);
+   Ember.run(function () { mode.set('isVisible', false); });
+   await E.settle(4);
+   var shownParent = Ember.ContainerView.create({ isVisible: true });
+   var early = App.StonehearthBuildingCostListView.create({ template: tpl() });
+   Ember.run(function () { shownParent.pushObject(early); shownParent.appendTo('#area'); });
+   await E.settle(10);
+   d.early_live = E.live(TRACKER); d.early_seen = seen(early);
+   return d;
+}
+function check(variant, d) {
+   var f = [];
+   var want = function (ok, what) { if (!ok) { f.push(what + ' (' + JSON.stringify(d) + ')'); } };
+   if (variant === 'stock') {
+      want(d.hidden_live === 1 && d.hidden_seen === 6, 'stock: the hidden list traces the tracker at load, every change reaches it');
+      want(d.closed_live === 1 && d.closed_seen === 12, 'stock: closing leaves the trace on');
+   } else {
+      want(d.hidden_live === 0 && d.hidden_seen === null && d.load_installs === 0, 'load: no tracker trace installed at all, no item data');
+      want(d.closed_live === 0 && d.closed_seen === 9, 'closed (no becameHidden): the trace ends at the first update, not applied (' + d.closed_seen + ')');
+      want(d.reopen_live === 1 && d.reopen_seen === 14, 'reopened: traced again, the latest count (14) (' + d.reopen_seen + ')');
+   }
+   want(d.close_live_before === 1, 'closing itself tells the list nothing');
+   want(d.open_live === 1 && d.open_seen === 6, 'open: one trace, the current count (6)');
+   want(d.open_update === 9, 'open: a change shows');
+   want(d.switch_live === 0, 'the designer hidden alone (build mode open): becameHidden ends the trace');
+   want(d.early_live === 1 && d.early_seen === 14, 'shown before the tracker answered: traced once it did');
+   return f;
+}
+function runInFrame(variant) {
+   return new Promise(function (resolve) {
+      var f = document.createElement('iframe'); f.style.display = 'none';
+      var done = false;
+      var timer = setTimeout(function () { if (!done) { done = true; f.remove(); resolve({ error: 'timeout' }); } }, 30000);
+      window.addEventListener('message', function onMsg(ev) {
+         if (done || ev.source !== f.contentWindow) { return; }
+         done = true; clearTimeout(timer); window.removeEventListener('message', onMsg); f.remove(); resolve(ev.data);
+      });
+      f.src = location.pathname + '?run=' + variant;
+      document.body.appendChild(f);
+   });
+}
+var RUN = param('run', '');
+if (RUN) {
+   runOne(RUN).then(function (d) { parent.postMessage({ data: d }, '*'); },
+                    function (e) { parent.postMessage({ error: String(e && e.stack || e) }, '*'); });
+} else {
+   (async function () {
+      var lines = [], fails = [];
+      var variants = ['stock', 'baked'];
+      for (var mi = 0; mi < MUTATIONS.length; mi++) { variants.push('mutation' + mi); }
+      for (var i = 0; i < variants.length; i++) {
+         var v = variants[i], r = await runInFrame(v), isMut = /^mutation/.test(v);
+         var bad = r.error ? ['error: ' + r.error] : check(v === 'stock' ? 'stock' : 'baked', r.data);
+         if (isMut) { bad = r.error ? bad : (bad.length ? [] : ['mutation not caught']); }
+         lines.push((bad.length ? 'FAIL ' : 'ok   ') + v + (isMut && !r.error ? '  (caught: the baked checks fail)' : '') + '  ' + JSON.stringify(r.data || {}));
+         if (bad.length) { fails.push(v + ': ' + bad.join(' / ')); }
+      }
+      out.textContent = (fails.length ? 'FAILED\n' + fails.join('\n') + '\n\n' : 'PASS\n') + lines.join('\n');
+   })();
+}
+</script>
+</body></html>

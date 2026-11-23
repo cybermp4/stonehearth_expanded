@@ -71,7 +71,7 @@ G.i18n = { t: function (k) { return ({ "i18n:summer": "Summer", "i18n:rain": "Ra
                             "i18n(test:named)": "Hilda Stone" })[k] || k; } };
 var gs = { isMultiplayerEnabled: true, isHostPlayer: true };
 var screenName = "shell", popData = null, townName = "Oakvale";
-// the kingdom / clan name seen in the launcher clean-install test (2026-11-22): shown only with "On, with town name"
+// a mod's kingdom (Workshop mod cm, seen in the launcher clean-install test): shown with both choices (user, 2026-11-23)
 var TOWN = { citizens: { size: 34 }, kingdom: { display_name: "i18n:clan" } };
 G.App = {
    // as in the game (root_view.js): gameView exists from the start, also on the title screen
@@ -98,30 +98,31 @@ var SEP = " " + String.fromCharCode(0xB7) + " ";
 
 // Screens (play test 2026-11-22: the main menu read "In a town", a new town "0 hearthlings" / "Day 1")
 tick();
-check(field("scr") === "menu" && field("d") === "In the main menu" && field("s") === "", "title screen: In the main menu (" + show() + ")");
+check(field("scr") === "menu" && field("d") === "In the main menu" && field("s") === "" && field("si") === "logo" && field("st") === "Stonehearth",
+      "title screen: In the main menu, the S as the small image (" + show() + ")");
 var newViews = ["StonehearthSelectGameStoryView", "StonehearthSelectRosterView", "StonehearthLoadoutScreenView",
                 "StonehearthSelectSettlementView", "StonehearthLoadingScreenView"];
 for (var v = 0; v < newViews.length; v++) {
    App.shellView._lastViewName = newViews[v]; now += 6000; tick();
-   check(field("scr") === "load" && field("d") === "Starting a new town", newViews[v] + ": Starting a new town (" + show() + ")");
+   check(field("scr") === "load" && field("d") === "Starting a new town" && field("si") === "logo", newViews[v] + ": Starting a new town (" + show() + ")");
 }
 App.shellView._lastViewName = "StonehearthModsView"; now += 6000; tick();
 check(field("scr") === "menu" && field("d") === "In the main menu", "mods screen: In the main menu (" + show() + ")");
 screenName = "game"; popData = null; now += 6000; tick();
-check(field("scr") === "load" && field("d") === "Loading a town" && field("s") === "", "game, population not in yet: Loading a town (" + show() + ")");
+check(field("scr") === "load" && field("d") === "Loading a town" && field("s") === "" && field("si") === "logo", "game, population not in yet: Loading a town (" + show() + ")");
 popData = { citizens: { size: 0 }, kingdom: { display_name: "i18n:asc" } }; now += 6000; tick();
-check(field("scr") === "load" && field("d") === "Starting a new town", "placing the camp (0 hearthlings, day 1): Starting a new town (" + show() + ")");
+check(field("scr") === "load" && field("d") === "Starting a new town" && field("si") === "logo", "placing the camp (0 hearthlings, day 1): Starting a new town (" + show() + ")");
 popData = TOWN; traces.clk = { elapsed_time: 86400 * 13 + 5, day: 3 }; now += 70000; tick();
-check(field("scr") === "game" && field("d") === "34 hearthlings", "town details, On: hearthlings only (" + field("d") + ")");
-check(last().indexOf("Muramasa") < 0 && last().indexOf("Oakvale") < 0, "On: no kingdom / clan name and no town name anywhere in the payload (" + show() + ")");
+check(field("scr") === "game" && field("d") === "34 hearthlings" + SEP + "Clan Muramasa", "town details, On: count + kingdom (" + field("d") + ")");
+check(last().indexOf("Oakvale") < 0, "On: no town name anywhere in the payload (" + show() + ")");
 check(field("s") === "Hosting" + SEP + "Summer, day 14", "town state: " + field("s"));
-check(field("si") === "rain" && field("pc") === "2" && field("pm") === "4", "weather + party: " + show());
+check(field("si") === "rain" && field("st") === "Rain" && field("pc") === "2" && field("pm") === "4", "in a town the weather is the small image, + party: " + show());
 // a game whose clock never answers: "Loading a town" for at most 10 s, then the card anyway
 screenName = "shell"; App.shellView._lastViewName = "StonehearthTitleScreenView"; now += 6000; tick();
 screenName = "game"; clockSilent = true; now += 6000; tick();
 check(field("d") === "Loading a town", "clock not read yet: Loading a town (" + show() + ")");
 now += 11000; tick();
-check(field("scr") === "game" && field("d") === "34 hearthlings", "clock silent 10 s: the card anyway (" + show() + ")");
+check(field("scr") === "game" && field("d") === "34 hearthlings" + SEP + "Clan Muramasa", "clock silent 10 s: the card anyway (" + show() + ")");
 clockSilent = false; now += 70000; tick();
 check(field("s") === "Hosting" + SEP + "Summer, day 14", "clock answers again: " + field("s"));
 
@@ -134,8 +135,8 @@ for (var i = 0; i < st.options.length; i++) { vals.push(st.options[i].value); la
 check(st.key === "discord_presence" && st.def === 1 && vals.join(",") === "1,2" && labels.join("/") === "On/On, with town name",
       "status row: On (default) / On, with town name, no Off (" + vals.join(",") + " " + labels.join("/") + ")");
 check(st.options.length > 0 && st.options[0].text.indexOf("Get Stonehearth Expanded") >= 0, "status row mentions the button");
-check(st.options.length > 1 && st.options[0].text.indexOf("No town or kingdom name") >= 0 && st.options[1].text.indexOf("kingdom") >= 0,
-      "status row texts: On = no town or kingdom name, On with town name = both");
+check(st.options.length > 1 && st.options[0].text.indexOf("kingdom") >= 0 && st.options[0].text.indexOf("No town name") >= 0 && st.options[1].text.indexOf("kingdom") < 0,
+      "status row texts: On = kingdom, no town name; On with town name = plus the town");
 if (!joinReady) {
    check(keys.join(",") === "discord_presence", "gated: only the status row (" + keys.join(",") + ")");
    check(field("j") === "0", "gated: j=0 while hosting with room and join=Ask me (" + field("j") + ")");
@@ -153,7 +154,7 @@ if (!joinReady) {
 }
 // a saved 0 (the play-test build's Off) counts as On and is saved as 1, once
 config["shperf.discord_presence"] = 0; now += 70000; tick(); now += 1000; tick();
-check(field("m") === "1" && field("d") === "34 hearthlings", "saved 0 -> On (" + show() + ")");
+check(field("m") === "1" && field("d") === "34 hearthlings" + SEP + "Clan Muramasa", "saved 0 -> On (" + show() + ")");
 check(setConfigCalls.join(",") === "shperf.discord_presence=1", "saved 0 rewritten as 1 once (" + setConfigCalls.join(",") + ")");
 now += 70000; tick(); now += 1000; tick();
 check(setConfigCalls.length === 1, "no second rewrite (" + setConfigCalls.length + ")");
@@ -162,10 +163,18 @@ check(field("m") === "2" && field("d") === "Oakvale" + SEP + "34 hearthlings" + 
 townName = ""; now += 70000; tick();
 check(field("d") === "34 hearthlings" + SEP + "Clan Muramasa", "On, with town name, town not named yet: kingdom still shown (" + field("d") + ")");
 townName = "Oakvale"; config["shperf.discord_presence"] = 1; now += 70000; tick(); now += 1000; tick();
-check(field("m") === "1" && field("d") === "34 hearthlings", "back to On: names gone again (" + field("d") + ")");
+check(field("m") === "1" && field("d") === "34 hearthlings" + SEP + "Clan Muramasa", "back to On: the town name gone again, the kingdom stays (" + field("d") + ")");
 // single player (this branch was never run before; it used Array.filter, which this engine lacks)
 gs.isMultiplayerEnabled = false; now += 70000; tick();
-check(field("scr") === "game" && field("d") === "34 hearthlings" && field("s") === "Summer, day 14" && field("pc") === "0" && field("j") === "0", "single player: " + show());
+check(field("scr") === "game" && field("d") === "34 hearthlings" + SEP + "Clan Muramasa" && field("s") === "Summer, day 14" && field("pc") === "0" && field("j") === "0", "single player: " + show());
+// kingdom names from mods: a plain-text name is kept, a locale key that did not resolve is left out
+popData = { citizens: { size: 34 }, kingdom: { display_name: "Serene League [W.I.P.]" } }; now += 70000; tick();
+check(field("d") === "34 hearthlings" + SEP + "Serene League [W.I.P.]", "a mod kingdom with a plain-text name (" + field("d") + ")");
+popData = { citizens: { size: 34 }, kingdom: { display_name: "i18n(serene_league:data.missing.display_name)" } }; now += 70000; tick();
+check(field("d") === "34 hearthlings", "an unresolved kingdom key is left out (" + field("d") + ")");
+popData = { citizens: { size: 34 }, kingdom: { display_name: "serene_league:data.missing" } }; now += 70000; tick();
+check(field("d") === "34 hearthlings", "a bare locale key is left out (" + field("d") + ")");
+popData = TOWN; now += 70000; tick();
 
 // ---------------------------------------------------------------- names.txt (hook: names_file.h; the launcher's bug report)
 function namesLists() {                              // the lists sent so far, each put together from its parts and decoded

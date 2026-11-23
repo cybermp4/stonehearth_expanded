@@ -33,7 +33,7 @@ if (!(window.App && window.App._shperfBakedUi)) {
    if (!window.App || App._shperfLauncherCheck) { return; }
    App._shperfLauncherCheck = true;
 
-   var EXPECTS = '1.0.0-beta1';                 // the shperf_hook.dll version this script ships with
+   var EXPECTS = '1.0.0-beta2';                 // the shperf_hook.dll version this script ships with
    // The only place the download pages are written. github: the main page (menu link, "Get Stonehearth Expanded").
    // nexus: the Nexus Mods page exists but is not published yet - fill it in then; it adds a "Nexus Mods" button to
    // pop-ups A and C. Empty = no link, no button.

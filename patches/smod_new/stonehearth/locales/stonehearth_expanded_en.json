@@ -22,9 +22,9 @@
       "setting": {
          "label": "Discord status",
          "on": "On",
-         "on_text": "Hearthling count, season and day, whether the game is paused, the weather, and in multiplayer the number of players, with a \"Get Stonehearth Expanded\" button that links to the mod's page. No town or kingdom name.",
+         "on_text": "Hearthling count, kingdom, season and day, whether the game is paused, the weather, and in multiplayer the number of players, with a \"Get Stonehearth Expanded\" button that links to the mod's page. No town name.",
          "on_town": "On, with town name",
-         "on_town_text": "The same, plus your town's name and your kingdom's name.",
+         "on_town_text": "The same, plus your town's name.",
          "text": "Shows what you are doing in Stonehearth Expanded on your Discord profile (needs the Discord app running on this PC). Sent only to the Discord app on this PC. To hide it, turn off activity sharing in Discord's own settings (Activity Privacy). Applies within a few seconds."
       }
    },

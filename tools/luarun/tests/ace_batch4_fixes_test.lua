@@ -1,0 +1,634 @@
+-- Offline test for stonehearth_expanded_ace PATCH 80-84 and 98-101 (AOC 0.97.9 / ACE upstream batch 4, all on by default) on the
+-- real Workshop ACE 0.9.6.21b files and the stock files they patch, loaded under their real names so the span checks see
+-- the real code and lines. Each case runs ACE's code (switch 0) and the patched code (default) on the same mocks, and a
+-- changed ACE file (every line one lower) must stand the fix down with its reason:
+--  98 water_rain_evaporate      a sponge drawing from a puddle in rain: ACE raises in _try_remove_water; fixed: nothing
+--                               taken (the volume comes back whole); without rain and without an amount, as ACE
+--  99 drop_off_delivery_gone    a drop-off at a building whose delivery entity is nil / invalid: ACE banks the stacks and
+--                               raises with the item still carried; fixed: aborts first, nothing banked; normal drop-off
+--                               the same calls
+-- 100 egg_hunt_nil_spot         an egg try near a hearthling not in the world / with no landing location: ACE raises in
+--                               find_closest_standable_point_to; fixed: that egg destroyed, another try placed; no spot
+--                               ever: no egg after 60 tries, no egg entity left unplaced; normal spot the same
+-- 101 tentacle_trap_require     ACE's start raises (WeightedSet nil, require resolved as radiant/lib/env.lua does);
+--                               fixed: the tentacle is made, placed at the hearthling, state spawning; ACE's require
+--                               resolving: ACE left alone
+--  80 party_destroy_patrol      a party destroyed with members (ACE's class library, as in game): ACE raises in
+--                               unregister_patroller, members stay, no disband; fixed: all removed, disbanded, timer
+--                               table nil again
+--  81 crafter_info_no_population  post_activate / kingdom change of a player without a population: ACE raises; fixed:
+--                               maps cleared, no error; with a population the same order lists
+--  82 quest_storage_bulletin_gone a bulletin that is gone (no methods / destroyed / dead controller that raises): ACE
+--                               raises (or writes into a destroyed one); fixed: no row, quantity, satisfied and the
+--                               all-requirements event as ACE; a live bulletin the same row
+--  83 universal_storage_transfer_typo  the load-time transfer: ACE adds the items and clears the queues but never resets
+--                               a filter cache (its reset loop never runs); fixed: one reset per filled storage; works
+--                               together with PATCH 67
+--  84 craft_order_self_list     linked orders (ACE's class library): ACE keeps each destroyed order's own list, itself
+--                               included; fixed: dropped after ACE's destroy, the live orders' lists as ACE
+-- Usage: luarun.exe <lua dll> ace_batch4_fixes_test.lua <stock stonehearth dir> <ACE stonehearth_ace dir>
+--        <stonehearth_expanded_ace_server.lua> [mutation]
+--   mutation = rain | delivery | eggdestroy | eggcap | wset | acealone | patrol | partyspan | population | bulletin |
+--              destroyedbulletin | reset | selflist | orderspan   (each removes one essential part of one fix): must FAIL
+local K, A, MOD_PATH, MUTATION = arg[1], arg[2], arg[3], arg[4]
+local function read(p) local f = assert(io.open(p, 'rb')); local s = f:read('*a'); f:close(); return (s:gsub('\r', '')) end
+local MOD_SRC = read(MOD_PATH)
+local function mutate(from, to)
+   local s, e = MOD_SRC:find(from, 1, true)
+   assert(s and not MOD_SRC:find(from, e + 1, true), 'mutation did not apply: ' .. from)
+   MOD_SRC = MOD_SRC:sub(1, s - 1) .. to .. MOD_SRC:sub(e + 1)
+end
+local MUTATIONS = {
+   rain = { '      if left == nil then\n         ran()\n         n.rain', '      if false then\n         ran()\n         n.rain' },
+   delivery = { '         if not (container and container:is_valid()) then\n            ran()\n            n.aborted', '         if false then\n            ran()\n            n.aborted' },
+   eggdestroy = { '            radiant.entities.destroy_entity(egg)                      -- [shperf]\n', '' },
+   eggcap = { '            if tries_without_spot >= EGG_SPOT_TRIES then              -- [shperf]', '            if false then' },
+   wset = { "   local WeightedSet = host_module('stonehearth.lib.algorithms.weighted_set')", "   local WeightedSet = host_module('lib.algorithms.weighted_set')" },
+   acealone = { '   if ace_gets ~= nil then\n', '   if false then\n' },
+   patrol = { '      local timers = {}\n      self._stop_patrolling_timers = timers\n', '      local timers = {}\n' },
+   partyspan = { "local ace_destroy = rawget(PC, '__user_destroy') or PC.destroy", 'local ace_destroy = PC.destroy' },
+   population = { "      if type(player_id) == 'string' and stonehearth.population:get_population(player_id) == nil then", '      if false then' },
+   bulletin = { '      if self._sv.bulletin and not bulletin_live(self._sv.bulletin) then', '      if false then' },
+   destroyedbulletin = { '         if bulletin.__destroyed then\n            return false\n         end\n', '' },
+   reset = { '         destination = destination or (items and storage) or nil', '         destination = destination' },
+   selflist = { '         sv.associated_orders = nil                                   -- ace_craft_order.lua:675', '         -- (mutated)' },
+   orderspan = { "local ace_destroy = rawget(CO, '__user_destroy') or CO.destroy", 'local ace_destroy = CO.destroy' },
+}
+if MUTATION then
+   local m = MUTATIONS[MUTATION]
+   if not m then error('unknown mutation ' .. tostring(MUTATION)) end
+   mutate(m[1], m[2])
+end
+debug.getupvalue, debug.setupvalue, debug.sethook, debug.getregistry, debug.setlocal = nil, nil, nil, nil, nil
+
+local fails, passes = 0, 0
+local function expect(c, m)
+   if c then passes = passes + 1; print('PASS: ' .. (m:match('^[^\n]*'))) else fails = fails + 1; print('FAIL: ' .. m) end
+end
+-- ACE's class library, loaded once from the Workshop file under its real name; the globals it sets are put back
+local function ace_class_lib(ace_dir)
+   local names = { 'class', 'typeof', 'classof', 'implements', 'is_a', 'shared' }
+   local saved = {}
+   for _, k in ipairs(names) do saved[k] = rawget(_G, k) end
+   assert(loadstring(read(ace_dir .. '/radiant/lib/unclasslib.lua'), '@stonehearth_ace/radiant/lib/unclasslib.lua'))()
+   local c = rawget(_G, 'class')
+   for _, k in ipairs(names) do rawset(_G, k, saved[k]) end
+   return c
+end
+local ACE_CLASS = ace_class_lib(A)
+local function class()
+   local c = {}
+   c.__index = c
+   return setmetatable(c, { __call = function(cls, ...) local o = setmetatable({}, cls); if cls.__init then cls.__init(o, ...) end; return o end })
+end
+local function nop_logger()
+   return setmetatable({}, { __index = function(t, k)
+      if k == 'set_entity' or k == 'set_prefix' then return function(self) return self end end
+      if k == 'is_enabled' then return function() return false end end
+      return function() end
+   end })
+end
+local function mixin(into, from) for k, v in pairs(from) do if type(v) == 'function' then into[k] = v end end end   -- radiant.mixin
+
+local P3 = {}
+P3.__index = P3
+local function Point3(x, y, z)
+   if type(x) == 'table' then return setmetatable({ x = x.x, y = x.y, z = x.z }, P3) end
+   return setmetatable({ x = x, y = y, z = z }, P3)
+end
+P3.__sub = function(a, b) return Point3(a.x - b.x, a.y - b.y, a.z - b.z) end
+P3.__add = function(a, b) return Point3(a.x + b.x, a.y + b.y, a.z + b.z) end
+P3.__eq = function(a, b) return a.x == b.x and a.y == b.y and a.z == b.z end
+P3.__tostring = function(a) return string.format('(%d,%d,%d)', a.x, a.y, a.z) end
+P3.zero = Point3(0, 0, 0)
+
+local CONSTANTS = { universal_storage = { effect_sizes = { small = { effect_suffix = '_s', max_collision_size = 4 }, large = { effect_suffix = '_l' } } } }
+local W
+local function call(s) W.calls[#W.calls + 1] = s end
+-- a component nobody looks into: every method answers itself
+local function stub() return setmetatable({}, { __index = function() return function(self) return self end end }) end
+local function ent(name, extra)
+   local e = extra or {}
+   e._name = name
+   W.n = W.n + 1
+   e._id = e._id or (1000 + W.n)
+   W.made[#W.made + 1] = e
+   if e._valid == nil then e._valid = true end
+   e._comps = e._comps or {}
+   function e:get_id() return self._id end
+   function e:is_valid() return self._valid end
+   if not e.get_component then function e:get_component(n) return self._comps[n] end end
+   function e:add_component(n) local c = self._comps[n]; if c == nil then c = stub(); self._comps[n] = c end; return c end
+   function e:get_uri() return self._uri or ('test:' .. self._name) end
+   function e:get_player_id() return self._player or 'A' end
+   return e
+end
+local function citizens_of(list)
+   return { get_citizens = function()
+      return { each = function() local i = 0; return function() i = i + 1; local c = list[i]; if c then return c:get_id(), c end end end }
+   end }
+end
+local function world(config)
+   W = { log = {}, modules = {}, made = {}, calls = {}, config = config or {}, n = 0, seq = {}, rng_calls = 0, json = {}, job_infos = {} }
+   _G.stonehearth_expanded_ace, _G.aoc = nil, nil
+   _G.class = class
+   local rng = {
+      get_int = function(_, a, b)
+         W.rng_calls = W.rng_calls + 1
+         if W.rng_calls > 5000 then error('runaway loop: the rng was asked 5000 times') end
+         local v = table.remove(W.seq, 1)
+         if v == nil then return a end
+         return v
+      end,
+      get_real = function(_, a) return a end,
+   }
+   _G._radiant = { om = { Entity = 'Entity' }, csg = { Point3 = Point3, Region3 = function() return {} end, Cube3 = function(a, b) return { min = a, max = b } end },
+                   math = { get_default_rng = function() return rng end }, sim = { alloc_region3 = function() return {} end } }
+   local REQ = { ['stonehearth.constants'] = CONSTANTS, ['stonehearth.lib.csg.csg_lib'] = {}, ['stonehearth.lib.game_master.game_master_lib'] = {},
+                 ['stonehearth.lib.entity_forms.entity_forms_lib'] = { get_in_world_form = function(e) return e end },
+                 ['stonehearth.services.server.unit_control.actions.party_guard_action'] = {} }
+   local function host_require(name)              -- _host:require: a module by its full name, nil if there is none
+      local m = REQ[name]
+      if m == nil then m = W.modules[name] end
+      return m
+   end
+   _G.radiant = {
+      class = class,
+      log = { write_ = function(_, _, m) W.log[#W.log + 1] = m end, create_logger = nop_logger },
+      util = { get_global_config = function(k, d) local v = W.config[k]; if v == nil then return d end return v end,
+               is_a = function(v) return getmetatable(v) == P3 end, get_config = function(_, d) return d end,
+               is_number = function(v) return type(v) == 'number' end, table_tostring = function(t) return tostring(t) end },
+      get_realtime = function() return 0 end,
+      gamestate = { now = function() return 0 end },
+      shallow_copy = function(t) local c = {}; for k, v in pairs(t) do c[k] = v end; return c end,
+      events = {
+         listen = function() return { destroy = function() end } end,
+         listen_once = function() return { destroy = function() end } end,
+         trigger = function(obj, ev) call('trigger ' .. ev) end,
+         trigger_async = function(obj, ev) call('trigger_async ' .. ev) end,
+      },
+      effects = { run_effect = function(e, name) call('run_effect ' .. e._name .. ' ' .. name); return { set_finished_cb = function(self) return self end } end },
+      entities = {
+         get_carrying = function() return W.carrying end,
+         turn_to_face = function(e, target) call('turn_to_face ' .. (target and target._name or 'nil')) end,
+         -- radiant/modules/entities.lua:367-376: a nil entity raises (indexing nil), an entity without a world spot gives nil
+         get_world_grid_location = function(entity) local mob = entity:get_component('mob'); return mob and rawget(mob, 'loc') end,
+         get_world_location = function(entity) local mob = entity:get_component('mob'); return mob and rawget(mob, 'loc') end,
+         destroy_entity = function(e) call('destroy ' .. e._name); e._valid = false end,
+         create_entity = function(uri, options) call('create ' .. uri); return ent('made:' .. uri, { _uri = uri }) end,
+         distance_between = function() return W.distance or 100 end,
+         has_buff = function() return false end,
+         add_buff = function(e, buff) call('add_buff ' .. e._name .. ' ' .. buff) end,
+         exists = function(e) return e ~= nil and e:is_valid() end,
+      },
+      terrain = {
+         find_placement_point = function(loc) return loc end,
+         get_point_on_terrain = function(p) return Point3(p.x, 5, p.z) end,
+         -- radiant/modules/terrain.lua:436-440: _physics:is_standable with a nil point has no matching overload
+         find_closest_standable_point_to = function(loc) if loc == nil then error('No matching overload found, candidates: is_standable(Entity, Point3)') end return loc end,
+         get_entities_in_cube = function() return {} end,
+         place_entity = function(e, loc) e._placed = loc; call('place ' .. e._name .. ' ' .. tostring(loc)) end,
+         place_entity_at_exact_location = function(e, loc) e._placed = loc; call('place_exact ' .. e._name .. ' ' .. tostring(loc)) end,
+      },
+      resources = { load_json = function(p) return W.json[p] end },
+      mods = { require = host_require, load_script = function(p) return W.modules[p] end },
+   }
+   _G.stonehearth = {
+      constants = CONSTANTS,
+      calendar = { get_elapsed_time = function() return 100 end },
+      weather = { get_current_weather = function() return { is_rain = function() return W.rain end } end },
+      population = { get_population = function(_, pid) return W.pops and W.pops[pid] end },
+      town = { get_town = function() return { get_landing_location = function() return W.landing end } end },
+      terrain = { get_territory = function() return { get_region = function() return { get_bounds = function() return { min = { x = 0, y = 0 }, max = { x = 100, y = 100 } } end } end } end },
+      presence = { is_player_connected = function() return true end },
+      job = { get_job_info = function(_, pid, key) return W.job_infos[key] end },
+      unit_control = { get_controller = function() return W.unit_controller end },
+      combat_server_commands = { remove_party_commands_from_entity = function() end },
+      ai = { reconsider_entity = function() end, inject_ai = function() return { destroy = function() end } end },
+   }
+   -- radiant/lib/env.lua:45-74: the calling file's mod first, then the full name, then radiant.lib
+   _G.require = function(s)
+      local info = debug.getinfo(2, 'S')
+      local modname = info and type(info.source) == 'string' and info.source:match('^@([^/\\]*)')
+      local m = modname and host_require(modname .. '.' .. s)
+      if m == nil then m = host_require(s) end
+      if m == nil then m = host_require('radiant.lib.' .. s) end
+      return m
+   end
+end
+local function load(path, name, src) return assert(loadstring(src or read(path), '@' .. name))() end
+local function shifted(path) return '\n' .. read(path) end          -- a changed ACE file: every function one line lower
+local function load_mod()
+   assert(loadstring(MOD_SRC, '@stonehearth_expanded_ace/stonehearth_expanded_ace_server.lua'))()
+   return stonehearth_expanded_ace._fixes
+end
+local function logs() return table.concat(W.log, ' / ') end
+local function outcome(ok, err)
+   if ok then return 'ok' end
+   if type(err) == 'table' and err.abort then return 'abort: ' .. err.abort end
+   return 'error: ' .. tostring(err)
+end
+local function off(key) return { ['mods.stonehearth.' .. key] = 0 } end
+local function stood_down(status) return type(status) == 'string' and status:find('not the ACE 0.9.6.21b one', 1, true) ~= nil end   -- (one / ones)
+
+-- 98 ----------------------------------------------------------------------------------------------------------------------
+local WATER = 'stonehearth_ace/monkey_patches/ace_water_component.lua'
+local SPONGE = 'stonehearth_ace/components/water_tools/water_sponge_component.lua'
+local function water_case(config, ace_src)
+   world(config)
+   local WC = {}                                                      -- the stock water component (only ACE's functions run here)
+   W.modules['stonehearth.components.water.water_component'] = WC
+   mixin(WC, load(A .. '/monkey_patches/ace_water_component.lua', WATER, ace_src))
+   local WSC = load(A .. '/components/water_tools/water_sponge_component.lua', SPONGE)
+   local status = load_mod().water_rain_evaporate()
+   local function body(wetting)                                       -- a water body with only a wetting layer (height 0)
+      local wc = setmetatable({ _sv = {} }, { __index = WC })
+      wc.get_height = function() return 0 end
+      wc.top_layer_in_wetting_mode = function() return wetting end
+      wc._remove_from_wetting_layer = function(_, blocks) return blocks - 1 end   -- one block taken
+      return ent('water', { _comps = { ['stonehearth:water'] = wc } }), wc
+   end
+   local sponge = setmetatable({ _wetting_volume = 0.5 }, { __index = WSC })
+   local function draw(rain, wetting)                                 -- asks 2.0 volume = 4 blocks; returns the volume NOT taken
+      W.rain = rain
+      local ok, v = pcall(WSC._try_remove_water, sponge, (body(wetting)), Point3(0, 0, 0), 2)
+      return ok and tostring(v) or ('error: ' .. tostring(v))
+   end
+   local r = { status = status, log = logs() }
+   r.rain_wet, r.rain_dry, r.dry_wet, r.dry_dry = draw(true, true), draw(true, false), draw(false, true), draw(false, false)
+   W.rain = true
+   local _, wc = body(true)
+   r.no_amount = select('#', wc:evaporate())                          -- stock check_evaporate's call: no value back
+   r.stamp = wc._sv._last_evaporation_time
+   r.n = stonehearth_expanded_ace._water_rain_evaporate
+   return r
+end
+do
+   local ace, fix = water_case(off('shperf_water_rain_evaporate')), water_case({})
+   expect(ace.status and ace.status:find('off', 1, true) and fix.status == nil and fix.log:find('water_rain_evaporate: on', 1, true),
+          '98: switch 0 off, on by default: ' .. tostring(ace.status) .. ' / ' .. tostring(fix.status))
+   expect(ace.rain_wet:find('^error') and ace.rain_dry:find('^error'), '98: ACE: a draw in rain raises in the sponge (' .. ace.rain_wet .. ' / ' .. ace.rain_dry .. ')')
+   expect(fix.rain_wet == '2' and fix.rain_dry == '2' and fix.n and fix.n.rain == 2, '98: fixed: in rain nothing is taken (' .. fix.rain_wet .. ' / ' .. fix.rain_dry .. ')')
+   expect(ace.dry_wet == '1.5' and fix.dry_wet == '1.5' and ace.dry_dry == '2' and fix.dry_dry == '2',
+          '98: without rain as ACE (' .. ace.dry_wet .. ' ' .. fix.dry_wet .. ' / ' .. ace.dry_dry .. ' ' .. fix.dry_dry .. ')')
+   expect(ace.no_amount == 0 and fix.no_amount == 0 and ace.stamp == 100 and fix.stamp == 100, '98: a call without an amount in rain: no value back in both, time stamped')
+   local word = water_case({ ['mods.stonehearth.shperf_water_rain_evaporate'] = 'off' })
+   expect(word.status and word.status:find('off', 1, true), '98: "off" also turns it off: ' .. tostring(word.status))
+   local sd = water_case({}, shifted(A .. '/monkey_patches/ace_water_component.lua'))
+   expect(stood_down(sd.status), '98: a changed ACE file stands it down: ' .. tostring(sd.status))
+end
+
+-- 99 ----------------------------------------------------------------------------------------------------------------------
+local DROP = 'stonehearth_ace/ai/actions/fabrication/drop_off_building_material.lua'
+local function drop_case(config, delivery, ace_src)                  -- delivery: 'there' | 'nil' | 'invalid'
+   world(config)
+   local DO = load(A .. '/ai/actions/fabrication/drop_off_building_material.lua', DROP, ace_src)
+   W.modules['stonehearth_ace:actions:fabrication:drop_off_building_material'] = DO
+   local status = load_mod().drop_off_delivery_gone()
+   local container
+   if delivery ~= 'nil' then
+      container = ent('delivery', { _valid = delivery ~= 'invalid', _comps = { mob = { loc = Point3(3, 1, 3) } } })
+      if delivery == 'invalid' then container.get_component = function() error('invalid entity') end end   -- as the engine's
+   end
+   local banked = 0
+   local building = ent('building', { _comps = { ['stonehearth:build2:building'] = {
+      try_bank_resource = function(_, item) banked = banked + item:get_component('stonehearth:stacks').stacks; return true end,
+      get_resource_delivery_entity = function() return container end } } })
+   local item = ent('planks', { _comps = { ['stonehearth:stacks'] = { stacks = 4 } } })
+   W.carrying = item
+   local ai = { abort = function(_, msg) error({ abort = msg }) end, execute = function(_, name, a) call('execute ' .. name .. ' ' .. tostring(a.location)) end }
+   local ok, err = pcall(DO.run, DO, ai, ent('hauler', { _comps = { mob = { loc = Point3(1, 1, 1) } } }), { building = building, material = 'wood resource' })
+   return { status = status, result = outcome(ok, err), banked = banked, item_kept = item:is_valid() and W.carrying == item, calls = table.concat(W.calls, ','), log = logs() }
+end
+do
+   local ace_t, fix_t = drop_case(off('shperf_drop_off_delivery_gone'), 'there'), drop_case({}, 'there')
+   expect(ace_t.status and ace_t.status:find('off', 1, true) and fix_t.status == nil, '99: switch 0 off, on by default: ' .. tostring(ace_t.status) .. ' / ' .. tostring(fix_t.status))
+   expect(ace_t.result == 'ok' and fix_t.result == 'ok' and ace_t.calls == fix_t.calls and ace_t.banked == 4 and fix_t.banked == 4 and not fix_t.item_kept,
+          '99: a normal drop-off: the same calls, banked, item used\n   ACE: ' .. ace_t.calls .. '\n   fix: ' .. fix_t.calls)
+   for _, what in ipairs({ 'nil', 'invalid' }) do
+      local ace, fix = drop_case(off('shperf_drop_off_delivery_gone'), what), drop_case({}, what)
+      expect(ace.result:find('^error') and ace.banked == 4 and ace.item_kept,
+             '99 (' .. what .. '): ACE: banked, then a script error, the item still carried (counted twice): ' .. ace.result)
+      expect(fix.result == 'abort: building has no resource delivery entity' and fix.banked == 0 and fix.item_kept,
+             '99 (' .. what .. '): fixed: aborted before banking, item kept: ' .. fix.result .. ', banked ' .. fix.banked)
+   end
+   local sd = drop_case({}, 'there', shifted(A .. '/ai/actions/fabrication/drop_off_building_material.lua'))
+   expect(stood_down(sd.status), '99: a changed ACE file stands it down: ' .. tostring(sd.status))
+end
+
+-- 100 ---------------------------------------------------------------------------------------------------------------------
+local EGG = 'stonehearth_ace/services/server/game_master/controllers/encounters/firstbloom/egg_hunt_encounter.lua'
+local function egg_case(config, seq, landing, ace_src)
+   world(config)
+   for _, v in ipairs(seq) do W.seq[#W.seq + 1] = v end
+   local EH = load(A .. '/services/server/game_master/controllers/encounters/firstbloom/egg_hunt_encounter.lua', EGG, ace_src)
+   W.modules['stonehearth_ace.services.server.game_master.controllers.encounters.firstbloom.egg_hunt_encounter'] = EH
+   local status = load_mod().egg_hunt_nil_spot()
+   local away = ent('hearthling_away', { _comps = { mob = {} } })   -- not in the world: no grid location
+   W.pops = { A = citizens_of({ away }) }
+   W.landing = landing
+   local hunt = setmetatable({ _sv = { ctx = { player_id = 'A' }, eggs = {} } }, { __index = EH })
+   local ok, egg = pcall(EH._create_egg, hunt, 'stonehearth_ace:gizmos:firstbloom:hunt_egg', { town = { 'egg:basket' }, wild = { 'egg:wild' } })
+   local result = ok and (egg and (egg._uri .. ' at ' .. tostring(egg._placed)) or 'no egg') or ('error: ' .. tostring(egg))
+   local made, placed, orphans = 0, 0, 0
+   for _, e in ipairs(W.made) do
+      if e._uri and e._uri:find('egg', 1, true) then
+         made = made + 1
+         if e._placed then placed = placed + 1 elseif e:is_valid() then orphans = orphans + 1 end
+      end
+   end
+   return { status = status, result = result, made = made, placed = placed, orphans = orphans, calls = table.concat(W.calls, ','),
+            n = stonehearth_expanded_ace._egg_hunt_nil_spot, log = logs() }
+end
+do
+   local WILD = { 6, 1, 10, 20 }                                      -- placement 6 (wild), egg kind 1, x 10, z 20
+   local ace_n, fix_n = egg_case(off('shperf_egg_hunt_nil_spot'), WILD), egg_case({}, WILD)
+   expect(ace_n.status and ace_n.status:find('off', 1, true) and fix_n.status == nil, '100: switch 0 off, on by default: ' .. tostring(ace_n.status) .. ' / ' .. tostring(fix_n.status))
+   expect(ace_n.result == 'egg:wild at (10,5,20)' and fix_n.result == ace_n.result and fix_n.calls == ace_n.calls,
+          '100: a spot found at once: the same calls (' .. ace_n.result .. ' / ' .. fix_n.result .. ')')
+   for _, c in ipairs({ { 'hearthling not in the world', { 1, 1, 6, 1, 10, 20 } }, { 'no landing location', { 4, 1, 6, 1, 10, 20 } } }) do
+      local ace, fix = egg_case(off('shperf_egg_hunt_nil_spot'), c[2]), egg_case({}, c[2])
+      expect(ace.result:find('No matching overload', 1, true), '100 (' .. c[1] .. '): ACE raises: ' .. ace.result)
+      expect(fix.result == 'egg:wild at (10,5,20)' and fix.made == 2 and fix.placed == 1 and fix.orphans == 0 and fix.n.no_spot == 1,
+             '100 (' .. c[1] .. '): fixed: that egg destroyed, the next try placed (' .. fix.result .. '; made ' .. fix.made .. ', orphans ' .. fix.orphans .. ')')
+   end
+   local ace_x, fix_x = egg_case(off('shperf_egg_hunt_nil_spot'), {}), egg_case({}, {})   -- every try: the hearthling away
+   expect(ace_x.result:find('No matching overload', 1, true), '100 (never a spot): ACE raises: ' .. ace_x.result)
+   expect(fix_x.result == 'no egg' and fix_x.made == 60 and fix_x.placed == 0 and fix_x.orphans == 0 and fix_x.n.given_up == 1
+          and fix_x.log:find('this hunt has one egg less', 1, true),
+          '100 (never a spot): fixed: no egg after 60 tries, none left unplaced (' .. fix_x.result .. '; made ' .. fix_x.made .. ', orphans ' .. fix_x.orphans .. ')')
+   local sd = egg_case({}, WILD, nil, shifted(A .. '/services/server/game_master/controllers/encounters/firstbloom/egg_hunt_encounter.lua'))
+   expect(stood_down(sd.status), '100: a changed ACE file stands it down: ' .. tostring(sd.status))
+end
+
+-- 101 ---------------------------------------------------------------------------------------------------------------------
+local TENT_STOCK = 'stonehearth/data/gm/campaigns/titan_gary/arcs/trigger/titan_gary/encounters/tentacle_trap_spawn_script.lua'
+local TENT_ACE = 'stonehearth_ace/monkey_patches/ace_tentacle_trap_spawn_script.lua'
+local TENT_MODULE = 'stonehearth.data.gm.campaigns.titan_gary.arcs.trigger.titan_gary.encounters.tentacle_trap_spawn_script'
+local function tentacle_case(config, ace_resolves, ace_src)
+   world(config)
+   local WS = load(K .. '/lib/algorithms/weighted_set.lua', 'stonehearth/lib/algorithms/weighted_set.lua')
+   W.modules['stonehearth.lib.algorithms.weighted_set'] = WS
+   if ace_resolves then W.modules['stonehearth_ace.lib.algorithms.weighted_set'] = WS end
+   local TTS = load(K .. '/data/gm/campaigns/titan_gary/arcs/trigger/titan_gary/encounters/tentacle_trap_spawn_script.lua', TENT_STOCK)
+   mixin(TTS, load(A .. '/monkey_patches/ace_tentacle_trap_spawn_script.lua', TENT_ACE, ace_src))
+   W.modules[TENT_MODULE] = TTS
+   local status = load_mod().tentacle_trap_require()
+   local hearthling = ent('hearthling', { _comps = { mob = { loc = Point3(4, 1, 4) }, ['stonehearth:job'] = { get_roles = function() return {} end } } })
+   W.pops = { A = citizens_of({ hearthling }) }
+   W.landing, W.distance = Point3(0, 1, 0), 5
+   local ctx = { player_id = 'A' }
+   local script = setmetatable({ _sv = {} }, { __index = TTS })
+   local ok, err = pcall(script.start, script, ctx, { uri = 'stonehearth:monsters:titan:tentacle', enemy_player_id = 'titans', ctx_registration_variable = 'tentacle' })
+   local t = ctx.tentacle
+   return { status = status, result = outcome(ok, err), tentacle = t and tostring(t._placed) or 'none', state = script._sv.state,
+            target = script._sv.target == hearthling, calls = table.concat(W.calls, ','), log = logs() }
+end
+do
+   local ace, fix = tentacle_case(off('shperf_tentacle_trap_require')), tentacle_case({})
+   expect(ace.status and ace.status:find('off', 1, true) and fix.status == nil and fix.log:find('tentacle_trap_require: on', 1, true),
+          '101: switch 0 off, on by default: ' .. tostring(ace.status) .. ' / ' .. tostring(fix.status))
+   expect(ace.result:find("attempt to call upvalue 'WeightedSet'", 1, true) and ace.tentacle == 'none', '101: ACE: start raises, no tentacle: ' .. ace.result)
+   expect(fix.result == 'ok' and fix.tentacle == '(4,1,4)' and fix.state == 'spawning' and fix.target
+          and fix.calls:find('add_buff hearthling stonehearth:buffs:tentacle_snared', 1, true)
+          and fix.calls:find('stonehearth_ace:buffs:invulnerability', 1, true) and fix.calls:find('run_effect made:stonehearth:monsters:titan:tentacle spawn', 1, true),
+          '101: fixed: the tentacle grabs the hearthling (' .. fix.result .. ', ' .. fix.tentacle .. ', ' .. tostring(fix.state) .. ')\n   ' .. fix.calls)
+   local works = tentacle_case({}, true)
+   expect(works.status and works.status:find('not needed', 1, true) and works.result == 'ok' and works.tentacle == '(4,1,4)',
+          '101: ACE\'s require resolving: ACE left alone and working: ' .. tostring(works.status) .. ' / ' .. works.result)
+   local sd = tentacle_case({}, false, shifted(A .. '/monkey_patches/ace_tentacle_trap_spawn_script.lua'))
+   expect(stood_down(sd.status), '101: a changed ACE file stands it down: ' .. tostring(sd.status))
+end
+
+-- 80 ----------------------------------------------------------------------------------------------------------------------
+local PARTY_ACE = 'stonehearth_ace/monkey_patches/ace_party_component.lua'
+local PARTY_STOCK = 'stonehearth/components/party/party_component.lua'
+local function party_case(config, ace_src)
+   world(config)
+   _G.class = ACE_CLASS                                               -- as in game: ACE's class library builds both
+   local PC = load(K .. '/components/party/party_component.lua', PARTY_STOCK)
+   W.modules['stonehearth.components.party.party_component'] = PC
+   local ACEP = load(A .. '/monkey_patches/ace_party_component.lua', PARTY_ACE, ace_src)
+   _G.class = class
+   mixin(PC, ACEP)
+   local wrapped = rawget(PC, 'destroy') == nil and debug.getinfo(PC.destroy, 'S').source:find('unclasslib', 1, true) ~= nil
+   local status = load_mod().party_destroy_patrol()
+   local r = { status = status, wrapped = wrapped, disbanded = 0, tg = 0, lease = 0, timer = 0 }
+   W.unit_controller = { disband_party = function() r.disbanded = r.disbanded + 1 end }
+   local party = setmetatable({ _sv = { members = { [5] = { entity = ent('unit5', { _id = 5 }) }, [6] = { entity = ent('unit6', { _id = 6 }) } },
+                                        party_size = 2, player_id = 'A', id = 3 },
+                                _entity = ent('party'), __saved_variables = { mark_changed = function() end },
+                                _party_tg = { remove_worker = function() end, destroy = function() r.tg = r.tg + 1 end },
+                                _lease_listener = { destroy = function() r.lease = r.lease + 1 end },
+                                _registered_patrollers = { 5 }, _next_position_to_fill = {},
+                                _stop_patrolling_timers = { [6] = { destroy = function() r.timer = r.timer + 1 end } } }, { __index = PC })
+   local ok, err = pcall(party.destroy, party)
+   r.result = outcome(ok, err)
+   r.members = 0
+   for _ in pairs(party._sv.members) do r.members = r.members + 1 end
+   r.timers_nil = party._stop_patrolling_timers == nil
+   r.patrollers = #party._registered_patrollers
+   return r
+end
+do
+   local ace, fix = party_case(off('shperf_party_destroy_patrol')), party_case({})
+   expect(ace.wrapped and fix.wrapped, '80: the emulation has ACE\'s class library wrapper at destroy')
+   expect(ace.status and ace.status:find('off', 1, true) and fix.status == nil, '80: switch 0 off, on by default: ' .. tostring(ace.status) .. ' / ' .. tostring(fix.status))
+   expect(ace.result:find('_stop_patrolling_timers', 1, true) and ace.members == 2 and ace.disbanded == 0 and ace.tg == 0,
+          '80: ACE: the destroy raises in unregister_patroller, members stay, no disband: ' .. ace.result)
+   expect(fix.result == 'ok' and fix.members == 0 and fix.disbanded == 1 and fix.tg == 1 and fix.lease == 1 and fix.timer == 1 and fix.timers_nil and fix.patrollers == 0,
+          '80: fixed: all members removed, task group destroyed, disbanded, timer table nil again (' .. fix.result .. ', members ' .. fix.members .. ', disband ' .. fix.disbanded .. ')')
+   local sd = party_case({}, shifted(A .. '/monkey_patches/ace_party_component.lua'))
+   expect(stood_down(sd.status), '80: a changed ACE file stands it down: ' .. tostring(sd.status))
+end
+
+-- 81 ----------------------------------------------------------------------------------------------------------------------
+local CI = 'stonehearth_ace/services/server/crafter_info/crafter_info_controller.lua'
+local function crafter_case(config, with_population, ace_src)
+   world(config)
+   local CIC = load(A .. '/services/server/crafter_info/crafter_info_controller.lua', CI, ace_src)
+   W.modules['stonehearth_ace.services.server.crafter_info.crafter_info_controller'] = CIC
+   local status = load_mod().crafter_info_no_population()
+   if with_population then
+      W.pops = { B = { get_job_index = function() return 'jobs/index.json' end } }
+      W.json['jobs/index.json'] = { jobs = { ['stonehearth:jobs:carpenter'] = {} } }
+      W.job_infos['stonehearth:jobs:carpenter'] = { is_enabled = function() return true end, get_recipe_list = function() return {} end,
+                                                    get_order_list = function() return 'carpenter_orders' end }
+   end
+   local r = { status = status, cleared = 0 }
+   local c = setmetatable({ _sv = { player_id = 'B', _order_lists = { 'old' } }, _formatted_recipes = {},
+                            _recipe_map = { clear = function() r.cleared = r.cleared + 1 end, add = function() end } }, { __index = CIC })
+   r.load = outcome(pcall(c.post_activate, c))
+   r.lists = table.concat(c._sv._order_lists, ',')
+   c._sv._order_lists = { 'old' }
+   r.kingdom = outcome(pcall(c._on_player_kingdom_changed, c, { player_id = 'B' }))
+   r.lists2 = table.concat(c._sv._order_lists, ',')
+   r.listener = c._kingdom_changed_listener ~= nil
+   return r
+end
+do
+   local ace, fix = crafter_case(off('shperf_crafter_info_no_population')), crafter_case({})
+   expect(ace.status and ace.status:find('off', 1, true) and fix.status == nil, '81: switch 0 off, on by default: ' .. tostring(ace.status) .. ' / ' .. tostring(fix.status))
+   expect(ace.load:find('^error') and ace.kingdom:find('^error') and ace.cleared == 2 and ace.lists == '',
+          '81: ACE: post_activate and the kingdom change raise (maps cleared first): ' .. ace.load)
+   expect(fix.load == 'ok' and fix.kingdom == 'ok' and fix.cleared == 2 and fix.lists == '' and fix.lists2 == '' and fix.listener,
+          '81: fixed: no error, the maps cleared as ACE leaves them (' .. fix.load .. ' / ' .. fix.kingdom .. ')')
+   local ace_p, fix_p = crafter_case(off('shperf_crafter_info_no_population'), true), crafter_case({}, true)
+   expect(ace_p.load == 'ok' and fix_p.load == 'ok' and ace_p.lists == 'carpenter_orders' and fix_p.lists == ace_p.lists and fix_p.lists2 == ace_p.lists2,
+          '81: with a population as ACE (' .. ace_p.lists .. ' / ' .. fix_p.lists .. ')')
+   local sd = crafter_case({}, false, shifted(A .. '/services/server/crafter_info/crafter_info_controller.lua'))
+   expect(stood_down(sd.status), '81: a changed ACE file stands it down: ' .. tostring(sd.status))
+end
+
+-- 82 ----------------------------------------------------------------------------------------------------------------------
+local QS = 'stonehearth_ace/components/quest_storage/quest_storage_component.lua'
+local function quest_case(config, kind, ace_src)
+   world(config)
+   local QSC = load(A .. '/components/quest_storage/quest_storage_component.lua', QS, ace_src)
+   W.modules['stonehearth_ace.components.quest_storage.quest_storage_component'] = QSC
+   local status = load_mod().quest_storage_bulletin_gone()
+   local rows = {}
+   local bulletin
+   if kind == 'live' then
+      bulletin = { add_i18n_data = function(self, k, v) rows[#rows + 1] = k .. '=' .. v.items_cached_class; return self end }
+   elseif kind == 'data' then                                         -- gone: only data left, no bulletin methods
+      bulletin = { _sv = { id = 12 } }
+   elseif kind == 'destroyed' then                                    -- destroyed by ACE's class library (__destroyed)
+      bulletin = { __destroyed = true, add_i18n_data = function(self, k) rows[#rows + 1] = k; return self end }
+   elseif kind == 'dead_tracked' then                                 -- a dead controller with lifetime tracking on: every access raises
+      bulletin = setmetatable({}, { __index = function() error('accessing destroyed controller "stonehearth:bulletin".  check stonehearth.log!') end })
+   end
+   local storage_entity = ent('qs_child', { _comps = { ['stonehearth:storage'] = { get_num_items = function() return 2 end } } })
+   local s = { id = 1, entity = storage_entity, requirement = { uri = 'stonehearth:resources:wood:oak_log', quantity = 2 }, quantity = 0, satisfied = false }
+   local q = setmetatable({ _sv = { storages = { s } }, _entity = ent('quest_storage'), __saved_variables = { mark_changed = function() end } }, { __index = QSC })
+   local result = outcome(pcall(q.set_bulletin, q, bulletin))        -- ace_game_master_lib.lua:88 / collection quest :103
+   local events = 0
+   for _, c in ipairs(W.calls) do if c == 'trigger stonehearth_ace:quest_storage:all_requirements_satisfied' then events = events + 1 end end
+   return { status = status, result = result, quantity = s.quantity, satisfied = s.satisfied, rows = table.concat(rows, ','), events = events }
+end
+do
+   local ace_l, fix_l = quest_case(off('shperf_quest_storage_bulletin_gone'), 'live'), quest_case({}, 'live')
+   expect(ace_l.status and ace_l.status:find('off', 1, true) and fix_l.status == nil, '82: switch 0 off, on by default: ' .. tostring(ace_l.status) .. ' / ' .. tostring(fix_l.status))
+   expect(ace_l.result == 'ok' and fix_l.result == 'ok' and ace_l.rows == 'req_1=fullyCached' and fix_l.rows == ace_l.rows and fix_l.events == 1 and ace_l.events == 1,
+          '82: a live bulletin: the same row and event (' .. ace_l.rows .. ' / ' .. fix_l.rows .. ')')
+   local ace_0, fix_0 = quest_case(off('shperf_quest_storage_bulletin_gone'), 'none'), quest_case({}, 'none')
+   expect(ace_0.result == 'ok' and fix_0.result == 'ok' and fix_0.events == ace_0.events and fix_0.rows == '', '82: no bulletin: as ACE')
+   for _, kind in ipairs({ 'data', 'dead_tracked' }) do
+      local ace, fix = quest_case(off('shperf_quest_storage_bulletin_gone'), kind), quest_case({}, kind)
+      expect(ace.result:find('^error') and ace.quantity == 2 and ace.satisfied and ace.events == 0,
+             '82 (' .. kind .. '): ACE raises after counting, no all-requirements event: ' .. ace.result)
+      expect(fix.result == 'ok' and fix.quantity == 2 and fix.satisfied and fix.events == 1 and fix.rows == '',
+             '82 (' .. kind .. '): fixed: no row, quantity / satisfied / event as ACE (' .. fix.result .. ', events ' .. fix.events .. ')')
+   end
+   local ace_d, fix_d = quest_case(off('shperf_quest_storage_bulletin_gone'), 'destroyed'), quest_case({}, 'destroyed')
+   expect(ace_d.result == 'ok' and ace_d.rows == 'req_1' and fix_d.result == 'ok' and fix_d.rows == '' and fix_d.events == 1,
+          '82 (destroyed bulletin): ACE writes into it; fixed: not (' .. ace_d.rows .. ' / ' .. fix_d.rows .. ')')
+   local sd = quest_case({}, 'live', shifted(A .. '/components/quest_storage/quest_storage_component.lua'))
+   expect(stood_down(sd.status), '82: a changed ACE file stands it down: ' .. tostring(sd.status))
+end
+
+-- 83 ----------------------------------------------------------------------------------------------------------------------
+local USF = 'stonehearth_ace/services/server/universal_storage/universal_storage.lua'
+local function transfer_case(config, also67, ace_src)
+   world(config)
+   local US = load(A .. '/services/server/universal_storage/universal_storage.lua', USF, ace_src)
+   W.modules['stonehearth_ace.services.server.universal_storage.universal_storage'] = US
+   local fixes = load_mod()
+   local s67 = 'not asked'
+   if also67 then s67 = fixes.storage_dead_entries() end
+   local status = fixes.universal_storage_transfer_typo()
+   local added, resets = {}, {}
+   local function storage(name, id)
+      return ent(name, { _id = id, _comps = { ['stonehearth:storage'] = {
+         add_item = function(_, item, force) added[#added + 1] = name .. ':' .. item._name .. (force and '!' or '') end,
+         reset_storage_filter_caches = function() resets[#resets + 1] = name end } } })
+   end
+   local function items(...) local t = {}; for _, nm in ipairs({ ... }) do t[#t + 1] = ent(nm) end; return t end
+   local sa, sb = storage('us_a', 50), storage('us_b', 51)
+   local us = setmetatable({ _queued_items = { [7] = items('log1', 'log2'), [8] = items('stone'), [9] = items('lost'), [10] = items('clay') },
+                             _queued_destination_storage = { [7] = sa, [8] = sa, [10] = sb } }, { __index = US })   -- 9: its node never registered
+   local result = outcome(pcall(us._transfer_all_queued_items, us))
+   table.sort(added); table.sort(resets)
+   return { status = status, s67 = s67, result = result, added = table.concat(added, ','), resets = table.concat(resets, ','),
+            queues = next(us._queued_items) == nil and next(us._queued_destination_storage) == nil }
+end
+do
+   local ace, fix = transfer_case(off('shperf_universal_storage_transfer_typo')), transfer_case({})
+   expect(ace.status and ace.status:find('off', 1, true) and fix.status == nil, '83: switch 0 off, on by default: ' .. tostring(ace.status) .. ' / ' .. tostring(fix.status))
+   local ADDED = 'us_a:log1!,us_a:log2!,us_a:stone!,us_b:clay!'
+   expect(ace.result == 'ok' and ace.added == ADDED and ace.resets == '' and ace.queues,
+          '83: ACE: items added, queues cleared, no filter cache reset (its loop never runs): ' .. ace.result .. ' [' .. ace.resets .. ']')
+   expect(fix.result == 'ok' and fix.added == ADDED and fix.resets == 'us_a,us_b' and fix.queues,
+          '83: fixed: the same items, one reset per filled storage (' .. fix.resets .. ')')
+   local both = transfer_case({}, true)
+   expect(both.s67 == nil and both.status == nil and both.resets == 'us_a,us_b', '83: together with PATCH 67: ' .. tostring(both.s67) .. ' / ' .. tostring(both.status))
+   local sd = transfer_case({}, false, shifted(A .. '/services/server/universal_storage/universal_storage.lua'))
+   expect(stood_down(sd.status), '83: a changed ACE file stands it down: ' .. tostring(sd.status))
+end
+
+-- 84 ----------------------------------------------------------------------------------------------------------------------
+local CO_STOCK = 'stonehearth/components/workshop/craft_order.lua'
+local CO_ACE = 'stonehearth_ace/monkey_patches/ace_craft_order.lua'
+local function order_case(config, ace_src)
+   world(config)
+   _G.class = ACE_CLASS                                               -- as in game: ACE's class library builds both
+   local CO = load(K .. '/components/workshop/craft_order.lua', CO_STOCK)
+   W.modules['stonehearth.components.workshop.craft_order'] = CO
+   local ACO = load(A .. '/monkey_patches/ace_craft_order.lua', CO_ACE, ace_src)
+   _G.class = class
+   mixin(CO, ACO)
+   local status = load_mod().craft_order_self_list()
+   local r = { status = status, list_changed = 0 }
+   local list = { _on_order_list_changed = function() r.list_changed = r.list_changed + 1 end, remove_from_reserved_ingredients = function() end }
+   local function order(id, name)
+      return setmetatable({ _sv = { id = id, curr_crafters = {}, condition = { type = 'maintain' }, recipe = { recipe_name = name }, order_list = list },
+                            _recipe = { recipe_name = name }, _desires = {}, __saved_variables = { mark_changed = function() end } }, { __index = CO })
+   end
+   local P, C1, C2 = order(1, 'fence'), order(2, 'planks'), order(3, 'pegs')
+   local entries = { { order = C1, ingredient_per_craft = 2, parent_order = P }, { order = C2, ingredient_per_craft = 1, parent_order = P }, { order = P } }
+   for _, e in ipairs(entries) do e.order:set_associated_orders(radiant.shallow_copy(entries)) end   -- as ace_craft_order_list.lua:352-354
+   local function self_ref(o)
+      for _, e in ipairs(o._sv.associated_orders or {}) do if e.order == o then return true end end
+      return false
+   end
+   local function names(o)
+      local l = o._sv.associated_orders
+      if not l then return 'none' end
+      local t = {}
+      for _, e in ipairs(l) do t[#t + 1] = e.order._recipe.recipe_name end
+      return table.concat(t, ',')
+   end
+   r.first = outcome(pcall(C1.destroy, C1))                          -- the planks are done
+   r.c1, r.c1_self, r.p1, r.c2_1 = names(C1), self_ref(C1), names(P), names(C2)
+   r.second = outcome(pcall(P.destroy, P))                           -- then the fence
+   r.p, r.p_self, r.c2 = names(P), self_ref(P), names(C2)
+   return r
+end
+do
+   local ace, fix = order_case(off('shperf_craft_order_self_list')), order_case({})
+   expect(ace.status and ace.status:find('off', 1, true) and fix.status == nil, '84: switch 0 off, on by default: ' .. tostring(ace.status) .. ' / ' .. tostring(fix.status))
+   expect(ace.first == 'ok' and ace.second == 'ok' and ace.c1 == 'planks,pegs,fence' and ace.c1_self and ace.p == 'pegs,fence' and ace.p_self,
+          '84: ACE: each destroyed order keeps its own list, itself included (' .. ace.c1 .. ' / ' .. ace.p .. ')')
+   expect(fix.first == 'ok' and fix.second == 'ok' and fix.c1 == 'none' and not fix.c1_self and fix.p == 'none' and not fix.p_self,
+          '84: fixed: a destroyed order\'s own list is dropped (' .. fix.c1 .. ' / ' .. fix.p .. ')')
+   expect(fix.p1 == ace.p1 and fix.c2_1 == ace.c2_1 and ace.p1 == 'pegs,fence' and fix.c2 == ace.c2 and fix.list_changed == ace.list_changed and ace.list_changed == 2,
+          '84: the live orders\' lists as ACE (' .. fix.p1 .. ' / ' .. fix.c2_1 .. ' / ' .. fix.c2 .. '), stock destroy ran twice in both')
+   local sd = order_case({}, shifted(A .. '/monkey_patches/ace_craft_order.lua'))
+   expect(stood_down(sd.status), '84: a changed ACE file stands it down: ' .. tostring(sd.status))
+end
+
+-- registration: every new fix is in ORDER and APPLY -----------------------------------------------------------------------
+do
+   world({})
+   local fixes = load_mod()
+   local order_block = MOD_SRC:match('local ORDER = (%b{})') or ''
+   local missing = {}
+   for _, name in ipairs({ 'water_rain_evaporate', 'drop_off_delivery_gone', 'egg_hunt_nil_spot', 'tentacle_trap_require', 'party_destroy_patrol',
+                           'crafter_info_no_population', 'quest_storage_bulletin_gone', 'universal_storage_transfer_typo', 'craft_order_self_list' }) do
+      if type(fixes[name]) ~= 'function' or not order_block:find("'" .. name .. "'", 1, true) then missing[#missing + 1] = name end
+   end
+   expect(#missing == 0, 'all nine in APPLY and ORDER (missing: ' .. table.concat(missing, ', ') .. ')')
+end
+
+print(string.format('%d passed, %d failed', passes, fails))
+if fails > 0 then print('FAIL: ' .. fails .. (MUTATION and (' (mutation ' .. MUTATION .. ')') or '')) else print('PASS' .. (MUTATION and (' (mutation ' .. MUTATION .. ')') or '')) end

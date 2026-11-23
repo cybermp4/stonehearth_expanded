@@ -56,7 +56,7 @@ static void unit_tests() {
     std::string a = dsc::activity_json(g, 1795318061ULL, "abc");
     CHECK(a.find("\"details\":\"34 hearthlings \xC2\xB7 Ascendancy\"") != std::string::npos, "json details: %s", a.c_str());
     CHECK(a.find("\"timestamps\":{\"start\":1795318061}") != std::string::npos, "json start in seconds");
-    CHECK(a.find("\"large_image\":\"logo\"") != std::string::npos && a.find("\"small_image\":\"rain_chilly\"") != std::string::npos, "json assets");
+    CHECK(a.find("\"large_image\":\"expanded_logo_small\"") != std::string::npos && a.find("\"small_image\":\"rain_chilly\"") != std::string::npos, "json assets");
     CHECK(a.find("\"party\":{\"id\":\"abc\",\"size\":[2,4]}") != std::string::npos, "json party");
     CHECK(a.find("secrets") == std::string::npos && a.find("join") == std::string::npos, "Join gated off: no join secret even with j=1");
     CHECK(a.find(std::string("\"buttons\":[{\"label\":\"Get Stonehearth Expanded\",\"url\":\"") + dsc::kModPageUrl + "\"}]") != std::string::npos,
@@ -74,8 +74,9 @@ static void unit_tests() {
               "launcher start: junk ignored");
         dsc::Fields sf = dsc::start_fields();
         std::string sa = dsc::activity_json(sf, 1795318001ULL, "");
-        CHECK(sa == "{\"details\":\"Starting the game\",\"timestamps\":{\"start\":1795318001},\"assets\":{\"large_image\":\"logo\","
-                    "\"large_text\":\"Stonehearth Expanded\"},\"buttons\":[{\"label\":\"Get Stonehearth Expanded\",\"url\":"
+        CHECK(sa == "{\"details\":\"Starting the game\",\"timestamps\":{\"start\":1795318001},\"assets\":{\"large_image\":\"expanded_logo_small\","
+                    "\"large_text\":\"Stonehearth Expanded\",\"small_image\":\"logo\",\"small_text\":\"Stonehearth\"},"
+                    "\"buttons\":[{\"label\":\"Get Stonehearth Expanded\",\"url\":"
                     "\"https://github.com/cybermp4/stonehearth_expanded\"}],\"instance\":false}",
               "start card JSON exactly as in the doc (section 13): %s", sa.c_str());
     }
@@ -318,8 +319,9 @@ static void pipe_tests() {
               "start card sent: %s", fd.last_activity().c_str());
         std::string a0 = fd.last_activity();
         CHECK(a0.find("\"start\":" + std::to_string(play) + "}") != std::string::npos, "start card counts from the launcher's PLAY");
-        CHECK(a0.find("\"state\"") == std::string::npos && a0.find("\"small_image\"") == std::string::npos &&
-              a0.find("\"buttons\":[") != std::string::npos, "start card: one line, logo, the button");
+        CHECK(a0.find("\"state\"") == std::string::npos && a0.find("\"large_image\":\"expanded_logo_small\"") != std::string::npos &&
+              a0.find("\"small_image\":\"logo\"") != std::string::npos && a0.find("\"buttons\":[") != std::string::npos,
+              "start card: one line, the Expanded logo with the S as its badge, the button");
         Sleep(1100);                                        // so a reset start time would show as a different second
         timed_update(c, fields("In the main menu", "menu"));
         CHECK(wait_until(2000, [&] { return fd.last_activity().find("In the main menu") != std::string::npos; }), "the UI's card replaces it");

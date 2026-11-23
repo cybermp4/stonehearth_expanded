@@ -89,7 +89,7 @@
       };
    }
    if (mode === 'corner' || mode === 'corner_noace') {
-      try { sessionStorage.setItem('shperf_hook_version', '1.0.0-beta1'); sessionStorage.setItem('shperf_launcher_check_shown', '1'); } catch (e) {}
+      try { sessionStorage.setItem('shperf_hook_version', '1.0.0-beta2'); sessionStorage.setItem('shperf_launcher_check_shown', '1'); } catch (e) {}
       var caught = window.__caught = [];
       var call4 = radiant.call, callObj4 = radiant.call_obj;
       // ACE's title text, as in the game (its server answers from stonehearth_ace/version.json; the harness has no server)
@@ -169,7 +169,7 @@
             s = at(60000);     check(s.show === 'discord', '60 s: Discord banner again');
          }
          var link = $('#shperfLauncherLink');
-         check(link.parent().is('#shperfCornerVersion') && link.text() === 'Stonehearth Expanded 1.0.0-beta1', 'version link in its line: "' + link.text() + '"');
+         check(link.parent().is('#shperfCornerVersion') && link.text() === 'Stonehearth Expanded 1.0.0-beta2', 'version link in its line: "' + link.text() + '"');
          check(C.state().linkAtBuild === true, 'the version line is there when the corner is built (with ACE\'s text, not later)');
          link.click(); check(caught[caught.length - 1] === 'route project_page' && App._shperfLauncherLink.routed.slice(-1)[0] === 'project_page ok', 'version link: the project page through the route');
          // the route's other answers (docs\title_corner.md "Links in the browser"): the Steam overlay only when the hook
@@ -192,7 +192,7 @@
          var hookWas = App.shperfHookActive; App.shperfHookActive = false;
          at(kofiAt); var b2 = caught.length; $('#shperfCornerBanner').click();
          check(caught.length === b2 + 1 && caught[b2] === KOFI, 'hook not running: straight to the Steam overlay, no route request (' + JSON.stringify(caught.slice(b2)) + ')');
-         try { sessionStorage.setItem('shperf_hook_version', '1.0.0-beta1'); } catch (e) {}
+         try { sessionStorage.setItem('shperf_hook_version', '1.0.0-beta2'); } catch (e) {}
          App.shperfHookActive = hookWas;
          // the game's own hand cursor (base.less .handCursor, Finalhand.cur), not the Windows hand
          var cur = function (sel) { var e = $(sel)[0]; return e ? getComputedStyle(e).cursor : ''; };

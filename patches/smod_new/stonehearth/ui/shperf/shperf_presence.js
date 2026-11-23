@@ -29,6 +29,7 @@
    var BASE = '/stonehearth/ui/shperf_hook_only/presence';
    var SEP = ' ' + String.fromCharCode(0xB7) + ' ';          // space, middle dot, space (this file stays ASCII)
    var JOIN_READY = false;                          // true only after the two-player join test (doc section 11.3)
+   var SMALL_LOGO = 'logo';                         // the "S" art asset: small image in the menu / while loading
    var mode = 1;                                    // 1 on, 2 on with town name
    var joinMode = 1;                                // 1 ask me, 0 off (read only while JOIN_READY)
    var stopped = false, registered = false, lastText = null, lastSentAt = 0, migrated = false;
@@ -84,6 +85,16 @@
 
    function popData() {
       try { return (App.population && App.population.getPopulationData) ? App.population.getPopulationData() : null; } catch (e) { return null; }
+   }
+   // The kingdom's name from the population data: its locale key translated; a mod that gives plain text keeps it;
+   // a locale key that did not resolve is left out.
+   function kingdomName(pop) {
+      var k = pop && pop.kingdom;
+      if (!k || typeof k !== 'object' || !k.display_name) { return ''; }
+      var t = tr(k.display_name);
+      if (t) { return clean(t); }
+      var raw = String(k.display_name);
+      return (raw.indexOf('i18n(') === 0 || /^[A-Za-z0-9_]+:[A-Za-z0-9_.:]+$/.test(raw)) ? '' : clean(raw);
    }
    // the town's hearthling count, null while the population data is not in yet
    function citizenCount(pop) {
@@ -185,7 +196,9 @@
       }
       // scr for the hook: menu | load | game (the hook's names; a new town counts as "load", so the game's elapsed time
       // starts when the town does)
-      var c = { scr: scr, d: '', s: '', lt: 'Stonehearth Expanded', si: '', st: '', pc: 0, pm: 0, j: 0 };
+      // Images (user, 2026-11-23): the large one is the Stonehearth Expanded logo (the hook's kLargeImage); the small
+      // one is the weather in a town and the "S" logo (asset "logo") in the main menu and while a town loads or starts.
+      var c = { scr: scr, d: '', s: '', lt: 'Stonehearth Expanded', si: SMALL_LOGO, st: 'Stonehearth', pc: 0, pm: 0, j: 0 };
       if (scr === 'menu') { c.d = T('discord.main_menu', 'In the main menu'); return c; }
       if (scr === 'new') { c.scr = 'load'; c.d = T('discord.new_town', 'Starting a new town'); return c; }
       if (Date.now() - lastSlowRead > 60000) { readSlow(); }
@@ -201,14 +214,14 @@
       if (count === 0 && !(info.day > 1)) { c.scr = 'load'; c.d = T('discord.new_town', 'Starting a new town'); return c; }
       var people = count === null ? '' : count === 1 ? T('discord.hearthlings_one', '1 hearthling')
                                                      : T('discord.hearthlings_other', '__n__ hearthlings', { n: count });
-      // Town and kingdom names only with "On, with town name": a kingdom / clan name ("Clan Muramasa") can be as
-      // personal as a town name (launcher clean-install test 2026-11-22)
-      var town = '', kingdom = '';
-      if (mode === 2) {
-         try { town = clean(App.stonehearthClient.settlementName()); } catch (e) { }
-         if (pop && pop.kingdom && typeof pop.kingdom === 'object') { kingdom = clean(tr(pop.kingdom.display_name)); }
-      }
+      // The kingdom (faction) right after the count, with both choices: it is the game's or a mod's kingdom, e.g.
+      // "Ascendancy", "Clan Muramasa" (Workshop mod cm), "Serene League [W.I.P.]" (user, 2026-11-23: "it was right
+      // after the number of hearthlings"; f681ff5 had hidden it with "On" on the wrong guess that it was a player's
+      // own name). The town name only with "On, with town name".
+      var kingdom = kingdomName(pop), town = '';
+      if (mode === 2) { try { town = clean(App.stonehearthClient.settlementName()); } catch (e) { } }
       c.d = joinSet([town, people, kingdom]) || T('discord.in_town', 'In a town');
+      c.si = ''; c.st = '';                                  // in a town the small image is the weather (below)
 
       var when = info.season && info.day ? T('discord.season_day', '__season__, day __day__', { season: info.season, day: info.day })
                                          : (info.day ? T('discord.day', 'Day __day__', { day: info.day }) : info.season);
@@ -294,10 +307,10 @@
          options: [
             { value: 1, label: T('discord.setting.on', 'On'), ram: 0, vram: 0,
               text: T('discord.setting.on_text',
-                      'Hearthling count, season and day, whether the game is paused, the weather, and in multiplayer the number of ' +
-                      'players, with a "Get Stonehearth Expanded" button that links to the mod\'s page. No town or kingdom name.') },
+                      'Hearthling count, kingdom, season and day, whether the game is paused, the weather, and in multiplayer the ' +
+                      'number of players, with a "Get Stonehearth Expanded" button that links to the mod\'s page. No town name.') },
             { value: 2, label: T('discord.setting.on_town', 'On, with town name'), ram: 0, vram: 0,
-              text: T('discord.setting.on_town_text', 'The same, plus your town\'s name and your kingdom\'s name.') }
+              text: T('discord.setting.on_town_text', 'The same, plus your town\'s name.') }
          ]
       };
       if (SHPerfSettings.register) { SHPerfSettings.register(entry); } else { SHPerfSettings.entries.push(entry); }

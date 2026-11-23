@@ -134,9 +134,25 @@ public class AppContext_ {
         dynamic s = sh.CreateShortcut(lnk);
         s.TargetPath = Path.Combine(m.Sh, "StonehearthExpanded.exe");
         s.WorkingDirectory = m.Sh;
-        s.IconLocation = Path.Combine(m.Game, "x64", "Stonehearth.exe") + ",0";   // the game's own icon
+        s.IconLocation = Path.Combine(m.Sh, "StonehearthExpanded.exe") + ",0";   // Stonehearth Expanded's own icon (user, beta 2)
         s.Description = "Start Stonehearth with Stonehearth Expanded";
         s.Save();
+    }
+    // a shortcut of ours from beta 1 still shows the game's icon (x64\Stonehearth.exe,0): pointed at the launcher's own
+    // icon. Only our shortcut (its target is this install's launcher); nothing else in it changes. Returns what it did.
+    public static string RefreshShortcutIcon(Manager m) {
+        string lnk = ShortcutPath();
+        if (!File.Exists(lnk)) return null;
+        try {
+            dynamic sh = Activator.CreateInstance(Type.GetTypeFromProgID("WScript.Shell"));
+            dynamic s = sh.CreateShortcut(lnk);
+            string target = s.TargetPath, icon = s.IconLocation, ours = Path.Combine(m.Sh, "StonehearthExpanded.exe");
+            if (target == null || !string.Equals(Fs.Full(target), ours, StringComparison.OrdinalIgnoreCase)) return null;
+            if (icon != null && icon.StartsWith(ours, StringComparison.OrdinalIgnoreCase)) return null;
+            Fs.CheckUserFile(lnk);
+            s.IconLocation = ours + ",0"; s.Save();
+            return "desktop shortcut: the icon is now Stonehearth Expanded's (was " + icon + ")";
+        } catch (Exception e) { return "desktop shortcut: icon not updated (" + e.Message + ")"; }
     }
     public static void RemoveShortcut(Manager m) {
         string lnk = ShortcutPath();

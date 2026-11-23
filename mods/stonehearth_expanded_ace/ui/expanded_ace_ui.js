@@ -47,6 +47,24 @@
 //   appeal_seen_on_open    PATCH 72 (on by default; the user's play test 2026-11-22): the character sheet's "new item
 //                          preference" pip on the appeal tab is cleared when the sheet shows a hearthling (opening it or
 //                          switching to another one), not only when the appeal tab is clicked.
+//   is_material_guard      PATCH 85 (error guard, on; AOC list V-1272): a click on a shop's wanted material raised a
+//                          TypeError at a listed item without materials (another mod's) or without catalog data, and
+//                          selected nothing. Such items are now no match. (Our baked radiant object.js guards
+//                          radiant.isMaterial itself, same switch.)
+//   promotion_tree_no_date PATCH 86 (error guard, on; AOC list V-1246): the promotion window raised a TypeError at every
+//                          redraw while the game date was not known yet. The date stays empty until it is known.
+//   task_manager_chart_paragraphs PATCH 87 (on by default; AOC list V-726): every opening of the processing meter's
+//                          details left two empty paragraphs behind. They are removed before the charts are drawn again.
+//   save_view_unbind       PATCH 88 (on by default; AOC list V-725): every save window kept a handler on the page window
+//                          (and so itself) after it was destroyed. That handler is unbound at destroy.
+//   settlement_biome_trace PATCH 89 (on by default; AOC 0.97.8 list): the settlement screen kept the trace of each biome
+//                          shown before. It is ended when the next one is traced (the stock destroy ends the last one).
+//   cost_list_hidden       PATCH 78 (on by default; AOC list V-1258): the build menu's cost list (made hidden at load with
+//                          the building designer) traced the usable-item tracker from load on, so every change of the
+//                          town's items went to the page as JSON even if build mode never opened, and again after the
+//                          designer had been opened and closed (closing sends the list no becameHidden). Now it is traced
+//                          only while the list shows: not at load, and a closed list's trace ends at its next update; the
+//                          same fix is in our stonehearth.smod for the stock file.
 (function () {
    var U = window.ShperfAceUi = window.ShperfAceUi || {};
    if (U.loaded) { console.log('stonehearth_expanded_ace ui: already loaded, this copy does nothing'); return; }
@@ -535,6 +553,231 @@
                   radiant.call_obj(appeal, 'mark_item_preferences_seen_command');
                }
             }.observes('model')
+         });
+      }
+   });
+
+   // ---------------------------------------------------------------------------------------------------------------------
+   // PATCH 85 is_material_guard (AOC list V-1272): ACE ui/game/bulletin/bulletin_dialog/shop_bulletin_dialog/
+   // shop_bulletin_dialog.js, App.StonehearthShopBulletinDialog._scrollSellPalette (a click on a wanted item of a shop:
+   // scroll to and select the first owned item that matches it). For a wanted material it passed the catalog entry's
+   // materials of every listed item to radiant.isMaterial; an item without materials (another mod's) made that raise
+   // "Cannot read property 'length' of undefined", and the click selected nothing; an item without a catalog entry raised
+   // at catalogData.materials. Our baked radiant object.js guards radiant.isMaterial for every caller (same switch); this
+   // is ACE's function (MIT; stonehearth_ace 0.9.6.21b) with both reads guarded, so it holds on its own: such an item is
+   // not a match and the search goes on. Everything else is ACE's code as it was.
+   fixes.push({
+      name: 'is_material_guard', guard: true, cls: 'StonehearthShopBulletinDialog',
+      expect: { _scrollSellPalette: '1286/7b880a36' },
+      install: function (C, P, name) {
+         C.reopen({
+            _scrollSellPalette: function (item) {
+               // .shopItem elements in the palette will already be marked as wantedItem if they're wanted
+               // we could filter on that instead, but then it would stop working when they're no longer wanted
+               var self = this;
+               var shopItems = self.$('#sellList .shopItem').toArray();
+               var foundItem = null;
+               for (var i = 0; i < shopItems.length; i++) {
+                  var shopItem = $(shopItems[i]);
+                  var uri = shopItem.attr('uri');
+                  if (item.uri == uri) {
+                     foundItem = shopItem;
+                     break;
+                  }
+                  else if (item.material != null) {
+                     var catalogData = App.catalog.getCatalogData(uri);
+                     if (!catalogData || catalogData.materials === undefined || catalogData.materials === null) {
+                        count(name, 'item without materials skipped');   // ACE: a TypeError here, the click did nothing
+                        continue;
+                     }
+                     if (radiant.isMaterial(catalogData.materials, item.material)) {
+                        foundItem = shopItem;
+                        break;
+                     }
+                  }
+               }
+
+               if (foundItem != null) {
+                  var sellPalette = self.$('#sellList');
+                  var scrollPos = foundItem.offset().top - 500;
+                  sellPalette.animate({
+                     scrollTop: '+=' + scrollPos
+                  }, 250);
+                  foundItem.click();
+               }
+            }
+         });
+      }
+   });
+
+   // ---------------------------------------------------------------------------------------------------------------------
+   // PATCH 86 promotion_tree_no_date (AOC list V-1246): ACE ui/game/promotion_tree/promotion_tree.js,
+   // App.StonehearthPromotionTree.dateString. The window's text ({{i18n ... date=dateString}}) calls it for the date (as a
+   // replace function, so "this" is not the view); it read App.gameView.getDateTime().day, and getDateTime() is undefined
+   // until the first clock update reaches the UI (in practice when that answer was lost: the Classic engine's start-up
+   // race), so the window raised "Cannot read property 'day' of undefined" at every redraw. The date now stays empty until
+   // it is known; with a date ACE's function runs as it was. The stock file has the same fix (our baked copy, same switch).
+   fixes.push({
+      name: 'promotion_tree_no_date', guard: true, cls: 'StonehearthPromotionTree',
+      expect: { dateString: '282/05eb243b' },
+      install: function (C, P, name, origs) {
+         var ace = origs.dateString;
+         C.reopen({
+            dateString: function () {
+               var g = window.App && App.gameView;
+               if (g && typeof g.getDateTime === 'function' && !g.getDateTime()) {
+                  count(name, 'date not known yet');
+                  return '';
+               }
+               return ace.apply(this, arguments);
+            }
+         });
+      }
+   });
+
+   // ---------------------------------------------------------------------------------------------------------------------
+   // PATCH 87 task_manager_chart_paragraphs (AOC list V-726): ACE ui/game/task_manager/task_manager.js,
+   // App.StonehearthTaskManagerView. Each opening of the processing meter's details draws two charts, each in a new <p>
+   // (_createChart); closing them removed only the charts' svg (didInsertElement's click handler), so two empty
+   // paragraphs were left behind per opening. The empty ones are now removed before a chart is drawn in its container.
+   fixes.push({
+      name: 'task_manager_chart_paragraphs', guard: true, cls: 'StonehearthTaskManagerView',
+      expect: { _createChart: '2648/7e8cdbb7', didInsertElement: '1701/8ddbdf20' },
+      install: function (C, P, name) {
+         C.reopen({
+            _createChart: function (containerId) {
+               var empty = $(containerId).children('p').filter(function () { return !this.firstChild; });
+               if (empty.length) {
+                  empty.remove();
+                  count(name, 'empty paragraphs removed');
+               }
+               return this._super.apply(this, arguments);
+            }
+         });
+      }
+   });
+
+   // ---------------------------------------------------------------------------------------------------------------------
+   // PATCH 88 save_view_unbind (AOC list V-725): ACE ui/game/save_view/save_view.js, App.SaveView. Its init binds a handler
+   // of "auto_save_unique_files_changed" on the window and nothing unbound it, so every save window made (one per game
+   // page, plus the title screen's) stayed with it. The handler that init bound is now unbound when the view is destroyed.
+   // PATCH 57 (save_list_hidden) wraps the same init; the two wrappers do not depend on each other's order.
+   var SAVE_UNIQUE_EVENT = 'auto_save_unique_files_changed', SAVE_UNIQUE_MARK = 'self._autoSaveUnique = e.value';
+   fixes.push({
+      name: 'save_view_unbind', guard: true, cls: 'SaveView',
+      expect: { init: '488/a1ebcf1b' },
+      install: function (C, P, name) {
+         var aceHandlers = function () {   // ACE's direct handlers of the event on the window
+            var events = $._data(top, 'events'), list = events && events[SAVE_UNIQUE_EVENT], out = [];
+            $.each(list || [], function (_, h) {
+               if (!h.selector && !h.namespace && String(h.handler).indexOf(SAVE_UNIQUE_MARK) >= 0) { out.push(h.handler); }
+            });
+            return out;
+         };
+         C.reopen({
+            init: function () {
+               var before = aceHandlers();
+               try {
+                  return this._super.apply(this, arguments);
+               } finally {
+                  this._shperfUniqueHandlers = $.grep(aceHandlers(), function (h) { return before.indexOf(h) < 0; });
+               }
+            },
+            destroy: function () {
+               var own = this._shperfUniqueHandlers;
+               this._shperfUniqueHandlers = null;
+               $.each(own || [], function (_, h) {
+                  $(top).off(SAVE_UNIQUE_EVENT, h);
+                  count(name, 'handler unbound');
+               });
+               return this._super.apply(this, arguments);
+            }
+         });
+      }
+   });
+
+   // ---------------------------------------------------------------------------------------------------------------------
+   // PATCH 78 cost_list_hidden (AOC list V-1258): ACE ui/game/modes/build_mode/building_designer_3/cost_list/cost_list.js,
+   // App.StonehearthBuildingCostListView (ACE's copy of the stock file; the stock one is fixed in our stonehearth.smod).
+   // The building designer is made hidden at load, and the usable-item tracker's answer to the list's init comes after
+   // that, so init put the trace on a hidden list: every change of the town's items went to the page as JSON (and ACE's
+   // job-change callback ran) until build mode had been opened and closed once. Now _installTrace does nothing while the
+   // list is hidden (Ember isVisible of it and of every view around it) or before the tracker is known; becameVisible
+   // installs it when the list shows, and becameHidden removes it as before. A hidden list that already follows the
+   // tracker when this installs (the designer is made at load) lets go of it, as its becameHidden would have.
+   // Closing the designer sends no becameHidden at all (build_mode.js hides the designer, then itself; Ember 1.8 then
+   // notifies nobody: in-game check 2026-11-23, the trace stayed after the first opening). So the trace also ends at its
+   // first update once the list is no longer shown (user: in beta 2).
+   fixes.push({
+      name: 'cost_list_hidden', guard: true, cls: 'StonehearthBuildingCostListView',
+      // init's answer and becameVisible call _installTrace; _destroyTrace is what becameHidden runs (all checked, only
+      // _installTrace is wrapped)
+      expect: { init: '488/8ac6eba7', _installTrace: '714/f178f83b', _destroyTrace: '259/67f855c7', becameVisible: '45/ed123dc5' },
+      install: function (C, P, name, origs) {
+         var shown = function (view) {
+            for (var v = view; v; v = v.get('parentView')) {
+               if (v.get('isVisible') === false) { return false; }
+            }
+            return true;
+         };
+         var install = origs._installTrace;
+         C.reopen({
+            _installTrace: function () {
+               if (!this._playerUsableInventoryTrace && (!this.tracker || !shown(this))) {
+                  count(name, this.tracker ? 'not traced while hidden' : 'not traced before the tracker');
+                  return;
+               }
+               var view = this, before = this._playerUsableInventoryTrace;
+               if (!before) { count(name, 'traced while shown'); }
+               var r = install.apply(this, arguments);
+               var trace = view._playerUsableInventoryTrace;
+               if (trace && trace !== before) {
+                  // closed without a becameHidden (build mode hides the designer and then itself; Ember then tells the
+                  // list nothing): the first update after that ends the trace (on the next turn: this runs inside the
+                  // trace's own update); becameVisible traces again when the list shows
+                  trace.progress(function () {
+                     if (view._playerUsableInventoryTrace !== trace || shown(view)) { return; }
+                     setTimeout(function () {
+                        if (view._playerUsableInventoryTrace === trace && !view.isDestroying && !view.isDestroyed && !shown(view)) {
+                           view._destroyTrace();
+                           count(name, 'trace of a closed list ended');
+                        }
+                     }, 0);
+                  });
+               }
+               return r;
+            }
+         });
+         var views = (window.Ember && Ember.View && Ember.View.views) || {};
+         Object.keys(views).forEach(function (k) {
+            var v = views[k];
+            if (v instanceof C && !v.isDestroying && !v.isDestroyed && v._playerUsableInventoryTrace && !shown(v)) {
+               v._destroyTrace();
+               count(name, 'trace of a hidden list ended');
+            }
+         });
+      }
+   });
+
+   // ---------------------------------------------------------------------------------------------------------------------
+   // PATCH 89 settlement_biome_trace (AOC 0.97.8 list): ACE ui/shell/select_settlement/select_settlement.js re-opens the
+   // stock App.StonehearthSelectSettlementView with its own _loadSeasons (run when the biome changes). Like stock, it
+   // traced the new biome and dropped the earlier trace without ending it. Now the earlier trace is ended first. The
+   // trace held at the end is ended by the stock destroy (our baked copy of the stock file, same switch).
+   fixes.push({
+      name: 'settlement_biome_trace', guard: true, cls: 'StonehearthSelectSettlementView',
+      expect: { _loadSeasons: '1394/a7a803b9' },
+      install: function (C, P, name) {
+         C.reopen({
+            _loadSeasons: function () {
+               var t = this.trace;
+               if (this.get('options.biome_src') && t && typeof t.destroy === 'function') {   // ACE makes a new one
+                  t.destroy();
+                  this.trace = null;
+                  count(name, 'earlier biome trace ended');
+               }
+               return this._super.apply(this, arguments);
+            }.observes('options.biome_src')
          });
       }
    });

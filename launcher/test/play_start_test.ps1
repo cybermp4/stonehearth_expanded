@@ -14,8 +14,12 @@
 # The caller claims the game slot (-ExpectSlot = its busy line). Never with the user's Discord running (the hook's Rich
 # Presence would talk to it). Never the dev copy or a protected folder (dev guard + SHEXP_PROTECT); nothing written to
 # Documents (--no-backup); the files are uninstalled at the end.
+# -IconShotDir <dir> (beta 2, the window icon): at the first Modern start, tools\window_icon_probe.ps1 reads the game
+# window's icons (WM_GETICON big / small against stonehearth_expanded.ico, the class icon, the exe's icon) and takes a
+# picture of the taskbar; ONLY the game's own button is kept (found by matching our icon in it) as
+# <dir>\game_taskbar_button.png, and the taskbar picture itself is deleted at once (it shows the player's other programs).
 param([string] $Work = 'C:\Dev\shexp_clean', [int] $Runs = 10, [int] $ClassicRuns = 1, [int] $IdleSeconds = 30,
-      [Parameter(Mandatory)] [string] $ExpectSlot)
+      [Parameter(Mandatory)] [string] $ExpectSlot, [string] $IconShotDir = '')
 $ErrorActionPreference = 'Stop'
 $Repo = (Resolve-Path "$PSScriptRoot\..\..").Path
 . "$PSScriptRoot\dev_local.ps1"; $Note = SlotNotePath
@@ -54,6 +58,66 @@ function CrashesSince([datetime] $since) {
                 [regex]::Match($m, 'Exception code: (0x[0-9a-fA-F]+)').Groups[1].Value, [regex]::Match($m, 'Fault offset: (0x[0-9a-fA-F]+)').Groups[1].Value })
 }
 function FailedMarker { @(Get-ChildItem -LiteralPath $G -Recurse -Filter 'ui_host_failed.txt' -ErrorAction SilentlyContinue | ForEach-Object FullName) }
+# -IconShotDir: where our icon sits in a taskbar picture (mean colour difference over the icon's opaque pixels, at a few
+# sizes); returns x, y, size, score (lower = closer), or null
+Add-Type -AssemblyName System.Drawing
+Add-Type -ReferencedAssemblies System.Drawing @'
+using System; using System.Drawing; using System.Drawing.Imaging; using System.Runtime.InteropServices;
+public static class ShexpTaskbarMatch {
+    static int[] Px(Bitmap b) {
+        var d = b.LockBits(new Rectangle(0, 0, b.Width, b.Height), ImageLockMode.ReadOnly, PixelFormat.Format32bppArgb);
+        var a = new int[b.Width * b.Height];
+        for (int y = 0; y < b.Height; y++) Marshal.Copy(d.Scan0 + y * d.Stride, a, y * b.Width, b.Width);
+        b.UnlockBits(d); return a;
+    }
+    public static double[] Find(Bitmap img, Bitmap tpl) {
+        int[] I = Px(img), T = Px(tpl); int W = img.Width, H = img.Height, w = tpl.Width, h = tpl.Height;
+        var opaque = new System.Collections.Generic.List<int>();
+        for (int i = 0; i < T.Length; i++) if (((T[i] >> 24) & 0xFF) > 200) opaque.Add(i);
+        if (opaque.Count == 0 || w > W || h > H) return null;
+        double best = double.MaxValue; int bx = -1, by = -1;
+        for (int y = 0; y + h <= H; y++)
+            for (int x = 0; x + w <= W; x++) {
+                long s = 0; int n = 0;
+                foreach (int i in opaque) {
+                    int t = T[i], p = I[(y + i / w) * W + x + i % w];
+                    s += Math.Abs(((t >> 16) & 0xFF) - ((p >> 16) & 0xFF)) + Math.Abs(((t >> 8) & 0xFF) - ((p >> 8) & 0xFF)) + Math.Abs((t & 0xFF) - (p & 0xFF));
+                    if (++n % 64 == 0 && s / (3.0 * n) > best) break;   // already worse than the best
+                }
+                double sc = s / (3.0 * opaque.Count);
+                if (sc < best) { best = sc; bx = x; by = y; }
+            }
+        return new double[] { bx, by, w, best };
+    }
+}
+'@
+# the game's own taskbar button only: the probe's taskbar picture is searched for our icon, that spot is kept (a little
+# more than the icon), the picture itself deleted; true when a close match was found
+function GameTaskbarShot([string] $full, [string] $out) {
+    try {
+        $tb = [Drawing.Bitmap]::FromFile($full); $best = $null
+        foreach ($sz in 20, 24, 28, 30, 32, 36, 40, 48) {
+            $ic = New-Object Drawing.Icon ("$Repo\assets\logo\stonehearth_expanded.ico", $sz, $sz); $tp = $ic.ToBitmap(); $ic.Dispose()
+            if ($tp.Width -ne $sz) { $sc0 = New-Object Drawing.Bitmap $tp, $sz, $sz; $tp.Dispose(); $tp = $sc0 }
+            $m = [ShexpTaskbarMatch]::Find($tb, $tp); $tp.Dispose()
+            if ($m -and (-not $best -or $m[3] -lt $best[3])) { $best = $m }
+        }
+        if (-not $best -or $best[3] -gt 28) { $tb.Dispose(); Log "  game taskbar button: our icon not found in the taskbar picture (best difference $(if ($best) { [math]::Round($best[3], 1) } else { '-' }))"; return $false }
+        $pad = [int]($best[2] * 0.6); $x0 = [Math]::Max(0, [int]$best[0] - $pad); $y0 = [Math]::Max(0, [int]$best[1] - $pad)
+        $x1 = [Math]::Min($tb.Width, [int]($best[0] + $best[2]) + $pad); $y1 = [Math]::Min($tb.Height, [int]($best[1] + $best[2]) + $pad)
+        $crop = $tb.Clone((New-Object Drawing.Rectangle $x0, $y0, ($x1 - $x0), ($y1 - $y0)), $tb.PixelFormat); $tb.Dispose()
+        $big = New-Object Drawing.Bitmap ($crop.Width * 3), ($crop.Height * 3); $bg = [Drawing.Graphics]::FromImage($big)
+        $bg.InterpolationMode = 'NearestNeighbor'; $bg.PixelOffsetMode = 'Half'; $bg.DrawImage($crop, 0, 0, $big.Width, $big.Height); $bg.Dispose(); $crop.Dispose()
+        $big.Save($out, [Drawing.Imaging.ImageFormat]::Png); $big.Dispose()
+        Log "  game taskbar button: our icon at $([int]$best[0]),$([int]$best[1]) ($([int]$best[2]) px, difference $([math]::Round($best[3], 1))): $out (that spot only, 3x)"
+        return $true
+    } finally {   # the whole taskbar is never kept (the bitmap released first: it holds the file)
+        if ($tb) { try { $tb.Dispose() } catch { } }
+        Remove-Item -LiteralPath $full -Force -ErrorAction SilentlyContinue
+        if (Test-Path -LiteralPath $full) { Log "  NOTE the taskbar picture could not be deleted: $full" }
+    }
+}
+$iconShotDone = $false
 
 # ---- guards
 if ((SlotText) -ne $ExpectSlot) { throw "game_slot.md is not the caller's busy line (it says: $(SlotText))" }
@@ -109,6 +173,20 @@ try {
             if ($ui -eq 'Modern' -and -not (OurProcs @('ShUiHost'))) { $bad.Add('no ShUiHost process') }
         }
         $ports = @(OurListeners); if ($ports.Count) { $bad.Add("listening: $($ports -join ', ')") }
+        # the game window's icon (beta 2): once, at the first Modern start that reached Ready
+        if ($IconShotDir -and -not $iconShotDone -and $ui -eq 'Modern' -and $c -eq 0 -and $gp -and -not $gp.HasExited) {
+            $iconShotDone = $true; [void][IO.Directory]::CreateDirectory($IconShotDir); Start-Sleep 3
+            $fullTb = Join-Path $Run 'taskbar_full.tmp.png'
+            $pr = & powershell -NoProfile -ExecutionPolicy Bypass -File "$Repo\tools\window_icon_probe.ps1" -Taskbar $fullTb 2>&1 | ForEach-Object { "$_" }
+            $line = @($pr | Where-Object { $_ -like 'ICONCHECK *' }) | Select-Object -Last 1
+            if ($line) {
+                $ic = $line.Substring(10) | ConvertFrom-Json
+                Log "  window icon probe: big $($ic.big.match) %, small $($ic.small.match) %, class icon ours $($ic.classIsOurs), exe icon ours $($ic.exeIconMatchesOurs)"
+                Check ($ic.big.match -ge 99 -and $ic.small.match -ge 99) "the game window's icon is ours (big $($ic.big.match) %, small $($ic.small.match) %: the taskbar button's)"
+                Check ([bool]$ic.exeIconMatchesOurs -and [bool]$ic.classIsOurs) "PLAY's exe (the lower-memory copy) and the window class carry our icon too (GLFW_ICON; exe $($ic.exeIconMatchesOurs), class $($ic.classIsOurs))"
+            } else { Check $false "the window icon probe answered ($(($pr | Select-Object -Last 2) -join ' / '))" }
+            if (Test-Path -LiteralPath $fullTb) { [void](GameTaskbarShot $fullTb (Join-Path $IconShotDir 'game_taskbar_button.png')) }
+        }
         # idle at the title screen
         if ($gp -and -not $gp.HasExited) {
             $ti = (Get-Date).AddSeconds($IdleSeconds)

@@ -587,8 +587,11 @@ public class Manager {
     public bool UseExeCopy() { string note; return P != null && !SegHeap.SacEnforcing() && S.SegmentHeapWanted(out note); }
     // there, and the copy we made (its hash recorded in install.json)
     public bool ExeCopyOk() { return J != null && J.ExeCopySha != null && File.Exists(ExeCopyPath) && Hash.Eq(ShaOf(ExeCopyPath), J.ExeCopySha); }
+    // what a copy made now has: 1 = the segment heap manifest (beta 1), 2 = and our icon (user, beta 2). A copy from an
+    // older format is made again at the next start (an update from beta 1 gets the icon without a Repair).
+    public const int ExeCopyFormatNow = 2;
     void SyncExeCopy() {
-        if (!UseExeCopy() || ExeCopyOk()) return;   // not wanted: an existing copy stays unused (the uninstall removes it)
+        if (!UseExeCopy() || (ExeCopyOk() && J.ExeCopyFormat >= ExeCopyFormatNow)) return;   // not wanted: an existing copy stays unused (the uninstall removes it)
         var m = Known.Files.First(x => x.Kind == Kind.Exe);
         string src = Hash.Eq(ShaOf(Depot(m)), m.StockSha) ? Depot(m) : null;
         if (src == null) { string b = Backup(m); if (File.Exists(b) && Hash.Eq(ShaOf(b), m.StockSha)) src = b; }
@@ -596,11 +599,17 @@ public class Manager {
         Progress("Making the lower-memory " + Product.ExeCopyName + " (from your own Stonehearth.exe)");
         string copy = ExeCopyPath, tmp = copy + ".shexp_new";
         SegHeap.Make(src, tmp);
+        // our icon (ExeIcon: the copy's GLFW_ICON group, which the game window uses), edited on a second temp file so a
+        // failed edit leaves the working lower-memory copy as it was: the game then shows the stock icon, nothing else
+        string iconTmp = tmp + ".icon"; bool icon = false;
+        try { Fs.Copy(tmp, iconTmp); ExeIcon.Apply(iconTmp); Fs.Move(iconTmp, tmp, true); icon = true; }
+        catch (Exception e) { Log.W("exe copy: our icon not applied (" + e.Message + "): the copy keeps the stock icon"); try { Fs.Delete(iconTmp); } catch { } }
         string sha = Hash.Sha256File(tmp);
         J.ExeCopySha = sha; if (!J.ExeCopyKnown.Any(x => Hash.Eq(x, sha))) J.ExeCopyKnown.Add(sha);
+        J.ExeCopyFormat = ExeCopyFormatNow;   // (also when the icon failed: not tried again at every start; Repair tries again)
         SaveJournal(); Fault("exe-copy-noted");
         Fs.Move(tmp, copy, true); Forget(copy); Remember(copy, sha);
-        Log.W("made " + Product.ExeCopyRel + " (sha256 " + sha.Substring(0, 12) + ") from " + Paths.Rel(Game, src));
+        Log.W("made " + Product.ExeCopyRel + " (sha256 " + sha.Substring(0, 12) + ") from " + Paths.Rel(Game, src) + (icon ? ", with Stonehearth Expanded's icon" : ""));
     }
     static string Plural(int n, string w) { return n + " " + w + (n == 1 ? "" : "s"); }
 
@@ -681,6 +690,8 @@ public class Manager {
         J.Cache.Clear();
         P.VerifyAll(PayloadDir, Progress);
         int recopied = SyncAdded(true);
+        // a lower-memory copy without our icon (its edit failed once) is made again by Repair
+        if (J.ExeCopyFormat >= ExeCopyFormatNow && File.Exists(ExeCopyPath) && !ExeIcon.HasOurs(ExeCopyPath)) { J.ExeCopyFormat = 1; Log.W("repair: the lower-memory copy has no icon of ours: made again"); }
         var (changed, reverted) = Reconcile(J.Mode);
         changed += recopied;
         // the launcher's own files in shperf\ (pre-beta review item 4: Repair said "Everything is in place." while a

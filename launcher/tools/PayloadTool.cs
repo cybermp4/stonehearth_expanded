@@ -141,6 +141,13 @@ static class PayloadTool {
             };
             addFile(hook, @"x64\shperf\shperf_hook.dll", "add");
             addFile(features, @"x64\shperf\features.ini", "add");
+            // the game window's icon (user, beta 2; the CEF chat's hook part, window_icon=1): the hook sets it (WM_SETICON)
+            // from stonehearth_expanded.ico next to itself; without the file the window keeps the stock icon. From the
+            // repo's assets\logo; a release needs it
+            string winIco = Path.Combine(repo, "assets", "logo", "stonehearth_expanded.ico");
+            if (File.Exists(winIco)) addFile(winIco, @"x64\shperf\stonehearth_expanded.ico", "add");
+            else if (release) { Console.WriteLine("refused: no " + winIco + " (the game window's icon)"); return 1; }
+            else Console.WriteLine("note: no " + winIco + ": the game window keeps the stock icon");
             if (lua != null) addFile(lua, @"x64\lua-5.1.5.dll", "replace");
             if (ssl != null) { addFile(Path.Combine(ssl, "libeay32.dll"), @"x64\libeay32.dll", "replace"); addFile(Path.Combine(ssl, "ssleay32.dll"), @"x64\ssleay32.dll", "replace"); }
             if (ui != null) {

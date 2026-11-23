@@ -274,6 +274,7 @@ struct Features { bool alias = true, sampler = true, update = true, phases = tru
                   bool sessionFile = true;       // session.h: <game>\shperf\session.json (running / exited / crashed) for the launcher; player mode only
                   bool discord = true;           // Discord Rich Presence over the local Discord pipe (discord.h); the player can turn it off in Settings
                   bool reportNames = true;       // <game>\shperf\names.txt (town + hearthling names) for the launcher's bug reports (names_file.h); player installs only
+                  bool windowIcon = true;        // window_icon.h: Stonehearth Expanded's icon on the game window (taskbar, title bar, Alt+Tab)
                   bool abPoolCache = false;      // in-run A/B: node pool chunk cache only in the "on" periods
                   int tplHdr = 0;                // building template header pass: 1 = parse only the "header" of each file, 2 = measure only
                   bool tplModPage = false;       // title-screen mods page: load a template mod's templates in header mode, not whole
@@ -548,6 +549,7 @@ static void set_feature(const char* name, int v) {
         else if (!strcmp(name, "exc_census")) g_feat.excCensus = on;
         else if (!strcmp(name, "discord")) g_feat.discord = on;
         else if (!strcmp(name, "report_names")) g_feat.reportNames = on;
+        else if (!strcmp(name, "window_icon")) g_feat.windowIcon = on;
         else if (!strcmp(name, "prof_rip_hist")) g_feat.profRipHist = on;
         else if (!strcmp(name, "ds_census")) g_feat.dsCensus = on;
         else if (!strcmp(name, "tex_reload_probe")) g_feat.texReloadProbe = on;
@@ -8339,6 +8341,7 @@ static void par_log() {                                    // parallel A*, once 
 #include "gfx.h"             // graphics options: render scale + upscale, frame limiter, VSync box, particles, VRAM readout
 #include "discord.h"         // Discord Rich Presence: card texts from the UI script, local Discord pipe only (discord=1)
 #include "names_file.h"      // report_names: <game>\shperf\names.txt (town + hearthling names) for the launcher's bug reports
+#include "window_icon.h"     // window_icon: Stonehearth Expanded's icon on the game window (WM_SETICON; taskbar, title bar, Alt+Tab)
 #include "base_hash.h"       // base_hash_same: stock / our installed radiant + stonehearth hashes = same mod in the load gate + window
 #include "open_url.h"        // the title screen's support links (Ko-fi, Discord, project page) in the default browser, fixed table
 #include "session.h"         // session_file: <game>\shperf\session.json running / exited / crashed for the launcher (player mode)
@@ -8579,6 +8582,15 @@ static DWORD WINAPI init_thread(LPVOID) {
              !brand::g_orig ? "OFF (dispatcher hook missing)"
                             : (namesf::install(g_playerMode ? g_shperfDir : nullptr) ? "ON (<game>\\shperf\\names.txt)" : "off in dev runs (answered \"off\")"));
     else logf("report_names=0: no names.txt (the launcher's report says hearthling names are not removed)");
+    if (g_feat.windowIcon) {                               // window_icon.h: our icon on the game window (taskbar, title bar, Alt+Tab)
+        wchar_t dllDir[MAX_PATH] = {};
+        HMODULE self = nullptr;
+        if (GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+                               (LPCWSTR)&winicon::install, &self) && GetModuleFileNameW(self, dllDir, MAX_PATH)) {
+            if (wchar_t* slash = wcsrchr(dllDir, L'\\')) *slash = 0;
+        }
+        winicon::install(dllDir);
+    } else logf("window_icon=0: the game window keeps the game's own icon");
     p_lua_getstack = (lua_getstack_t)GetProcAddress(lua, "lua_getstack");
     p_lua_getinfo = (lua_getinfo_t)GetProcAddress(lua, "lua_getinfo");
     if (!p_lua_getstack || !p_lua_getinfo) { logf("REFUSED: lua debug exports missing"); lstatus::stage(lstatus::Refused, 4, L"lua-5.1.5.dll lacks the expected exports"); return 0; }

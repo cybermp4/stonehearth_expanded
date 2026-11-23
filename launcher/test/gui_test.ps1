@@ -140,6 +140,7 @@ try {
     Check ($p.MainWindowHandle -ne [IntPtr]::Zero -and -not $p.HasExited) "the installed window opened (pid $($p.Id))"
     $shownMain = WaitLogText $fromW1 'window shows: Main: [^\r\n]*' 10
     Check ($shownMain -match 'PLAY \[green\]') "PLAY is the game's green button once installed (user request 2026-11-22; $shownMain)"
+    Check ((WaitLogText $fromW1 'window icon: [^\r\n]*' 5) -match "window icon: Stonehearth Expanded's") 'the window (and so its taskbar button) has Stonehearth Expanded''s icon (user, beta 2)'
     Check ($shownMain -match 'Play without Expanded \[red\]') "Play without Expanded is the game's dark red button (user 2026-11-23)"
     Check ($shownMain -match 'Bug report \[brown\]' -and $shownMain -match '\| Settings \|') "Bug report is the game's brown button, Settings stays grey (user 2026-11-23)"
     $aceLine = WaitLogText $fromW1 'window ace: [^\r\n]*' 5

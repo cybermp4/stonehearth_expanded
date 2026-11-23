@@ -754,6 +754,362 @@ CASES.mods_list_fresh = {
    }
 };
 
+CASES.is_material_guard = {
+   guard: true,   // on by default: the default run (no switch) must have it on
+   // (the radiant object.js here is the stock one: this case tests the ACE caller on its own; our baked object.js guard is
+   // tested in stock_ui_batch4_test.html)
+   files: ['/ace/ui/game/bulletin/bulletin_dialog/base_bulletin_dialog.js', '/ace/ui/game/bulletin/bulletin_dialog/shop_bulletin_dialog/shop_bulletin_dialog.js'],
+   aceEdit: ['/ace/ui/game/bulletin/bulletin_dialog/shop_bulletin_dialog/shop_bulletin_dialog.js', 'var scrollPos = foundItem.offset().top - 500;', 'var scrollPos = foundItem.offset().top - 500 ;'],
+   mutations: [
+      ['if (!catalogData || catalogData.materials === undefined || catalogData.materials === null) {', 'if (!catalogData || catalogData.materials === null) {'],
+      ['if (!catalogData || catalogData.materials === undefined', 'if (catalogData.materials === undefined'],
+      ["count(name, 'item without materials skipped');   // ACE: a TypeError here, the click did nothing\n                        continue;", "count(name, 'item without materials skipped');   // ACE: a TypeError here, the click did nothing\n                        break;"]
+   ],
+   run: async function () {
+      var d = {};
+      var cat = { 'mod:thing': { display_name: 'a thing of another mod' }, 'stonehearth:log': { materials: 'wood resource' },
+                  'stonehearth:stone': { materials: 'stone resource' } };   // 'mod:nocat' has no catalog entry at all
+      App.catalog = { getCatalogData: function (uri) { return cat[uri]; } };
+      var clicked = [];
+      var dialog = function (uris) {
+         var v = App.StonehearthShopBulletinDialog.create({ didInsertElement: function () {}, willDestroyElement: function () {},
+            template: Ember.Handlebars.compile('<div id="sellList">' + uris.map(function (u) { return '<div class="item shopItem" uri="' + u + '"></div>'; }).join('') + '</div>') });
+         Ember.run(function () { v.appendTo('#area'); });
+         v.$('#sellList .shopItem').on('click', function () { clicked.push($(this).attr('uri')); });
+         return v;
+      };
+      var click = function (v, wanted) {   // a click on a wanted item: ACE scrolls to and selects the first match
+         clicked = [];
+         var r = attempt(function () { v._scrollSellPalette(wanted); });
+         return r + ' -> ' + (clicked.join(',') || 'nothing');
+      };
+      var v1 = dialog(['mod:thing', 'stonehearth:stone', 'stonehearth:log']);
+      d.a = click(v1, { material: 'wood' });            // an item without materials listed first (V-1272)
+      d.b = click(v1, { uri: 'stonehearth:stone' });    // a wanted uri
+      d.c = click(v1, { material: 'metal' });           // no match
+      var v2 = dialog(['mod:nocat', 'stonehearth:log']);
+      d.d = click(v2, { material: 'wood resource' });   // an item without catalog data listed first
+      var v3 = dialog(['stonehearth:stone', 'stonehearth:log']);
+      d.e = click(v3, { material: 'resource' });        // only items with materials: the first match
+      d.f = click(v3, { material: 'wood' });
+      return d;
+   },
+   check: function (variant, d) {
+      var f = [];
+      var want = function (ok, what) { if (!ok) { f.push(what + ' (' + JSON.stringify(d) + ')'); } };
+      if (variant === 'fixed') {
+         want(d.a === 'ok -> stonehearth:log', 'a: the item without materials is no match, the log is selected');
+         want(d.c === 'ok -> nothing', 'c: no match: nothing selected, no error');
+         want(d.d === 'ok -> stonehearth:log', 'd: the item without catalog data is no match, the log is selected');
+      } else {
+         want(/^error: .*length/.test(d.a) && / -> nothing$/.test(d.a), 'stock a: TypeError (length of undefined), nothing selected');
+         want(/^error: .*materials/.test(d.d) && / -> nothing$/.test(d.d), 'stock d: TypeError (materials of undefined), nothing selected');
+      }
+      want(d.b === 'ok -> stonehearth:stone', 'b: a wanted uri is found as ACE');
+      want(d.e === 'ok -> stonehearth:stone' && d.f === 'ok -> stonehearth:log', 'e/f: material matches as ACE');
+      return f;
+   }
+};
+
+CASES.promotion_tree_no_date = {
+   guard: true,   // on by default: the default run (no switch) must have it on
+   files: ['/ace/ui/game/promotion_tree/promotion_tree.js'],
+   aceEdit: ['/ace/ui/game/promotion_tree/promotion_tree.js', 'var od = this.ordinalSuffixOf(dateObject.day)', 'var od = this.ordinalSuffixOf(dateObject.day) '],
+   mutations: [
+      ["if (g && typeof g.getDateTime === 'function' && !g.getDateTime()) {", 'if (false) {'],
+      ["count(name, 'date not known yet');\n                  return '';\n               }\n               return ace.apply(this, arguments);", "count(name, 'date not known yet');\n                  return '';\n               }\n               return '';"]
+   ],
+   run: async function () {
+      var d = {}, asked = [];
+      window.i18n = { t: function (k, o) { asked.push(k); return 'DATE(' + (o && o.ord_day) + ',' + (o && o.date && o.date.day) + ')'; }, lng: function () { return 'en'; } };
+      var fn = App.StonehearthPromotionTree.proto().dateString;
+      // the template's {{i18n ... date=dateString}} hands the function to i18next, which runs it as a replace function
+      var text = function () { return 'Promoted on __date__ by order.'.replace(/__date__/g, fn); };
+      App.gameView = { getDateTime: function () { return undefined; } };   // no clock update yet
+      d.noDate = attempt(function () { d.noDateText = text(); });
+      d.noDate2 = attempt(function () { d.noDateText2 = text(); });   // a redraw
+      App.gameView = { getDateTime: function () { return { day: 21, month: 2, year: 1 }; } };
+      d.withDate = attempt(function () { d.withDateText = text(); });
+      d.asked = asked.join(',');
+      return d;
+   },
+   check: function (variant, d) {
+      var f = [];
+      var want = function (ok, what) { if (!ok) { f.push(what + ' (' + JSON.stringify(d) + ')'); } };
+      if (variant === 'fixed') {
+         want(d.noDate === 'ok' && d.noDateText === 'Promoted on  by order.' && d.noDate2 === 'ok' && d.noDateText2 === d.noDateText, 'no date yet: the text without the date, at every redraw');
+      } else {
+         want(/^error: .*day/.test(d.noDate) && /^error: .*day/.test(d.noDate2), 'stock: a TypeError reading .day, at every redraw');
+      }
+      want(d.withDate === 'ok' && d.withDateText === 'Promoted on DATE(21st,21) by order.', 'with a date: as ACE');
+      want(d.asked === 'stonehearth:ui.game.calendar.date_format_long_ordinal', 'the date text asked once (with the date)');
+      return f;
+   }
+};
+
+CASES.task_manager_chart_paragraphs = {
+   guard: true,   // on by default: the default run (no switch) must have it on
+   files: ['/ace/ui/root/js/libs/simple_queue.js', '/src/stock/stonehearth/ui/root/js/libs/jquery.ba-throttle-debounce.js',
+           '/src/stock/stonehearth/ui/root/js/libs/d3.min.js', '/ace/ui/game/task_manager/task_manager.js'],
+   aceEdit: ['/ace/ui/game/task_manager/task_manager.js', 'var svg = d3.select(containerId).append("p").append("svg")', 'var svg = d3.select(containerId).append("p").append("svg") '],
+   mutations: [
+      ["var empty = $(containerId).children('p').filter(function () { return !this.firstChild; });", 'var empty = $();'],
+      ["empty.remove();\n                  count(name, 'empty paragraphs removed');", "count(name, 'empty paragraphs removed');"]
+   ],
+   run: async function () {
+      var E = FakeEngine, d = {};
+      App.guiHelper = { createDynamicTooltip: function () {} };
+      App.tooltipHelper = { createTooltip: function () { return '<div></div>'; } };
+      window.stonehearth_ace = { getModConfigSetting: function (mod, s, cb) { setTimeout(function () { cb(true); }, 0); } };
+      var v = App.StonehearthTaskManagerView.create({
+         template: Ember.Handlebars.compile('<div id="taskManager"><div id="meter"></div><div id="details" class="hidden"><div id="categories"></div>' +
+            '<div id="charts"><div id="selectedCategoryChart" class="chart idle"></div><div id="overallChart" class="chart"></div></div></div></div>') });
+      Ember.run(function () { v.appendTo('#area'); });
+      await E.settle();
+      v._historicalData = { idle: queue(), work: queue() };   // (ACE reads these from categories.json, not served here)
+      var meter = v.$('#meter');
+      var state = function () { return v.$('#charts p').length + 'p/' + v.$('#charts svg').length + 'svg/' + v.$('#charts p:empty').length + 'empty'; };
+      var steps = [];
+      for (var i = 0; i < 4; i++) {
+         meter.click(); steps.push('open:' + state());
+         meter.click(); steps.push('close:' + state());
+      }
+      meter.click(); steps.push('open:' + state());
+      d.steps = steps.join(' ');
+      d.charts = !!(v._overallChart && v._selectedCategoryChart);
+      return d;
+   },
+   check: function (variant, d) {
+      var f = [];
+      var want = function (ok, what) { if (!ok) { f.push(what + ' (' + JSON.stringify(d) + ')'); } };
+      if (variant === 'fixed') {
+         want(d.steps === 'open:2p/2svg/0empty close:2p/0svg/2empty open:2p/2svg/0empty close:2p/0svg/2empty open:2p/2svg/0empty ' +
+                         'close:2p/0svg/2empty open:2p/2svg/0empty close:2p/0svg/2empty open:2p/2svg/0empty', 'at most the two paragraphs of the charts (' + d.steps + ')');
+      } else {
+         want(/open:10p\/2svg\/8empty$/.test(d.steps), 'stock: two more empty paragraphs per opening (' + d.steps + ')');
+      }
+      want(d.charts, 'the two charts are drawn on the last opening');
+      return f;
+   }
+};
+
+CASES.save_view_unbind = {
+   guard: true,   // on by default: the default run (no switch) must have it on
+   files: ['/ace/ui/game/save_view/save_view.js'],
+   alsoOn: ['save_list_hidden'],   // on in the play-test build too: it wraps the same init
+   aceEdit: ['/ace/ui/game/save_view/save_view.js', 'self._autoSaveUnique = e.value;', 'self._autoSaveUnique = e.value ;'],
+   mutations: [
+      ['$(top).off(SAVE_UNIQUE_EVENT, h);', 'void 0;'],
+      ['this._shperfUniqueHandlers = $.grep(aceHandlers(), function (h) { return before.indexOf(h) < 0; });', 'this._shperfUniqueHandlers = aceHandlers();'],
+      ["            destroy: function () {\n               var own = this._shperfUniqueHandlers;", "            _shperfNotDestroy: function () {\n               var own = this._shperfUniqueHandlers;"]
+   ],
+   run: async function () {
+      var E = FakeEngine, d = {}, EV = 'auto_save_unique_files_changed';
+      E.handlers['radiant:client:get_save_games'] = function () { return {}; };
+      window.stonehearth_ace = { getModConfigSetting: function (mod, setting, cb) {
+         setTimeout(function () { cb({ auto_save_max_files: '0', auto_save_unique_files: false }[setting]); }, 0); } };
+      var handlers = function () { var ev = $._data(top, 'events'); return ev && ev[EV] ? ev[EV].length : 0; };
+      $(top).off(EV);
+      var other = 0;
+      $(top).on(EV, function () { other++; });   // not ACE's: must stay
+      var make = function () {
+         var v = App.SaveView.create({ hideOnCreate: true, template: Ember.Handlebars.compile('<div class="saveList"></div>'),
+                                       triggerAction: function () { return true; } });
+         Ember.run(function () { v.appendTo('#area'); });
+         return v;
+      };
+      var gone = [];
+      for (var i = 0; i < 3; i++) {   // three save windows, each closed for good (a page reload or a new one)
+         var v = make();
+         await E.settle();
+         gone.push(v);
+         Ember.run(function () { v.destroy(); });
+         await E.settle();
+      }
+      var live = make(), live2 = make();
+      await E.settle();
+      d.handlers = handlers();
+      $(top).trigger(EV, { value: true });   // the setting changed
+      d.live = live._autoSaveUnique === true && live2._autoSaveUnique === true;
+      d.goneUpdated = gone.filter(function (g) { return g._autoSaveUnique === true; }).length;
+      d.other = other;
+      Ember.run(function () { live2.destroy(); });   // the newer one first: the older live window must keep its handler
+      await E.settle();
+      $(top).trigger(EV, { value: false });
+      d.liveAfter = live._autoSaveUnique;
+      d.handlersAfter = handlers();
+      Ember.run(function () { live.show(); });   // opened: PATCH 57 draws the list it kept while hidden
+      await E.settle(10);
+      d.saves = Ember.isArray(live.get('saves'));
+      Ember.run(function () { live.destroy(); });
+      await E.settle();
+      d.end = handlers();
+      $(top).off(EV);
+      d.status57 = ShperfAceUi.status.save_list_hidden;
+      return d;
+   },
+   check: function (variant, d) {
+      var f = [];
+      var want = function (ok, what) { if (!ok) { f.push(what + ' (' + JSON.stringify(d) + ')'); } };
+      if (variant === 'fixed') {
+         want(d.handlers === 3 && d.goneUpdated === 0, 'three windows destroyed: their handlers gone (two live + the other one)');
+         want(d.handlersAfter === 2 && d.end === 1, 'each destroyed window takes its own handler only');
+         want(d.status57 === 'applied', 'save_list_hidden (PATCH 57) applies next to it');
+      } else {
+         want(d.handlers === 6 && d.goneUpdated === 3 && d.end === 6, 'stock: every destroyed window keeps its handler, and it runs');
+      }
+      want(d.live && d.liveAfter === false, 'the live windows follow the setting as ACE');
+      want(d.other === 1, 'the other handler stays and runs once');
+      want(d.saves, 'the save list is set as ACE (PATCH 57 next to it)');
+      return f;
+   }
+};
+
+CASES.cost_list_hidden = {
+   guard: true,   // on by default: the default run (no switch) must have it on
+   files: ['/src/stock/stonehearth/ui/game/traces/data_trace.js',
+           '/ace/ui/game/modes/build_mode/building_designer_3/cost_list/cost_list.js'],
+   aceEdit: ['/ace/ui/game/modes/build_mode/building_designer_3/cost_list/cost_list.js',
+             'self._playerUsableInventoryTrace = new StonehearthDataTrace(self.tracker, itemTraces)',
+             'self._playerUsableInventoryTrace = new StonehearthDataTrace(self.tracker, itemTraces )'],
+   mutations: [
+      ['if (!this._playerUsableInventoryTrace && (!this.tracker || !shown(this))) {', 'if (false) {'],
+      ["if (v.get('isVisible') === false) { return false; }", 'if (false) { return false; }'],
+      ['var r = install.apply(this, arguments);', 'var r;'],
+      ['if (view._playerUsableInventoryTrace !== trace || shown(view)) { return; }', 'return;'],
+      ['if (view._playerUsableInventoryTrace === trace && !view.isDestroying && !view.isDestroyed && !shown(view)) {', 'if (false) {']
+   ],
+   run: async function () {
+      var E = FakeEngine, d = {}, TRACKER = 'object://game/usable_tracker';
+      var jobAdds = 0, jobRemoves = 0;
+      App.jobController.addChangeCallback = function () { jobAdds++; };
+      App.jobController.removeChangeCallback = function () { jobRemoves++; };
+      E.handlers['stonehearth.inventory get_item_tracker_command'] = function () { return { tracker: TRACKER }; };
+      E.handlers['stonehearth:get_client_service'] = function () { return { result: 'object://game/building_service' }; };
+      var items = function (n) { return { tracking_data: { 'stonehearth:resources:wood:oak_log': { count: n } } }; };
+      var seen = function (v) { var t = v.usableInventoryTracker; return t && t['stonehearth:resources:wood:oak_log'] ? t['stonehearth:resources:wood:oak_log'].count : null; };
+      var tpl = function () { return Ember.Handlebars.compile('<div class="costList"></div>'); };
+      E.values[TRACKER] = items(3);
+      // build mode (a container) with the building designer in it, both hidden at load (build_mode.js hideAllViews);
+      // the list inside the designer
+      var mode = Ember.ContainerView.create({ isVisible: false });
+      var designer = Ember.ContainerView.create({ isVisible: false });
+      var list = App.StonehearthBuildingCostListView.create({ template: tpl() });
+      Ember.run(function () { designer.pushObject(list); mode.pushObject(designer); mode.appendTo('#area'); });
+      await E.settle(10);   // the tracker's answer to init comes now, after the designer was hidden
+      d.hidden_live = E.live(TRACKER); d.load_installs = E.installs.filter(function (u) { return u === TRACKER; }).length; d.hidden_jobAdds = jobAdds;
+      for (var i = 4; i <= 6; i++) { E.push(TRACKER, items(i)); await E.settle(); }   // the town's items change, build mode closed
+      d.hidden_seen = seen(list);
+      // as build_mode.js _toggleBuildingDesignerView: open = build mode shown, then the designer; close = the designer
+      // hidden (hideAllViews), then build mode (hide) - Ember then sends the list no becameHidden
+      var open = function () { Ember.run(function () { mode.set('isVisible', true); designer.set('isVisible', true); }); };
+      var close = function () { Ember.run(function () { designer.set('isVisible', false); mode.set('isVisible', false); }); };
+      open(); await E.settle(10);
+      d.open_live = E.live(TRACKER); d.open_seen = seen(list); d.open_jobAdds = jobAdds;
+      E.push(TRACKER, items(9)); await E.settle();
+      d.open_update = seen(list);
+      close(); await E.settle(4);
+      d.close_live_before = E.live(TRACKER);   // closing itself told the list nothing
+      E.push(TRACKER, items(10)); await E.settle(6);   // the first update after closing
+      d.closed_live = E.live(TRACKER); d.closed_jobRemoves = jobRemoves;
+      E.push(TRACKER, items(12)); await E.settle(4);
+      d.closed_seen = seen(list);
+      E.values[TRACKER] = items(14);   // changes while nobody traces
+      open(); await E.settle(10);
+      d.reopen_live = E.live(TRACKER); d.reopen_seen = seen(list);
+      // the designer alone hidden while build mode stays (a switch to the other designer): becameHidden, as in stock
+      Ember.run(function () { designer.set('isVisible', false); });
+      await E.settle(4);
+      d.switch_live = E.live(TRACKER);
+      Ember.run(function () { mode.set('isVisible', false); });
+      await E.settle(4);
+      // a list in a shown designer, opened before the tracker's answer: traced once that answer comes
+      var shownParent = Ember.ContainerView.create({ isVisible: true });
+      var early = App.StonehearthBuildingCostListView.create({ template: tpl() });
+      Ember.run(function () { shownParent.pushObject(early); shownParent.appendTo('#area'); });
+      await E.settle(10);
+      d.early_live = E.live(TRACKER); d.early_seen = seen(early);
+      return d;
+   },
+   check: function (variant, d) {
+      var f = [];
+      var want = function (ok, what) { if (!ok) { f.push(what + ' (' + JSON.stringify(d) + ')'); } };
+      if (variant === 'fixed') {
+         want(d.hidden_live === 0 && d.hidden_jobAdds === 0 && d.hidden_seen === null && d.load_installs === 0, 'load: no tracker trace installed at all, no job callback, no item data');
+         want(d.closed_live === 0 && d.closed_jobRemoves >= 1, 'closed (no becameHidden): trace and job callback end at the first update');
+         want(d.closed_seen === 10, 'closed: later changes do not reach the list (' + d.closed_seen + ')');
+         want(d.reopen_live === 1 && d.reopen_seen === 14, 'reopened: traced again, the latest count (14) (' + d.reopen_seen + ')');
+      } else {
+         want(d.hidden_live === 1 && d.hidden_jobAdds === 1 && d.hidden_seen === 6, 'stock: the hidden list traces the tracker at load');
+         want(d.closed_live === 1 && d.closed_seen === 12, 'stock: closing leaves the trace on, every change reaches the list');
+      }
+      want(d.close_live_before === 1, 'closing itself tells the list nothing (its trace is there until an update)');
+      want(d.open_live === 1 && d.open_seen === 6, 'open: one trace, the current count (6) (' + d.open_seen + ')');
+      want(d.open_jobAdds >= 1, 'open: ACE\'s job callback is there');
+      want(d.open_update === 9, 'open: a change shows (' + d.open_update + ')');
+      want(d.switch_live === 0, 'the designer hidden alone (build mode open): becameHidden ends the trace');
+      want(d.early_live === 1 && d.early_seen === 14, 'shown before the tracker answered: traced once it did (' + d.early_seen + ')');
+      return f;
+   }
+};
+
+CASES.settlement_biome_trace = {
+   guard: true,   // on by default: the default run (no switch) must have it on
+   // our baked stock file (its destroy ends the last trace: same switch), then ACE's re-open of _loadSeasons
+   files: ['/repo/patches/smod/stonehearth/ui/shell/select_settlement/select_settlement.js', '/ace/ui/shell/select_settlement/select_settlement.js'],
+   aceEdit: ['/ace/ui/shell/select_settlement/select_settlement.js', "var seasonDivs = self.$('[data-season-id]');", "var seasonDivs = self.$('[data-season-id]') ;"],
+   mutations: [
+      ["t.destroy();\n                  this.trace = null;\n                  count(name, 'earlier biome trace ended');", "this.trace = null;\n                  count(name, 'earlier biome trace ended');"],
+      ["return this._super.apply(this, arguments);\n            }.observes('options.biome_src')", "return this._super.apply(this, arguments);\n            }"]
+   ],
+   run: async function () { return await settlementRun(); },
+   check: function (variant, d) { return settlementCheck(variant, d, false); }
+};
+// the steps of stock_ui_batch4_test.html's settlement_biome_trace case: three biomes in turn, then the screen closes
+async function settlementRun() {
+   var E = FakeEngine, d = {};
+   App.tooltipHelper = { createTooltip: function (t, d) { return '<div>' + d + '</div>'; } };
+   var A = 'object://biome/temperate', B = 'object://biome/desert', C = 'object://biome/arctic';
+   var biome = function (n) { return { seasons: { spring: { display_name: n + ' spring', description: n + ' desc', start_day: 1 },
+                                                  summer: { display_name: n + ' summer', start_day: 30 } }, default_starting_season: 'summer' }; };
+   E.values[A] = biome('A'); E.values[B] = biome('B'); E.values[C] = biome('C');
+   var v = App.StonehearthSelectSettlementView.create({ options: {}, didInsertElement: function () {},
+      template: Ember.Handlebars.compile('<div data-season-id="spring"><input type="radio" name="s"></div><div data-season-id="summer"><input type="radio" name="s"></div>') });
+   Ember.run(function () { v.appendTo('#area'); });
+   Ember.run(function () { v.set('options.biome_src', A); });
+   await E.settle();
+   d.a_live = E.live(A);
+   Ember.run(function () { v.set('options.biome_src', B); });
+   await E.settle();
+   d.b_liveA = E.live(A); d.b_liveB = E.live(B);
+   Ember.run(function () { v.set('options.biome_src', C); });
+   await E.settle();
+   d.c_live = JSON.stringify(E.liveUris());
+   d.seasons = $.map(v.get('seasons') || [], function (s) { return s.display_name; }).join(',');
+   d.checked = v.$('[data-season-id="summer"] input').prop('checked');
+   E.push(C, biome('C2'));   // an update of the shown biome still reaches the screen
+   await E.settle();
+   d.update = $.map(v.get('seasons') || [], function (s) { return s.display_name; }).join(',');
+   Ember.run(function () { v.destroy(); });
+   await E.settle();
+   d.end = JSON.stringify(E.liveUris());
+   return d;
+}
+function settlementCheck(variant, d, destroyCheckedInStock) {
+   var f = [], want = function (ok, what) { if (!ok) { f.push(what + ' (' + JSON.stringify(d) + ')'); } };
+   want(d.a_live === 1 && d.b_liveB === 1, 'each biome traced');
+   want(d.seasons === 'C spring,C summer' && d.checked === true, 'the seasons of the biome shown, its default season checked');
+   want(d.update === 'C2 spring,C2 summer', 'an update of the shown biome reaches the screen');
+   if (variant === 'fixed') {
+      want(d.b_liveA === 0 && d.c_live === JSON.stringify({ 'object://biome/arctic': 1 }), 'the earlier biome traces ended');
+      want(d.end === '{}', 'nothing traced after the screen closed');
+   } else {
+      want(d.b_liveA === 1 && /temperate/.test(d.c_live) && /desert/.test(d.c_live), 'stock: every earlier biome still traced');
+      if (destroyCheckedInStock) { want(d.end !== '{}', 'stock: the traces stay after the screen closed'); }
+   }
+   return f;
+}
+
 // ---- one run, inside an iframe --------------------------------------------------------------------------------------
 function loadScript(src) {
    return new Promise(function (resolve, reject) {

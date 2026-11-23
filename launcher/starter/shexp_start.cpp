@@ -258,9 +258,9 @@ static std::wstring quote_arg(const std::wstring& a) {   // CommandLineToArgvW r
 int wmain(int argc, wchar_t** argv) {
     if (argc == 2 && wcscmp(argv[1], L"--version") == 0) {
 #ifdef SHEXP_RELEASE
-        out(L"1.0.0-beta1 release\n");
+        out(L"1.0.0-beta2 release\n");
 #else
-        out(L"1.0.0-beta1 dev\n");
+        out(L"1.0.0-beta2 dev\n");
 #endif
         return 0;
     }

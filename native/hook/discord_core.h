@@ -31,7 +31,9 @@
 namespace dsc {
 
 static const char kAppId[] = "1573878851996483634";      // "Stonehearth Expanded" (developer portal; public, not a secret)
-static const char kLargeImage[] = "logo";                 // art asset key (uploaded by the user, 2026-11-21)
+static const char kLargeImage[] = "expanded_logo_small";  // art asset key: the Stonehearth Expanded logo (user, 2026-11-23)
+static const char kSmallLogo[] = "logo";                  // the "S" (user's first asset): the small image where no weather is
+                                                          // shown (start card here; main menu / loading from the UI script)
 static const size_t kMaxText = 128;                       // Discord's limit for details / state / hover texts (characters)
 
 // The card's one button (DP7): the project page. THE ONE PLACE for this link: once the Nexus Mods page is public, put
@@ -167,6 +169,7 @@ static bool parse_fields(const std::string& text, Fields& f) {
 static Fields start_fields() {
     Fields f;
     f.mode = 1; f.screen = "menu"; f.details = "Starting the game"; f.largeText = "Stonehearth Expanded";
+    f.smallImage = kSmallLogo; f.smallText = "Stonehearth";
     return f;
 }
 

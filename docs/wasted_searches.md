@@ -214,3 +214,58 @@ failsafe rows are within-run counts by Lua stack and stand. One run on today's m
 ms/tick (lnverify_200 18.94, lbd_census_200 18.30, lj_t200 18.61), so the 0.6 ms saving is within one run's spread. Pinning the
 item path finder growth on a cause would need an off run on the same build. Whether builders build more is not measured here (no
 builder probe); that is play-test row 38.
+
+## 6. Reachability pre-check: sized, not built (2026-11-23)
+Idea (docs\scaling_study.md section 4, after Dwarf Fortress' connectivity map / RimWorld's regions): answer "can the target be
+reached at all?" before A* starts, and skip searches that must fail. It is exact only if it never skips a search that
+would have solved. Asked because big towns at 4x are capped by job-phase starvation (47 % of ticks get < 0.5 ms of jobs on
+the 400 copy).
+
+### 6.1 reach_400_4x (run `20261123_025537`, 400 copy 1794999000400, 4x, 15 min, `-Playtest`, stock exe, main 86c5a76)
+`astar_log=2, astar_log_book=1, astar_waste_probe=1`. 14.26 t/s, A* 3.34 ms/tick, 0 asserts (scale_400_4x without the
+probes: 13.89 t/s, 2.56 ms/tick). A* work over the run (936 s, load included) 41.1 s:
+
+| outcome | n | work | share |
+|---|---|---|---|
+| Lua run from the solve / fail callbacks (OnSolved / OnExhausted incl. their Lua) | 94,926 | 17.2 s | **42.0 %** |
+| solved (avg 0.19 ms, 203 closed nodes) | 43,463 | 8.3 s | 20.1 % |
+| cancelled | 36,522 | 8.2 s | 20.0 % |
+| other callers (synchronous / quick pathfinder requests) | 57,366 | 3.9 s | 9.5 % |
+| restarts (2.2 s "destination inside the closed bounding box changed") | 170,990 | 3.0 s | 7.2 % |
+| **failed: cost bound** (avg 2.6 ms, 1,750 closed nodes) | **174** | **0.45 s** | **1.1 %** |
+| failed: open set empty (truly sealed off) | 0 | 0 | 0 % |
+
+- Who fails: spread thin, at most 9 failed searches per hearthling in 15 min (Nunzia Traino 9, Camilla Crocetti 5, ...).
+  Same key again within 5 s: 85 of 174. A failure memo would have been exact for 83 of them, which is **3.9 ms** in total.
+- The engine's topology verdict at the end: DISCONNECTED for 61 of the 174 failures, but also for **886 searches that
+  solved**. 2,054 solved paths cross subspace colours (4,081 edges), and 3,137 solved searches started in an uncoloured subspace.
+- Cost-bound share of A* work in the other runs: 7.3-9.7 % (200 save 1x), 5.1 % (200 save 4x), 10.1 % (the user's 34-hearthling
+  town, 1x), **1.1 % here**. A starved town does not reach the bound: searches get little budget per tick, and the AI drops
+  them first. The cancels are mostly the AI tree turning the action away (`find_path_to_reachable_entity` stop_thinking via
+  task_action / aifix `task_wait_wake`, 8,025 cancels, avg age 17 s). The path_restart_scaled position restarts are 9,302
+  cancels / 0.8 s.
+
+### 6.2 What the engine has (docs\re_astar_waste.md section 3)
+- `TopologyService`, one per nav grid (`world+0x508`; ctor `0xB00430`, Work `0xB0E2D0`), colours the nav subspaces
+  (`Subspace+0x18`, -1 = not coloured yet) in coloring tasks (`0xAFFC50`) that run inside the job phase.
+- `AreConnected(topo, p1, p2, strict)` `0xB02310`: a missing subspace means false, both coloured means equal colours, and
+  otherwise it queues colouring and returns `!strict`. Lua has it as `_radiant.sim.topology.are_connected` /
+  `are_strictly_connected`. Stock uses it in check_if_reachable, restock_director and similar, not in `find_path_to_entity` /
+  AStarSearch. `simulation.use_topology_service` (A* `+0x2F1`) is read and never used.
+- The change signal is `WakeFindersOnTopologyChange 0x7780C0`, called through lambda `0x180787A90`. That is a per-grid topology
+  epoch (the hook already detours it for `topo_wake_fix`).
+- Why it is not a safe oracle as it stands: colours lag behind mutation batches, and that lag grows in a starved job phase.
+  Some subspaces are uncoloured. Solved paths do cross colours (886 "disconnected" solves here, 3,787-4,336 per 200-save
+  run). Doors are nav filters, not topology. A pre-check on it would need strict mode, both ends coloured, no pending
+  mutation and an epoch-age guard, and would then catch at most the 61 DISCONNECTED failures (~0.16 s per 15 min).
+- An exact map of our own (regions rebuilt locally on every nav change, per mob size and filter, with ladders and one-way
+  drops) would be a large native project.
+
+### 6.3 Verdict: do not build
+Expected gain on the 400 copy at 4x: **at most 0.45 s of A* per 15 min (1.1 % of A* work, ~0.03 ms/tick)**, and ~0.16 s with
+the engine's own map. On the 200 save the ceiling is the 1.5-3 % measured before (section 3; roadmap section 3). The starved
+budget goes to work that finishes (solved searches and their Lua, 62 %) and to searches the AI drops while they wait (20 %).
+Pruning cannot add budget. Supply can: parallel A* (v7) or a job floor (a timing trade). Side finding for the AI chat:
+the Lua that runs inside solve callbacks is 42 % of the A* job time here: `find_path_to_entity` on_success 10.0 s, the
+path_tostring_cut copy of FindPathToReachableEntity (aifix_server.lua:1218) 3.6 s, `find_path_to_entity_type` 1.5 s. That
+is AI think-chain work (set_think_output and what it starts) paid out of the job budget.

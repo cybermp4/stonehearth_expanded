@@ -10,7 +10,7 @@
 //   0 u32 magic 'SHEX'   4 u32 layout (1)   8 u32 stage   12 u32 reason   16 u64 qpc frequency
 //  24 u64 qpc per stage [8]   88 char hook version [16]   104 wchar message [200]
 #pragma once
-#define SHEXP_HOOK_VERSION "1.0.0-beta1"
+#define SHEXP_HOOK_VERSION "1.0.0-beta2"
 
 namespace lstatus {
 

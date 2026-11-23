@@ -97,6 +97,8 @@ public class Journal {
     // of a copy we made (only those are ever deleted: a file of that name that is not ours stays)
     public string ExeCopySha { get; set; }
     public List<string> ExeCopyKnown { get; set; } = new List<string>();
+    // what the copy has (Manager.ExeCopyFormatNow): 0 / missing = from beta 1 (made again with our icon), 2 = our icon
+    public int ExeCopyFormat { get; set; }
     public Dictionary<string, Fingerprint> Cache { get; set; } = new Dictionary<string, Fingerprint>(StringComparer.OrdinalIgnoreCase);
 
     public FileRec Rec(string rel) {

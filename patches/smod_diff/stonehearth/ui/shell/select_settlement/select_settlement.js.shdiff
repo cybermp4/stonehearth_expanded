@@ -1,0 +1,38 @@
+SHEXPDIFF 1
+base 4D68016F3BE704AC8B72B02F72240420ABF2FF100AFB409ED9959C02AA5C34EC 343
+result 42F4BA511EF7A6B527604B25A0A2C04848A2EDFD4CFAFD8A94795B0F996E4B26 374
+@ 0 0 20
+// SHPerf settlement_biome_trace (AOC 0.97.8 list, our words; a leak, on by default): the settlement screen traces its
+// biome to list the seasons (_loadSeasons, run again when the biome changes) and never ended that trace: a new biome
+// overwrote it with a new one, and closing the screen left it running. Now the trace made before is ended when a new
+// one is made and at destroy. ACE replaces _loadSeasons with its own copy (its ui/shell/select_settlement/
+// select_settlement.js); stonehearth_expanded_ace ends the earlier trace there (PATCH 89), and the destroy here covers
+// both. The switch mods.stonehearth.shperf_settlement_biome_trace is read once at load by the rule of all our mods (off =
+// false / 0 / "0" / "false" / "off", on = true / 1 / "1" / "true" / "on", unset = on, anything else = on with a console
+// line); the fix is on until the answer says off.
+var shperfBiomeTrace = { on: true, counts: {} };
+(function (key) {
+   radiant.call('radiant:get_config', key).done(function (o) {
+      var v = o ? o[key] : undefined, s = typeof v === 'string' ? v.replace(/^\s+|\s+$/g, '').toLowerCase() : v;
+      if (s === false || s === 0 || s === '0' || s === 'false' || s === 'off') { shperfBiomeTrace.on = false; return; }
+      if (!(v === undefined || v === null || s === true || s === 1 || s === '1' || s === 'true' || s === 'on')) {
+         console.log('SHPerf: setting ' + key + ' = ' + String(v) + ' is not a switch value (off: false / 0 / "0" / ' +
+               '"false" / "off"; on: true / 1 / "1" / "true" / "on"); its default (on) is used');
+      }
+   });
+})('mods.stonehearth.shperf_settlement_biome_trace');
+
+@ 105 0 1
+         self._shperfEndBiomeTrace();   // SHPerf settlement_biome_trace: the trace of the biome shown before
+@ 147 0 1
+      this._shperfEndBiomeTrace();   // SHPerf settlement_biome_trace
+@ 148 0 9
+   },
+
+   // SHPerf settlement_biome_trace (see the top of this file): ends the biome trace (_loadSeasons') this screen holds
+   _shperfEndBiomeTrace: function() {
+      if (shperfBiomeTrace.on && this.trace && typeof this.trace.destroy === 'function') {
+         this.trace.destroy();
+         this.trace = null;
+         shperfBiomeTrace.counts['biome trace ended'] = (shperfBiomeTrace.counts['biome trace ended'] || 0) + 1;
+      }

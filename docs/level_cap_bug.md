@@ -150,6 +150,16 @@ formula).
   corrected above).
 - The repair-off run did not start (the FAILED slot line); it runs at the next slot.
 
+**In-game re-run (2026-11-23 03:51, main a27a7eb, corrected test): PASS, both.**
+- Repair on (`runs\_level_cap\20261123_035123`):
+  - the 7 units of section 7, each with its line;
+  - max HP 10 per level for six of them and 12 for the glutton wizard;
+  - summary "161 job components loaded; 7 units";
+  - `level_cap_on_big_xp` applied, and the base-game part stood down ("ACE is loaded");
+  - 2 min at 1x: 0 script error blocks, no error line of ours.
+- Repair off (`runs\_level_cap\20261123_035437`): the "off" line, no unit repaired, no summary, 0 script errors.
+- In both runs only the copy was loaded and deleted afterwards. user_settings.json was restored.
+
 The design notes below are what it does:
 
 What an over-cap unit has extra: its job level and controller `last_gained_lv` (7 / 8 instead of 6), `total_level` and the

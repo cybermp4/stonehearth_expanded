@@ -1,7 +1,7 @@
 SHEXPDIFF 1
 base 5334FF82E59A1B7365266C100BEC67204BADC30F886EFA0AA2F6FD9C655D1D86 684
-result 90FEB5764D26F6B3132722E86F834EAD192440441881634F63D64A2901238B6B 744
-@ 4 0 14
+result 9B80BAB19EBF137422781AB9993B4FC0CC6AB0049BA6841D12B621F43249023E 772
+@ 4 0 15
    // SHPerf (AOC list batch 3, catalogue B2 + B3): two trace fixes, on by default (user 2026-11-22: every fix on; = 0 turns
    // one off). Each switch is read once at load (the code below), so until its answer comes, and with the switch off,
    // the stock code runs.
@@ -13,6 +13,7 @@ result 90FEB5764D26F6B3132722E86F834EAD192440441881634F63D64A2901238B6B 744
    //  mods.stonehearth.shperf_trace_replay_once (B3): a new trace on an already traced uri is sent the uri's last
    //    value one turn later (so its callbacks are in place); when a real update reached it in between, that value
    //    was sent a second time. The replay now skips traces that already had an update.
+   // Also mods.stonehearth.shperf_is_material_guard (AOC list V-1272): see radiant.isMaterial below.
    var shperfTraceFix = { remove_pending: false, replay_once: false, counts: {} };
    var shperfCount = function (what) { shperfTraceFix.counts[what] = (shperfTraceFix.counts[what] || 0) + 1; };
 
@@ -54,7 +55,22 @@ result 90FEB5764D26F6B3132722E86F834EAD192440441881634F63D64A2901238B6B 744
                         }
 @ 259 0 1
    radiant._shperfTraceFix = shperfTraceFix;   // SHPerf B2 / B3: switches + counts, for the in-game check
-@ 683 0 16
+@ 524 0 9
+   // SHPerf is_material_guard (AOC list V-1272, our words; error path only, on by default): an item without materials
+   // (one of another mod, say: its catalog entry has no "materials") passed as the first argument made the code below
+   // read .length of undefined, a TypeError in the caller (ACE's shop "special rates" click selected nothing). Such an
+   // item now answers false: it has none of the target materials. Every other argument is handled as before. The switch
+   // mods.stonehearth.shperf_is_material_guard is read once at load (near the end of this file); the guard is on until
+   // its answer says off.
+   var shperfIsMaterial = { on: true, counts: {} };
+   radiant._shperfIsMaterial = shperfIsMaterial;   // switch + count, for the in-game check
+
+@ 528 0 4
+      if (shperfIsMaterial.on && (materialInQuestion === undefined || materialInQuestion === null)) {
+         shperfIsMaterial.counts['no materials'] = (shperfIsMaterial.counts['no materials'] || 0) + 1;
+         return false;   // SHPerf is_material_guard: no materials, so not a target material (stock: a TypeError below)
+      }
+@ 683 0 30
 
    // SHPerf B2 / B3: read the two switches (see the top of this file)
    $.each(['remove_pending', 'replay_once'], function (_, name) {
@@ -71,3 +87,17 @@ result 90FEB5764D26F6B3132722E86F834EAD192440441881634F63D64A2901238B6B 744
          }
       });
    });
+
+   // SHPerf is_material_guard: read its switch (see radiant.isMaterial); on until the answer says off
+   (function (key) {
+      radiant.call('radiant:get_config', key).done(function (o) {
+         var v = o ? o[key] : undefined, s = typeof v === 'string' ? v.replace(/^\s+|\s+$/g, '').toLowerCase() : v;
+         // the switch rule of all our mods: off = false / 0 / "0" / "false" / "off", on = true / 1 / "1" / "true" / "on",
+         // unset = on, anything else = on with a console line
+         if (s === false || s === 0 || s === '0' || s === 'false' || s === 'off') { shperfIsMaterial.on = false; return; }
+         if (!(v === undefined || v === null || s === true || s === 1 || s === '1' || s === 'true' || s === 'on')) {
+            console.log('SHPerf: setting ' + key + ' = ' + String(v) + ' is not a switch value (off: false / 0 / "0" / ' +
+                  '"false" / "off"; on: true / 1 / "1" / "true" / "on"); its default (on) is used');
+         }
+      });
+   })('mods.stonehearth.shperf_is_material_guard');

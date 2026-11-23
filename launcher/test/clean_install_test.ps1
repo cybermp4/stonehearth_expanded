@@ -442,6 +442,8 @@ public static class ShexpClean {
             Start-Sleep 1
             $ok = $false; if (Test-Path -LiteralPath $lnk) { $sc = (New-Object -ComObject WScript.Shell).CreateShortcut($lnk); Log "  shortcut: target $($sc.TargetPath), folder $($sc.WorkingDirectory), icon $($sc.IconLocation)"; $ok = $sc.TargetPath -eq "$G\shperf\StonehearthExpanded.exe" }
             Check $ok 'the desktop shortcut points at the installed launcher'
+            # user, beta 2: the shortcut shows Stonehearth Expanded's own icon (the launcher's), not the game's
+            Check ($ok -and $sc.IconLocation -eq "$G\shperf\StonehearthExpanded.exe,0") "the desktop shortcut shows our icon (the launcher's: $(if ($ok) { $sc.IconLocation }))"
         }
 
         # the test drives the game's UI through DevTools (port 1338). Player installs keep ShUiHost's DevTools off (pre-beta

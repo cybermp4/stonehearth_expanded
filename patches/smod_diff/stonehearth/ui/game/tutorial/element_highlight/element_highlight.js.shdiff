@@ -1,0 +1,39 @@
+SHEXPDIFF 1
+base 0D6BEE9DA8F4704199A073D125371368292DB34FF10EF28D6E1E761408CAEC91 185
+result 508E2147B4900A91ECD451DBA28528001AD4CE9D21FFDD8339F2DD0F83EC3ADA 215
+@ 0 0 20
+// SHPerf tutorial_highlight_unbind (AOC list V-721, our words; a leak, on by default): a tutorial highlight binds its
+// handler directly on the highlighted element (_bindEventHandler: .click(fn) and the like) and unbound it with
+// .off(type, selector, fn). jQuery removes only handlers bound with that same selector, so the call removed nothing: every
+// highlight's handler stayed on the element, and with it the destroyed highlight view (a later click ran it again).
+// Now the handler that was bound is unbound (_shperfUnbind, at destroy and when the element was made again). The switch
+// mods.stonehearth.shperf_tutorial_highlight_unbind is read once at load by the rule of all our mods (off = false / 0 /
+// "0" / "false" / "off", on = true / 1 / "1" / "true" / "on", unset = on, anything else = on with a console line); the
+// fix is on until the answer says off.
+var shperfHighlightUnbind = { on: true, counts: {} };
+(function (key) {
+   radiant.call('radiant:get_config', key).done(function (o) {
+      var v = o ? o[key] : undefined, s = typeof v === 'string' ? v.replace(/^\s+|\s+$/g, '').toLowerCase() : v;
+      if (s === false || s === 0 || s === '0' || s === 'false' || s === 'off') { shperfHighlightUnbind.on = false; return; }
+      if (!(v === undefined || v === null || s === true || s === 1 || s === '1' || s === 'true' || s === 'on')) {
+         console.log('SHPerf: setting ' + key + ' = ' + String(v) + ' is not a switch value (off: false / 0 / "0" / ' +
+               '"false" / "off"; on: true / 1 / "1" / "true" / "on"); its default (on) is used');
+      }
+   });
+})('mods.stonehearth.shperf_tutorial_highlight_unbind');
+
+@ 72 1 1
+            self._shperfUnbind(self._parent); // unbind click fn from old element
+@ 178 1 1
+         this._shperfUnbind(this._parent);
+@ 183 0 10
+   },
+
+   // SHPerf tutorial_highlight_unbind (see the top of this file): unbinds the handler _bindEventHandler bound on parent
+   _shperfUnbind: function(parent) {
+      if (shperfHighlightUnbind.on) {
+         parent.off(this._event_type, this._click_fn);
+         shperfHighlightUnbind.counts['handler unbound'] = (shperfHighlightUnbind.counts['handler unbound'] || 0) + 1;
+      } else {
+         parent.off(this._event_type, this.elementToHighlight, this._click_fn);   // stock: matches no direct binding
+      }

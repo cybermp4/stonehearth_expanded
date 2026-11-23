@@ -13,7 +13,7 @@ namespace ShExp {
 
 public static class Product {
     public const string Name = "Stonehearth Expanded";
-    public const string Version = "1.0.0-beta1";   // THE version: launcher, payload (PayloadTool default), hook (native\hook\launcher_status.h SHEXP_HOOK_VERSION), launcher_check.js EXPECTS, shexp_start.exe; offline_test checks they agree
+    public const string Version = "1.0.0-beta2";   // THE version: launcher, payload (PayloadTool default), hook (native\hook\launcher_status.h SHEXP_HOOK_VERSION), launcher_check.js EXPECTS, shexp_start.exe; offline_test checks they agree
     public const int AppId = 253250;
     public const string NoticesFile = "THIRD_PARTY_NOTICES.txt";   // the payload's licence notices (packaging\), kept in shperf\payload
     public const string LicenseFile = "LICENSE.txt";               // our own code's MIT licence (the repo's LICENSE)

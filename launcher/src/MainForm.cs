@@ -94,11 +94,18 @@ public class MainForm : Form {
         Cursor = A.Arrow ?? Cursors.Default;   // the game's own cursor (arrow.cur; Finalhand.cur over buttons)
         m = null;
         if (ctx.Game == null) { page = Page.Find; return; }
-        try { Icon = Icon.ExtractAssociatedIcon(Path.Combine(ctx.Game, "x64", "Stonehearth.exe")); } catch { }
+        // Stonehearth Expanded's own icon (user, beta 2: the taskbar button while the launcher runs); the game's icon only
+        // in a build without it
+        try {
+            var own = ExeIcon.AppIcon();
+            Icon = own ?? Icon.ExtractAssociatedIcon(Path.Combine(ctx.Game, "x64", "Stonehearth.exe"));
+            Log.W("window icon: " + (own != null ? "Stonehearth Expanded's" : "the game's (this build has none of ours)"));
+        } catch (Exception e) { Log.W("window icon: " + e.Message); }
         try {
             m = new Manager(ctx.Game);
             Log.SetFile(Path.Combine(m.Sh, "launcher.log"));
         } catch (Exception e) { ShowMessage("Could not read the game folder", e.Message, null); return; }
+        if (m.Installed) { string sc = AppContext_.RefreshShortcutIcon(m); if (sc != null) Log.W(sc); }   // a beta 1 shortcut: our icon
         page = Page.Main; logShown = true;   // the first page's buttons go into the log too (gui_test: PLAY green, INSTALL yellow)
         if (m.JournalDamaged) {
             status = "Stonehearth Expanded's install record (shperf\\install.json) is damaged.";

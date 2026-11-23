@@ -4,8 +4,10 @@
 //   edit a region in place (same pointer; the churn bumped or NOT bumped), move / rotate an entity, move / rotate its
 //   parent (the child's world transform changes, its own fields do not), re-parent, change the model origin, drop / add
 //   the mob, free an entity and reuse its address for another one, call with another region of the same entity.
-// Checks after every call: mode 1 result == reference (header, cubes, read-only flag), mode 2 result == reference and
-// 0 mismatches, every shared_ptr use count back at its baseline, the slot accounting consistent.
+// Checks after every call: mode 1 result == reference (header, cubes field-wise, read-only flag), mode 2 result ==
+// reference and 0 mismatches, every shared_ptr use count back at its baseline, the slot accounting consistent.
+// Cube padding (+0x34..0x37) is garbage in rotated answers and in inputs, as in the engine; mode 2 must see padding-only
+// differences (counted apart, not as mismatches) - the byte-wise compare of 76c25be..4c36849 failed on exactly those.
 // Build: cl /O2 /EHsc /std:c++17 wsr_memo_test.cpp /I ..\hook   Run: wsr_memo_test.exe [ops] [seed]
 #define _USE_MATH_DEFINES
 #include <stdio.h>
@@ -19,8 +21,12 @@ static uint32_t g_rng = 12345;
 static uint32_t rnd(uint32_t n) { g_rng = g_rng * 1103515245u + 12345u; return (g_rng >> 8) % n; }
 
 // ---- fake Region<double,3> (0x30 bytes) -------------------------------------------------------------------------------
-struct Cube { double mn[3], mx[3]; uint64_t tag; };
-static_assert(sizeof(Cube) == 0x38, "cube");
+struct Cube { double mn[3], mx[3]; uint32_t tag; uint32_t pad; };   // like the engine's: an int tag, then 4 padding bytes
+static_assert(sizeof(Cube) == 0x38 && offsetof(Cube, tag) == 0x30, "cube");
+// The engine's rotate helpers build each answer cube in a stack buffer and never write its padding, so a rotated answer
+// carries stack garbage there (different on every call); the fakes model that with a separate generator.
+static uint32_t g_garb = 0xC0FFEE;
+static uint32_t garbage() { g_garb ^= g_garb << 13; g_garb ^= g_garb >> 17; g_garb ^= g_garb << 5; return g_garb; }
 struct Region { uint32_t churn, tag; Cube* b; Cube* e; Cube* c; uint64_t pad; uint8_t flag; uint8_t pad2[7]; };
 static_assert(sizeof(Region) == 0x30 && offsetof(Region, b) == 8 && offsetof(Region, flag) == 0x28, "region");
 static void* f_regcopy(void* out, const void* src) {      // copy constructor: exact capacity, flag 0
@@ -43,9 +49,11 @@ static void* f_regassign(void* dst, const void* src) {    // operator=: reuses c
     return dst;
 }
 static void region_free(Region& r) { free(r.b); r.b = r.e = r.c = nullptr; }
-static bool region_same(const Region& a, const Region& b) {
+static bool region_same(const Region& a, const Region& b) {   // field-wise: the padding is not part of the answer
     if (a.churn != b.churn || a.tag != b.tag || a.flag != b.flag || (a.e - a.b) != (b.e - b.b)) return false;
-    return (a.e - a.b) == 0 || memcmp(a.b, b.b, (size_t)(a.e - a.b) * sizeof(Cube)) == 0;
+    for (ptrdiff_t i = 0; i < a.e - a.b; i++)
+        if (memcmp(a.b[i].mn, b.b[i].mn, sizeof(a.b[i].mn)) || memcmp(a.b[i].mx, b.b[i].mx, sizeof(a.b[i].mx)) || a.b[i].tag != b.b[i].tag) return false;
+    return true;
 }
 
 // ---- fake shared_ptr control blocks and entities / mobs ----------------------------------------------------------------
@@ -107,6 +115,7 @@ static uint64_t f_orig(uint64_t out, uint64_t in, uint64_t spp, uint64_t) {
             double a0 = c->mn[0], a2 = c->mn[2], b0 = c->mx[0], b2 = c->mx[2];
             c->mn[0] = -b2; c->mx[0] = -a2; c->mn[2] = a0; c->mx[2] = b0;
         }
+        if (q) c->pad = garbage();                         // rotated: a fresh cube, its padding never written (engine 0x698620)
         for (int k = 0; k < 3; k++) { c->mn[k] += off[k]; c->mx[k] += off[k]; }
     }
     if (ec) ec->uses--;
@@ -123,7 +132,7 @@ static void random_region(Region& r) {
     r.b = (Cube*)malloc(n * sizeof(Cube)); r.e = r.b + n; r.c = r.e;
     for (int i = 0; i < n; i++) {
         for (int k = 0; k < 3; k++) { r.b[i].mn[k] = (double)(int)rnd(20) - 10; r.b[i].mx[k] = r.b[i].mn[k] + 1 + rnd(3); }
-        r.b[i].tag = rnd(3);
+        r.b[i].tag = rnd(3); r.b[i].pad = garbage();
     }
     r.churn = rnd(1000); r.tag = rnd(4); r.flag = (uint8_t)rnd(2);
 }
@@ -156,6 +165,7 @@ static void mutate() {
         for (int k = 0; k < NR; k++) random_region(g_reg[i][k]);
         break; }
     case 8: random_region(g_reg[rnd(NE)][rnd(NR)]); break;
+    case 9: { Region& r = g_reg[rnd(NE)][rnd(NR)]; if (r.e != r.b) r.b[rnd((uint32_t)(r.e - r.b))].pad = garbage(); break; }   // padding only: same answer
     default: break;
     }
 }
@@ -213,6 +223,11 @@ int main(int argc, char** argv) {
             return 1;
         }
         if (mode == 2 && st.mismatch) { printf("FAIL mode 2: %llu mismatches\n", (unsigned long long)st.mismatch); return 1; }
+        // the garbage padding must have been exercised: every padding-only difference is one the byte-wise compare of the
+        // first in-game verify (20261123_035950) counted as a mismatch
+        if (mode == 2 && !st.padOnly) { printf("FAIL mode 2: no padding-only differences (the garbage-padding path was not exercised)\n"); return 1; }
+        if (mode == 2) printf("mode 2: %llu padding-only differences (the old byte-wise compare would have counted them as mismatches)\n",
+                              (unsigned long long)st.padOnly);
         printf("mode %d ok: %llu calls, %llu hits (%.1f %%), misses: no entry %llu, other key %llu, region %llu, transform %llu, origin %llu; "
                "pass: no mob %llu, big %llu, budget %llu; verified %llu, mismatches %llu; slots %llu, cubes %llu, capacity %.1f KB\n",
                mode, (unsigned long long)calls, (unsigned long long)st.hits, 100.0 * st.hits / calls, (unsigned long long)st.noEntry,

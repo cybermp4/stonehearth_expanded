@@ -1,0 +1,66 @@
+SHEXPDIFF 1
+base F0D02F858294F221DDE434598B0699185953CA31C306231D10E26873305B5511 223
+result ABF8946AF0D68B51FA3B081D581683F0A3AF9C0E683283ACC35A6BB12D8C918D 282
+@ 8 0 24
+   // SHPerf hotkeys_start_retry (AOC list V-720, our words; on by default): the hotkeys start when three start-up calls
+   // have answered (the definitions, the categories, the player's bindings); every bindActionsWithin /
+   // unbindActionsWithin waits for that start. Stock sent each call once, so one lost answer (the Classic engine's
+   // start-up race, docs\ui_startup_race.md) left the session without hotkeys, and every window opened from then on added
+   // one more callback waiting for a start that never came. Now the three calls go through App._shperfStartupCall (our
+   // app.js, as the UI's other start-up getters: asked again 1 s after a failure and after 15 s without an answer, for up
+   // to 5 minutes; the first answer wins). If they have still not all answered after that, the start is given up: the
+   // hotkeys stay off for the session (as in stock) and the waiting callbacks are let go instead of piling up. Without
+   // our app.js (no App._shperfStartupCall) the stock start runs. The switch mods.stonehearth.shperf_hotkeys_start_retry
+   // is read once at load by the rule of all our mods (off = false / 0 / "0" / "false" / "off", on = true / 1 / "1" /
+   // "true" / "on", unset = on, anything else = on with a console line); the fix is on until the answer says off.
+   var shperfHotkeys = { on: true, counts: {} };
+   var SHPERF_GIVE_UP_MS = 330000;   // App._shperfStartupCall's 5 minutes, its last 15 s wait for an answer, 15 s more
+   (function (key) {
+      radiant.call('radiant:get_config', key).done(function (o) {
+         var v = o ? o[key] : undefined, s = typeof v === 'string' ? v.replace(/^\s+|\s+$/g, '').toLowerCase() : v;
+         if (s === false || s === 0 || s === '0' || s === 'false' || s === 'off') { shperfHotkeys.on = false; return; }
+         if (!(v === undefined || v === null || s === true || s === 1 || s === '1' || s === 'true' || s === 'on')) {
+            console.log('SHPerf: setting ' + key + ' = ' + String(v) + ' is not a switch value (off: false / 0 / "0" / ' +
+                  '"false" / "off"; on: true / 1 / "1" / "true" / "on"); its default (on) is used');
+         }
+      });
+   })('mods.stonehearth.shperf_hotkeys_start_retry');
+
+@ 21 0 4
+         if (shperfHotkeys.on && window.App && typeof App._shperfStartupCall === 'function') {
+            self._shperfStart();   // SHPerf hotkeys_start_retry (see the top of this file)
+            return;
+         }
+@ 30 0 30
+      // SHPerf hotkeys_start_retry: the start above, its three calls asked again until answered (App._shperfStartupCall);
+      // given up (the start rejected: its waiting callbacks are dropped) when they still fail after 5 minutes or have not
+      // all answered after SHPERF_GIVE_UP_MS
+      _shperfStart: function () {
+         var self = this, started = self._initialized;
+         var get = function (fn, keep) {
+            return App._shperfStartupCall(function () { return radiant.call(fn); }, fn).done(keep);
+         };
+         var giveUp = function (why) {
+            if (started.state() !== 'pending') { return; }
+            shperfHotkeys.counts['start given up'] = (shperfHotkeys.counts['start given up'] || 0) + 1;
+            console.log('SHPerf: hotkeys: ' + why + ': no hotkeys this session; the windows waiting for them are let go');
+            started.reject();
+         };
+         var timer = setTimeout(function () { giveUp('no answer to the start-up calls'); }, SHPERF_GIVE_UP_MS);
+         $.when(get('radiant:get_hotkey_definitions', function (r) { self._hotkeyDefinitions = r; }),
+                get('radiant:get_hotkey_categories', function (r) { self._hotkeyCategories = r; }),
+                get('radiant:get_user_hotkey_bindings', function (r) { self._userBindings = r; }))
+             .done(function () {
+                clearTimeout(timer);
+                if (started.state() !== 'pending') { return; }
+                self._effectiveBindings = self.calculateEffectiveBindings(self._userBindings);
+                started.resolve();
+             })
+             .fail(function () {
+                clearTimeout(timer);
+                giveUp('the start-up calls still failed after 5 minutes');
+             });
+      },
+
+@ 222 0 1
+   StonehearthHotkeyManager._shperfStartRetry = shperfHotkeys;   // SHPerf: switch + counts, for the in-game check

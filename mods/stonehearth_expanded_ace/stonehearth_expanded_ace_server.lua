@@ -166,6 +166,48 @@
 --                          mods.stonehearth.shperf_food_quality_first = 0): among foods that rate the same, the eat search
 --                          takes the one of the best item quality (masterwork, excellent, fine, normal); ACE ignored item
 --                          quality when choosing food (docs\food_choice.md 6)
+--   catalog_lazy_materials PATCH 77 (exact; on by default, off: mods.stonehearth.shperf_catalog_lazy_materials = 0, 2 =
+--                          verify; AOC V-1220): the catalog's material id -> uris map is built per id on its first lookup
+--                          instead of for every subset of every item at load (~46 MB on the 200 save)
+--   AOC 0.97.9 / ACE upstream batch 4 (docs\aoc_0979_changes.md), all on by default, off with mods.stonehearth.shperf_<name> = 0:
+--   water_rain_evaporate   PATCH 98 (error path; AOC list V-1222, Task D 4.1): a water sponge or pump drawing from a puddle
+--                          raised a script error on every hydrology tick of rain; it now takes nothing then (ACE's
+--                          unreleased fix returns 0, which makes water from nothing)
+--   drop_off_delivery_gone PATCH 99 (error path; V-1266): a material drop-off at a building whose delivery point was gone
+--                          banked the material, then raised with the item still carried (counted twice); now it aborts first
+--   egg_hunt_nil_spot      PATCH 100 (error path; V-1160, Task D 1.25): a Firstbloom egg hunt raised at its start when an egg
+--                          spot came out nil; that try's egg is destroyed and another spot tried (at most 60 tries per egg)
+--   tentacle_trap_require  PATCH 101 (error path; V-1198): ACE's Titan Gary tentacle trap required a weighted set that does not
+--                          resolve from ACE's folder, so the trap never appeared; it now uses the stock one
+--   party_destroy_patrol   PATCH 80 (error path; V-1199): a party destroyed with members raised in ACE's patrol code and the
+--                          destroy stopped (enemy units stayed in the world); it now runs to the end
+--   crafter_info_no_population PATCH 81 (error path; V-1271): crafter info for a player without a population raised at every
+--                          load and kingdom change; its maps now stay empty
+--   quest_storage_bulletin_gone PATCH 82 (error path; V-1278): a quest storage whose bulletin is gone raised at every item
+--                          change (no all-requirements event); the bulletin row is now written only to a live bulletin
+--   universal_storage_transfer_typo PATCH 83 (exact; V-1225): ACE's filter cache reset after the load-time transfer into
+--                          universal storages never ran (and names `desination`); each filled storage now gets it once
+--   craft_order_self_list  PATCH 84 (exact, save size; V-1237): a finished crafting order kept its list of linked orders
+--                          (itself included), so finished orders stayed in every save; the list now goes with the order
+--   ACE behaviour batch 5 (GAMEPLAY, user YES 2026-11-23; docs\aoc_0979_changes.md Task D), all on by default, off with
+--   mods.stonehearth.shperf_<name> = 0; each is ACE's unreleased upstream fix (MIT, commit named in the block):
+--   shepherd_promote_once  PATCH 90 (Task D 3.8): a promotion to shepherd ran the base promotion twice (double shepherd XP and
+--                          perk spawns, leftover XP listeners after a job change); now once
+--   healing_tracker_per_item PATCH 91 (3.10): the healing item tracker kept one item per kind (a reserved potion hid the
+--                          others, a used one dropped the kind); it now keeps every item
+--   damage_received_target PATCH 92 (2.2): damage-received modifiers (deployed pavise, net-trapped) were read from the
+--                          attacker; now from the one who is hit
+--   feed_quality_key       PATCH 93 (1.18): premium animal feed never raised animal quality (wrong data key, library not
+--                          required); now it can, as its data says
+--   pet_activate_not_iconic PATCH 94 (5.3): at every load a pet with an item form (cabbagelings) left that item form in town;
+--                          now the pet itself is moved (ghosts already in saves stay)
+--   hunt_toggle            PATCH 95 (1.4): switching a hunter's "avoid hunting" off did nothing until its AI restarted
+--                          (the check was the wrong way round); now it hunts again at once
+--   egg_hunt_duration      PATCH 96 (1.13): the Firstbloom egg hunts lasted 16 h instead of their data's 12 h / 10 h (the
+--                          duration sits in the eggs block); new hunts now read it there
+--   faction_destroyed_combat PATCH 97 (error path, on by default; off: mods.stonehearth.shperf_faction_destroyed_combat = 0;
+--                          V-1277, the ACE twin of shperf_bugfix faction_destroyed_listeners): an engagement report for a
+--                          population removed in multiplayer raised in ACE's _on_combat_started; it is now ignored
 
 stonehearth_expanded_ace = {}
 
@@ -5813,6 +5855,1309 @@ local function fix_food_quality_first()
    log('food_quality_first: on (among foods that rate the same, the best-made one first)')
 end
 
+-- PATCH 77 (exact; on by default, off: mods.stonehearth.shperf_catalog_lazy_materials = 0; 2 = verify; AOC V-1220) ------
+-- ACE's CatalogService:initialize (catalog_service.lua:6-48) fills _materials_to_matching_uris at load. For EVERY subset
+-- id of every catalog entry's material tags (2^n - 1 per entry) it makes or extends a table of the entry's iconic uri and
+-- alias. On the 200 save that is ~250k ids with ~490k uris, ~46 MB (offline census, docs\material_memory.md); with many
+-- animal mods AOC saw over a million. The map is only read by key, through get_materials_to_matching_uris()[id]: ACE's
+-- craft orders (ace_craft_order.lua:369, 432), its fertilizer range (ace_farming_service.lua:224,
+-- find_field_to_fertilize_with_quality_fertilizer.lua:23) and stock craft_order.lua:218. Each iterates the one id's uris
+-- for an order-free result (any match, a count, min / max).
+-- With the switch on, initialize is ACE's code except that each entry with materials is recorded (alias, iconic uri,
+-- Material object) in load order instead. An id's uri table is built the first time it is looked up, from the same
+-- Material subset tables, entry by entry in load order (iconic uri first, as ACE does), and then kept. An id that no
+-- entry has stays nil. So every lookup returns a table with the same uris, inserted in the same order. The Material
+-- subset tables never change after they are made (material.lua). 2 = verify: ACE's full map is built as well, every
+-- lookup is answered from it, and the lazy table is compared with it each time (mismatches logged; at most one count line
+-- a minute).
+local CATALOG_ACE_FILE = 'stonehearth_ace/services/server/catalog/catalog_service.lua'
+
+local function fix_catalog_lazy_materials()
+   local mode = switch('shperf_catalog_lazy_materials', 1, nil, function(v) return v == 2 end)
+   if mode ~= 1 and mode ~= 2 then
+      return 'off (mods.stonehearth.shperf_catalog_lazy_materials = 0; default 1, 2 = verify)'
+   end
+   if rawget(stonehearth, 'catalog') ~= nil then
+      return 'the catalog service was made before this patch could apply; nothing changed'
+   end
+   local okr, CS = pcall(radiant.mods.require, 'stonehearth.services.server.catalog.catalog_service')
+   if not okr or type(CS) ~= 'table' or not same_span(CS.initialize, CATALOG_ACE_FILE, 6, 48)
+         or not same_span(CS.get_materials_to_matching_uris, CATALOG_ACE_FILE, 58, 60) then
+      return 'CatalogService is not the ACE 0.9.6.21b one (' .. CATALOG_ACE_FILE .. ':6-48, 58-60)'
+   end
+   local catalog_lib = radiant.mods.require('stonehearth.lib.catalog.catalog_lib')
+   if type(catalog_lib) ~= 'table' or type(catalog_lib.load_catalog) ~= 'function' then
+      return 'catalog_lib.load_catalog not found'
+   end
+   local verify = mode == 2
+   local n = { entries = 0, built = 0, missing = 0, lookups = 0, checked = 0, bad = 0 }
+   stonehearth_expanded_ace._catalog_lazy_materials = n                 -- (offline test)
+   local ran = first_run('catalog_lazy_materials')
+   local report = every_minute('catalog_lazy_materials', function()
+      return string.format('%d catalog entries with materials; %d ids looked up (%d with uris, %d without)%s', n.entries,
+            n.built + n.missing, n.built, n.missing,
+            verify and string.format('; verify: %d lookups compared, %d mismatches', n.checked, n.bad) or '')
+   end)
+
+   local function same_keys(a, b)
+      if a == nil or b == nil then
+         return a == nil and b == nil
+      end
+      for k in pairs(a) do
+         if b[k] == nil then return false end
+      end
+      for k in pairs(b) do
+         if a[k] == nil then return false end
+      end
+      return true
+   end
+
+   local function now_us()
+      local ok, t = pcall(function() return _host:get_realtime_us() end)
+      return ok and type(t) == 'number' and t or nil
+   end
+
+   -- ACE's catalog_service.lua:6-48, with the map built on demand (the loop of lines 29-41 replaced)
+   CS.initialize = function(self)
+      local t0 = now_us()
+      -- Create a new catalog every time in case the json changed.
+      self._catalog = {}
+      self._shop_buyable_items = {}
+      self._shop_specific_buyable_items = {}
+      self._likeable_items = {}  -- Items that can be chosen to like/love/dislike by the appeal system.
+      self._materials = {}
+      self._all_entity_uris = {}
+
+      local rec_alias, rec_iconic, rec_material, count = {}, {}, {}, 0
+      local full = verify and {} or nil                              -- verify: ACE's own map, as ACE builds it
+
+      catalog_lib.load_catalog(self._catalog, function(full_alias, result)
+         if result and result.catalog_data then
+            if result.buyable then
+               rawset(self._shop_buyable_items, full_alias, true)
+            end
+            if result.specific_buyable then
+               rawset(self._shop_specific_buyable_items, full_alias, true)
+            end
+            if result.likeable then
+               table.insert(self._likeable_items, full_alias)
+            end
+            if result.catalog_data.materials then
+               local material_object = self:get_material_object(result.catalog_data.materials)
+               count = count + 1
+               rec_alias[count] = full_alias
+               rec_iconic[count] = result.catalog_data.iconic_uri or false
+               rec_material[count] = material_object
+               if full then
+                  for material_id, _ in pairs(material_object.material_subsets) do
+                     local entry = full[material_id]
+                     if not entry then
+                        entry = {}
+                        full[material_id] = entry
+                     end
+                     if result.catalog_data.iconic_uri then
+                        entry[result.catalog_data.iconic_uri] = true
+                     end
+                     entry[full_alias] = true
+                  end
+               end
+            end
+         end
+
+         self._all_entity_uris[full_alias] = full_alias
+      end)
+      n.entries = count
+
+      local built, misses = {}, {}
+      local function build(material_id)                        -- the uris of every recorded entry that has this id
+         local entry
+         for i = 1, count do
+            if rawget(rawget(rec_material[i], 'material_subsets'), material_id) then
+               entry = entry or {}
+               local iconic = rec_iconic[i]
+               if iconic then
+                  entry[iconic] = true
+               end
+               entry[rec_alias[i]] = true
+            end
+         end
+         return entry
+      end
+      local function lookup(material_id)
+         ran()
+         if material_id == nil or material_id ~= material_id then  -- map[nil] / map[NaN] read nil in ACE's map too
+            return nil
+         end
+         local entry = built[material_id]
+         if entry == nil and not misses[material_id] then
+            entry = build(material_id)
+            if entry then
+               built[material_id] = entry
+               n.built = n.built + 1
+            else
+               misses[material_id] = true
+               n.missing = n.missing + 1
+            end
+         end
+         return entry
+      end
+      if verify then
+         -- every lookup goes through __index (nothing is stored in the map) and is answered with ACE's table
+         self._materials_to_matching_uris = setmetatable({}, { __index = function(_, material_id)
+               local mine = lookup(material_id)
+               local ace = full[material_id]
+               n.checked = n.checked + 1
+               if not same_keys(mine, ace) then
+                  n.bad = n.bad + 1
+                  if n.bad <= 20 then
+                     log(string.format('catalog_lazy_materials: VERIFY mismatch for material id %s (%s uris here, %s in ACE\'s map)',
+                           tostring(material_id), mine and tostring(radiant.size(mine)) or 'no', ace and tostring(radiant.size(ace)) or 'no'))
+                  end
+               end
+               report()
+               return ace
+            end })
+      else
+         self._materials_to_matching_uris = setmetatable({}, { __index = function(map, material_id)
+               local entry = lookup(material_id)
+               if entry ~= nil then
+                  rawset(map, material_id, entry)                   -- the next lookup is a plain read
+               end
+               report()
+               return entry
+            end })
+      end
+      -- census: what the map would have been (verify mode has it) and the time initialize took
+      local census = ''
+      if full then
+         local ids, uris = 0, 0
+         for _, e in pairs(full) do
+            ids = ids + 1
+            for _ in pairs(e) do uris = uris + 1 end
+         end
+         census = string.format('; verify: ACE\'s map has %d ids, %d uri entries', ids, uris)
+      end
+      local t1 = now_us()
+      log(string.format('catalog_lazy_materials: %d catalog entries with materials recorded; initialize %s%s', count,
+            (t0 and t1) and string.format('%.0f ms', (t1 - t0) / 1000) or '(no clock)', census))
+   end
+   log('catalog_lazy_materials: ' .. (verify and 'VERIFY (ACE\'s full map answers; the lazy one is compared on every lookup)'
+         or 'on (the catalog\'s material id -> uris map is built per id on first lookup)'))
+end
+
+-- The fixes from here on (PATCH 98-101, 80-84, 90-97 in this order) each sit in a do-block and put their fix_<name> function into LATE_FIXES
+-- (for APPLY below): Lua 5.1 allows a function, so also this file's main chunk, at most 200 local variables.
+local LATE_FIXES = {}
+
+-- AOC 0.97.9 / ACE upstream batch 4 (aoc0979-fixes, 2026-11-23; docs\aoc_0979_changes.md "Server / ACE items" and
+-- "Task D"). Written from the ACE 0.9.6.21b and stock files in our own words (no AOC code); where ACE's own unreleased
+-- upstream change is the base, the comment says so (ACE is MIT). All on by default; each one is off with
+-- mods.stonehearth.shperf_<name> = 0.
+
+-- PATCH 98 (error path; on unless mods.stonehearth.shperf_water_rain_evaporate = 0; AOC list V-1222, Task D 4.1) --------
+-- ACE's AceWaterComponent:evaporate (monkey_patches/ace_water_component.lua:329-343, mixed into the stock water
+-- component) returns nothing while it rains (:333-335). ACE's water sponge (components/water_tools/
+-- water_sponge_component.lua _try_remove_water 508-517; sponges and pumps) asks it, for a water body without height
+-- (only a wetting layer), how much of the asked amount was NOT taken and multiplies the answer (:513): in rain that is
+-- nil * number, a script error inside the hydrology tick for every such sponge on every tick of rain. Now a call WITH an
+-- amount that gets nothing back (only the rain branch does) answers that amount: nothing taken, as ACE answers for a body
+-- that is not in wetting mode (:336-338). A call without an amount (stock check_evaporate, wet stone) still gets nothing
+-- back; everything else is ACE's function, called as it is. (ACE's upstream fix 4870a491 returns 0 there, which the
+-- sponge reads as "all taken": water from nothing. That edit keeps the line span; this wrapper then passes the 0 on.)
+do   -- PATCH 98: its locals stay in this block (the main chunk may hold at most 200 locals)
+local WATER_ACE_FILE = 'stonehearth_ace/monkey_patches/ace_water_component.lua'
+
+local function fix_water_rain_evaporate()
+   if not opted_in('shperf_water_rain_evaporate', 1) then
+      return 'off (mods.stonehearth.shperf_water_rain_evaporate = 0; default 1)'
+   end
+   local okr, WC = pcall(radiant.mods.require, 'stonehearth.components.water.water_component')
+   if not okr or type(WC) ~= 'table' then
+      return 'WaterComponent not found'
+   end
+   if not same_span(WC.evaporate, WATER_ACE_FILE, 329, 343) then
+      return 'WaterComponent:evaporate is not the ACE 0.9.6.21b one (' .. WATER_ACE_FILE .. ':329-343)'
+   end
+   local n = { rain = 0 }
+   stonehearth_expanded_ace._water_rain_evaporate = n                  -- (offline test)
+   local ran = first_run('water_rain_evaporate')
+   local report = every_minute('water_rain_evaporate', function()
+      return string.format('%d sponge / pump draws from a puddle in rain answered "nothing taken" (ACE: a script error each)', n.rain)
+   end)
+   local ace_evaporate = WC.evaporate
+   WC.evaporate = function(self, amount, ...)
+      if amount == nil then
+         return ace_evaporate(self, amount, ...)
+      end
+      local left = ace_evaporate(self, amount, ...)
+      if left == nil then
+         ran()
+         n.rain = n.rain + 1
+         report()
+         return amount
+      end
+      return left
+   end
+   log('water_rain_evaporate: on (a sponge or pump takes nothing from a puddle while it rains, instead of a script error)')
+end
+LATE_FIXES.water_rain_evaporate = fix_water_rain_evaporate
+end
+
+-- PATCH 99 (error path; on unless mods.stonehearth.shperf_drop_off_delivery_gone = 0; AOC list V-1266) ----------------
+-- ACE's DropOffBuildingMaterial:run (ai/actions/fabrication/drop_off_building_material.lua:11-29) banks the carried
+-- material first (:19, try_bank_resource adds its stacks to the building's banked count) and only then reads the
+-- building's resource delivery entity (:23), unchecked. ACE's building clears that entity at destroy, at plan complete
+-- and at instabuild (monkey_patches/ace_building.lua:57-68, 347-359, 371-375), so a hauler arriving after that banks the
+-- stacks, then raises at radiant/modules/entities.lua:374 (get_world_grid_location of nil): the item is still carried
+-- and its stacks are counted as delivered too. Now, when the delivery entity is gone (nil or no longer valid), the
+-- action aborts BEFORE the banking: nothing banked, the item stays carried, as ACE's own abort at :20 leaves it. A
+-- building with a delivery entity runs ACE's function as it is.
+do   -- PATCH 99: its locals stay in this block (the main chunk may hold at most 200 locals)
+local DROP_OFF_ACE_FILE = 'stonehearth_ace/ai/actions/fabrication/drop_off_building_material.lua'
+
+local function fix_drop_off_delivery_gone()
+   if not opted_in('shperf_drop_off_delivery_gone', 1) then
+      return 'off (mods.stonehearth.shperf_drop_off_delivery_gone = 0; default 1)'
+   end
+   local DO = load_action({ 'stonehearth_ace:actions:fabrication:drop_off_building_material', DROP_OFF_ACE_FILE })
+   if type(DO) ~= 'table' or not same_span(DO.run, DROP_OFF_ACE_FILE, 11, 29) then
+      return 'DropOffBuildingMaterial:run is not the ACE 0.9.6.21b one (' .. DROP_OFF_ACE_FILE .. ':11-29)'
+   end
+   local n = { aborted = 0 }
+   stonehearth_expanded_ace._drop_off_delivery_gone = n                -- (offline test)
+   local ran = first_run('drop_off_delivery_gone')
+   local report = every_minute('drop_off_delivery_gone', function()
+      return string.format('%d material drop-offs at a building without a delivery point aborted before banking (ACE: banked, then a script error)', n.aborted)
+   end)
+   local ace_run = DO.run
+   DO.run = function(self, ai, entity, args)
+      local building = args and args.building
+      local building_comp = building and building:is_valid() and building:get_component('stonehearth:build2:building')
+      if building_comp then
+         local container = building_comp:get_resource_delivery_entity()
+         if not (container and container:is_valid()) then
+            ran()
+            n.aborted = n.aborted + 1
+            report()
+            ai:abort('building has no resource delivery entity')
+            return
+         end
+      end
+      return ace_run(self, ai, entity, args)
+   end
+   log('drop_off_delivery_gone: on (a drop-off at a building whose delivery point is gone aborts before banking)')
+end
+LATE_FIXES.drop_off_delivery_gone = fix_drop_off_delivery_gone
+end
+
+-- PATCH 100 (error path; on unless mods.stonehearth.shperf_egg_hunt_nil_spot = 0; AOC list V-1160, Task D 1.25) ----------
+-- ACE's EggHunt:_create_egg (services/server/game_master/controllers/encounters/firstbloom/egg_hunt_encounter.lua
+-- 101-162) makes an egg entity, then looks for its spot: near a random citizen (:116, nil when that hearthling is not in
+-- the world, e.g. carried or inside a mod's shelter) or near the town's landing location (:126, nil when there is none),
+-- and passes the result to radiant.terrain.find_closest_standable_point_to (:140) unchecked: with nil, radiant's
+-- terrain.lua:436-440 raises "No matching overload ... is_standable". start_hunt (52-71) stops there: the remaining eggs,
+-- the hunt's listener and its bulletin are never made. ACE's upstream fix (commit 8cd8c554, MIT) skips the nil spot, but
+-- leaves that try's egg entity unplaced and never destroyed (one orphan per try, kept in the save) and retries without
+-- a cap. Ours: a try without a spot destroys its egg and tries again (a new placement roll, as ACE's own retry for a
+-- spot in water or near another egg); after 60 tries without a spot the egg is not made (start_hunt then stores nil:
+-- one egg less in that hunt, one log line). A spot found runs ACE's lines 140-161 as they are; the function is ACE's line
+-- for line otherwise (changed lines marked [shperf]).
+do   -- PATCH 100: its locals stay in this block (the main chunk may hold at most 200 locals)
+local EGG_ACE_FILE = 'stonehearth_ace/services/server/game_master/controllers/encounters/firstbloom/egg_hunt_encounter.lua'
+local EGG_SPOT_TRIES = 60
+
+local function fix_egg_hunt_nil_spot()
+   if not opted_in('shperf_egg_hunt_nil_spot', 1) then
+      return 'off (mods.stonehearth.shperf_egg_hunt_nil_spot = 0; default 1)'
+   end
+   local okr, EH = pcall(radiant.mods.require, 'stonehearth_ace.services.server.game_master.controllers.encounters.firstbloom.egg_hunt_encounter')
+   if not okr or type(EH) ~= 'table' then
+      return 'EggHunt encounter not found'
+   end
+   if not same_span(EH._create_egg, EGG_ACE_FILE, 101, 162) then
+      return 'EggHunt:_create_egg is not the ACE 0.9.6.21b one (' .. EGG_ACE_FILE .. ':101-162)'
+   end
+   local Point3 = _radiant.csg.Point3
+   local Cube3 = _radiant.csg.Cube3
+   local rng = _radiant.math.get_default_rng()                         -- as egg_hunt_encounter.lua:8
+   local n = { no_spot = 0, given_up = 0 }
+   stonehearth_expanded_ace._egg_hunt_nil_spot = n                     -- (offline test)
+   local ran = first_run('egg_hunt_nil_spot')
+   EH._create_egg = function(self, uri, hidden_uris)                  -- ACE 101-162, a try without a spot retried
+      local found = nil
+      local egg, location, adjusted_location
+      local tries_without_spot = 0                                    -- [shperf]
+
+      while not found do
+         local placement = rng:get_int(1,6)
+         if placement < 4 then
+            egg = radiant.entities.create_entity(uri)
+            local population = stonehearth.population:get_population(self._sv.ctx.player_id)
+            local citizens = {}
+            for _, citizen in population:get_citizens():each() do
+               table.insert(citizens, citizen)
+            end
+            if #citizens > 0 then
+               local random_citizen = citizens[rng:get_int(1, #citizens)]
+               location = radiant.entities.get_world_grid_location(random_citizen)
+            end
+            adjusted_location = location and radiant.terrain.find_placement_point(location, 1, 70)
+         elseif placement < 6 then
+            if hidden_uris.town then
+               egg = radiant.entities.create_entity(hidden_uris.town[rng:get_int(1, #hidden_uris.town)])
+            else
+               egg = radiant.entities.create_entity(uri)
+            end
+            local town = stonehearth.town:get_town(self._sv.ctx.player_id)
+            location = town:get_landing_location()
+            adjusted_location = location and radiant.terrain.find_placement_point(location, 15, 120)
+         else
+            if hidden_uris.wild then
+               egg = radiant.entities.create_entity(hidden_uris.wild[rng:get_int(1, #hidden_uris.wild)])
+            else
+               egg = radiant.entities.create_entity(uri)
+            end
+            local bounds = stonehearth.terrain:get_territory(self._sv.ctx.player_id):get_region():get_bounds()
+            local x = rng:get_int(bounds.min.x, bounds.max.x)
+            local z = rng:get_int(bounds.min.y, bounds.max.y)
+            adjusted_location = radiant.terrain.get_point_on_terrain(Point3(x, 0, z))
+         end
+
+         if not adjusted_location then                               -- [shperf] ACE: passed nil on (:140) and raised
+            radiant.entities.destroy_entity(egg)                      -- [shperf]
+            egg = nil                                                 -- [shperf]
+            tries_without_spot = tries_without_spot + 1               -- [shperf]
+            n.no_spot = n.no_spot + 1                                 -- [shperf]
+            ran()                                                     -- [shperf]
+            if tries_without_spot >= EGG_SPOT_TRIES then              -- [shperf]
+               n.given_up = n.given_up + 1                            -- [shperf]
+               log(string.format('egg_hunt_nil_spot: no spot for an egg of %s after %d tries (no citizen in the world, no landing location); this hunt has one egg less (%d times)',   -- [shperf]
+                     tostring(self._sv.ctx and self._sv.ctx.player_id), tries_without_spot, n.given_up))   -- [shperf]
+               return nil                                             -- [shperf]
+            end                                                       -- [shperf]
+         else                                                         -- [shperf]
+            adjusted_location = radiant.terrain.find_closest_standable_point_to(adjusted_location, 10, egg, true)
+
+            local search_cube = Cube3(adjusted_location - Point3(1, 2, 1), adjusted_location + Point3(1, 2, 1))
+            local is_in_water = next(radiant.terrain.get_entities_in_cube(search_cube, function(e)
+                              return e:get_component('stonehearth:water') ~= nil
+                              end)) ~= nil
+            local is_close_to_other_eggs = false
+            for _, existing_egg in ipairs(self._sv.eggs) do
+               if radiant.entities.distance_between(existing_egg, adjusted_location) <= 15 then
+                  is_close_to_other_eggs = true
+               end
+            end
+            if is_in_water or is_close_to_other_eggs then
+               radiant.entities.destroy_entity(egg)
+               egg = nil
+            else
+               found = true
+            end
+         end                                                          -- [shperf]
+      end
+
+      radiant.terrain.place_entity(egg, adjusted_location)
+      return egg
+   end
+   log('egg_hunt_nil_spot: on (an egg try without a spot is destroyed and tried again, at most ' .. EGG_SPOT_TRIES .. ' times)')
+end
+LATE_FIXES.egg_hunt_nil_spot = fix_egg_hunt_nil_spot
+end
+
+-- PATCH 101 (error path; on unless mods.stonehearth.shperf_tentacle_trap_require = 0; AOC list V-1198) -----------------
+-- ACE's AceTentacleTrapSpawnScript (monkey_patches/ace_tentacle_trap_spawn_script.lua, mixed into the stock Titan Gary
+-- tentacle trap script) starts with require 'lib.algorithms.weighted_set' (:1), copied from the stock file, where it
+-- works. From ACE's folder radiant's require (radiant/lib/env.lua:45-74) tries stonehearth_ace.lib.algorithms.
+-- weighted_set, lib.algorithms.weighted_set and radiant.lib.lib.algorithms.weighted_set, none of which exists, so its
+-- WeightedSet is nil and start (15-55) raises "attempt to call upvalue 'WeightedSet' (a nil value)" at :24: the tentacle
+-- trap of the Titan Gary campaign never appears. If those three names (or package.loaded) give ACE a module after all,
+-- ACE is left alone. Otherwise start is ACE's function line for line with the stock weighted set
+-- (stonehearth/lib/algorithms/weighted_set.lua, the one the stock script gets) and the same file locals as ACE's
+-- (rng, MAX_TRIES_TO_SPAWN, SNARED_BUFF, STATE.SPAWNING). ACE's other functions of the script are not touched.
+do   -- PATCH 101: its locals stay in this block (the main chunk may hold at most 200 locals)
+local TENTACLE_ACE_FILE = 'stonehearth_ace/monkey_patches/ace_tentacle_trap_spawn_script.lua'
+local TENTACLE_MODULE = 'stonehearth.data.gm.campaigns.titan_gary.arcs.trigger.titan_gary.encounters.tentacle_trap_spawn_script'
+
+local function fix_tentacle_trap_require()
+   if not opted_in('shperf_tentacle_trap_require', 1) then
+      return 'off (mods.stonehearth.shperf_tentacle_trap_require = 0; default 1)'
+   end
+   local okr, TTS = pcall(radiant.mods.require, TENTACLE_MODULE)
+   if not okr or type(TTS) ~= 'table' then
+      return 'TentacleTrapSpawnScript not found'
+   end
+   if not same_span(TTS.start, TENTACLE_ACE_FILE, 15, 55) then
+      return 'TentacleTrapSpawnScript:start is not the ACE 0.9.6.21b one (' .. TENTACLE_ACE_FILE .. ':15-55)'
+   end
+   local function host_module(name)                                  -- radiant.mods.require = _host:require: nil if none
+      local ok, m = pcall(radiant.mods.require, name)
+      if ok then return m end
+      return nil
+   end
+   -- what ACE's line 1 got, in env.lua's order: package.loaded, the calling file's mod, the full name, radiant.lib
+   local loaded = type(package) == 'table' and type(package.loaded) == 'table' and package.loaded['lib.algorithms.weighted_set'] or nil
+   local ace_gets = loaded or host_module('stonehearth_ace.lib.algorithms.weighted_set') or host_module('lib.algorithms.weighted_set')
+         or host_module('radiant.lib.lib.algorithms.weighted_set')
+   if ace_gets ~= nil then
+      return 'not needed: ACE\'s require \'lib.algorithms.weighted_set\' (' .. TENTACLE_ACE_FILE .. ':1) resolves'
+   end
+   local WeightedSet = host_module('stonehearth.lib.algorithms.weighted_set')
+   if WeightedSet == nil then
+      return 'the stock weighted set (stonehearth.lib.algorithms.weighted_set) not found'
+   end
+   local rng = _radiant.math.get_default_rng()                         -- the file locals of ace_tentacle_trap_spawn_script.lua:2-11
+   local MAX_TRIES_TO_SPAWN = 10
+   local SNARED_BUFF = 'stonehearth:buffs:tentacle_snared'
+   local STATE = { SPAWNING = 'spawning' }
+   local n = { started = 0 }
+   stonehearth_expanded_ace._tentacle_trap_require = n                 -- (offline test)
+   local ran = first_run('tentacle_trap_require')
+   TTS.start = function(self, ctx, data)                              -- ACE 15-55, with the stock WeightedSet
+      ran()                                                           -- [shperf]
+      n.started = n.started + 1                                       -- [shperf]
+      self._sv.ctx = ctx
+
+      --don't bother trying to spawn for a disconnected player
+      if not stonehearth.presence:is_player_connected(ctx.player_id) then
+         return
+      end
+
+      local population = stonehearth.population:get_population(ctx.player_id)
+      local citizens = WeightedSet(rng)                               -- [shperf] the stock module (ACE's local: nil)
+      local town_center = stonehearth.town:get_town(ctx.player_id):get_landing_location()
+      for _, citizen in population:get_citizens():each() do
+         if ((not data.excluded_role or not citizen:get_component('stonehearth:job'):get_roles()[data.excluded_role])
+             and not radiant.entities.has_buff(citizen, SNARED_BUFF)) then
+            local distance = radiant.entities.distance_between(citizen, town_center)
+            citizens:add(citizen, distance * distance)
+         end
+      end
+
+      local tries_remaining = MAX_TRIES_TO_SPAWN
+      while tries_remaining > 0 and not citizens:is_empty() do
+         local citizen = citizens:choose_random()
+         citizens:remove(citizen)
+
+         local location = radiant.entities.get_world_location(citizen)
+         if location then
+            self._sv.target = citizen
+            radiant.entities.add_buff(self._sv.target, SNARED_BUFF)
+
+            self._sv.tentacle = radiant.entities.create_entity(data.uri, { owner = data.enemy_player_id })
+            self._sv.tentacle:add_component('mob'):turn_to(rng:get_int(0,3)*90)
+            radiant.entities.add_buff(self._sv.tentacle, 'stonehearth_ace:buffs:invulnerability')
+            radiant.terrain.place_entity_at_exact_location(self._sv.tentacle, location)
+            ctx[data.ctx_registration_variable] = self._sv.tentacle
+
+            self:_start_state(STATE.SPAWNING)
+            return
+         end
+         tries_remaining = tries_remaining - 1
+      end
+   end
+   log('tentacle_trap_require: on (the Titan Gary tentacle trap uses the stock weighted set; ACE\'s require gave nil)')
+end
+LATE_FIXES.tentacle_trap_require = fix_tentacle_trap_require
+end
+
+-- PATCH 80 (error path; on unless mods.stonehearth.shperf_party_destroy_patrol = 0; AOC list V-1199) ------------------
+-- ACE's AcePartyComponent:destroy (monkey_patches/ace_party_component.lua:9-16) destroys its stop-patrolling timers,
+-- sets the timer table to nil (:13) and then runs the stock destroy (stonehearth/components/party/party_component.lua
+-- 49-70, kept as _ace_old_destroy), whose first lines remove every member (:50-54). Each removal goes through ACE's
+-- remove_member (46-49) to ACE's unregister_patroller (114-132), which indexes the timer table (:115): a script error that
+-- stops the destroy after the first member, so the party's task group is never destroyed, the party never disbanded and
+-- its lease listener stays (a Titan Gary campaign party: the enemy units stay in the world). Now the stock destroy, when
+-- ACE's destroy calls it, runs with an empty timer table, which is cleared to nil again right after (timers set meanwhile
+-- are destroyed first), as ACE leaves it. ACE's destroy and the stock destroy run as they are.
+do   -- PATCH 80: its locals stay in this block (the main chunk may hold at most 200 locals)
+local PARTY_ACE_FILE = 'stonehearth_ace/monkey_patches/ace_party_component.lua'
+local PARTY_STOCK_FILE = 'stonehearth/components/party/party_component.lua'
+
+local function fix_party_destroy_patrol()
+   if not opted_in('shperf_party_destroy_patrol', 1) then
+      return 'off (mods.stonehearth.shperf_party_destroy_patrol = 0; default 1)'
+   end
+   local okr, PC = pcall(radiant.mods.require, 'stonehearth.components.party.party_component')
+   if not okr or type(PC) ~= 'table' then
+      return 'PartyComponent not found'
+   end
+   -- ACE's class library keeps a class's own destroy at __user_destroy (see PATCH 67); the stock destroy is the one ACE
+   -- read from there into _ace_old_destroy (ace_party_component.lua:8)
+   local ace_destroy = rawget(PC, '__user_destroy') or PC.destroy
+   local stock_destroy = rawget(PC, '_ace_old_destroy')
+   if not same_span(ace_destroy, PARTY_ACE_FILE, 9, 16) or not same_span(stock_destroy, PARTY_STOCK_FILE, 49, 70)
+         or not same_span(PC.remove_member, PARTY_ACE_FILE, 46, 49) or not same_span(PC.unregister_patroller, PARTY_ACE_FILE, 114, 132) then
+      return 'PartyComponent destroy / remove_member / unregister_patroller are not the ACE 0.9.6.21b ones (' .. PARTY_ACE_FILE
+         .. ':9-16 (as __user_destroy), 46-49, 114-132; ' .. PARTY_STOCK_FILE .. ':49-70 as _ace_old_destroy)'
+   end
+   local n = { destroys = 0 }
+   stonehearth_expanded_ace._party_destroy_patrol = n                  -- (offline test)
+   local ran = first_run('party_destroy_patrol')
+   PC._ace_old_destroy = function(self, ...)
+      if self._stop_patrolling_timers ~= nil then
+         return stock_destroy(self, ...)
+      end
+      ran()
+      n.destroys = n.destroys + 1
+      local timers = {}
+      self._stop_patrolling_timers = timers
+      local ok, err = pcall(stock_destroy, self, ...)
+      for _, timer in pairs(timers) do
+         timer:destroy()
+      end
+      self._stop_patrolling_timers = nil
+      if not ok then
+         error(err, 0)
+      end
+   end
+   log('party_destroy_patrol: on (a party destroyed with members removes them all and is disbanded)')
+end
+LATE_FIXES.party_destroy_patrol = fix_party_destroy_patrol
+end
+
+-- PATCH 81 (error path; on unless mods.stonehearth.shperf_crafter_info_no_population = 0; AOC list V-1271) ------------
+-- ACE's CrafterInfoController:_create_maps (services/server/crafter_info/crafter_info_controller.lua:54-113) clears the
+-- recipe map and the order lists, then indexes the player's population (:61-62) unchecked. A player without one (e.g. a
+-- multiplayer player who was removed) raises there at post_activate (28-33), so on every load, and at every kingdom
+-- change of that player (47-52). Now, when the player has no population, the maps are cleared as ACE's first lines do
+-- (the state ACE's error leaves) and the function returns; with a population ACE's function runs as it is.
+do   -- PATCH 81: its locals stay in this block (the main chunk may hold at most 200 locals)
+local CRAFTER_INFO_ACE_FILE = 'stonehearth_ace/services/server/crafter_info/crafter_info_controller.lua'
+
+local function fix_crafter_info_no_population()
+   if not opted_in('shperf_crafter_info_no_population', 1) then
+      return 'off (mods.stonehearth.shperf_crafter_info_no_population = 0; default 1)'
+   end
+   local okr, CIC = pcall(radiant.mods.require, 'stonehearth_ace.services.server.crafter_info.crafter_info_controller')
+   if not okr or type(CIC) ~= 'table' then
+      return 'CrafterInfoController not found'
+   end
+   if not same_span(CIC._create_maps, CRAFTER_INFO_ACE_FILE, 54, 113) then
+      return 'CrafterInfoController:_create_maps is not the ACE 0.9.6.21b one (' .. CRAFTER_INFO_ACE_FILE .. ':54-113)'
+   end
+   local n = { no_population = 0 }
+   stonehearth_expanded_ace._crafter_info_no_population = n            -- (offline test)
+   local ran = first_run('crafter_info_no_population')
+   local ace_create_maps = CIC._create_maps
+   CIC._create_maps = function(self, ...)
+      local player_id = self._sv.player_id
+      if type(player_id) == 'string' and stonehearth.population:get_population(player_id) == nil then
+         self._recipe_map:clear()                                     -- ACE's 55-56
+         self._sv._order_lists = {}
+         ran()
+         n.no_population = n.no_population + 1
+         log(string.format('crafter_info_no_population: player %s has no population; its crafter info stays empty (%d times)', player_id, n.no_population))
+         return
+      end
+      return ace_create_maps(self, ...)
+   end
+   log('crafter_info_no_population: on (crafter info for a player without a population stays empty)')
+end
+LATE_FIXES.crafter_info_no_population = fix_crafter_info_no_population
+end
+
+-- PATCH 82 (error path; on unless mods.stonehearth.shperf_quest_storage_bulletin_gone = 0; AOC list V-1278) -----------
+-- ACE's QuestStorageComponent keeps the quest's bulletin it is given (components/quest_storage/quest_storage_component.lua
+-- set_bulletin 127-135, called by ace_collection_quest_encounter.lua:103 and ace_game_master_lib.lua:88) and writes a row
+-- into it at every item change: _evaluate_requirements_satisfied (312-330, from the storage listeners 287-297) calls
+-- add_i18n_data on it (:319). A bulletin that is gone meanwhile (its controller destroyed, or no longer a bulletin) raises
+-- there, so the item change's quantity is counted but the all-requirements event (:327-329) never comes. Now the row is
+-- written only to a bulletin that is still live: not marked destroyed (__destroyed, as ACE itself checks a bulletin in
+-- merchant_component.lua:113; a controller restored dead answers every field, so it reads as destroyed too) and with an
+-- add_i18n_data method; the check cannot raise. Quantity, satisfied flag and the event are ACE's lines; the function is
+-- ACE's line for line otherwise (changed lines marked [shperf]).
+do   -- PATCH 82: its locals stay in this block (the main chunk may hold at most 200 locals)
+local QUEST_STORAGE_ACE_FILE = 'stonehearth_ace/components/quest_storage/quest_storage_component.lua'
+
+local function fix_quest_storage_bulletin_gone()
+   if not opted_in('shperf_quest_storage_bulletin_gone', 1) then
+      return 'off (mods.stonehearth.shperf_quest_storage_bulletin_gone = 0; default 1)'
+   end
+   local okr, QSC = pcall(radiant.mods.require, 'stonehearth_ace.components.quest_storage.quest_storage_component')
+   if not okr or type(QSC) ~= 'table' then
+      return 'QuestStorageComponent not found'
+   end
+   if not same_span(QSC._evaluate_requirements_satisfied, QUEST_STORAGE_ACE_FILE, 312, 330) then
+      return 'QuestStorageComponent:_evaluate_requirements_satisfied is not the ACE 0.9.6.21b one (' .. QUEST_STORAGE_ACE_FILE .. ':312-330)'
+   end
+   local n = { skipped = 0 }
+   stonehearth_expanded_ace._quest_storage_bulletin_gone = n           -- (offline test)
+   local ran = first_run('quest_storage_bulletin_gone')
+   local report = every_minute('quest_storage_bulletin_gone', function()
+      return string.format('%d quest storage rows not written to a bulletin that is gone (ACE: a script error each)', n.skipped)
+   end)
+   local function bulletin_live(bulletin)
+      local ok, live = pcall(function()
+         if bulletin.__destroyed then
+            return false
+         end
+         return type(bulletin.add_i18n_data) == 'function'
+      end)
+      return ok and live == true
+   end
+   QSC._evaluate_requirements_satisfied = function(self, changed)     -- ACE 312-330, the row only for a live bulletin
+      changed.quantity = changed.entity:add_component('stonehearth:storage'):get_num_items()
+      changed.satisfied = changed.quantity >= changed.requirement.quantity
+      if self._sv.bulletin and not bulletin_live(self._sv.bulletin) then   -- [shperf] a bulletin that is gone: no row
+         ran()                                                        -- [shperf]
+         n.skipped = n.skipped + 1                                    -- [shperf]
+         report()                                                     -- [shperf]
+      elseif self._sv.bulletin then                                   -- [shperf] (ACE: if)
+         local copied = radiant.shallow_copy(changed)
+         copied.entity = nil
+         copied.items_cached_class = copied.satisfied and 'fullyCached' or 'notFullyCached'
+         self._sv.bulletin:add_i18n_data('req_' .. changed.id, copied)
+      end
+
+      local all_satisfied = true
+      for _, storage in ipairs(self._sv.storages) do
+         all_satisfied = all_satisfied and storage.satisfied
+      end
+
+      if all_satisfied then
+         radiant.events.trigger(self._entity, 'stonehearth_ace:quest_storage:all_requirements_satisfied')
+      end
+   end
+   log('quest_storage_bulletin_gone: on (a quest storage writes its rows only to a bulletin that is still there)')
+end
+LATE_FIXES.quest_storage_bulletin_gone = fix_quest_storage_bulletin_gone
+end
+
+-- PATCH 83 (exact; on unless mods.stonehearth.shperf_universal_storage_transfer_typo = 0; AOC list V-1225) -------------
+-- ACE's UniversalStorage:_transfer_all_queued_items (services/server/universal_storage/universal_storage.lua:431-444,
+-- run once the player's inventory is loaded, 83-99) moves the items queued for access nodes into their universal
+-- storages with the per-item filter cache reset skipped (:434, skip_reset), meaning to reset each destination storage's
+-- filter caches once afterwards (:439-441). That loop names `desination` (:440, a typo for destination, a nil global:
+-- an error if it ever ran), but it never runs: _transfer_queued_items (446-459) returns nothing, so the destination list
+-- is always empty. So in ACE 0.9.6.21b there is no error (the queues are cleared, :442-443), and the storages' filter
+-- caches (ace_storage_component.lua 328-349) are never told about the items that went in. Now the function is ACE's line
+-- for line with the right name, and each destination is the storage that _transfer_queued_items filled (the one it was
+-- given, when it had items and a storage): every such storage gets one reset_storage_filter_caches, as ACE's own
+-- non-bulk path does per item (:454-456). Separate functions from PATCH 67 (post_activate, destroy): both apply.
+do   -- PATCH 83: its locals stay in this block (the main chunk may hold at most 200 locals)
+local US_TRANSFER_ACE_FILE = 'stonehearth_ace/services/server/universal_storage/universal_storage.lua'
+
+local function fix_universal_storage_transfer_typo()
+   if not opted_in('shperf_universal_storage_transfer_typo', 1) then
+      return 'off (mods.stonehearth.shperf_universal_storage_transfer_typo = 0; default 1)'
+   end
+   local okr, US = pcall(radiant.mods.require, 'stonehearth_ace.services.server.universal_storage.universal_storage')
+   if not okr or type(US) ~= 'table' then
+      return 'UniversalStorage not found'
+   end
+   if not same_span(US._transfer_all_queued_items, US_TRANSFER_ACE_FILE, 431, 444)
+         or not same_span(US._transfer_queued_items, US_TRANSFER_ACE_FILE, 446, 459) then
+      return 'UniversalStorage _transfer_all_queued_items / _transfer_queued_items are not the ACE 0.9.6.21b ones ('
+         .. US_TRANSFER_ACE_FILE .. ':431-444, 446-459)'
+   end
+   local n = { refreshed = 0 }
+   stonehearth_expanded_ace._universal_storage_transfer_typo = n       -- (offline test)
+   local ran = first_run('universal_storage_transfer_typo')
+   US._transfer_all_queued_items = function(self)                     -- ACE 431-444, its cache reset made to run
+      local destinations = {}
+      for id, items in pairs(self._queued_items) do
+         local storage = self._queued_destination_storage[id]          -- [shperf] (ACE: inline in the next line)
+         local destination = self:_transfer_queued_items(items, storage, true)   -- [shperf] (ACE: the lookup inline)
+         destination = destination or (items and storage) or nil     -- [shperf] it returns nothing: the storage it filled
+         if destination then
+            destinations[destination:get_id()] = destination
+         end
+      end
+      for id, destination in pairs(destinations) do
+         destination:get_component('stonehearth:storage'):reset_storage_filter_caches()   -- [shperf] ACE: desination
+         ran()                                                        -- [shperf]
+         n.refreshed = n.refreshed + 1                                -- [shperf]
+      end
+      self._queued_destination_storage = {}
+      self._queued_items = {}
+   end
+   log('universal_storage_transfer_typo: on (universal storages filled at load refresh their filter caches once)')
+end
+LATE_FIXES.universal_storage_transfer_typo = fix_universal_storage_transfer_typo
+end
+
+-- PATCH 84 (exact, save size; on unless mods.stonehearth.shperf_craft_order_self_list = 0; AOC list V-1237) ----------
+-- ACE links the crafting orders made for one request (an order and the orders for its missing ingredients): its
+-- add_order gives each of them its own shallow copy of the full list, itself included (monkey_patches/
+-- ace_craft_order_list.lua:346-355, set_associated_orders). When an order is finished or cancelled, ACE's
+-- AceCraftOrder:destroy (monkey_patches/ace_craft_order.lua:100-118) calls remove_associated_order (649-678), which takes
+-- it out of the OTHER orders' lists but keeps its own (the clearing line :675 is commented out). So a destroyed order
+-- keeps a list that holds itself and the orders it was linked with: it references itself (and dead orders reference each
+-- other), so it is never let go and stays in every save. Now, after ACE's destroy has run as it is, the destroyed
+-- order's own list is dropped (ACE's commented-out line). The live orders' lists (and the entries, which the copies
+-- share) are not touched. Forward only: orders already dead in a save stay there.
+do   -- PATCH 84: its locals stay in this block (the main chunk may hold at most 200 locals)
+local CRAFT_ORDER_ACE_FILE = 'stonehearth_ace/monkey_patches/ace_craft_order.lua'
+
+local function fix_craft_order_self_list()
+   if not opted_in('shperf_craft_order_self_list', 1) then
+      return 'off (mods.stonehearth.shperf_craft_order_self_list = 0; default 1)'
+   end
+   local okr, CO = pcall(radiant.mods.require, 'stonehearth.components.workshop.craft_order')
+   if not okr or type(CO) ~= 'table' then
+      return 'CraftOrder not found'
+   end
+   -- ACE's class library keeps a class's own destroy at __user_destroy and answers CO.destroy with its wrapper (see
+   -- PATCH 67); assigning CO.destroy below lands at __user_destroy again
+   local ace_destroy = rawget(CO, '__user_destroy') or CO.destroy
+   if not same_span(ace_destroy, CRAFT_ORDER_ACE_FILE, 100, 118)
+         or not same_span(CO.remove_associated_order, CRAFT_ORDER_ACE_FILE, 649, 678) then
+      return 'CraftOrder destroy / remove_associated_order are not the ACE 0.9.6.21b ones (' .. CRAFT_ORDER_ACE_FILE
+         .. ':100-118 (as __user_destroy), 649-678)'
+   end
+   local n = { dropped = 0 }
+   stonehearth_expanded_ace._craft_order_self_list = n                 -- (offline test)
+   local ran = first_run('craft_order_self_list')
+   CO.destroy = function(self, ...)
+      ace_destroy(self, ...)
+      local sv = self._sv
+      if type(sv) == 'table' and sv.associated_orders ~= nil then
+         sv.associated_orders = nil                                   -- ace_craft_order.lua:675, commented out there
+         self.__saved_variables:mark_changed()
+         ran()
+         n.dropped = n.dropped + 1
+      end
+   end
+   log('craft_order_self_list: on (a finished crafting order lets go of its list of linked orders)')
+end
+LATE_FIXES.craft_order_self_list = fix_craft_order_self_list
+end
+
+-- ACE behaviour batch 5 (aoc0979-fixes, 2026-11-23; docs\aoc_0979_changes.md "Task D", behaviour table): GAMEPLAY
+-- changes the user approved on 2026-11-23, each on by default and off with mods.stonehearth.shperf_<name> = 0. Each one
+-- is ACE's own unreleased upstream change (ACE is MIT; the commit is named in each block), improved where noted. PATCH
+-- 85-89 are UI fixes (ui\expanded_ace_ui.js).
+
+-- PATCH 90 (GAMEPLAY, user YES 2026-11-23; on by default, off: mods.stonehearth.shperf_shepherd_promote_once = 0; Task D 3.8)
+-- ACE's AceShepherdClass:promote (monkey_patches/ace_shepherd.lua:24-27, mixed into the stock shepherd job) calls the
+-- crafting job's promote (ACE's jobs/crafting_job.lua 16-21: BaseJob.promote, then the crafter component) and then
+-- ShepherdClass.promote, which the stock shepherd never defines: it is BaseJob.promote again (ACE's jobs/base_job.lua
+-- 113-140, mixed into the stock class). So every promotion to shepherd runs the base promotion twice: _create_listeners
+-- twice (the first set of XP / perk listeners is overwritten but stays live: double shepherd XP for taming, feeding and
+-- harvesting, the extra-harvest perk spawns twice; demote removes only the second set, so the first keeps giving XP to
+-- the next job until a reload) and the promote commands twice. Now promote is ACE's line 25 alone (ACE upstream
+-- b9e95902, MIT, comments line 26 out). Demote (31-34) is left as ACE has it: it also runs BaseJob.demote twice (via the
+-- crafting demote and the stock ShepherdClass.demote, shepherd.lua 14-21), but the second run finds the listeners
+-- already gone and only removes again what is already removed; the stock demote is the one that frees the following
+-- animals, so it is needed.
+do   -- PATCH 90: its locals stay in this block (the main chunk may hold at most 200 locals)
+local SHEP_ACE_FILE = 'stonehearth_ace/monkey_patches/ace_shepherd.lua'
+local CRAFTING_JOB_ACE_FILE = 'stonehearth_ace/jobs/crafting_job.lua'
+local BASE_JOB_ACE_FILE = 'stonehearth_ace/jobs/base_job.lua'
+
+local function fix_shepherd_promote_once()
+   if not opted_in('shperf_shepherd_promote_once', 1) then
+      return 'off (mods.stonehearth.shperf_shepherd_promote_once = 0; default 1)'
+   end
+   local okr, SC = pcall(radiant.mods.require, 'stonehearth.jobs.shepherd.shepherd')
+   if not okr or type(SC) ~= 'table' then
+      return 'ShepherdClass not found'
+   end
+   if not same_span(SC.promote, SHEP_ACE_FILE, 24, 27) or not same_span(SC._ace_old_promote_craft, CRAFTING_JOB_ACE_FILE, 16, 21)
+         or not same_span(SC._ace_old_promote_shep, BASE_JOB_ACE_FILE, 113, 140) then
+      return 'ShepherdClass:promote is not the ACE 0.9.6.21b one (' .. SHEP_ACE_FILE .. ':24-27, calling '
+         .. CRAFTING_JOB_ACE_FILE .. ':16-21 and ' .. BASE_JOB_ACE_FILE .. ':113-140)'
+   end
+   local n = { promotions = 0 }
+   stonehearth_expanded_ace._shepherd_promote_once = n                 -- (offline test)
+   local ran = first_run('shepherd_promote_once')
+   SC.promote = function(self, json_path)                             -- ACE 24-27 without line 26
+      ran()
+      n.promotions = n.promotions + 1
+      self:_ace_old_promote_craft(json_path)
+   end
+   log('shepherd_promote_once: on (a promotion to shepherd runs the base promotion once: single XP, no leftover listeners)')
+end
+LATE_FIXES.shepherd_promote_once = fix_shepherd_promote_once
+end
+
+-- PATCH 91 (GAMEPLAY, user YES 2026-11-23; on by default, off: mods.stonehearth.shperf_healing_tracker_per_item = 0; Task D 3.10)
+-- ACE's HealingItemTracker:create_key_for_entity (services/server/inventory/healing_item_tracker.lua:7-28) keys a healing
+-- item on the ground or in a public storage by its uri, and its add_entity_to_tracking_data (36-38) keeps only the
+-- entity: so the tracker holds ONE item per kind (each new one replaces the last), healers and resting hearthlings
+-- (find_healing_item_action.lua 39-61, rest_in_bed_action.lua 86-98, ace_town.lua is_any_healing_item_valid) see only
+-- that one, a reserved one hides every other item of its kind, and when that item is used or moved, remove_item drops
+-- the uri entry (remove_entity_from_tracking_data 40-42 answers nil), so the kind vanishes while others are still there.
+-- Now the key is the item's id as a string (ACE upstream b9e95902, MIT): ACE's function still decides whether the item
+-- is tracked (and caches its uri in healing_lib), only the key it returns changes. Every add / remove goes through the
+-- key stored per item id at add time (ace_inventory_tracker.lua add_item 13-40, remove_item 44-72; stock
+-- inventory_tracker.lua reevaluate_item 103-116, _create_keys_for_entity 248-256), so adds and removes always agree, and
+-- all readers iterate the data or use the key of the event. Nothing is saved under the old key: the inventory's trackers
+-- are not saved and are rebuilt from the items at every load (inventory.lua:75, 91-103). Side effect: the item-quality
+-- refresh (ace_inventory_tracker.lua 76-116, keyed by uri) no longer finds a healing entry to update (its entries are
+-- entities without quality tables).
+do   -- PATCH 91: its locals stay in this block (the main chunk may hold at most 200 locals)
+local HEAL_TRACKER_ACE_FILE = 'stonehearth_ace/services/server/inventory/healing_item_tracker.lua'
+local INV_TRACKER_ACE_FILE = 'stonehearth_ace/monkey_patches/ace_inventory_tracker.lua'
+local INV_TRACKER_STOCK_FILE = 'stonehearth/services/server/inventory/inventory_tracker.lua'
+
+local function fix_healing_tracker_per_item()
+   if not opted_in('shperf_healing_tracker_per_item', 1) then
+      return 'off (mods.stonehearth.shperf_healing_tracker_per_item = 0; default 1)'
+   end
+   local okr, HIT = pcall(radiant.mods.require, 'stonehearth_ace.services.server.inventory.healing_item_tracker')
+   if not okr or type(HIT) ~= 'table' then
+      return 'HealingItemTracker not found'
+   end
+   local oki, IT = pcall(radiant.mods.require, 'stonehearth.services.server.inventory.inventory_tracker')
+   if not oki or type(IT) ~= 'table' then
+      return 'InventoryTracker not found'
+   end
+   if not same_span(HIT.create_key_for_entity, HEAL_TRACKER_ACE_FILE, 7, 28) then
+      return 'HealingItemTracker:create_key_for_entity is not the ACE 0.9.6.21b one (' .. HEAL_TRACKER_ACE_FILE .. ':7-28)'
+   end
+   if not same_span(IT.add_item, INV_TRACKER_ACE_FILE, 13, 40) or not same_span(IT.remove_item, INV_TRACKER_ACE_FILE, 44, 72)
+         or not same_span(IT.reevaluate_item, INV_TRACKER_STOCK_FILE, 103, 116)
+         or not same_span(IT._create_keys_for_entity, INV_TRACKER_STOCK_FILE, 248, 256) then
+      return 'InventoryTracker add / remove / reevaluate / key functions are not the ACE 0.9.6.21b ones (' .. INV_TRACKER_ACE_FILE
+         .. ':13-40, 44-72; ' .. INV_TRACKER_STOCK_FILE .. ':103-116, 248-256)'
+   end
+   local n = { keyed = 0 }
+   stonehearth_expanded_ace._healing_tracker_per_item = n              -- (offline test)
+   local ran = first_run('healing_tracker_per_item')
+   local ace_key = HIT.create_key_for_entity
+   HIT.create_key_for_entity = function(self, entity, storage)
+      local key = ace_key(self, entity, storage)
+      if key == nil then
+         return nil
+      end
+      ran()
+      n.keyed = n.keyed + 1
+      return tostring(entity:get_id())
+   end
+   log('healing_tracker_per_item: on (the healing item tracker keeps every healing item, not one per kind)')
+end
+LATE_FIXES.healing_tracker_per_item = fix_healing_tracker_per_item
+end
+
+-- PATCH 92 (GAMEPLAY / balance, user YES 2026-11-23; on by default, off: mods.stonehearth.shperf_damage_received_target = 0;
+-- Task D 2.2) ACE's AceCombatService:_calculate_damage (monkey_patches/ace_combat_service.lua:103-197, mixed into the stock
+-- combat service) reads the damage-RECEIVED modifiers (multiplicative / additive_dmg_received_modifier, :165-169) from
+-- the ATTACKER's attributes: a deployed pavise (shield_pavise_deployed.json, -60 % received) cut its holder's own damage
+-- dealt instead of the damage it takes, and a net-trapped enemy (holding_net_trapped_buff.json) dealt more instead of
+-- taking more. Now they are read from the target, and skipped for a target without attributes (ACE upstream dc228fc1,
+-- MIT: the same lines). The function is ACE's line for line otherwise (changed lines marked [shperf]), with ACE's file
+-- locals rng and BASIC_SIEGE_DAMAGE (0.4, ace_combat_service.lua:2, :11).
+do   -- PATCH 92: its locals stay in this block (the main chunk may hold at most 200 locals)
+local COMBAT_ACE_FILE = 'stonehearth_ace/monkey_patches/ace_combat_service.lua'
+local BASIC_SIEGE_DAMAGE = 0.4
+
+local function fix_damage_received_target()
+   if not opted_in('shperf_damage_received_target', 1) then
+      return 'off (mods.stonehearth.shperf_damage_received_target = 0; default 1)'
+   end
+   local okr, CS = pcall(radiant.mods.require, 'stonehearth.services.server.combat.combat_service')
+   if not okr or type(CS) ~= 'table' then
+      return 'CombatService not found'
+   end
+   if not same_span(CS._calculate_damage, COMBAT_ACE_FILE, 103, 197) then
+      return 'CombatService:_calculate_damage is not the ACE 0.9.6.21b one (' .. COMBAT_ACE_FILE .. ':103-197)'
+   end
+   local rng = _radiant.math.get_default_rng()
+   local n = { modified = 0 }
+   stonehearth_expanded_ace._damage_received_target = n                -- (offline test)
+   local ran = first_run('damage_received_target')
+   CS._calculate_damage = function(self, attacker, target, attack_info, base_damage_name)   -- ACE 103-197
+      local weapon = stonehearth.combat:get_main_weapon(attacker)
+
+      if not weapon or not weapon:is_valid() then
+         return 0
+      end
+
+      local weapon_data = radiant.entities.get_entity_data(weapon, 'stonehearth:combat:weapon_data')
+      local base_damage = weapon_data[base_damage_name]
+
+      if not base_damage then
+         return 0
+      end
+
+      local total_damage = base_damage
+      local attributes_component = attacker:get_component('stonehearth:attributes')
+      if not attributes_component then
+         return total_damage
+      end
+      local additive_dmg_modifier = attributes_component:get_attribute('additive_dmg_modifier')
+      local multiplicative_dmg_modifier = attributes_component:get_attribute('multiplicative_dmg_modifier')
+      local muscle = attributes_component:get_attribute('muscle')
+
+      -- ACE: Ignore this part if the weapon's custom value for muscle influence on damage is 0
+      if muscle and weapon_data.muscle_multiplier ~= 0 then
+         local muscle_dmg_modifier = muscle * stonehearth.constants.attribute_effects.MUSCLE_MELEE_MULTIPLIER
+         muscle_dmg_modifier = muscle_dmg_modifier + stonehearth.constants.attribute_effects.MUSCLE_MELEE_MULTIPLIER_BASE
+         -- ACE: Allow for weapons to have a custom value for the muscle influence on damage
+         if weapon_data.muscle_multiplier then
+            muscle_dmg_modifier = muscle_dmg_modifier * weapon_data.muscle_multiplier
+         end
+         additive_dmg_modifier = additive_dmg_modifier + muscle_dmg_modifier
+      end
+
+      if multiplicative_dmg_modifier then
+         local dmg_to_add = base_damage * multiplicative_dmg_modifier
+         total_damage = dmg_to_add + total_damage
+      end
+      if additive_dmg_modifier then
+         total_damage = total_damage + additive_dmg_modifier
+      end
+
+      --Get damage from weapons
+      if attack_info.damage_multiplier then
+         total_damage = total_damage * attack_info.damage_multiplier
+      end
+
+      --Get the damage reduction from armor
+      local total_armor = self:calculate_total_armor(target)
+
+      -- Reduce armor if attacker has armor reduction attributes
+      local multiplicative_target_armor_modifier = attributes_component:get_attribute('multiplicative_target_armor_modifier', 1)
+      local additive_target_armor_modifier = attributes_component:get_attribute('additive_target_armor_modifier', 0)
+
+      if attack_info.target_armor_multiplier then
+         multiplicative_target_armor_modifier = multiplicative_target_armor_modifier * attack_info.target_armor_multiplier
+      end
+
+      total_armor = total_armor * multiplicative_target_armor_modifier + additive_target_armor_modifier
+
+      local damage = total_damage - total_armor
+
+      -- ACE: Now calculate any damage received modifiers!
+      local target_attributes_component = target:get_component('stonehearth:attributes')   -- [shperf] ACE: the attacker's
+      if target_attributes_component then                                                  -- [shperf]
+         ran()                                                                             -- [shperf]
+         n.modified = n.modified + 1                                                       -- [shperf]
+         local multiplicative_dmg_received_modifier = target_attributes_component:get_attribute('multiplicative_dmg_received_modifier', 1)   -- [shperf]
+         local additive_dmg_received_modifier = target_attributes_component:get_attribute('additive_dmg_received_modifier', 0)   -- [shperf]
+
+         damage = damage * multiplicative_dmg_received_modifier + additive_dmg_received_modifier
+      end                                                                                  -- [shperf]
+
+      -- ACE: Cover siege damage
+      if self:is_killable_target_of_type(target, 'siege') then
+         local ec = attacker:get_component('stonehearth:equipment')
+         if ec and ec:has_item_type('stonehearth_ace:abilities:basic_door_breaker_abilities') then
+            damage = math.max(1, damage * BASIC_SIEGE_DAMAGE)
+         end
+      end
+
+      if attack_info.minimum_damage and damage <= attack_info.minimum_damage then
+         damage = attack_info.minimum_damage
+      elseif damage < 1 then
+         --[[ ACE: Let's not do this for now until we go over all enemy stats
+         -- ACE: Make it so instead of randomly dealing 1 or 0, it will instead deal it based on how close to 1 or 0 it is
+         if rng:get_real(0,1) <= damage then
+            damage = 1
+         else
+            damage = 0
+         end
+         ]]
+         damage = rng:get_int(0, 1)
+      else
+         -- ACE: Leave rounding for last, if no other rules apply, for when we go back to the other method
+         damage = radiant.math.round(damage)
+      end
+
+      return damage
+   end
+   log('damage_received_target: on (damage-received modifiers such as a deployed pavise apply to the one who is hit)')
+end
+LATE_FIXES.damage_received_target = fix_damage_received_target
+end
+
+-- PATCH 93 (GAMEPLAY / balance, user YES 2026-11-23; on by default, off: mods.stonehearth.shperf_feed_quality_key = 0; Task D 1.18)
+-- ACE's AceEatFeedAdjacent:stop (monkey_patches/ace_eat_feed_adjacent_action.lua:6-27, mixed into the stock action) looks
+-- for the feed's quality_chances under the entity data key 'stonehearth_ace:animal_feed' (:10), which no feed has (ACE's
+-- feeds keep them in 'stonehearth:animal_feed', e.g. hearth_fodder_ground.json:43-58), and the file never requires the
+-- item_quality_lib it calls at :24-25. So premium feed never raises an animal's quality. Now the key is
+-- 'stonehearth:animal_feed' and the library is ACE's own stonehearth_ace/lib/item_quality/item_quality_lib.lua (ACE
+-- upstream 8cd8c554, MIT: both). apply_random_quality only ever raises a quality (item_quality_lib.lua 64-97), capped at
+-- the town's max random quality. The feed buffs (:14-18, from the data the stock run read) are unchanged; the function is
+-- ACE's line for line otherwise (changed lines marked [shperf]).
+do   -- PATCH 93: its locals stay in this block (the main chunk may hold at most 200 locals)
+local FEED_ACE_FILE = 'stonehearth_ace/monkey_patches/ace_eat_feed_adjacent_action.lua'
+local FEED_STOCK_FILE = 'stonehearth/ai/actions/pasture_animal/eat_feed_adjacent_action.lua'
+
+local function fix_feed_quality_key()
+   if not opted_in('shperf_feed_quality_key', 1) then
+      return 'off (mods.stonehearth.shperf_feed_quality_key = 0; default 1)'
+   end
+   local okr, EFA = pcall(radiant.mods.require, 'stonehearth.ai.actions.pasture_animal.eat_feed_adjacent_action')
+   if not okr or type(EFA) ~= 'table' then
+      return 'EatFeedAdjacent not found'
+   end
+   if not same_span(EFA.stop, FEED_ACE_FILE, 6, 27) or not same_span(EFA._ace_old_stop, FEED_STOCK_FILE, 23, 52) then
+      return 'EatFeedAdjacent:stop is not the ACE 0.9.6.21b one (' .. FEED_ACE_FILE .. ':6-27, calling ' .. FEED_STOCK_FILE .. ':23-52)'
+   end
+   local okq, item_quality_lib = pcall(radiant.mods.require, 'stonehearth_ace.lib.item_quality.item_quality_lib')
+   if not okq or type(item_quality_lib) ~= 'table' or type(item_quality_lib.apply_random_quality) ~= 'function' then
+      return 'stonehearth_ace.lib.item_quality.item_quality_lib not found'
+   end
+   local n = { rolled = 0 }
+   stonehearth_expanded_ace._feed_quality_key = n                      -- (offline test)
+   local ran = first_run('feed_quality_key')
+   EFA.stop = function(self, ai, entity, args)                        -- ACE 6-27, the data key and the library fixed
+      local quality_chances
+
+      if self._animal_feed_data then
+         local animal_feed = radiant.entities.get_entity_data(args.food, 'stonehearth:animal_feed')   -- [shperf] ACE: 'stonehearth_ace:animal_feed'
+         quality_chances = animal_feed and animal_feed.quality_chances
+
+         -- Add the feed buff, if any
+         if self._animal_feed_data.applied_buffs then
+            for _, applied_buff in ipairs(self._animal_feed_data.applied_buffs) do
+               radiant.entities.add_buff(entity, applied_buff)
+            end
+         end
+      end
+
+      self:_ace_old_stop(ai, entity, args)
+
+      if quality_chances then
+         ran()                                                        -- [shperf]
+         n.rolled = n.rolled + 1                                      -- [shperf]
+         item_quality_lib.apply_random_quality(entity, quality_chances,
+               {max_quality = item_quality_lib.get_max_random_quality(entity:get_player_id())})
+      end
+   end
+   log('feed_quality_key: on (premium animal feed can raise an animal\'s quality, as its data says)')
+end
+LATE_FIXES.feed_quality_key = fix_feed_quality_key
+end
+
+-- PATCH 94 (GAMEPLAY, user YES 2026-11-23; on by default, off: mods.stonehearth.shperf_pet_activate_not_iconic = 0; Task D 5.3)
+-- ACE's AcePetComponent:activate (monkey_patches/ace_pet_component.lua:18-52, mixed into the stock pet component) moves a
+-- loaded pet that is not on a mount to a spot near the town's landing location (:22-33) with
+-- radiant.terrain.place_entity(self._entity, location) (:29). place_entity puts the ICONIC form in the world when the
+-- entity has one (radiant/modules/terrain.lua:104-117, force_iconic defaults to true), so a pet with an item form
+-- (cabbagelings) stayed where it was and its item form was put down in town: a ghost item at every load. Now the pet
+-- itself is moved (force_iconic = false; ACE upstream 05448f85, MIT). The function is ACE's line for line otherwise
+-- (changed line marked [shperf]). Ghost item forms already in saves are left as they are (no save content is deleted).
+do   -- PATCH 94: its locals stay in this block (the main chunk may hold at most 200 locals)
+local PET_ACE_FILE = 'stonehearth_ace/monkey_patches/ace_pet_component.lua'
+
+local function fix_pet_activate_not_iconic()
+   if not opted_in('shperf_pet_activate_not_iconic', 1) then
+      return 'off (mods.stonehearth.shperf_pet_activate_not_iconic = 0; default 1)'
+   end
+   local okr, PET = pcall(radiant.mods.require, 'stonehearth.components.pet.pet_component')
+   if not okr or type(PET) ~= 'table' then
+      return 'PetComponent not found'
+   end
+   if not same_span(PET.activate, PET_ACE_FILE, 18, 52) then
+      return 'PetComponent:activate is not the ACE 0.9.6.21b one (' .. PET_ACE_FILE .. ':18-52)'
+   end
+   local n = { moved = 0 }
+   stonehearth_expanded_ace._pet_activate_not_iconic = n               -- (offline test)
+   local ran = first_run('pet_activate_not_iconic')
+   PET.activate = function(self)                                      -- ACE 18-52, the pet itself moved
+      self._json = radiant.entities.get_json(self) or {}
+
+      -- if restoring, and we're not mounted somewhere, find a location near the town center and move there so we don't get loaded into a stuck position
+      if self._is_restore then
+         if radiant.entities.exists(self._sv.owner) and radiant.entities.get_world_location(self._entity) then
+            local parent = radiant.entities.get_parent(self._entity)
+            if not parent or not parent:get_component('stonehearth:mount') then
+               local town = stonehearth.town:get_town(self._sv.owner)
+               local location = town and radiant.terrain.find_placement_point(town:get_landing_location(), 0, 10)
+               if location then
+                  ran()                                               -- [shperf]
+                  n.moved = n.moved + 1                               -- [shperf]
+                  radiant.terrain.place_entity(self._entity, location, { force_iconic = false })   -- [shperf] ACE: no options
+               end
+            end
+         end
+      end
+
+      self:_ace_old_activate()
+
+      if self._json.self_tame and not self._sv.owner then
+         -- wait one game loop to try to self-tame, in case our owner is getting assigned by another process
+         -- e.g., reembarkation
+         self._self_tame_game_loop_listener = radiant.on_game_loop_once('pet self tame', function()
+               self._self_tame_game_loop_listener = nil
+               if not self._sv.owner and not self:self_tame() then
+                  self._player_id_trace = self._entity:trace_player_id('owner observer')
+                     :on_changed(function()
+                           if self:self_tame() then
+                              self:_destroy_player_id_trace()
+                           end
+                        end)
+               end
+            end)
+      end
+   end
+   log('pet_activate_not_iconic: on (a loaded pet moved to town goes there itself, not its item form)')
+end
+LATE_FIXES.pet_activate_not_iconic = fix_pet_activate_not_iconic
+end
+
+-- PATCH 95 (GAMEPLAY, user YES 2026-11-23; on by default, off: mods.stonehearth.shperf_hunt_toggle = 0; Task D 1.4) ---------
+-- ACE's HuntAnimalAction:start_thinking (ai/actions/hunt_action.lua:27-54) does not offer a hunt while the hunter has the
+-- 'avoid_hunting' property and listens for 'stonehearth_ace:avoid_hunting_changed' to offer it once hunting is allowed
+-- again, but the test there is the wrong way round (:47, "if has_property"): switching "avoid hunting" off did nothing
+-- until the hunter's AI restarted, and switching it on again while it waited offered the hunt. Now ACE's start_thinking
+-- runs as it is; when it has set up that wait (a new self._allow_hunting_listener), the listener is replaced by one with
+-- the test the right way round (ACE upstream 8cd8c554, MIT: "if not has_property"), which offers the same think output as
+-- ACE's (:35-40): ACE's own hunt filter (stonehearth.ai:filter_from_key, read while ACE's start_thinking runs, as
+-- PATCH 49 does) and the work player. ACE's stop_thinking (56-61) destroys it as before. A hunter without the property is
+-- not touched.
+do   -- PATCH 95: its locals stay in this block (the main chunk may hold at most 200 locals)
+local HUNT_ACE_FILE = 'stonehearth_ace/ai/actions/hunt_action.lua'
+local HUNT_FILTER_NS = 'stonehearth_ace:hunt'
+
+local function fix_hunt_toggle()
+   if not opted_in('shperf_hunt_toggle', 1) then
+      return 'off (mods.stonehearth.shperf_hunt_toggle = 0; default 1)'
+   end
+   local HA = load_action({ 'stonehearth_ace:actions:combat:hunt', HUNT_ACE_FILE })
+   if type(HA) ~= 'table' or not same_span(HA.start_thinking, HUNT_ACE_FILE, 27, 54) or not same_span(HA.stop_thinking, HUNT_ACE_FILE, 56, 61) then
+      return 'HuntAnimalAction start_thinking / stop_thinking are not the ACE 0.9.6.21b ones (' .. HUNT_ACE_FILE .. ':27-54, 56-61)'
+   end
+   local svc = stonehearth.ai
+   if type(svc) ~= 'table' or type(svc.filter_from_key) ~= 'function' then
+      return 'stonehearth.ai.filter_from_key not found'
+   end
+   local n = { waiting = 0, offered = 0 }
+   stonehearth_expanded_ace._hunt_toggle = n                           -- (offline test)
+   local ran = first_run('hunt_toggle')
+   local ace_start = HA.start_thinking
+   HA.start_thinking = function(self, ai, entity, args)
+      local earlier = self._allow_hunting_listener
+      local filter_fn
+      local filter_from_key = svc.filter_from_key
+      local before = rawget(svc, 'filter_from_key')
+      svc.filter_from_key = function(s, namespace, key, fn)
+         local f = filter_from_key(s, namespace, key, fn)
+         if namespace == HUNT_FILTER_NS and filter_fn == nil then
+            filter_fn = f
+         end
+         return f
+      end
+      local ok, err = pcall(ace_start, self, ai, entity, args)
+      svc.filter_from_key = before                                 -- the service's own method again
+      if not ok then
+         error(err, 0)
+      end
+      local listener = self._allow_hunting_listener
+      if listener == nil or listener == earlier or filter_fn == nil then
+         return
+      end
+      ran()
+      n.waiting = n.waiting + 1
+      listener:destroy()
+      local properties_comp = entity:get_component('stonehearth:properties')
+      local work_player_id = radiant.entities.get_work_player_id(entity)
+      self._allow_hunting_listener = radiant.events.listen(entity, 'stonehearth_ace:avoid_hunting_changed', function()
+            if not properties_comp:has_property('avoid_hunting') then
+               n.offered = n.offered + 1
+               ai:set_think_output({
+                  hunt_filter_fn = filter_fn,
+                  owner_player_id = work_player_id,
+               })
+            end
+         end)
+   end
+   log('hunt_toggle: on (a hunter whose "avoid hunting" is switched off hunts again at once)')
+end
+LATE_FIXES.hunt_toggle = fix_hunt_toggle
+end
+
+-- PATCH 96 (GAMEPLAY, user YES 2026-11-23; on by default, off: mods.stonehearth.shperf_egg_hunt_duration = 0; Task D 1.13) --
+-- ACE's EggHunt:start (services/server/game_master/controllers/encounters/firstbloom/egg_hunt_encounter.lua:23-33) starts
+-- the hunt with info.duration or '16h' (:29). The Firstbloom quest data put the duration inside the "eggs" block
+-- (egg_hunt_quest.json "12h", egg_hunt_quest_hard.json "10h"), so those hunts ran 16 h; the easy hunt has none (16 h by
+-- design) and the practice hunt has it at the top (8 h). ACE upstream 8cd8c554 (MIT) moves it in the data; ours reads it
+-- in the code instead: the eggs block's duration when the top-level one is missing, so a data file that has it at the
+-- top (practice, or ACE's fixed files later) is read as before. Only a hunt that starts from now on gets it; a running
+-- hunt keeps its saved timer. The function is ACE's line for line otherwise (changed lines marked [shperf]); PATCH 100
+-- changes _create_egg of the same file, which this does not touch.
+do   -- PATCH 96: its locals stay in this block (the main chunk may hold at most 200 locals)
+local EGG_ACE_FILE = 'stonehearth_ace/services/server/game_master/controllers/encounters/firstbloom/egg_hunt_encounter.lua'
+
+local function fix_egg_hunt_duration()
+   if not opted_in('shperf_egg_hunt_duration', 1) then
+      return 'off (mods.stonehearth.shperf_egg_hunt_duration = 0; default 1)'
+   end
+   local okr, EH = pcall(radiant.mods.require, 'stonehearth_ace.services.server.game_master.controllers.encounters.firstbloom.egg_hunt_encounter')
+   if not okr or type(EH) ~= 'table' then
+      return 'EggHunt encounter not found'
+   end
+   if not same_span(EH.start, EGG_ACE_FILE, 23, 33) then
+      return 'EggHunt:start is not the ACE 0.9.6.21b one (' .. EGG_ACE_FILE .. ':23-33)'
+   end
+   local n = { from_eggs = 0 }
+   stonehearth_expanded_ace._egg_hunt_duration = n                     -- (offline test)
+   local ran = first_run('egg_hunt_duration')
+   EH.start = function(self, ctx, info)                               -- ACE 23-33
+      self._sv.ctx = ctx
+      self._sv._info = info
+      self._sv.score = 0
+
+      if info.eggs then
+         local duration = info.duration                               -- [shperf]
+         if duration == nil and type(info.eggs.duration) == 'string' then   -- [shperf] where the Firstbloom data has it
+            ran()                                                     -- [shperf]
+            n.from_eggs = n.from_eggs + 1                             -- [shperf]
+            duration = info.eggs.duration                             -- [shperf]
+         end                                                          -- [shperf]
+         self:start_hunt(info.eggs, duration or '16h')                -- [shperf] ACE: info.duration or '16h'
+      end
+
+      self.__saved_variables:mark_changed()
+   end
+   log('egg_hunt_duration: on (a Firstbloom egg hunt lasts the duration its data gives in the eggs block)')
+end
+LATE_FIXES.egg_hunt_duration = fix_egg_hunt_duration
+end
+
+-- PATCH 97 (error path; on unless mods.stonehearth.shperf_faction_destroyed_combat = 0; AOC list V-1277) -----------------
+-- The ACE twin of shperf_bugfix's faction_destroyed_listeners (which stands down for this function when ACE is loaded).
+-- A population destroyed when a multiplayer player is removed (stock population_faction.lua destroy 217-247 destroys its
+-- threat datastore and sets self._sv.threat_data to nil, :243-246) keeps its engagement listener (stock
+-- _create_combat_listener 1328-1336, never removed at destroy), and engagement reports come with trigger_async
+-- (combat_service.lua:795-803), so one queued before the removal is delivered after it. ACE replaces the handler:
+-- AcePopulationFaction:_on_combat_started (monkey_patches/ace_population_faction.lua:623-640) reads
+-- self._sv.threat_data:get_data() in its first line (:624): "attempt to index field 'threat_data' (a nil value)", one
+-- script error per report. Now it returns at once when the threat datastore is gone. Only a destroyed population has
+-- none (stock create :114 and fixup_post_load :1346 make it) and ACE raises every time it is missing, so nothing else
+-- changes; a population with one runs ACE's function as it is. The stock listener holds the function it was given
+-- (:1331-1334), so this reaches listeners made after the patch: every listener of a loaded game (populations activate
+-- after required_loaded, when this applies) and of a population made later. (With shperf_bugfix's combat_music_threat
+-- on, its own engagement handler, guarded the same way, replaces the listener.)
+do   -- PATCH 97: its locals stay in this block (the main chunk may hold at most 200 locals)
+local FACTION_ACE_FILE = 'stonehearth_ace/monkey_patches/ace_population_faction.lua'
+
+local function fix_faction_destroyed_combat()
+   if not opted_in('shperf_faction_destroyed_combat', 1) then
+      return 'off (mods.stonehearth.shperf_faction_destroyed_combat = 0; default 1)'
+   end
+   local okr, PF = pcall(radiant.mods.require, 'stonehearth.services.server.population.population_faction')
+   if not okr or type(PF) ~= 'table' then
+      return 'PopulationFaction not found'
+   end
+   if not same_span(PF._on_combat_started, FACTION_ACE_FILE, 623, 640) then
+      return 'PopulationFaction:_on_combat_started is not the ACE 0.9.6.21b one (' .. FACTION_ACE_FILE .. ':623-640)'
+   end
+   local n = { ignored = 0 }
+   stonehearth_expanded_ace._faction_destroyed_combat = n              -- (offline test)
+   local ran = first_run('faction_destroyed_combat')
+   local ace_started = PF._on_combat_started
+   PF._on_combat_started = function(self, ...)
+      if self._sv.threat_data == nil then                              -- destroyed (population_faction.lua:243-246)
+         ran()
+         n.ignored = n.ignored + 1
+         if n.ignored == 1 or n.ignored % 100 == 0 then
+            log(string.format('faction_destroyed_combat: an engagement report for the removed population %s ignored (its threat datastore is gone; ACE: script error) (%d times)',
+                  tostring(self._sv.player_id), n.ignored))
+         end
+         return
+      end
+      return ace_started(self, ...)
+   end
+   log('faction_destroyed_combat: on (an engagement report for a removed population is ignored)')
+end
+LATE_FIXES.faction_destroyed_combat = fix_faction_destroyed_combat
+end
+
 local ORDER = { 'canonical_path_cache', 'shop_stock_lookup', 'fabricate_chunk_once', 'shepherd_door_refresh', 'restock_cache_leak',
                 'building_cost_cache', 'skip_full_chunks', 'speed_scaled_waits', 'presence_teardown', 'food_choice_memory',
                 'restock_zombie_cleanup', 'workshop_gone_crafter', 'spawn_missing_uri', 'restock_sync_search', 'restock_uncover',
@@ -5836,7 +7181,16 @@ local ORDER = { 'canonical_path_cache', 'shop_stock_lookup', 'fabricate_chunk_on
                 'place_on_structure_recheck', 'storage_owner_change', 'storage_dead_entries',
                 'swimming_target_skip',   -- after stale_target_drop_ace (accepts its wrapper of the target score)
                 'water_merge_level',
-                'level_cap_on_big_xp', 'level_cap_repair', 'food_quality_first' }
+                'level_cap_on_big_xp', 'level_cap_repair', 'food_quality_first',
+                -- (catalog_lazy_materials applies when this file loads: see the end of the file)
+                'water_rain_evaporate', 'drop_off_delivery_gone', 'egg_hunt_nil_spot', 'tentacle_trap_require',
+                'party_destroy_patrol', 'crafter_info_no_population', 'quest_storage_bulletin_gone',
+                'universal_storage_transfer_typo',   -- after storage_dead_entries (other functions of the same controller)
+                'craft_order_self_list',
+                'shepherd_promote_once', 'healing_tracker_per_item', 'damage_received_target', 'feed_quality_key',
+                'pet_activate_not_iconic', 'hunt_toggle',
+                'egg_hunt_duration',   -- (EggHunt:start; egg_hunt_nil_spot has _create_egg of the same file)
+                'faction_destroyed_combat' }
 local APPLY = {
    canonical_path_cache  = fix_canonical_path_cache,
    shop_stock_lookup     = fix_shop_stock_lookup,
@@ -5900,6 +7254,23 @@ local APPLY = {
    level_cap_on_big_xp   = fix_level_cap_on_big_xp,
    level_cap_repair      = fix_level_cap_repair,
    food_quality_first    = fix_food_quality_first,
+   water_rain_evaporate  = LATE_FIXES.water_rain_evaporate,
+   drop_off_delivery_gone = LATE_FIXES.drop_off_delivery_gone,
+   egg_hunt_nil_spot     = LATE_FIXES.egg_hunt_nil_spot,
+   tentacle_trap_require = LATE_FIXES.tentacle_trap_require,
+   party_destroy_patrol  = LATE_FIXES.party_destroy_patrol,
+   crafter_info_no_population = LATE_FIXES.crafter_info_no_population,
+   quest_storage_bulletin_gone = LATE_FIXES.quest_storage_bulletin_gone,
+   universal_storage_transfer_typo = LATE_FIXES.universal_storage_transfer_typo,
+   craft_order_self_list = LATE_FIXES.craft_order_self_list,
+   shepherd_promote_once = LATE_FIXES.shepherd_promote_once,
+   healing_tracker_per_item = LATE_FIXES.healing_tracker_per_item,
+   damage_received_target = LATE_FIXES.damage_received_target,
+   feed_quality_key      = LATE_FIXES.feed_quality_key,
+   pet_activate_not_iconic = LATE_FIXES.pet_activate_not_iconic,
+   hunt_toggle           = LATE_FIXES.hunt_toggle,
+   egg_hunt_duration     = LATE_FIXES.egg_hunt_duration,
+   faction_destroyed_combat = LATE_FIXES.faction_destroyed_combat,
 }
 stonehearth_expanded_ace._fixes = APPLY   -- (offline tests)
 
@@ -5917,5 +7288,17 @@ function stonehearth_expanded_ace:_apply()
 end
 
 radiant.events.listen(radiant, 'stonehearth_ace:server:required_loaded', stonehearth_expanded_ace, stonehearth_expanded_ace._apply)
+
+-- PATCH 77 applies NOW, when this file loads. Stonehearth's radiant:init handler makes the services (the catalog among
+-- them) before radiant:required_loaded, so at stonehearth_ace:server:required_loaded the catalog had already filled its
+-- map (in-game check run 20261123_120007: "the catalog service was made before this patch could apply"). Mod server
+-- scripts load before radiant:init; the class is required through ACE's override here, the same module stonehearth's
+-- create_service requires later.
+do
+   local ok, err = pcall(fix_catalog_lazy_materials)
+   local result = (not ok and ('NOT applied (error: ' .. tostring(err) .. ')')) or (err and ('NOT applied (' .. tostring(err) .. ')')) or 'applied'
+   stonehearth_expanded_ace._catalog_lazy_materials_result = result     -- (offline test)
+   log('catalog_lazy_materials: ' .. result .. ' (at file load)')
+end
 
 return stonehearth_expanded_ace

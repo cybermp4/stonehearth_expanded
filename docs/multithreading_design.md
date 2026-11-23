@@ -1063,3 +1063,108 @@ User OK "Yes, check it" (make 8 the default if it holds). Same switches as final
 - Confound: grid_trace "applied at load" in this run (main 3d27db6+), not in jb8_200 (traces 4.45 -> 4.17 ms/tick).
 - The graphics chat compiled on one core at 19:45-19:46 (measure minute 2-3): that minute ran 18.90 ticks/s vs 19.05
   for the rest; no visible effect.
+
+### v7 at 300 / 405 citizens, 4x (2026-11-23) [MEASURED] - v7 does not pay there either
+**Why this was run (coordinator's task, plan approved).** The scaling study (`scaling_study.md`) found the job phase
+starved at 4x with 405 citizens: 47 % of ticks get < 0.5 ms of jobs, and A* calls per tick fall from 354 (105 citizens)
+to 44. The question: does v7 (more A* per millisecond of job phase) pay there?
+
+**Runs.**
+- Setup: `bench_run -Playtest`, 4x, 15-min window, on copies of the scaling saves (300 = 1794999000300,
+  400 = 1794999000400).
+- Exe: all five runs used the **stock exe**, because `-Playtest` without `-SegmentHeap` does not switch it. The pairs
+  therefore compare like with like. Players get the segment heap (D5), so the absolute ticks/s here are not the players'
+  numbers.
+- On = `astar_parallel=2, astar_ro=1, astar_workers=4`.
+- Builds: main e7a19ff for par400_off; 86c5a76 for the other three. Between the two, only `native/uihost`,
+  `tools/make_release.ps1` and docs changed, so the 400 pair shares one game-side build.
+- Smoke run first: par_smoke_200 (20261123_010935, 200 save, 10 min, `astar_ro=2` verify).
+  - v7 was ON with 4 workers.
+  - Read-only accessors: 2.41 M verified, 0 mismatches. Tile-find port: 0 mismatches.
+  - 0 failed batches, 0 asserts.
+
+| run | ticks/s (real speed) | frames > 66 ms | Lua updates >= 100 ms | server busy ms/t | Lua update ms/t | traces ms/t | physics ms/t | jobs ms/t | A* on the server thread ms/t | starved ticks | search ends / tick | private MB at the end |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| Base game | not measured on these copies (user's decision 2026-11-22, `scaling_study.md` 3a). Nearest: 205 citizens, 4x: 12.5 (2.5x), 20.9 % | | | | | | | | | | | |
+| par400_off (20261123_012736) | 13.49 (2.70x) | 44.6 % | 475 | 67.2 | 42.2 | 5.78 | 7.34 | 7.13 | 2.70 | 49.3 % | 33.7 | 10,030 |
+| par400_on (20261123_020426) | 13.03 (2.61x) | 46.5 % | 606 | 70.4 | 42.9 | 7.21 | 7.55 | 7.85 | 0.66 | 45.8 % | 36.7 | 10,179 |
+| par300_off (20261123_022104) | 15.74 (3.15x) | 17.2 % | 208 | 59.9 | 30.3 | 4.38 | 4.61 | 15.02 | 8.38 | 14.5 % | 53.0 | 9,494 |
+| par300_on (20261123_023739) | 14.60 (2.92x) | 29.8 % | 353 | 64.3 | 35.3 | 5.19 | 5.02 | 12.66 | 2.72 | 23.6 % | 52.0 | 9,452 |
+
+How the columns were counted:
+- Starved ticks = window only (`summary.txt` minus `summary_at_start.txt`).
+- Search ends = ClearNodes over all callers, for the whole run (load + settle included).
+
+**Results.**
+- **v7 loses on both towns:** -3.4 % ticks/s at 400 and -7.2 % at 300. Slow frames and Lua spikes are up on both.
+- **The 300 pair has a confound.** ACE's restock director (`restock_director.lua`: `_are_reachable`, `_is_errand_valid`,
+  `consider_errand`, `_rate_item`, plus `terrain.lua` `is_supported`) took 1.05 ms/t in par300_off and 4.81 in
+  par300_on, with 10x the calls. At 400 it is 6.2 / 6.5 ms/t in both runs.
+  - So ~3.8 ms/t of the 300 pair's +5.0 ms/t Lua update is a restock storm in one run and not in the other: game-state
+    variance, not v7.
+  - Without it, v7 at 300 is about -1.8 %. Still no gain.
+- **Why: the same as on the 100 / 200 saves** (gate 2026-11-18 above).
+  - A* on the server thread falls: 2.70 -> 0.66 ms/t at 400, 8.38 -> 2.72 at 300.
+  - The freed time does not become ticks. The job phase is deadline-bound and small at 405: 7.1 of 67 ms busy, with
+    46-49 % of ticks getting < 0.5 ms. The frame is the Lua update (42 ms/t).
+  - At 400 the workers raise search ends +9 % per tick (+5 % per second), and the rest of the frame grows: Lua +0.7,
+    traces +1.4, physics +0.2 ms/t.
+  - At 300, search ends per second fall 9 %.
+  - v7 multiplies only job-phase time, and at 405 there is little of it.
+- **The flush (on the server thread)** costs 1.95 ms/t at 400 (23.5 s over the run: parallel 9.0 + serial tails 14.5) and
+  3.4 ms/t at 300 (46.3 s: 20.9 + 25.3). The serial tails are larger than the parallel part.
+- **Allocator contention:** 18 % / 17 % of locks, only in parallel rounds.
+- **RAM:** the same within noise (+150 / -40 MB at the end).
+- **Safety: clean.**
+  - 0 asserts, 0 AI CHECKs, 0 failed batches, 1 tripwire park per run (handled by parking).
+  - The only script errors are two known content errors, both seen before tonight's merges:
+    - `swamp_goblins/jobs/spirit_walker/spirit_walker.lua:69` (smoke run);
+    - `stonehearth/lib/conversation/conversation_lib.lua:63` "attempt to index local 'animations'", in par400_off, with v7
+      off. Earlier in scale_200_4x 20261122_105128 and s4_stepmul300_405_4x 20261122_155139: 3 of 344 run logs.
+- **Consequence:** `astar_parallel` stays off. v7 is not a lever at 405 either.
+
+### Design v8 at 405: study proposal (2026-11-23) - NOT BUILT, needs the user's OK
+The coordinator's task: if v7 does not pay at 405, write a v8 study proposal and do not build it.
+
+**What would differ from v7.** v8 (design above) lets the workers search during the Lua update, traces and GC. At 405
+that is most of the frame (Lua update 42 of 67 ms busy at 400). So v8 is not capped by the starved job phase the way v7
+is.
+
+**Ceiling in ticks/s [ESTIMATE].** v8 shrinks only the server thread's job phase.
+- At 400: frame 74.1 ms (13.49 t/s).
+- Without the A* part (2.7 ms/t): 71.4 ms = 14.0 t/s, **+3.8 %**. This needs the job budget trimmed by as much;
+  otherwise the deadline-bound phase refills with other jobs.
+- Even with the whole job phase gone (item finders and spatial caches too, which v8 does not cover): 67.0 ms = 14.9 t/s,
+  +10 %.
+
+**What eats the ceiling.** The elastic demand, measured on every town so far: more paths back means more AI work in the
+Lua update.
+- 200 save: +26 % search ends, +2.0 ms/t Lua.
+- 400 tonight: +9 % search ends per tick; Lua +0.7, traces +1.4 ms/t.
+- v8 searches during the whole frame, so it would return more paths than v7, and draw more of that demand.
+
+**Where v8 could help at 405 instead: path latency, not ticks/s.** With half the ticks starved, searches need many frames
+to finish, so hearthlings wait longer for their paths (A* calls per tick 354 -> 44). That is responsiveness in play, and
+nothing measures it today.
+
+**Proposed study** (no v8 code: one diagnostic switch, off by default, plus existing switches):
+1. **S1 latency probe** (hook diagnostic, ~half a day plus 3 runs, ~55 min).
+   - Per A* search: frames and ms from start to solved / exhausted (histogram).
+   - Per hearthling: the time from a pathfinder start to `set_current_path`.
+   - Runs: 105 / 205 / 405 at 4x.
+   - Question answered: are paths at 405 much later than at 105? If they still come back within 1-2 frames, v8 has
+     nothing to give.
+2. **S2 ceiling run** (existing switch, 1 run, ~17 min): par400 with `job_budget_trim_ms` raised from 8 to 16.
+   - Its ticks/s is the most v8 could give at 405, and its search ends / S1 latency show what starving A* further costs.
+   - If ticks/s rise less than ~3 %, v8 cannot pay in ticks/s at 405.
+3. **S3 O0 census** (diagnostic, as in the step plan above), only if S1 shows long path waits and S2 a ceiling worth
+   having. The user decides after S3 whether O2 is built.
+
+**Risk to players:** none (diagnostics, off by default).
+
+**Recommendation:** v8 stays parked for v1.
+- It is the largest piece of section 3 and carries the use-after-free risk class.
+- Its ticks/s ceiling at 405 is about +4 % before the elastic demand.
+- The bigger 405 lever is inside the Lua update: the restock director alone is 6.2-6.5 ms/t at 400, ~15 % of it
+  (AI chat's restock items RS1 / RS2, waiting for the user).
+- S1 + S2 are cheap if the user wants the path-latency question answered.

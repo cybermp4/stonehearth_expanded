@@ -191,6 +191,26 @@
 --                   2026-11-22, docs\food_choice.md 6) among foods that rate the same, the eat search takes the best-made
 --                   one (masterwork, excellent, fine, normal); stock ignored item quality when choosing food. Base game
 --                   only; ACE games: stonehearth_expanded_ace PATCH 75 (a mod setting there).
+--   faction_destroyed_listeners (on by default, error path; off: mods.shperf_bugfix.faction_destroyed_listeners = false; AOC list
+--                   V-1277) a removed multiplayer player's population kept its listeners; an amenity change, entity
+--                   destroyed or engagement report delivered after its removal raised "index field 'threat_data'". Those
+--                   now return for a population whose threat datastore is gone (combat_music_threat's replacements too).
+--   desires_tracker_log_warn (on by default, error path; off: mods.shperf_bugfix.desires_tracker_log_warn = false; AOC list V-1224)
+--                   taking a need off the town's list more often than it was put on called log:warn, which loggers do not
+--                   have (a script error in the caller); it now writes the same text as a warning.
+--   attributes_untyped_entries (on by default, error path; off: mods.shperf_bugfix.attributes_untyped_entries = false; AOC list
+--                   V-1276) a block in a mod's "stonehearth:attributes" JSON that is not an attribute (no type, no value)
+--                   stopped the entity's attribute restore at load; it is now skipped. Applied at load.
+--   daily_report_bulletin_pair (on by default, exact, save size; off: mods.shperf_bugfix.daily_report_bulletin_pair = false; AOC
+--                   list V-1238) every finished daily report and its bulletin held each other and stayed in every save; a
+--                   finished report now drops its bulletin. Forward only (old ones stay).
+--   worldgen_flora_leftovers (on by default, new worlds only; off: mods.shperf_bugfix.worldgen_flora_leftovers = false; AOC list
+--                   V-1227) world generation kept every tree / bush / plant / boulder that did not fit, unplaced, in the
+--                   save; such an entity is now destroyed at once (same random draws, same world). No sweep of saves.
+--   party_attack_hostile_only (on by default, GAMEPLAY, user decision 2026-11-23; off: mods.shperf_bugfix.party_attack_hostile_only
+--                   = false) a party could be ordered to attack its own or friendly units, trees, furniture or itself; a
+--                   party attack order now needs a target that is hostile and can be killed (ACE upstream 05448f85's rule,
+--                   MIT; stock and ACE 0.9.6.21b games; stands down once ACE ships its own).
 
 if rawget(_G, 'shperf_bugfix') ~= nil then
    radiant.log.write_('shperf_bugfix', 0, 'shperf_bugfix: already loaded (baked copy), this copy does nothing')
@@ -1465,6 +1485,8 @@ end
 -- in_combat then stays on until the sum is <= 0.05. Here only hostiles that can fight count, for that datastore only:
 -- global vision, the 'new_threat' sighting events, missions and every AI decision are untouched. The kitty protectors
 -- (Jacko, ACE's Mila) leave when in_combat goes off, so with this fix they can leave sooner (user decision).
+-- Both replacements return at once for a removed population (destroy drops its threat datastore, population_faction.lua
+-- 243-246; stock raised at :969 / :757 there): the error-path guard of faction_destroyed_listeners, built in here.
 local PF_FILE = 'stonehearth/services/server/population/population_faction.lua'
 local ENGAGED = 'stonehearth:population:engaged_in_combat'
 
@@ -1522,7 +1544,14 @@ local function fix_combat_music_threat()
          or not same_span(PF._create_combat_listener, PF_FILE, 1328, 1336) then
       return 'PopulationFaction is not the stock one (' .. PF_FILE .. ':963-983, 1328-1336)'
    end
-   local n = { engagement = 0, threat = 0 }
+   local n = { engagement = 0, threat = 0, gone = 0 }
+   local function removed_population(self)   -- an event for a population whose destroy ran (faction_destroyed_listeners)
+      n.gone = n.gone + 1
+      if n.gone == 1 or n.gone % 100 == 0 then
+         log(string.format('combat_music_threat: an event for the removed population %s ignored (its threat datastore is gone; stock: script error) (%d times)',
+               tostring(self._sv.player_id), n.gone))
+      end
+   end
 
    -- A hostile with a non-combat job counts while it fights: watch its combat state while it is in global vision, and
    -- recount at once when it changes (so a worker that gives up drops out at once; stock's 10 s "escaped" delay is only
@@ -1559,6 +1588,10 @@ local function fix_combat_music_threat()
    local last_state = setmetatable({}, { __mode = 'k' })   -- faction -> last logged 'stock counts / we count' state
    local ran = false
    PF._update_threat_level = function(self)
+      if self._sv.threat_data == nil then   -- a removed population: its datastore is gone (see faction_destroyed_listeners)
+         removed_population(self)
+         return
+      end
       local stock_level, threat_level, skipped = 0, 0, nil
       for id, entry in pairs(self._global_vision) do
          stock_level = stock_level + entry.threat_level
@@ -1614,6 +1647,10 @@ local function fix_combat_music_threat()
    -- an engagement report turns in_combat on only for a hostile that counts (not a critter that was hunted, not a worker
    -- a hearthling shied away from); every other report goes to the faction's own handler (stock's or ACE's) as before
    local function on_engaged(self, evt)
+      if self._sv.threat_data == nil then   -- a removed population: stock's / ACE's handler would index the missing datastore
+         removed_population(self)
+         return
+      end
       local entity = evt and evt.entity
       local why
       if not entity or not entity:is_valid() then
@@ -1653,7 +1690,96 @@ local function fix_combat_music_threat()
    end
    shperf_bugfix._music_skip_reason = music_skip_reason
    shperf_bugfix._music_counts = n
+   shperf_bugfix._music_update_threat_level = PF._update_threat_level   -- (faction_destroyed_listeners: has the guard)
    log('combat_music_threat: on' .. (verify and ' (log only: stock behaviour, logs what it would change)' or ''))
+end
+
+-- GUARD faction_destroyed_listeners (on by default, error path; AOC list V-1277, docs\aoc_0979_changes.md) ----------------
+-- A population is destroyed when a multiplayer player is removed (player_service.lua:85-112 remove_player, :98 ->
+-- population_service.lua:32-39 -> stock population_faction.lua:217-247 destroy, which destroys the faction's threat
+-- datastore and sets it to nil at :243-246). Its listeners stay: activate (:130-180) keeps neither the
+-- 'stonehearth:amenity_changed' listener (:154) nor the population-wide 'stonehearth:population:entity_destroyed' listener
+-- (:159-165), and destroy does not remove the engagement listener (_create_combat_listener :1328-1336). These events come
+-- with trigger_async (amenity: player_service.lua:359-367, :378-381; entity destroyed: population_faction.lua:913-915;
+-- engagement: combat_service.lua:795-803), so one queued for that population before its removal is delivered after it:
+-- _on_amenity_changed (708-715) and _on_global_vision_entity_destroyed (958-961) reach _update_threat_level (963-983),
+-- which indexes self._sv.threat_data at :969, and _on_combat_started (756-772) indexes it at :757: "attempt to index
+-- field 'threat_data' (a nil value)", one script error per event.
+-- Here those two functions return when the threat datastore is gone. Only a destroyed population has none (create :114
+-- and fixup_post_load :1346 make it), and stock raises at that line every time it is missing, so nothing else changes;
+-- everything else is the game's code. (Removing the listeners at destroy instead would need a copy of activate, which ACE
+-- wraps, ace_population_faction.lua:8-26, because stock keeps no handle to them.) combat_music_threat (on by default)
+-- replaces _update_threat_level and the engagement listener itself; both of its replacements have the same guard, so then
+-- only the stock functions it does not replace are wrapped here. ACE replaces _on_combat_started
+-- (ace_population_faction.lua:623-640, the same read at :624): in ACE games that part stands down here (an ACE-side twin is
+-- needed for games with combat_music_threat off; with it on, its engagement handler guards first in either game).
+-- Off: mods.shperf_bugfix.faction_destroyed_listeners = false.
+local function fix_faction_destroyed_listeners()
+   if rawget(_G, 'aoc') ~= nil then
+      return 'AOC is installed'
+   end
+   if config('faction_destroyed_listeners', true) ~= true then
+      return 'off (mods.shperf_bugfix.faction_destroyed_listeners = false; default true)'
+   end
+   local ok, PF = pcall(radiant.mods.require, 'stonehearth.services.server.population.population_faction')
+   if not ok or type(PF) ~= 'table' then
+      return 'PopulationFaction not found'
+   end
+   local music = rawget(shperf_bugfix, '_music_update_threat_level')
+   local threat_stock = same_span(PF._update_threat_level, PF_FILE, 963, 983)
+   if not threat_stock and not (music ~= nil and PF._update_threat_level == music) then
+      return 'PopulationFaction:_update_threat_level is neither the stock one (' .. PF_FILE .. ':963-983) nor combat_music_threat\'s'
+   end
+   local combat_why
+   if rawget(_G, 'stonehearth_ace') ~= nil then          -- (ACE's patching runs on required_loaded too, in hash order)
+      combat_why = 'ACE is loaded: its _on_combat_started (ace_population_faction.lua:623-640) is not guarded here'
+   elseif not same_span(PF._on_combat_started, PF_FILE, 756, 772) then
+      combat_why = 'PopulationFaction:_on_combat_started is not the stock one (' .. PF_FILE .. ':756-772)'
+   end
+   local n = { threat = 0, engaged = 0 }
+   shperf_bugfix._faction_destroyed_listeners = n                        -- (offline test)
+   local ran = false
+   local function gone(self, what, text)
+      n[what] = n[what] + 1
+      if n[what] == 1 or n[what] % 100 == 0 then
+         log(string.format('faction_destroyed_listeners: %s for the removed population %s ignored (its threat datastore is gone; stock: script error) (%d times)',
+               text, tostring(self._sv.player_id), n[what]))
+      end
+   end
+   local function running()
+      if not ran then
+         ran = true
+         log('faction_destroyed_listeners: patched code is running')
+      end
+   end
+   if threat_stock then
+      local stock_update = PF._update_threat_level
+      PF._update_threat_level = function(self, ...)
+         running()
+         if self._sv.threat_data == nil then                              -- destroyed (population_faction.lua:243-246)
+            gone(self, 'threat', 'a threat update (amenity change, entity destroyed, sighting)')
+            return
+         end
+         return stock_update(self, ...)
+      end
+   end
+   if not combat_why then
+      -- the stock listener holds the function it was given (:1331-1334): this applies to listeners made after it, which is
+      -- every listener of a loaded game (activate runs after required_loaded) and of a population made later
+      local stock_started = PF._on_combat_started
+      PF._on_combat_started = function(self, ...)
+         running()
+         if self._sv.threat_data == nil then                              -- destroyed (population_faction.lua:243-246)
+            gone(self, 'engaged', 'an engagement report')
+            return
+         end
+         return stock_started(self, ...)
+      end
+   end
+   log(string.format('faction_destroyed_listeners: on (threat update: %s; engagement report: %s)',
+         threat_stock and 'stock function guarded' or 'combat_music_threat\'s replacement, guarded there',
+         combat_why and ('not guarded here: ' .. combat_why .. (music and '; combat_music_threat\'s handler guards it' or ''))
+               or 'stock function guarded'))
 end
 
 -- GUARD drop_all_once (on by default, GAMEPLAY) -----------------------------------------------------------------------------------
@@ -4213,6 +4339,57 @@ local function fix_tracker_quality_loop()
    end
 end
 
+-- GUARD attributes_untyped_entries (on by default, error path; AOC list V-1276, docs\aoc_0979_changes.md) ------------------
+-- An entity's attributes come from its "stonehearth:attributes" JSON: stock components/attributes/attributes_component.lua
+-- create (80-90) makes one entry per key with _update_attribute (182-220), which gives the entry a value only for the types
+-- basic, random_range, derived, variable and initialized (:187-213). A block a mod put there that is not an attribute (no
+-- "type" and no "value") becomes an entry with neither. When the save loads, restore (92-125) finds that entry unchanged
+-- (_data_has_changed 153-179) and calls _recalculate (421-517) for it (:112), which does arithmetic on the missing value
+-- (:489) and raises: the loop stops there, so the rest of that entity's attributes are not restored, and the game-loaded
+-- listener that ends _restoring (:117-124) is never made (its attribute events then stay queued for good). The same entry
+-- raises at a modify_attribute (:355) and at a modifier's removal (:382).
+-- Here _recalculate returns for an entry that has neither a type nor a value, as stock does for a name without an entry
+-- (:423-426). Stock raises for such an entry every time, so that is all that changes; a typed attribute without a value
+-- still goes to stock's code (and raises as before), and everything else is the game's code. Nothing is removed from the
+-- save. ACE does not touch either function (ace_attributes_component.lua only adds get_unmodified_attribute). Set when
+-- this file loads (components are restored with the save, after it). Off: mods.shperf_bugfix.attributes_untyped_entries = false.
+local ATTRIBUTES_FIX = {}                                            -- load result, reported by _apply
+
+local function fix_attributes_untyped_entries()
+   if config('attributes_untyped_entries', true) ~= true then
+      return 'off (mods.shperf_bugfix.attributes_untyped_entries = false; default true)'
+   end
+   local aoc = rawget(_G, 'aoc') ~= nil or ad_aoc_in_mod_list()
+   if aoc == nil then
+      return 'the mod list is not readable at load (AOC unknown)'
+   elseif aoc then
+      return 'AOC is installed'
+   end
+   local ATTRIBUTES_FILE = 'stonehearth/components/attributes/attributes_component.lua'
+   local ok, AC = pcall(radiant.mods.require, 'stonehearth.components.attributes.attributes_component')
+   if not ok or type(AC) ~= 'table' then
+      return 'AttributesComponent not found'
+   end
+   if not same_span(AC._recalculate, ATTRIBUTES_FILE, 421, 517) then
+      return 'AttributesComponent:_recalculate is not the stock one (' .. ATTRIBUTES_FILE .. ':421-517)'
+   end
+   local n = { skipped = 0 }
+   shperf_bugfix._attributes_untyped_entries = n                         -- (offline test)
+   local stock_recalculate = AC._recalculate
+   AC._recalculate = function(self, name, ...)
+      local data = self._sv._attribute_data[name]
+      if type(data) == 'table' and data.type == nil and data.value == nil then   -- not an attribute: stock raises at :489
+         n.skipped = n.skipped + 1
+         if n.skipped <= 10 or n.skipped % 100 == 0 then
+            log(string.format('attributes_untyped_entries: patched code is running: %s has a "stonehearth:attributes" entry "%s" without a type and a value (not an attribute): skipped (stock: script error) (%d times)',
+                  tostring(self._entity), tostring(name), n.skipped))
+         end
+         return
+      end
+      return stock_recalculate(self, name, ...)
+   end
+end
+
 -- GUARD food_quality_first (on by default, GAMEPLAY; user decision 2026-11-22, docs\food_choice.md 6) ----------------------
 -- Stock eating_lib.lua make_food_rater (30-35) rates a food by its type only: get_quality (3-22) reads the food's quality
 -- from its entity data (UNPALATABLE when the hearthling has a preference the food does not match). So a normal and a
@@ -4274,9 +4451,277 @@ local function fix_food_quality_first()
    end
    log('food_quality_first: on (among foods that rate the same, the best-made one first)')
 end
+
+-- GUARD desires_tracker_log_warn (on by default, error path; AOC list V-1224, docs\aoc_0979_changes.md) --------------------
+-- Stock services/server/inventory/desires_tracker.lua unrequest_item (63-76) and unrequest_material (80-94) take a request
+-- off the town's needs list (what the AI uses to rank harvesting and crafting). When the list holds fewer of that item /
+-- material than is taken off, both end with log:warn(...) (:75, :93). Game loggers have no 'warn': radiant
+-- modules/log.lua:11-19 and create_logger (:124-185) give always, error, warning, info, debug, detail and spam only. So that
+-- line raises "attempt to call method 'warn' (a nil value)" in the caller (a request's destructor, :41-43 / :57-59, run by
+-- whoever cancels the request), after the list was left as it was. The logger is a file-local of that file, so both
+-- methods are replaced by copies, line for line, whose last line writes the same text at warning level with log:warning
+-- (our own logger, same sub-category 'town_desires'; the changed lines are marked [shperf]). Everything else is the game's
+-- code. ACE replaces neither function nor the file. Off: mods.shperf_bugfix.desires_tracker_log_warn = false.
+local function fix_desires_tracker_log_warn()
+   if rawget(_G, 'aoc') ~= nil then
+      return 'AOC is installed'
+   end
+   if config('desires_tracker_log_warn', true) ~= true then
+      return 'off (mods.shperf_bugfix.desires_tracker_log_warn = false; default true)'
+   end
+   local DESIRES_FILE = 'stonehearth/services/server/inventory/desires_tracker.lua'
+   local ok, DT = pcall(radiant.mods.require, 'stonehearth.services.server.inventory.desires_tracker')
+   if not ok or type(DT) ~= 'table' then
+      return 'DesiresTracker not found'
+   end
+   if not same_span(DT.unrequest_item, DESIRES_FILE, 63, 76) or not same_span(DT.unrequest_material, DESIRES_FILE, 80, 94) then
+      return 'DesiresTracker unrequest_item / unrequest_material are not the stock ones (' .. DESIRES_FILE .. ':63-76, 80-94)'
+   end
+   local desires_log = radiant.log.create_logger('town_desires')
+   local n = { item = 0, material = 0 }
+   shperf_bugfix._desires_tracker_log_warn = n                           -- (offline test)
+   local function note(what, key)
+      n[what] = n[what] + 1
+      if n[what] == 1 or n[what] % 100 == 0 then
+         log(string.format('desires_tracker_log_warn: patched code is running: %s %s taken off the town\'s needs list more often than it was put on: a warning, not a script error (%d times)',
+               what, tostring(key), n[what]))
+      end
+   end
+
+   -- stock 63-76
+   DT.unrequest_item = function(self, item_uri, count)
+      if self._item_desires[item_uri] then
+         count = (count or 1)
+         if self._item_desires[item_uri] >= count then
+            self._item_desires[item_uri] = self._item_desires[item_uri] - count
+            self:_trigger_item_changed_event(item_uri)
+            if self._item_desires[item_uri] == 0 then
+               self._item_desires[item_uri] = nil
+            end
+            return
+         end
+      end
+      note('item', item_uri)                                                                     -- [shperf]
+      desires_log:warning('Tried to unrequest item %s even though none are requested.', item_uri)   -- [shperf] stock: log:warn
+   end
+
+   -- stock 80-94
+   DT.unrequest_material = function(self, material, count)
+      local material_id = stonehearth.catalog:get_material_object(material):get_id()
+      if self._material_desires[material_id] then
+         count = (count or 1)
+         if self._material_desires[material_id] >= count then
+            self._material_desires[material_id] = self._material_desires[material_id] - count
+            self:_trigger_material_changed_event(material)
+            if self._material_desires[material_id] == 0 then
+               self._material_desires[material_id] = nil
+            end
+            return
+         end
+      end
+      note('material', material)                                                                     -- [shperf]
+      desires_log:warning('Tried to unrequest material %s even though none are requested.', material)   -- [shperf] stock: log:warn
+   end
+end
+
+-- GUARD daily_report_bulletin_pair (on by default, exact, save size, forward only; AOC list V-1238) -------------------------
+-- The daily town report is an encounter script, stock data/gm/campaigns/game_events/arcs/trigger/game_events/encounters/
+-- daily_report_script.lua. start (40-70) keeps its bulletin in _sv.immigration_bulletin (:61-65), and the bulletin keeps
+-- the report as its callback instance (services/server/bulletin_board/bulletin.lua:199-205, _sv.callback_instance). When
+-- the report ends (accepted and the immigrant placed :232-247, declined :261-266, or expired :274-280; all through
+-- _destroy_node :282-286, and the encounter's own destroy calls destroy again, encounter.lua:60-69), destroy (288-298)
+-- clears the timer and the searcher but not the bulletin, and the bulletin's destroy (:31-34, when it leaves the board:
+-- bulletin_board_service.lua:101-129) does not clear the report. So the two saved objects hold each other and are never
+-- freed: every finished report, its bulletin and, through the report's ctx, its encounter stay in every save, one more
+-- each game day.
+-- Here the report's destroy, after stock's, drops its bulletin reference (one [shperf] step); everything else is the
+-- game's code. Nothing reads it after destroy: its only reader, _timer_callback (274-280), runs from the timer that destroy
+-- has just destroyed. Accept, decline and expiry run as before (each removes the bulletin from the board as before). A
+-- bulletin still on the board keeps the report as before (its callback instance is not touched: an open dialog calls the
+-- report through it, base_bulletin_dialog.js:79-95); once it leaves the board, both are freed. Forward only: reports that
+-- ended before are left in the save as they are (nothing is deleted). ACE replaces start (it keeps the bulletin the same
+-- way, ace_daily_report_script.lua:3-34), not destroy or _timer_callback, so this applies in ACE games too.
+-- Off: mods.shperf_bugfix.daily_report_bulletin_pair = false.
+local function fix_daily_report_bulletin_pair()
+   if rawget(_G, 'aoc') ~= nil then
+      return 'AOC is installed'
+   end
+   if config('daily_report_bulletin_pair', true) ~= true then
+      return 'off (mods.shperf_bugfix.daily_report_bulletin_pair = false; default true)'
+   end
+   local REPORT_FILE = 'stonehearth/data/gm/campaigns/game_events/arcs/trigger/game_events/encounters/daily_report_script.lua'
+   local ok, R = pcall(radiant.mods.require, 'stonehearth.data.gm.campaigns.game_events.arcs.trigger.game_events.encounters.daily_report_script')
+   if not ok or type(R) ~= 'table' then
+      return 'the daily report script not found'
+   end
+   if not same_span(R.destroy, REPORT_FILE, 288, 298) or not same_span(R._timer_callback, REPORT_FILE, 274, 280) then
+      return 'the daily report script destroy / _timer_callback are not the stock ones (' .. REPORT_FILE .. ':288-298, 274-280)'
+   end
+   local n = { dropped = 0 }
+   shperf_bugfix._daily_report_bulletin_pair = n                         -- (offline test)
+   local stock_destroy = R.destroy
+   R.destroy = function(self, ...)
+      stock_destroy(self, ...)
+      local sv = self._sv
+      if sv and sv.immigration_bulletin ~= nil then
+         sv.immigration_bulletin = nil                                    -- [shperf] stock keeps it: the pair is never freed
+         local saved = rawget(self, '__saved_variables')
+         if saved then
+            saved:mark_changed()
+         end
+         n.dropped = n.dropped + 1
+         if n.dropped == 1 or n.dropped % 100 == 0 then
+            log(string.format('daily_report_bulletin_pair: patched code is running: a finished daily report dropped its bulletin, so both can be freed (%d reports)', n.dropped))
+         end
+      end
+   end
+end
+
+-- GUARD worldgen_flora_leftovers (on by default, new worlds only; AOC list V-1227) ------------------------------------------
+-- World generation places a tile's trees, bushes, plants and boulders with stock
+-- services/server/world_generation/landscaper.lua place_flora (722-739): its place_item creates the entity, turns it at
+-- random and places it only where radiant.terrain.is_standable allows (:731-733); it returns the entity, and both callers
+-- in _place_feature (639-685: :658, and try_place_item :663-666 for the dense and pattern layouts) throw it away. An entity
+-- that did not fit is never placed and never destroyed: it lives on outside the world and is written into every save of
+-- that world. Here place_flora is a copy of stock's, line for line (the place_item is a local of it, so it cannot be
+-- wrapped), whose place_item destroys an entity it did not place, right there (the [shperf] branch). The same entities are
+-- created in the same order with the same random draws (destroying one draws nothing from the landscaper's generator and
+-- does not change later entity ids), so the world itself is the same. New worlds only: existing saves are not swept and
+-- nothing is deleted at load. ACE does not touch the landscaper. Off: mods.shperf_bugfix.worldgen_flora_leftovers = false.
+local function fix_worldgen_flora_leftovers()
+   if rawget(_G, 'aoc') ~= nil then
+      return 'AOC is installed'
+   end
+   if config('worldgen_flora_leftovers', true) ~= true then
+      return 'off (mods.shperf_bugfix.worldgen_flora_leftovers = false; default true)'
+   end
+   local LANDSCAPER_FILE = 'stonehearth/services/server/world_generation/landscaper.lua'
+   local ok, LS = pcall(radiant.mods.require, 'stonehearth.services.server.world_generation.landscaper')
+   if not ok or type(LS) ~= 'table' then
+      return 'Landscaper not found'
+   end
+   if not same_span(LS.place_flora, LANDSCAPER_FILE, 722, 739) or not same_span(LS.place_features, LANDSCAPER_FILE, 713, 720)
+         or not same_span(LS._place_feature, LANDSCAPER_FILE, 639, 685) then
+      return 'Landscaper place_flora / place_features / _place_feature are not the stock ones (' .. LANDSCAPER_FILE .. ':722-739, 713-720, 639-685)'
+   end
+   local Point3 = _radiant.csg.Point3
+   local n = { destroyed = 0 }
+   shperf_bugfix._worldgen_flora_leftovers = n                           -- (offline test)
+   local report = every_minute('worldgen_flora_leftovers', function()
+      return string.format('patched code is running: %d world generation entities that did not fit were destroyed (stock: kept unplaced in the save)', n.destroyed)
+   end)
+
+   -- stock 722-739
+   LS.place_flora = function(self, tile_map, feature_map, tile_offset_x, tile_offset_y)
+      local place_item = function(uri, x, y)
+         local entity = radiant.entities.create_entity(uri)
+         self:_set_random_facing(entity)
+
+         local elevation = tile_map:get(x, y)
+         local world_x, world_z = self:_to_world_coordinates(x, y, tile_offset_x, tile_offset_y)
+         local location = radiant.terrain.get_point_on_terrain(Point3(world_x, elevation, world_z))
+
+         if radiant.terrain.is_standable(entity, location) then
+            radiant.terrain.place_entity(entity, location, {force_iconic=false})
+         else                                                            -- [shperf] stock keeps it, unplaced, for good
+            radiant.entities.destroy_entity(entity)                      -- [shperf]
+            n.destroyed = n.destroyed + 1                                -- [shperf]
+            report()                                                     -- [shperf]
+         end
+
+         return entity
+      end
+
+      self:place_features(tile_map, feature_map, place_item)
+   end
+end
+
+-- GUARD party_attack_hostile_only (on by default, GAMEPLAY; user decision 2026-11-23) -----------------------------------------
+-- Stock services/server/combat_server_commands/combat_server_commands_service.lua party_attack_target_entity (668-675) is
+-- the server side of a party's attack-entity order (the client sends it from its attack command,
+-- services/client/combat_commands/combat_commands_service.lua:180-188). It only checks that the target is an entity (:672)
+-- and sends every member to attack it, so a party could be ordered (with the attack hotkey) to attack its own or friendly
+-- units, trees, furniture or the party itself. ACE 0.9.6.21b does not override it. ACE has fixed it upstream (commit
+-- 05448f85 by DaniAngione, not released yet): its party_attack_target_entity (monkey_patches/
+-- ace_combat_server_commands_service.lua:76-89) refuses a target that is not hostile to the party
+-- (stonehearth.player:are_entities_hostile) or cannot be killed (no 'health' value in its stonehearth:expendable_resources).
+-- Here the same rule (ACE upstream 05448f85, MIT), so players get the behaviour ACE will ship, with one change: the party
+-- and the target must be valid first (ACE reads the target's components at :80-81 before its entity check at :86, and a
+-- target destroyed after the client sent the order is exactly the case stock's comment at :671 names). A refused order
+-- does nothing, like stock's own early return. A target that passes goes to stock's function unchanged, and arguments
+-- that are not entities go to stock's validator (:669) as before; everything else is the game's code. Individual attack
+-- orders (attack_target_entity 289-297) are not changed (ACE's commit leaves them too).
+-- When ACE ships its own version it replaces this function: patched before this file's required_loaded handler, the span
+-- check fails and this stands down; patched after it, ACE's function replaces our wrapper (ACE's rule is then in use) and a
+-- check at the first game loop logs that. PATCH 38 follow_attack_order (stonehearth_expanded_ace) and rescue_order_done
+-- pin other functions of this file. Off: mods.shperf_bugfix.party_attack_hostile_only = false.
+local function fix_party_attack_hostile_only()
+   if rawget(_G, 'aoc') ~= nil then
+      return 'AOC is installed'
+   end
+   if config('party_attack_hostile_only', true) ~= true then
+      return 'off (mods.shperf_bugfix.party_attack_hostile_only = false; default true)'
+   end
+   local ok, CSC = pcall(radiant.mods.require, 'stonehearth.services.server.combat_server_commands.combat_server_commands_service')
+   if not ok or type(CSC) ~= 'table' then
+      return 'CombatServerCommandsService not found'
+   end
+   if not same_span(CSC.party_attack_target_entity, COMBAT_ORDERS_FILE, 668, 675) then
+      return 'CombatServerCommandsService:party_attack_target_entity is not the stock one (' .. COMBAT_ORDERS_FILE .. ':668-675; e.g. ACE\'s own version, which is then used)'
+   end
+   local n = { refused = 0, gone = 0 }
+   shperf_bugfix._party_attack_hostile_only = n                          -- (offline test)
+   local ran = false
+   local stock_attack = CSC.party_attack_target_entity
+   local function refuse(party, target_entity, why)
+      n.refused = n.refused + 1
+      if why == 'gone' then
+         n.gone = n.gone + 1
+      end
+      if n.refused <= 10 or n.refused % 100 == 0 then
+         log(string.format('party_attack_hostile_only: a party attack order on %s refused: %s (stock: the party was sent to attack it) (%d times)',
+               describe(target_entity), why, n.refused))
+      end
+   end
+   local function party_attack_target_entity(self, session, response, party, target_entity, ...)
+      local ents = radiant.entities
+      if ents.is_entity(party) and ents.is_entity(target_entity) then  -- (anything else: stock's validator, :669)
+         if not ran then
+            ran = true
+            log('party_attack_hostile_only: patched code is running')
+         end
+         if not party:is_valid() or not target_entity:is_valid() then
+            refuse(party, target_entity, 'gone')
+            return
+         end
+         -- ACE upstream 05448f85 (MIT), ace_combat_server_commands_service.lua:80-83: hostile and killable targets only
+         local resources = target_entity:get_component('stonehearth:expendable_resources')
+         local target_killable = resources and resources:get_value('health')
+         if not stonehearth.player:are_entities_hostile(party, target_entity) then
+            refuse(party, target_entity, 'not hostile to the party')
+            return
+         elseif not target_killable then
+            refuse(party, target_entity, 'cannot be killed (no health)')
+            return
+         end
+      end
+      return stock_attack(self, session, response, party, target_entity, ...)
+   end
+   CSC.party_attack_target_entity = party_attack_target_entity
+   if type(radiant.on_game_loop_once) == 'function' then
+      -- ACE's patching runs on required_loaded too, in hash order: a version ACE ships may replace ours after this
+      radiant.on_game_loop_once('shperf_bugfix party_attack_hostile_only check', function()
+            if CSC.party_attack_target_entity ~= party_attack_target_entity then
+               log('party_attack_hostile_only: replaced after it was applied (ACE\'s own version or another mod\'s): that one is in use, this fix does nothing')
+            end
+         end)
+   end
+   log('party_attack_hostile_only: on (a party attack order needs a hostile target that can be killed; ACE upstream 05448f85, MIT)')
+end
 -- -----------------------------------------------------------------------------------------------------------------------
 local ORDER = { 'missing_effect', 'clock_repair', 'cooldown_stall', 'death_effect_unplaced', 'ai_destroyed_task_group',
                 'stale_target_drop', 'speed_cap', 'chase_repath', 'combat_music_threat',
+                'faction_destroyed_listeners',   -- after combat_music_threat (it recognises that fix's replacement)
                 'drop_all_once', 'heal_score_gone', 'healer_observer_cleanup', 'rescue_order_done', 'raider_give_up', 'campaign_subtype_late', 'feed_data_missing',
                 'ladder_worker_unplaced', 'sleep_interrupted_rest', 'path_backoff_per_target', 'ingredient_no_conversation',
                 'nearby_search_early_finish', 'social_value_missing', 'combat_shuffle_level', 'combat_keep_backpack',
@@ -4284,12 +4729,14 @@ local ORDER = { 'missing_effect', 'clock_repair', 'cooldown_stall', 'death_effec
                 'talk_under_orders',   -- after social_value_missing (it wraps that guard's wrapper)
                 'opinion_keep_extreme', 'nearby_items_early_end', 'jungle_day_restore', 'jungle_day_repeat', 'gift_letter_expiry',
                 'gift_letter_expired_repair', 'formation_speed_nan', 'immigrant_fallback_restore', 'pasture_feed_spot', 'territory_batch',
-                'lent_worker_items', 'raid_count_after_load', 'level_cap_on_big_xp', 'food_quality_first' }
+                'lent_worker_items', 'raid_count_after_load', 'level_cap_on_big_xp', 'food_quality_first',
+                'desires_tracker_log_warn', 'daily_report_bulletin_pair', 'worldgen_flora_leftovers', 'party_attack_hostile_only' }
 local APPLY = { missing_effect = fix_missing_effect, clock_repair = fix_clock_repair, cooldown_stall = fix_cooldown_stall,
                 death_effect_unplaced = fix_death_effect_unplaced, ai_destroyed_task_group = fix_ai_destroyed_task_group,
                 stale_target_drop = fix_stale_target_drop, speed_cap = fix_speed_cap,
                 chase_repath = fix_chase_repath,
                 combat_music_threat = fix_combat_music_threat,
+                faction_destroyed_listeners = fix_faction_destroyed_listeners,
                 drop_all_once = fix_drop_all_once, heal_score_gone = fix_heal_score_gone, healer_observer_cleanup = fix_healer_observer_cleanup,
                 rescue_order_done = fix_rescue_order_done,
                 raider_give_up = fix_raider_give_up,
@@ -4307,7 +4754,11 @@ local APPLY = { missing_effect = fix_missing_effect, clock_repair = fix_clock_re
                 pasture_feed_spot = fix_pasture_feed_spot,
                 territory_batch = fix_territory_batch, lent_worker_items = fix_lent_worker_items,
                 raid_count_after_load = fix_raid_count_after_load, level_cap_on_big_xp = fix_level_cap_on_big_xp,
-                food_quality_first = fix_food_quality_first }
+                food_quality_first = fix_food_quality_first,
+                desires_tracker_log_warn = fix_desires_tracker_log_warn,
+                daily_report_bulletin_pair = fix_daily_report_bulletin_pair,
+                worldgen_flora_leftovers = fix_worldgen_flora_leftovers,
+                party_attack_hostile_only = fix_party_attack_hostile_only }
 shperf_bugfix._fix_blueprint_fixup = fix_blueprint_fixup             -- (offline test; applied at load, below)
 shperf_bugfix._fixes = APPLY
 
@@ -4344,6 +4795,11 @@ function shperf_bugfix:_apply()
    else
       log('tracker_quality_loop: applied at load')
    end
+   if ATTRIBUTES_FIX.result then
+      log('attributes_untyped_entries: NOT applied (' .. tostring(ATTRIBUTES_FIX.result) .. ')')
+   else
+      log('attributes_untyped_entries: applied at load')
+   end
    -- blueprint_fixup was applied (or not) when this file loaded, too
    if BP_FIXUP.result then
       log('blueprint_fixup: NOT applied (' .. tostring(BP_FIXUP.result) .. ')')
@@ -4370,6 +4826,12 @@ end
 do
    local ok, why = pcall(fix_tracker_quality_loop)
    TRACKER_FIX.result = (not ok and ('error: ' .. tostring(why))) or why
+end
+
+-- attributes_untyped_entries applies at load too (attributes components are restored with the save, after this file loads)
+do
+   local ok, why = pcall(fix_attributes_untyped_entries)
+   ATTRIBUTES_FIX.result = (not ok and ('error: ' .. tostring(why))) or why
 end
 
 -- animal_despawn applies right here, at load (see its section)

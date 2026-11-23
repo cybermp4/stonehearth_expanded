@@ -29,13 +29,17 @@ rem tool's --scan-personal checks them)
 set CSOPT=/nologo /noconfig /nostdlib+ /langversion:latest /optimize+ /debug:portable /platform:anycpu /deterministic+ /warn:4 /nowarn:1591,1701 "/pathmap:%ROOT:~0,-1%=launcher" %DEF%
 
 rem the banner picture is embedded (user 2026-11-23; assets\launcher\README.md): GameAssets reads ShExp.banner_town.jpg
-%CSC% %CSOPT% /target:winexe /win32manifest:"%ROOT%src\app.manifest" /resource:"%ROOT%..\assets\launcher\banner_town.jpg",ShExp.banner_town.jpg /out:"%OUT%\StonehearthExpanded.exe" %REFS% "%ROOT%src\*.cs" "%OUT%\gen\DevProtect.cs" || exit /b 1
+rem our icon (user, beta 2: assets\logo\stonehearth_expanded.ico): the exe's Win32 icon (Explorer, the desktop shortcut)
+rem and ShExp.app.ico (ExeIcon.cs: the window's icon, the lower-memory copy's icon)
+%CSC% %CSOPT% /target:winexe /win32manifest:"%ROOT%src\app.manifest" /win32icon:"%ROOT%..\assets\logo\stonehearth_expanded.ico" /resource:"%ROOT%..\assets\launcher\banner_town.jpg",ShExp.banner_town.jpg /resource:"%ROOT%..\assets\logo\stonehearth_expanded.ico",ShExp.app.ico /out:"%OUT%\StonehearthExpanded.exe" %REFS% "%ROOT%src\*.cs" "%OUT%\gen\DevProtect.cs" || exit /b 1
 copy /y "%ROOT%src\App.config" "%OUT%\StonehearthExpanded.exe.config" >nul
 %CSC% %CSOPT% /target:exe /out:"%OUT%\shexp_payload.exe" %REFS% "%ROOT%tools\PayloadTool.cs" "%ROOT%src\Util.cs" "%ROOT%src\Known.cs" "%ROOT%src\LineDiff.cs" "%ROOT%src\SmodPatcher.cs" "%ROOT%src\Model.cs" "%ROOT%src\SegHeap.cs" "%ROOT%src\SmodGen.cs" "%OUT%\gen\DevProtect.cs" || exit /b 1
 
 call "C:\Program Files\Microsoft Visual Studio\18\Community\VC\Auxiliary\Build\vcvars64.bat" >nul || exit /b 1
 pushd "%OUT%"
-cl /nologo /std:c++17 /EHsc /MT /O2 /W4 /Brepro %CDEF% /I "%OUT%\gen" "%ROOT%starter\shexp_start.cpp" /Fe:shexp_start.exe /link /Brepro /DEPENDENTLOADFLAG:0x800 psapi.lib bcrypt.lib || (popd & exit /b 1)
-del /q shexp_start.obj 2>nul
+rem the starter's icon (user, beta 2): starter\shexp_start.rc names assets\logo\stonehearth_expanded.ico
+rc /nologo /i "%ROOT%..\assets\logo" /fo shexp_start.res "%ROOT%starter\shexp_start.rc" || (popd & exit /b 1)
+cl /nologo /std:c++17 /EHsc /MT /O2 /W4 /Brepro %CDEF% /I "%OUT%\gen" "%ROOT%starter\shexp_start.cpp" shexp_start.res /Fe:shexp_start.exe /link /Brepro /DEPENDENTLOADFLAG:0x800 psapi.lib bcrypt.lib || (popd & exit /b 1)
+del /q shexp_start.obj shexp_start.res 2>nul
 popd
 echo built: %OUT%
