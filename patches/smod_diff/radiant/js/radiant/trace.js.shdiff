@@ -1,0 +1,34 @@
+SHEXPDIFF 1
+base 3E574FDEADDFDC57202CC2558CAE9C6382D6339678A832DF6F6AB1C65E02F1DD 287
+result D9761EA61B8D6ABCA5508FD0738B040F85B016DBBD7947BC8DBC5AB29F8ADB8F 311
+@ 104 0 4
+      // SHPerf fix (2026-11-16): destroying a trace now also destroys the child traces it created.
+      // Before, each update re-expanded the object and destroyed the previous child traces, but the
+      // children's own children were never destroyed: they stayed registered, kept receiving updates
+      // (keeping server traces alive too) and kept allocating Ember objects + jQuery Deferreds forever.
+@ 112 0 1
+         var destroyed = false;
+@ 115 1 4
+               if (destroyed) {
+                  return;  // SHPerf: this trace was destroyed; ignore late updates
+               }
+               // whenever we get an update, expand the entire object and yield the result
+@ 142 0 17
+
+         // SHPerf: cascading destroy - also destroy the child traces this trace created
+         var baseDestroy = trace.destroy;
+         trace.destroy = function () {
+            if (destroyed) {
+               return;
+            }
+            destroyed = true;
+            var children = previousTraces;
+            previousTraces = undefined;
+            radiant.each(children, function (_, t) {
+               delete self._traces[t.get_id()];
+               t.destroy();
+            });
+            return baseDestroy.apply(this, arguments);
+         };
+
+@ 145 1 0

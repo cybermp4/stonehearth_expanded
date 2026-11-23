@@ -1,0 +1,50 @@
+SHEXPDIFF 1
+base CC766AE06145EBBB42A1D75082AA3EECA9744685383D0400CB14B7DAACAF2ED2 753
+result F8952B651201D47680C4F09C2F15AF11DB93CB6B92C1C4ED222292ECD0E59A57 798
+@ 569 0 14
+-- SHPerf (Stonehearth Expanded; AOC list V-1111, catalogue B8 in docs\aoc_vanilla_bugs.md, our words): in slice / x-ray
+-- mode an entity whose parent is not the terrain gets its parent's visibility, asked with a fresh search (no
+-- ignore_entities); an entity on the terrain is also visible when a support entity under it is. An entity standing on
+-- one of its own children (a solid or platform child under its feet) closed a loop: entity -> its child as a support ->
+-- the child's parent, the same entity, with a fresh search -> the same child again ... until the client hit "stack
+-- overflow" (an error window when toggling x-ray / slice, or moving the slice, with such an entity in view). ACE's
+-- _calculate_visible (stonehearth_ace monkey_patches/ace_subterranean_view_service.lua) calls this function for that
+-- search, and keeps a reference to it when it loads, so this file fixes ACE games too.
+-- A fresh search for an entity that is asked again, with a fresh search, while its first one is still running has the
+-- same inputs as the first (nothing changes the world during the search), so it can only repeat itself forever: that
+-- is exactly the stock overflow. Only that case is answered "not visible" now (an entity cannot be supported by
+-- something whose visibility is its own); every search that finished before gives the same answer, and searches
+-- with ignore_entities (the support part) run stock's code with no extra work. The stock search below is unchanged,
+-- renamed _shperf_calculate_visible_unguarded.
+@ 570 0 31
+   if ignore_entities ~= nil then
+      return self:_shperf_calculate_visible_unguarded(entity, ignore_entities)
+   end
+   local busy = self._shperf_visible_busy
+   if not busy then
+      busy = {}
+      self._shperf_visible_busy = busy
+   end
+   local id = entity:get_id()
+   if busy[id] then
+      self._shperf_visible_loops = (self._shperf_visible_loops or 0) + 1
+      if self._shperf_visible_loops == 1 or self._shperf_visible_loops % 1000 == 0 then
+         radiant.log.write_('stonehearth', 0, (string.format('shperf: slice / x-ray visibility of %s depends on itself (an entity standing on its own child); answered not visible (%d times)',
+               tostring(entity), self._shperf_visible_loops):gsub('%%', '%%%%')))
+      end
+      return false
+   end
+   busy[id] = true
+   local ok, visible = xpcall(function() return self:_shperf_calculate_visible_unguarded(entity, nil) end, function(e)
+         radiant.log.write_('stonehearth', 0, (('shperf: error in the slice / x-ray visibility search (raised again): '
+               .. debug.traceback(tostring(e), 2)):gsub('%%', '%%%%')))
+         return e
+      end)
+   busy[id] = nil
+   if not ok then
+      error(visible, 0)              -- the original error, raised again once the entity is unmarked (traceback logged)
+   end
+   return visible
+end
+
+function SubterraneanViewService:_shperf_calculate_visible_unguarded(entity, ignore_entities)

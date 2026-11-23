@@ -1,0 +1,13 @@
+SHEXPDIFF 1
+base CFE3FDD95C73AC04D5D46E0AA333FBD3EC84B80289191EAED99896D60A5BCC9E 107
+result D3C15FDAE1676312FDC8D1456DB5A49E5002793DE0E34BA69F5DD8156127ADA6 116
+@ 106 0 9
+
+-- SHPerf (Stonehearth Expanded): our stock client bug guards (stonehearth/shperf/bugfix_client.lua, source in the SHPerf
+-- repo: mods\shperf_bugfix; stock code only, ACE fixes live in the separate mod stonehearth_expanded_ace). It applies
+-- at radiant:required_loaded and stands down by itself (AOC or ACE installed, function not the stock one, or switched off
+-- in user_settings.json).
+local shperf_ok, shperf_err = pcall(require, 'stonehearth.shperf.bugfix_client')
+if not shperf_ok then
+   radiant.log.write('stonehearth', 0, 'shperf: stonehearth.shperf.bugfix_client not loaded: %s', tostring(shperf_err))
+end

@@ -1,0 +1,12 @@
+{
+   "info": {
+      "name": "SHPerf bug guards (dev copy; baked into stonehearth.smod, this copy does nothing next to it)",
+      "namespace": "shperf_bugfix",
+      "version": 3
+   },
+   "dependencies": [
+      "stonehearth"
+   ],
+   "server_init_script": "file(shperf_bugfix_server)",
+   "client_init_script": "file(shperf_bugfix_client)"
+}

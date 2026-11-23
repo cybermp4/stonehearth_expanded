@@ -1,0 +1,73 @@
+SHEXPDIFF 1
+base 5334FF82E59A1B7365266C100BEC67204BADC30F886EFA0AA2F6FD9C655D1D86 684
+result 90FEB5764D26F6B3132722E86F834EAD192440441881634F63D64A2901238B6B 744
+@ 4 0 14
+   // SHPerf (AOC list batch 3, catalogue B2 + B3): two trace fixes, on by default (user 2026-11-22: every fix on; = 0 turns
+   // one off). Each switch is read once at load (the code below), so until its answer comes, and with the switch off,
+   // the stock code runs.
+   //  mods.stonehearth.shperf_trace_remove_pending (B2): a trace given up before the engine answered its install
+   //    sent remove_trace without a call id (the engine read 0 and kept the trace), and the late answer then registered
+   //    the call for a tracer nobody used: the server kept sending its updates for the rest of the session. Now a
+   //    trace that was not sent yet is just taken out of the batch, and one that was sent is removed with the real id
+   //    as soon as the install answers.
+   //  mods.stonehearth.shperf_trace_replay_once (B3): a new trace on an already traced uri is sent the uri's last
+   //    value one turn later (so its callbacks are in place); when a real update reached it in between, that value
+   //    was sent a second time. The replay now skips traces that already had an update.
+   var shperfTraceFix = { remove_pending: false, replay_once: false, counts: {} };
+   var shperfCount = function (what) { shperfTraceFix.counts[what] = (shperfTraceFix.counts[what] || 0) + 1; };
+
+@ 43 0 3
+                  if (shperfTraceFix.replay_once) {
+                     trace._shperfUpdated = true;   // SHPerf B3: this trace has a real update; no replay needed
+                  }
+@ 77 0 4
+                  if (shperfTraceFix.replay_once && trace._shperfUpdated) {
+                     shperfCount('replay skipped');   // SHPerf B3: it got this value already (jQuery keeps it for late callbacks)
+                     return;
+                  }
+@ 93 2 14
+            if (shperfTraceFix.remove_pending && this._call_id === undefined) {
+               // SHPerf B2: the engine has not answered this trace's install yet
+               var queued = object._enqueuedTraces[this._uri];
+               if (queued && queued.tracer === this) {
+                  delete object._enqueuedTraces[this._uri];   // not sent yet: it never will be
+                  shperfCount('dropped before sending');
+               } else {
+                  this._shperfRemoveOnAnswer = true;   // sent: removed when the install answers
+                  shperfCount('remove waits for the install');
+               }
+            } else {
+               radiant.call('radiant:remove_trace', this._uri, this._call_id);
+               delete object._pendingCalls[this._call_id];
+            }
+@ 229 0 3
+               if (shperfTraceFix.remove_pending && $.isEmptyObject(queue)) {
+                  return;   // SHPerf B2: every trace of this batch was given up before sending
+               }
+@ 246 0 7
+                        if (v.tracer._shperfRemoveOnAnswer) {
+                           // SHPerf B2: given up while the install was on its way: remove it with the real id now
+                           v.tracer._shperfRemoveOnAnswer = false;
+                           radiant.call('radiant:remove_trace', k, call_id);
+                           shperfCount('removed on the install answer');
+                           return;
+                        }
+@ 259 0 1
+   radiant._shperfTraceFix = shperfTraceFix;   // SHPerf B2 / B3: switches + counts, for the in-game check
+@ 683 0 16
+
+   // SHPerf B2 / B3: read the two switches (see the top of this file)
+   $.each(['remove_pending', 'replay_once'], function (_, name) {
+      var key = 'mods.stonehearth.shperf_trace_' + name;
+      radiant.call('radiant:get_config', key).done(function (o) {
+         var v = o ? o[key] : undefined, s = typeof v === 'string' ? v.replace(/^\s+|\s+$/g, '').toLowerCase() : v;
+         // the switch rule of all our mods: off = false / 0 / "0" / "false" / "off", on = true / 1 / "1" / "true" / "on",
+         // unset = on (user 2026-11-22: every fix on by default), anything else = on with a console line
+         if (s === false || s === 0 || s === '0' || s === 'false' || s === 'off') { shperfTraceFix[name] = false; return; }
+         shperfTraceFix[name] = true;
+         if (!(v === undefined || v === null || s === true || s === 1 || s === '1' || s === 'true' || s === 'on')) {
+            console.log('SHPerf: setting ' + key + ' = ' + String(v) + ' is not a switch value (off: false / 0 / "0" / ' +
+                  '"false" / "off"; on: true / 1 / "1" / "true" / "on"); its default (on) is used');
+         }
+      });
+   });

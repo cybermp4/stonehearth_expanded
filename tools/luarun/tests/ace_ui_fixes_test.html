@@ -1,0 +1,906 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>expanded_ace UI fixes test</title></head>
+<body>
+<!-- Offline test of mods/stonehearth_expanded_ace/ui/expanded_ace_ui.js against the real files of the Workshop ACE 0.9.6.21b
+     (AOC list batch 3, docs\aoc_fix_plan.md). Serve three roots over http (file:// pages cannot fetch the scripts):
+       /repo/ = this worktree, /src/ = the extracted stock / radiant smods (stonehearth/..., radiant/...),
+       /ace/  = C:\Dev\ace_workshop_0.9.6.21b\stonehearth_ace
+     and open /repo/tools/luarun/tests/ace_ui_fixes_test.html. Each run is a fresh iframe with jQuery, the stock
+     radiant core.js + object.js on ui_fake_engine.js, our patched trace.js, Ember 1.8.1 (the game's min build), ACE's
+     view.js, the ACE file under test and our fix file. Runs per case:
+       stock      switch off: the ACE bug is there (the checks of the bug must see it)
+       fixed      switch on: the fix's checks
+       standdown  switch on, the ACE function changed (one character): the fix says NOT applied and the bug is back
+       mutation:N switch on, our file with mutation N: the fixed checks must FAIL (each mutation breaks one part)
+     Shows PASS or the failed checks in #out; ?case=<name> runs only that case; ?run=... is one iframe run. -->
+<pre id="out">running</pre>
+<div id="area"></div>
+<script>
+var out = document.getElementById('out');
+function param(name, dflt) { var m = new RegExp('[?&]' + name + '=([^&]*)').exec(location.search); return m ? decodeURIComponent(m[1]) : dflt; }
+var FIX_FILE = '/repo/mods/stonehearth_expanded_ace/ui/expanded_ace_ui.js';
+var BASE = [
+   '/src/radiant/radiant/js/external/jquery-2.1.4.js',
+   '/src/radiant/radiant/js/external/underscore-1.5.2.js',
+   '/src/radiant/radiant/js/external/simple_class.js',
+   '/src/radiant/radiant/js/radiant/core.js',
+   '/repo/tools/luarun/tests/ui_fake_engine.js',
+   '/src/radiant/radiant/js/radiant/object.js',
+   '/repo/patches/smod/radiant/js/radiant/trace.js',
+   '/src/stock/stonehearth/ui/root/js/libs/jquery-ui-1.10.3.min.js',
+   '/repo/patches/smod/stonehearth/ui/root/js/libs/jquery.tooltipster.js',
+   '/src/stock/stonehearth/ui/root/js/libs/handlebars-v1.3.0.js',
+   '/src/stock/stonehearth/ui/root/js/libs/ember-1.8.1.min.js'
+];
+
+// ---- the cases ------------------------------------------------------------------------------------------------------
+// files: ACE files loaded after view.js; aceEdit: [file, from, to] for the standdown run (must match once);
+// mutations: [from, to, opts?] edits of our file (each must match once; opts.other = index into others: that mod's
+// text is loaded too; opts.byStatus: also caught when the fix no longer applies); run(variant) -> data;
+// check(variant, data) -> fails[]; others: [{ variant, text, status (regexp source), checkAs }] = extra runs with the
+// switch on and another mod's script loaded after the ACE files (a mod that changes the same ACE object)
+var CASES = {};
+
+CASES.component_panel_traces = {
+   guard: true,   // on by default since 2026-11-22: the default run (no switch) must have it on
+   files: ['/ace/ui/game/component_info/component_info.js'],
+   aceEdit: ['/ace/ui/game/component_info/component_info.js', 'if (self.selectedEntityInfoTrace) {', 'if (self.selectedEntityInfoTrace ) {'],
+   mutations: [
+      ['view._tracer.destroy();   // ends the entity trace', 'void 0;   // ends the entity trace'],
+      ['if (info && info.uri === infoUri) {', 'if (false) {'],
+      ["count(name, 'entity update, info kept');\n                           view._updateData();", "count(name, 'entity update, info kept');"],
+      ['if (info && info.tracer) { info.tracer.destroy();', 'if (info && info.tracer) { void 0;']
+   ],
+   run: async function () {
+      var E = FakeEngine, A = 'object://game/1', B = 'object://game/2';
+      var entity = function (uri, info, extra) {
+         var o = { __self: uri, 'stonehearth:storage': 'object://game/storage_' + uri.substr(-1) };
+         if (info) { o['stonehearth_ace:component_info'] = info; }
+         $.each(extra || {}, function (k, v) { o[k] = v; });
+         return o;
+      };
+      var info = function (n) { return { components: { 'stonehearth:storage': { details: { cap: { detail: { type: 'string', content: 'capacity ' + n } } } },
+                                                       'stonehearth:workshop': { details: { w: { detail: { type: 'string', content: 'workshop ' + n } } } } } }; };
+      E.handlers['stonehearth.selection get_selected_command'] = function () { return { selected_entity: null }; };
+      E.push(A, entity(A, 'object://game/101')); E.push('object://game/101', info('A'));
+      E.push(B, entity(B, 'object://game/102')); E.push('object://game/102', info('B'));
+      E.push('object://game/103', info('B2'));
+      window._componentInfoShown = true;
+      var v = App.ComponentInfoView.create({});
+      v.set('generalDetails', [
+         { name: 'stonehearth:storage', display_name: 'Storage', description: 'holds items', icon: 'i1' },
+         { name: 'stonehearth:workshop', display_name: 'Workshop', description: 'crafts', icon: 'i2' }]);
+      await E.settle();
+      var d = {};
+      var tracersOf = function (uri) { var t = radiant._tracerMap[uri]; return t ? t._traces.length : 0; };
+      var names = function () { return $.map(v.get('componentsInfo') || [], function (c) { return c.displayName + ':' + $.map(c.specificDetails, function (s) { return s.details; }).join(','); }).join(' | '); };
+      // a. select A, five updates of A
+      v._onEntitySelected({ selected_entity: A });
+      await E.settle();
+      for (var i = 0; i < 5; i++) { E.push(A, entity(A, 'object://game/101', { tick: i })); await E.settle(); }
+      d.a_infoTraces = tracersOf('object://game/101');
+      d.a_infoInstalls = E.installs.filter(function (u) { return u === 'object://game/101'; }).length;
+      d.a_panel = names();
+      // b. select B: A's traces must end
+      v._onEntitySelected({ selected_entity: B });
+      await E.settle();
+      d.b_liveA = E.live(A); d.b_liveInfoA = E.live('object://game/101');
+      d.b_panel = names();
+      // c. a late update of A must not reach the panel
+      E.push(A, entity(A, 'object://game/101', { 'stonehearth:workshop': 'object://game/ws' }));
+      await E.settle();
+      d.c_general = (v.get('selectedGeneral') || {}).__self;
+      // d. B gains a component (same info object): the panel lists it
+      E.push(B, entity(B, 'object://game/102', { 'stonehearth:workshop': 'object://game/ws2' }));
+      await E.settle();
+      d.d_panel = names();
+      d.d_infoTracesB = tracersOf('object://game/102');
+      // e. B's info object changes address
+      E.push(B, entity(B, 'object://game/103', { 'stonehearth:workshop': 'object://game/ws2' }));
+      await E.settle();
+      d.e_liveInfo102 = E.live('object://game/102'); d.e_liveInfo103 = E.live('object://game/103');
+      d.e_panel = names();
+      // f. B loses its info object
+      E.push(B, entity(B, null, { 'stonehearth:workshop': 'object://game/ws2' }));
+      await E.settle();
+      d.f_liveInfo103 = E.live('object://game/103');
+      d.f_details = JSON.stringify(v.get('selectedDetails'));
+      // g. nothing selected
+      v._onEntitySelected({ selected_entity: null });
+      await E.settle();
+      d.g_live = JSON.stringify(E.liveUris());
+      // h. A again, then the view's own teardown call
+      v._onEntitySelected({ selected_entity: A });
+      await E.settle();
+      d.h_liveBefore = E.live(A);
+      v._destroyTraces();
+      await E.settle();
+      d.h_live = JSON.stringify(E.liveUris());
+      return d;
+   },
+   check: function (variant, d) {
+      var f = [];
+      var want = function (ok, what) { if (!ok) { f.push(what + ' (' + JSON.stringify(d) + ')'); } };
+      var panelA = 'Storage:capacity A', panelB = 'Storage:capacity B | Workshop:workshop B';
+      if (variant === 'fixed') {
+         want(d.a_infoTraces === 1, 'a: one trace of the info object after 5 entity updates');
+         want(d.a_infoInstalls === 1, 'a: the info object installed once');
+         want(d.b_liveA === 0 && d.b_liveInfoA === 0, 'b: A and its info object no longer traced after B is selected');
+         want(d.c_general === 'object://game/2', 'c: a late update of A does not reach the panel');
+         want(d.d_panel === panelB && d.d_infoTracesB === 1, 'd: B gains a component, panel lists it, one info trace');
+         want(d.e_liveInfo102 === 0 && d.e_liveInfo103 === 1 && d.e_panel === 'Storage:capacity B2 | Workshop:workshop B2', 'e: new info address traced, old one ended');
+         want(d.f_liveInfo103 === 0 && d.f_details === '{}', 'f: no info object, its trace ended, details empty');
+         want(d.g_live === '{}', 'g: nothing traced with nothing selected');
+         want(d.h_liveBefore === 1 && d.h_live === '{}', 'h: _destroyTraces ends everything');
+      } else {
+         // stock (and standdown): the leaks are there
+         want(d.a_infoTraces >= 5, 'stock a: the info traces pile up');
+         want(d.b_liveA === 1, 'stock b: A still traced after B is selected');
+         want(d.c_general === 'object://game/1', 'stock c: the late update of A overwrites the panel');
+         want(d.h_live !== '{}', 'stock h: _destroyTraces ends nothing');
+      }
+      // in every variant the panel shows the selected entity's components
+      want(d.a_panel === panelA, 'a: panel shows A');
+      return f;
+   }
+};
+
+CASES.save_list_hidden = {
+   guard: true,   // on by default since 2026-11-22: the default run (no switch) must have it on
+   files: ['/ace/ui/game/save_view/save_view.js'],
+   aceEdit: ['/ace/ui/game/save_view/save_view.js', 'self.set(\'saves\', formattedSaves);', 'self.set(\'saves\', formattedSaves );'],
+   aceEditMethod: '_setSaves',
+   mutations: [
+      ['this._setSaves(pending);   // sets cachedSaves', 'void 0;   // sets cachedSaves'],
+      ["return !!view.$() && view.get('isVisible') === false;", 'return false;'],
+      ["count(name, 'init refresh left out');\n                  return;", "count(name, 'init refresh left out');"],
+      ["this._shperfPendingSaves = json;   // the latest list", "this._shperfPendingSaves = null;   // the latest list"]
+   ],
+   run: async function (variant) {
+      var E = FakeEngine;
+      var store = {}, ts = 1000;
+      var add = function (key, name) { ts += 10; store[key] = { gameinfo: { name: name || key, timestamp: ts, save_version: 5, town_name: 'Town' } }; };
+      for (var i = 0; i < 6; i++) { add('save_' + i); }
+      add('auto_save 1'); add('auto_save 2'); add('auto_save 3');
+      var gets = 0;
+      E.handlers['radiant:client:get_save_games'] = function () { gets++; return JSON.parse(JSON.stringify(store)); };
+      E.handlers['radiant:client:save_game'] = function (id, info) { add(id, info.name); return {}; };
+      E.handlers['radiant:client:delete_save_game'] = function (id) { delete store[id]; return {}; };
+      E.handlers['radiant:get_config'] = (function (prev) { return function (key) {
+         if (key === 'enable_auto_save') { return { enable_auto_save: true }; }
+         return prev(key); }; })(E.handlers['radiant:get_config']);
+      // at most 3 autosaves (ACE's setting); one file per autosave off, so every autosave writes "auto_save"
+      window.stonehearth_ace = { getModConfigSetting: function (mod, setting, cb) {
+         setTimeout(function () { cb({ auto_save_max_files: '3', auto_save_unique_files: false }[setting]); }, 0); } };
+      var v = App.SaveView.create({ hideOnCreate: true, template: Ember.Handlebars.compile('<div class="saveList"></div>'),
+                                    triggerAction: function () { return true; } });
+      var renders = 0;
+      v.addObserver('saves', function () { renders++; });
+      Ember.run(function () { v.appendTo('#area'); });
+      await E.settle(10);
+      var keys = function () { return $.map(v.get('saves') || [], function (s) { return s.key; }).join(','); };
+      var d = {};
+      d.load_gets = gets; d.load_renders = renders; d.load_visible = v.get('isVisible');
+      // an autosave while the window is closed: a 4th autosave, so ACE deletes the oldest ("auto_save 1")
+      Ember.run(function () { v.send('saveGame', 'auto_save'); });
+      await E.settle(12);
+      d.auto_renders = renders - d.load_renders;
+      d.auto_store = Object.keys(store).sort().join(',');
+      // a second one (overwrites "auto_save")
+      Ember.run(function () { v.send('saveGame', 'auto_save'); });
+      await E.settle(12);
+      d.auto2_renders = renders - d.load_renders;
+      d.auto2_store = Object.keys(store).sort().join(',');
+      // open the window
+      var before = renders;
+      Ember.run(function () { v.show(); });
+      await E.settle(10);
+      d.open_renders = renders - before;
+      d.open_keys = keys();
+      var expectKeys = Object.keys(store).sort(function (a, b) { return store[b].gameinfo.timestamp - store[a].gameinfo.timestamp; }).join(',');
+      d.open_match = d.open_keys === expectKeys;
+      // a save while open is drawn at once
+      before = renders;
+      Ember.run(function () { v.send('saveGame', 'manual_1'); });
+      await E.settle(12);
+      d.openSave_renders = renders - before;
+      d.openSave_first = (v.get('saves') || [])[0] ? v.get('saves')[0].key : null;
+      // closed again, deleted from elsewhere while closed, reopened
+      Ember.run(function () { v.hide(); });
+      before = renders;
+      delete store['save_0'];
+      Ember.run(function () { v.refreshSavesList(true); });
+      await E.settle(10);
+      d.closedRefresh_renders = renders - before;
+      Ember.run(function () { v.show(); });
+      await E.settle(10);
+      d.reopen_has_save0 = keys().indexOf('save_0,') >= 0 || /(^|,)save_0$/.test(keys());
+      d.final_keys = keys();
+      d.final_match = keys() === Object.keys(store).sort(function (a, b) { return store[b].gameinfo.timestamp - store[a].gameinfo.timestamp; }).join(',');
+      // closed, an autosave that only overwrites "auto_save" (the same keys, newer content), reopened: the new order
+      Ember.run(function () { v.hide(); });
+      Ember.run(function () { v.send('saveGame', 'auto_save'); });
+      await E.settle(12);
+      Ember.run(function () { v.show(); });
+      await E.settle(10);
+      d.overwrite_keys = keys();
+      d.overwrite_match = keys() === Object.keys(store).sort(function (a, b) { return store[b].gameinfo.timestamp - store[a].gameinfo.timestamp; }).join(',');
+      d.gets = gets;
+      return d;
+   },
+   check: function (variant, d) {
+      var f = [];
+      var want = function (ok, what) { if (!ok) { f.push(what + ' (' + JSON.stringify(d) + ')'); } };
+      if (variant === 'fixed') {
+         want(d.load_gets === 1 && d.load_renders === 0, 'load: one save-list call, nothing drawn while hidden');
+         want(d.auto_renders === 0 && d.auto2_renders === 0, 'autosave while hidden: nothing drawn');
+         want(d.open_renders === 1 && d.open_match, 'open: the kept list is drawn once and matches the saves');
+      } else {
+         want(d.load_gets === 2 && d.load_renders >= 1, 'stock load: two save-list calls, drawn while hidden');
+         want(d.auto_renders >= 1, 'stock autosave while hidden: drawn');
+      }
+      // every variant: the same saves deleted / kept, the list right after opening and after a save while open
+      var autos = function (s) { return s.split(',').filter(function (k) { return k.indexOf('auto_save') === 0; }).join(','); };
+      want(autos(d.auto_store) === 'auto_save,auto_save 2,auto_save 3', 'autosave: the oldest autosave deleted, three kept');
+      want(autos(d.auto2_store) === 'auto_save,auto_save 2,auto_save 3', 'second autosave: still those three');
+      want(d.open_match, 'open: the list shows every save, newest first');
+      want(d.openSave_renders >= 1 && d.openSave_first === 'manual_1', 'save while open: drawn, newest first');
+      want(!d.reopen_has_save0 && d.final_match, 'deleted while closed: gone after reopening');
+      want(d.overwrite_match && /^auto_save,/.test(d.overwrite_keys), 'autosave over "auto_save" while closed: newest first after reopening');
+      return f;
+   }
+};
+
+// a call that may throw: its error text, or 'ok'
+function attempt(fn) { try { Ember.run(fn); return 'ok'; } catch (e) { return 'error: ' + (e && e.message || e); } }
+
+CASES.roster_row_destroyed = {
+   guard: true,
+   files: ['/ace/ui/shell/select_roster/select_roster.js'],
+   aceEdit: ['/ace/ui/shell/select_roster/select_roster.js', "var selected = self.$().hasClass('selected'); // Is this row already selected?", "var selected = self.$().hasClass('selected');  // Is this row already selected?"],
+   mutations: [
+      ["count(name, 'row without element');\n                  return;", "count(name, 'row without element');"],
+      ["count(name, 'roster without element');\n                  return;", "count(name, 'roster without element');"]
+   ],
+   run: async function () {
+      var d = {}, calls = [];
+      var liveRoster = { $: function (sel) { return sel ? $('#area').find(sel) : $('#area'); },
+                         setSelectedCitizen: function (m, row, i) { calls.push('live:' + m.name); } };
+      var deadRoster = { isDestroyed: true, $: function () { return undefined; },
+                         setSelectedCitizen: function (m) { calls.push('dead:' + m.name); } };
+      var row = function (roster, inDom) {
+         var r = App.StonehearthCitizenRosterEntryView.create({ rosterView: roster, model: { name: 'Ann' }, _viewIndex: 0,
+            template: Ember.Handlebars.compile('<span>row</span>'), classNames: ['rosterEntry'],
+            didInsertElement: function () {}, willDestroyElement: function () {} });
+         if (inDom) { Ember.run(function () { r.appendTo('#area'); }); }
+         return r;
+      };
+      // a. a row without element
+      d.a = attempt(function () { row(liveRoster, false)._selectRow(true); });
+      d.a_calls = calls.join(','); calls = [];
+      // b. a row in the page, not selected, the roster gone
+      var rb = row(deadRoster, true);
+      d.b = attempt(function () { rb._selectRow(true); });
+      d.b_calls = calls.join(','); calls = [];
+      // c. a row in the page, the roster alive: selected, the roster told
+      var rc = row(liveRoster, true);
+      d.c = attempt(function () { rc._selectRow(true); });
+      d.c_selected = rc.$().hasClass('selected');
+      d.c_calls = calls.join(','); calls = [];
+      // d. a selected row, the roster gone: ACE tells the roster (not guarded)
+      d.d = attempt(function () { rb.$().addClass('selected'); rb._selectRow(true); });
+      d.d_calls = calls.join(',');
+      return d;
+   },
+   check: function (variant, d) {
+      var f = [];
+      var want = function (ok, what) { if (!ok) { f.push(what + ' (' + JSON.stringify(d) + ')'); } };
+      if (variant === 'fixed') {
+         want(d.a === 'ok' && d.a_calls === '', 'a: a row without element: no error, nothing done');
+         want(d.b === 'ok' && d.b_calls === '', 'b: roster gone: no error, nothing done');
+      } else {
+         want(/^error: .*hasClass/.test(d.a), 'stock a: TypeError at hasClass');
+         want(/^error: .*removeClass/.test(d.b), 'stock b: TypeError at the roster');
+      }
+      want(d.c === 'ok' && d.c_selected && d.c_calls === 'live:Ann', 'c: a live roster: row selected, roster told');
+      want(d.d === 'ok' && d.d_calls === 'dead:Ann', 'd: a selected row: the roster told as ACE does');
+      return f;
+   }
+};
+
+CASES.stockpile_window_teardown = {
+   guard: true,
+   files: ['/src/stock/stonehearth/ui/game/modes/zones_mode/base_view/base_view.js', '/ace/ui/game/modes/zones_mode/stockpile/stockpile.js'],
+   aceEdit: ['/ace/ui/game/modes/zones_mode/stockpile/stockpile.js', "this.$('.tabPage').hide();\n\n      // TODO: try to resume", "this.$('.tabPage').hide() ;\n\n      // TODO: try to resume"],
+   mutations: [
+      ['view[p] = standIn;', 'void 0;'],
+      ['if (view.isDestroyed || view.isDestroying || !view._workshopViews) {', 'if (false) {'],
+      ["}.observes('model.stonehearth_ace:auto_craft.recipes'),\n            _resumeLastTab", "},\n            _resumeLastTab"],
+      ["count(name, 'tab restore after close');   // ACE's first line: this.$(...).removeClass on no element\n                  return;", "count(name, 'tab restore after close');"]
+   ],
+   run: async function () {
+      var d = {};
+      App.guiHelper = new Proxy({}, { get: function () { return function () {}; } });   // every gui helper a no-op
+      App.catalog = { getCatalogData: function () { return null; } };
+      var pending = [];
+      App.workshopManager = { workshops: {}, getWorkshop: function (job, cb) { if (cb) { pending.push({ job: job, cb: cb }); } return this.workshops[job]; } };
+      var workshop = { _getOrCalculateRecipeData: function (k) { return { key: k }; } };
+      var make = function (inDom, parts) {
+         var destroyed = [];
+         var pal = function (n) { return { stonehearthItemPalette: function (c) { destroyed.push(n + ':' + c); } }; };
+         var v = App.StonehearthStockpileView.create({
+            model: { uri: 'stonehearth:test_crate', 'stonehearth_ace:auto_craft': null },
+            template: Ember.Handlebars.compile('<div class="tab" tabPage="filterTab"></div><div tabPage="filterTab"></div><div id="filterTab" class="tabPage">f</div>'),
+            didInsertElement: function () {}, _updateRecipesList: function () { this._listed = (this._listed || 0) + 1; },
+            _workshopViews: {} });
+         if (inDom) { Ember.run(function () { v.appendTo('#area'); }); }
+         $.each(parts || {}, function (k, on) {
+            if (!on) { return; }
+            v[k] = /Palette$/.test(k) ? pal(k) : k === 'taxonomyGrid' ? { togglegrid: function (c) { destroyed.push('grid:' + c); } } : $('<button>');
+         });
+         v._destroyedParts = destroyed;
+         return v;
+      };
+      var all = { _inventoryPalette: 1, _ingredientPalette: 1, _outputPalette: 1, taxonomyGrid: 1, allButton: 1, noneButton: 1 };
+      // a. close with every part
+      var va = make(true, all);
+      d.a = attempt(function () { va.willDestroyElement(); });
+      d.a_parts = va._destroyedParts.join(','); d.a_cleared = va._workshopViews === null;
+      // b. close with the ingredient palette missing
+      var vb = make(true, $.extend({}, all, { _ingredientPalette: 0 }));
+      vb._workshopViews = { carpenter: {} };
+      d.b = attempt(function () { vb.willDestroyElement(); });
+      d.b_parts = vb._destroyedParts.join(','); d.b_cleared = vb._workshopViews === null;
+      // c. recipes arrive, the workshop loads while open
+      var vc = make(true, all);
+      d.c = attempt(function () { vc.set('model.stonehearth_ace:auto_craft', { recipes: { carpenter: { plank: true } } }); });
+      d.c_asked = pending.length;
+      var p = pending.shift();
+      var cBefore = vc._listed || 0;
+      d.c_load = p ? attempt(function () { App.workshopManager.workshops[p.job] = workshop; p.cb(workshop); }) : "not asked";
+      d.c_views = Object.keys(vc._workshopViews || {}).join(','); d.c_recipes = Object.keys(vc._autoCraftRecipes || {}).join(',');
+      d.c_listed = (vc._listed || 0) - cBefore;
+      // d. recipes arrive, the window closes, then the workshop loads
+      var vd = make(true, all);
+      attempt(function () { vd.set('model.stonehearth_ace:auto_craft', { recipes: { mason: { brick: true } } }); });
+      attempt(function () { vd.willDestroyElement(); });
+      var listedBefore = vd._listed || 0;
+      p = pending.shift();
+      d.d_load = p ? attempt(function () { App.workshopManager.workshops[p.job] = workshop; p.cb(workshop); }) : "not asked";
+      d.d_listed = (vd._listed || 0) - listedBefore;
+      // e. the tab restore on a window without element, and on an open one
+      var ve = make(false, all);
+      d.e = attempt(function () { ve._resumeLastTab(); });
+      var vf = make(true, all);
+      d.f = attempt(function () { vf._resumeLastTab(); });
+      d.f_active = vf.$('div[tabPage=filterTab]').hasClass('active');
+      d.manager_restored = App.workshopManager.getWorkshop.toString().indexOf('pending.push') >= 0 && Object.keys(App.workshopManager).join(',') === 'workshops,getWorkshop';
+      return d;
+   },
+   check: function (variant, d) {
+      var f = [];
+      var want = function (ok, what) { if (!ok) { f.push(what + ' (' + JSON.stringify(d) + ')'); } };
+      var allParts = '_inventoryPalette:destroy,_ingredientPalette:destroy,_outputPalette:destroy,grid:destroy';
+      if (variant === 'fixed') {
+         want(d.b === 'ok' && d.b_parts === '_inventoryPalette:destroy,_outputPalette:destroy,grid:destroy' && d.b_cleared, 'b: a missing palette is skipped, the rest of the close runs');
+         want(d.d_load === 'ok' && d.d_listed === 0, 'd: a workshop loaded after close: no error, nothing done');
+         want(d.e === 'ok', 'e: tab restore without element: no error');
+      } else {
+         want(/^error: /.test(d.b) && d.b_parts === '_inventoryPalette:destroy' && !d.b_cleared, 'stock b: TypeError at the missing palette, the rest skipped');
+         want(/^error: /.test(d.d_load), 'stock d: TypeError writing into the cleared list');
+         want(/^error: .*removeClass/.test(d.e), 'stock e: TypeError at removeClass');
+      }
+      want(d.a === 'ok' && d.a_parts === allParts && d.a_cleared, 'a: a full close as ACE');
+      want(d.c === 'ok' && d.c_asked === 1 && d.c_load === 'ok' && d.c_views === 'carpenter' && d.c_recipes === 'carpenter.plank' && d.c_listed === 1, 'c: recipes and workshop while open as ACE');
+      want(d.f === 'ok' && d.f_active, 'f: tab restore on an open window as ACE');
+      want(d.manager_restored, 'the workshop manager is left as it was');
+      return f;
+   }
+};
+
+CASES.interaction_picker_once = {
+   guard: true,   // on by default since 2026-11-22: the default run (no switch) must have it on
+   files: ['/src/stock/stonehearth/ui/game/modes/zones_mode/base_view/base_view.js', '/ace/ui/game/modes/periodic_interaction/periodic_interaction.js'],
+   aceEdit: ['/ace/ui/game/modes/periodic_interaction/periodic_interaction.js', "self._peoplePicker.destroy();\n            radiant.call('radiant:play_sound'", "self._peoplePicker.destroy() ;\n            radiant.call('radiant:play_sound'"],
+   mutations: [
+      ["count(name, 'second open while asking');   // the picker for the first click is on its way\n                        return;", "count(name, 'second open while asking');"],
+      ['d.always(function () { view._shperfPickerAsked = false; });', 'void 0;'],
+      ['if (Date.now() - (view._shperfPickerAskedAt || 0) < 5000) {', 'if (true) {']   // an unanswered request blocks for good
+   ],
+   run: async function () {
+      var E = FakeEngine, d = {}, pickers = [];
+      E.handlers['object://game/pi get_valid_users_command'] = function () { return { users: ['object://game/ann'] }; };
+      App.gameView = { addView: function (cls, opts) { var p = { isDestroyed: false, opts: opts, destroy: function () { this.isDestroyed = true; } }; pickers.push(p); return p; } };
+      App.StonehearthPeoplePickerView = {};
+      var v = App.AcePeriodicInteractionView.create({ uri: 'object://game/bench', model: { 'stonehearth_ace:periodic_interaction': 'object://game/pi' } });
+      var open = function () { return pickers.filter(function (p) { return !p.isDestroyed; }).length; };
+      // a double click before the answer
+      Ember.run(function () { v.send('showAssignOwner'); v.send('showAssignOwner'); });
+      await E.settle();
+      d.double = pickers.length; d.double_open = open();
+      // a click on an open picker closes it, the next opens one again
+      Ember.run(function () { v.send('showAssignOwner'); });
+      d.closed_open = open();
+      Ember.run(function () { v.send('showAssignOwner'); });
+      await E.settle();
+      d.reopen_open = open(); d.total = pickers.length;
+      d.calls = E.calls.filter(function (c) { return c.fn === 'get_valid_users_command'; }).length;
+      d.callRestored = radiant.call_obj.toString().indexOf('_shperfPickerAsked') < 0;
+      // a request the server never answers (pre-beta review #10): blocked within 5 s, asked again after
+      E.handlers['object://game/pi2 get_valid_users_command'] = function () { return jQuery.Deferred().promise(); };
+      var v2 = App.AcePeriodicInteractionView.create({ uri: 'object://game/bench2', model: { 'stonehearth_ace:periodic_interaction': 'object://game/pi2' } });
+      var asks = function () { return E.calls.filter(function (c) { return c.obj === 'object://game/pi2'; }).length; };
+      Ember.run(function () { v2.send('showAssignOwner'); });
+      await E.settle();
+      Ember.run(function () { v2.send('showAssignOwner'); });
+      await E.settle();
+      d.hung_soon = asks();
+      var realNow = Date.now;
+      Date.now = function () { return realNow() + 6000; };
+      try { Ember.run(function () { v2.send('showAssignOwner'); }); } finally { Date.now = realNow; }
+      await E.settle();
+      d.hung_later = asks();
+      return d;
+   },
+   check: function (variant, d) {
+      var f = [];
+      var want = function (ok, what) { if (!ok) { f.push(what + ' (' + JSON.stringify(d) + ')'); } };
+      if (variant === 'fixed') {
+         want(d.double === 1 && d.double_open === 1 && d.calls === 2, 'a double click: one picker, one request each opening');
+         want(d.closed_open === 0 && d.reopen_open === 1 && d.total === 2, 'close and open again as ACE');
+         want(d.hung_soon === 1 && d.hung_later === 2, 'an unanswered request: blocked within 5 s, asked again after');
+      } else {
+         want(d.double === 2 && d.double_open === 2, 'stock: a double click makes two pickers');
+      }
+      want(d.callRestored, 'radiant.call_obj is left as it was');
+      return f;
+   }
+};
+
+CASES.bulletin_dialog_prune = {
+   guard: true,   // on by default since 2026-11-22: the default run (no switch) must have it on
+   files: ['/ace/ui/game/bulletin/bulletin_board.js'],
+   aceEdit: ['/ace/ui/game/bulletin/bulletin_board.js', "self._destroyMissingView('_bulletinDialogView');", "self._destroyMissingView('_bulletinDialogView') ;"],
+   mutations: [
+      ["if (type === 'bulletins') { prune(this); }", 'void 0;'],
+      ["delete kept[bulletin.id];   // ACE would call show()", "void 0;   // ACE would call show()"],
+      ["if (typeof v.hideByDestroying === 'function') { v.hideByDestroying(); } else { v.destroy(); }", 'void 0;']
+   ],
+   run: async function () {
+      var d = {}, made = [], events = [];
+      var dialog = function (b) {
+         var v = Ember.Object.create({ model: b, isDestroyed: false, shown: true,
+            show: function () { if (!this.isDestroyed) { this.set('shown', true); events.push('show ' + b.id); } },
+            hide: function () { this.set('shown', false); events.push('hide ' + b.id); },
+            hideByDestroying: function () { this.isDestroyed = true; events.push('hideByDestroying ' + b.id); },
+            destroy: function () { this.isDestroyed = true; events.push('destroy ' + b.id); } });
+         made.push(v);
+         return v;
+      };
+      App.DialogA = {};
+      App.gameView = { addView: function (cls, opts) { return dialog(board._bulletins[opts.uri.split('/').pop()]); } };
+      var board = Object.create(StonehearthBulletinBoard.prototype);
+      board._unclosedBulletinDialogViews = {};
+      board._orderedBulletins = Ember.A(); board._alertBulletins = Ember.A();
+      board.notificationContainerView = { removeNotificationView: function () {}, destroyMissingViews: function () {}, isShowingBulletinNotification: function () { return false; } };
+      board.hideListView = function () {};
+      var b = function (id) { return { id: id, ui_view: 'DialogA', __self: 'object://bulletin/' + id }; };
+      board._bulletins = { 1: b(1), 2: b(2), 3: b(3) };
+      board._updateBulletinList(board._bulletins, board._orderedBulletins, 'bulletins');
+      board.showDialogView(board._bulletins[1]);
+      board.showDialogView(board._bulletins[2]);   // 1 hidden and kept
+      board.showDialogView(board._bulletins[3]);   // 2 hidden and kept
+      d.kept = Object.keys(board._unclosedBulletinDialogViews).join(',');
+      // bulletin 1 leaves the board
+      board._bulletins = { 2: board._bulletins[2], 3: board._bulletins[3] };
+      board._updateBulletinList(board._bulletins, board._orderedBulletins, 'bulletins');
+      d.afterRemove = Object.keys(board._unclosedBulletinDialogViews).join(',');
+      d.dialog1 = made[0].isDestroyed ? 'destroyed' : (made[0].shown ? 'shown' : 'hidden');
+      d.current = board._bulletinDialogView && board._bulletinDialogView.get('model.id');
+      // the kept dialog of bulletin 2 is destroyed elsewhere, then bulletin 2 is opened again
+      made[1].isDestroyed = true;
+      var before = made.length;
+      board.showDialogView(board._bulletins[2]);
+      d.reopen_new = made.length - before;
+      d.reopen_current = board._bulletinDialogView && !board._bulletinDialogView.isDestroyed && board._bulletinDialogView.get('model.id');
+      // a kept dialog of a bulletin still on the board is reused as ACE does
+      board.showDialogView(board._bulletins[3]);
+      d.reuse3 = board._bulletinDialogView === made[2] && made[2].shown;
+      d.events = events.join(',');
+      return d;
+   },
+   check: function (variant, d) {
+      var f = [];
+      var want = function (ok, what) { if (!ok) { f.push(what + ' (' + JSON.stringify(d) + ')'); } };
+      want(d.kept === '1,2', 'two dialogs kept hidden');
+      if (variant === 'fixed') {
+         want(d.afterRemove === '2' && d.dialog1 === 'destroyed', 'bulletin 1 removed: its kept dialog destroyed and dropped');
+         want(/hideByDestroying 1/.test(d.events) && !/destroy 1/.test(d.events.replace('hideByDestroying 1', '')), 'destroyed the quiet way (no close callback)');
+         want(d.reopen_new === 1 && d.reopen_current === 2, 'a destroyed kept dialog is not reused: a new one opens');
+      } else {
+         want(d.afterRemove === '1,2' && d.dialog1 === 'hidden', 'stock: the dialog of the removed bulletin stays');
+         want(d.reopen_new === 0 && !d.reopen_current, 'stock: the destroyed dialog is "shown", nothing opens');
+      }
+      want(d.current === 3, 'the open dialog stays');
+      want(d.reuse3, 'a kept dialog of a bulletin on the board is reused');
+      return f;
+   }
+};
+
+CASES.appeal_tab_click_once = {
+   guard: true,   // on by default since 2026-11-22: the default run (no switch) must have it on
+   files: ['/ace/ui/game/character_sheets/citizen_character_sheet/citizen_character_sheet.js'],
+   aceEdit: ['/ace/ui/game/character_sheets/citizen_character_sheet/citizen_character_sheet.js', "radiant.call_obj(self.get('model.stonehearth:appeal'), 'mark_item_preferences_seen_command');", "radiant.call_obj(self.get('model.stonehearth:appeal'), 'mark_item_preferences_seen_command') ;"],
+   mutations: [
+      ["var n = dropOwnHandlers(this, 'click', APPEAL_CLICK_MARK);", 'var n = 0;'],
+      ["return this._super.apply(this, arguments);\n            }.observes('model')\n         });\n      }\n   });\n\n   // -----", "return this._super.apply(this, arguments);\n            }\n         });\n      }\n   });\n\n   // -----"]
+   ],
+   run: async function () {
+      var E = FakeEngine, d = {};
+      App.tooltipHelper = { createDynamicTooltip: function () {} };
+      var other = 0;
+      var v = App.StonehearthCitizenCharacterSheetView.create({
+         template: Ember.Handlebars.compile('<div class="tab" tabPage="appealTab">appeal</div><div class="appeal-bar-title"></div><div class="arrow target"></div><div class="arrow current"></div>'),
+         didInsertElement: function () {}, willDestroyElement: function () {} });
+      Ember.run(function () { v.appendTo('#area'); });
+      var tab = v.$('[tabPage="appealTab"]');
+      tab.on('click', function () { other++; });   // another handler on the tab (not ACE's): must stay
+      // the model is stored without set() (the game's Ember build keeps watched values in meta.values): the sheet's other
+      // model observers are not under test and need the game
+      var model = function (n) { return { name: 'h' + n, 'stonehearth:appeal': { item_discovery_unseen_flag: true, __self: 'object://game/appeal_' + n } }; };
+      for (var i = 0; i < 4; i++) {
+         Ember.meta(v).values.model = model(i);   // the sheet shown for the next hearthling
+         Ember.run(function () { v._initializeAppealTooltips(); });
+      }
+      var ev = $._data(tab[0], 'events');
+      d.handlers = ev && ev.click ? ev.click.length : 0;
+      E.calls.length = 0;
+      tab.trigger('click');
+      await E.settle();
+      d.seenCalls = E.calls.filter(function (c) { return c.fn === 'mark_item_preferences_seen_command'; }).length;
+      d.other = other;
+      d.observed = (Ember.observersFor(v, 'model') || []).some(function (o) { return o[1] === '_initializeAppealTooltips'; });
+      return d;
+   },
+   check: function (variant, d) {
+      var f = [];
+      var want = function (ok, what) { if (!ok) { f.push(what + ' (' + JSON.stringify(d) + ')'); } };
+      if (variant === 'fixed') {
+         want(d.handlers === 2 && d.seenCalls === 1, 'four hearthlings shown: one handler of ACE (plus the other one), one call per click');
+      } else {
+         want(d.handlers >= 5 && d.seenCalls >= 4, 'stock: one more handler per hearthling, one call each');
+      }
+      want(d.other === 1, 'the other click handler stays and runs once');
+      want(d.observed, 'still an observer of model');
+      return f;
+   }
+};
+
+CASES.appeal_seen_on_open = {
+   guard: true,   // on by default since 2026-11-22: the default run (no switch) must have it on
+   files: ['/ace/ui/game/character_sheets/citizen_character_sheet/citizen_character_sheet.js'],
+   alsoOn: ['appeal_tab_click_once'],   // on in the play-test build too: it wraps the ACE function this fix checks
+   aceEdit: ['/ace/ui/game/character_sheets/citizen_character_sheet/citizen_character_sheet.js', "radiant.call_obj(self.get('model.stonehearth:appeal'), 'mark_item_preferences_seen_command');", "radiant.call_obj(self.get('model.stonehearth:appeal'), 'mark_item_preferences_seen_command') ;"],
+   mutations: [
+      ['if (id === this._shperfAppealShownFor) { return; }', ''],
+      ["if (id && this.get('model.stonehearth:appeal.item_discovery_unseen_flag')) {", 'if (id) {'],
+      ["radiant.call_obj(appeal, 'mark_item_preferences_seen_command');\n               }\n            }.observes('model')", "radiant.call_obj(appeal, 'mark_item_preferences_seen_command');\n               }\n            }"],
+      ['var got = fix.loaded && fix.loaded[method] !== undefined ? fix.loaded[method] : U.srcPrint(fn);', 'var got = U.srcPrint(fn);', { byStatus: true }]
+   ],
+   run: async function () {
+      var E = FakeEngine, d = { steps: [] };
+      App.tooltipHelper = { createDynamicTooltip: function () {} };
+      var v = App.StonehearthCitizenCharacterSheetView.create({
+         template: Ember.Handlebars.compile('<div class="tab" tabPage="appealTab">appeal</div><div class="appeal-bar-title"></div><div class="arrow target"></div><div class="arrow current"></div>'),
+         didInsertElement: function () {}, willDestroyElement: function () {} });
+      Ember.run(function () { v.appendTo('#area'); });
+      var seen = function () { return E.calls.filter(function (c) { return c.fn === 'mark_item_preferences_seen_command'; }).map(function (c) { return c.obj; }); };
+      var entity = function (n, flag) { return { name: 'h' + n, 'stonehearth:appeal': { item_discovery_unseen_flag: flag, __self: 'object://game/appeal_' + n } }; };
+      // the sheet's model observers as the game runs them when 'model' changes (the model is stored without set(), as in
+      // appeal_tab_click_once: the sheet's other model observers are not under test and need the game)
+      var show = async function (label, m) {
+         E.calls.length = 0;
+         Ember.meta(v).values.model = m;
+         Ember.run(function () { v._initializeAppealTooltips(); if (v._shperfAppealSeenOnOpen) { v._shperfAppealSeenOnOpen(); } });
+         await E.settle();
+         d.steps.push(label + ':' + seen().join('+'));
+      };
+      await show('open_h1', entity(1, true));
+      await show('h1_update', entity(1, true));   // h1's entity data changed while shown (the server has not answered yet)
+      await show('h1_update2', entity(1, false));
+      await show('h1_revealed', entity(1, true)); // a preference revealed while the sheet stays on h1
+      await show('switch_h2', entity(2, true));
+      await show('switch_h3', entity(3, false));
+      await show('closed', {});
+      await show('reopen_h1', entity(1, true));
+      E.calls.length = 0;
+      v.$('[tabPage="appealTab"]').trigger('click');
+      await E.settle();
+      d.click = seen().length;
+      d.observed = (Ember.observersFor(v, 'model') || []).some(function (o) { return o[1] === '_shperfAppealSeenOnOpen'; });
+      d.status62 = ShperfAceUi.status.appeal_tab_click_once;
+      return d;
+   },
+   check: function (variant, d) {
+      var f = [];
+      var want = function (ok, what) { if (!ok) { f.push(what + ' (' + JSON.stringify(d) + ')'); } };
+      var steps = d.steps.join(' ');
+      if (variant === 'fixed') {
+         want(steps === 'open_h1:object://game/appeal_1 h1_update: h1_update2: h1_revealed: switch_h2:object://game/appeal_2 ' +
+                        'switch_h3: closed: reopen_h1:object://game/appeal_1',
+              'cleared once each time a hearthling is shown with the pip, not on its updates (' + steps + ')');
+         want(d.observed, 'an observer of model');
+         want(d.status62 === 'applied', 'appeal_tab_click_once applies next to it');
+         want(d.click === 1, 'the tab click still clears, once');
+      } else {
+         want(steps === 'open_h1: h1_update: h1_update2: h1_revealed: switch_h2: switch_h3: closed: reopen_h1:',
+              'stock: the pip is not cleared when the sheet shows a hearthling (' + steps + ')');
+         want(d.click >= 1, 'stock: the tab click clears');
+      }
+      return f;
+   }
+};
+
+CASES.start_menu_animation_once = {
+   guard: true,   // on by default since 2026-11-22: the default run (no switch) must have it on
+   files: ['/ace/ui/game/start_menu/stonehearth_menu.js'],
+   aceEdit: ['/ace/ui/game/start_menu/stonehearth_menu.js', "this.menu.find('.selected').removeClass('selected');\n\n      var nodeData;", "this.menu.find('.selected').removeClass('selected') ;\n\n      var nodeData;"],
+   // a mod loaded after ACE that extends the widget with the current one as its base (in the user's game Swamp
+   // Goblins does this for unlockItem; these stand-ins are ours): ACE's showMenu is then one level down
+   others: [
+      { variant: 'other mod extends', status: '^applied$', checkAs: 'fixed',
+        text: "$.widget('stonehearth.stonehearthMenu', $.stonehearth.stonehearthMenu, {\n" +
+              "   unlockItem: function (attributeName, attributeValue) { return this._super(attributeName, attributeValue); }\n});" },
+      { variant: 'other mod has its own showMenu', status: '^NOT applied: ACE changed showMenu', checkAs: 'stock',
+        text: "$.widget('stonehearth.stonehearthMenu', $.stonehearth.stonehearthMenu, {\n" +
+              "   showMenu: function (id) { return this._super(id); }\n});" }
+   ],
+   mutations: [
+      ["if (dropOwnHandlers(this, 'webkitAnimationEnd', MENU_ANIM_MARK)) {", 'if (false) {'],
+      ['return widgetShow.apply(this, arguments);', 'return;'],
+      ['p = Object.getPrototypeOf(p)) {', 'p = null) {', { other: 0, byStatus: true }],
+      ["if (Object.prototype.hasOwnProperty.call(p, 'showMenu')) {", "if (p.showMenu) {", { other: 0, byStatus: true }]
+   ],
+   run: async function () {
+      var d = {};
+      App.setGameMode = function () {};
+      var W = $.stonehearth.stonehearthMenu;
+      var m = Object.create(W.prototype);
+      m.menu = $('<div><div class="rootGroup"><div id="build"></div></div><div class="menuItemGroup" parent="build"></div><div class="menuItemGroup" parent="zones"></div></div>').appendTo('#area');
+      m.options = {}; m._dataToMenuItemMap = { build: {}, zones: {} };
+      var other = 0;
+      m.menu.find('.menuItemGroup').on('webkitAnimationEnd', function () { other++; });   // not ACE's handler: must stay
+      for (var i = 0; i < 5; i++) { m.showMenu(i % 2 ? 'zones' : 'build'); }   // build, zones, ..., build
+      var g = m.menu.find('.menuItemGroup[parent="build"]');
+      d.handlers = $._data(g[0], 'events').webkitAnimationEnd.length;
+      d.buildUp = g.hasClass('up'); d.zonesDown = m.menu.find('.menuItemGroup[parent="zones"]').hasClass('down');
+      d.open = m._currentOpenMenu;
+      // the end of a closing animation hides the group (ACE's handler), and the other handler runs once
+      var z = m.menu.find('.menuItemGroup[parent="zones"]');
+      z.trigger('webkitAnimationEnd');
+      d.zonesHidden = z.css('display') === 'none';
+      d.other = other;
+      return d;
+   },
+   check: function (variant, d) {
+      var f = [];
+      var want = function (ok, what) { if (!ok) { f.push(what + ' (' + JSON.stringify(d) + ')'); } };
+      if (variant === 'fixed') {
+         want(d.handlers === 2, 'five openings: ACE\'s handler once (plus the other one) (' + d.handlers + ')');
+      } else {
+         want(d.handlers === 6, 'stock: one more handler per opening (' + d.handlers + ')');
+      }
+      want(d.buildUp && d.zonesDown && d.open === 'build', 'the menu opens and closes groups as ACE');
+      want(d.zonesHidden && d.other === 1, 'a closed group is hidden, the other handler runs once');
+      return f;
+   }
+};
+
+CASES.mods_list_fresh = {
+   guard: true,   // on by default since 2026-11-22: the default run (no switch) must have it on
+   files: ['/ace/ui/shell/mods/mods.js'],
+   aceEdit: ['/ace/ui/shell/mods/mods.js', "self._installedModsList[modData.typedId] = modData;", "self._installedModsList[modData.typedId] = modData ;"],
+   mutations: [
+      ['if (view._shperfModsSeq !== seq) {', 'if (false) {'],
+      ['view._installedModsList = {};\n                     mine.resolve(mods);', 'mine.resolve(mods);']
+   ],
+   run: async function () {
+      var E = FakeEngine, d = {};
+      App.constants = { mods: { mod_status: { INVALID_MANIFEST: 1, OUT_OF_DATE: 2, DEFERRED_LOAD: 3, REQUIRED: 4 },
+                                mod_type: { BASE_MODULE: 0, ZIP_MODULE: 1, DIRECTORY_MODULE: 2, WORKSHOP_MODULE: 3, STEAM_UPLOADS_MODULE: 4 },
+                                mod_flag: { DEFAULT: 0, DEBUG: 1 } } };
+      E.handlers['radiant:is_steam_present'] = function () { return { present: false }; };
+      var answers = [];
+      E.handlers['radiant:get_all_mods'] = function () { var p = $.Deferred(); answers.push(p); return p.promise(); };
+      var mod = function (n) { return { name: n, modType: 2, status: 0, flag: 0, userEnabled: true }; };
+      var list = function (names) { var o = {}; names.forEach(function (n) { o[n] = mod(n); }); return o; };
+      var names = function (v) { return $.map(v.get('unmanagedMods') || [], function (m) { return m.name; }).sort().join(','); };
+      var v1 = App.StonehearthModsView.create({ _setEnabledActions: function () {} });
+      await E.settle();
+      Ember.run(function () { v1._updateModsList(); });   // a second request while the first is out
+      await E.settle();
+      d.requests = answers.length;
+      Ember.run(function () { answers[1].resolve(list(['ace', 'expanded'])); });
+      await E.settle();
+      Ember.run(function () { answers[0].resolve(list(['ace', 'expanded', 'removed_mod'])); });   // the older answer, late
+      await E.settle();
+      d.v1 = names(v1);
+      // a second opening of the mods screen
+      var v2 = App.StonehearthModsView.create({ _setEnabledActions: function () {} });
+      await E.settle();
+      d.v2_before = Object.keys(v2._installedModsList).sort().join(',');
+      Ember.run(function () { answers[2].resolve(list(['ace'])); });
+      await E.settle();
+      d.v2 = names(v2);
+      d.v2_installed = Object.keys(v2._installedModsList).sort().join(',');
+      d.shared = v1._installedModsList === v2._installedModsList;
+      d.callRestored = radiant.call.toString().indexOf('_shperfModsSeq') < 0;
+      return d;
+   },
+   check: function (variant, d) {
+      var f = [];
+      var want = function (ok, what) { if (!ok) { f.push(what + ' (' + JSON.stringify(d) + ')'); } };
+      want(d.requests === 2, 'two requests');
+      if (variant === 'fixed') {
+         want(d.v1 === 'ace,expanded', 'the late older answer is left out (' + d.v1 + ')');
+         want(d.v2_installed === 'opt_mod_ace2' && !d.shared, 'the second screen has its own map with only its mods');
+      } else {
+         want(d.v1 === 'ace,expanded,removed_mod', 'stock: the late older answer replaces the list (' + d.v1 + ')');
+         want(d.shared && /removed_mod/.test(d.v2_installed), 'stock: one shared map, the removed mod still in it');
+      }
+      want(d.v2 === 'ace', 'the second screen lists its mods');
+      want(d.callRestored, 'radiant.call is left as it was');
+      return f;
+   }
+};
+
+// ---- one run, inside an iframe --------------------------------------------------------------------------------------
+function loadScript(src) {
+   return new Promise(function (resolve, reject) {
+      var s = document.createElement('script'); s.src = src; s.onload = resolve;
+      s.onerror = function () { reject('could not load ' + src); };
+      document.head.appendChild(s);
+   });
+}
+function fetchText(src) { return fetch(src, { cache: 'no-store' }).then(function (r) { if (!r.ok) { throw 'could not fetch ' + src; } return r.text(); }); }
+function inject(text, name) {
+   var s = document.createElement('script'); s.textContent = text + '\n//# sourceURL=' + name; document.head.appendChild(s);
+}
+function replaceOnce(text, from, to, what) {
+   var norm = text.replace(/\r/g, '');
+   var i = norm.indexOf(from);
+   if (i < 0 || norm.indexOf(from, i + 1) >= 0) { throw what + ': edit text not found exactly once: ' + from; }
+   return norm.substring(0, i) + to + norm.substring(i + from.length);
+}
+async function runOne(spec) {
+   var c = CASES[spec.case];
+   for (var i = 0; i < BASE.length; i++) { await loadScript(BASE[i]); }
+   var logs = [], consoleLog = console.log;
+   console.log = function () { logs.push(Array.prototype.join.call(arguments, ' ')); return consoleLog.apply(console, arguments); };
+   var cfg = {};
+   // stock: the switch at 0 (also turns a guard off); stock_word: " Off " (the switch rule: the word turns it off too);
+   // junk: "maybe" (not a switch value: the default, on, with a console line); default: no switch (a guard must be on);
+   // else 1
+   var SET = { stock: 0, stock_word: ' Off ', junk: 'maybe' };
+   if (spec.variant !== 'default') { cfg['mods.stonehearth.shperf_' + spec.case] = SET.hasOwnProperty(spec.variant) ? SET[spec.variant] : 1; }
+   (c.alsoOn || []).forEach(function (n) { cfg['mods.stonehearth.shperf_' + n] = 1; });   // other fixes on in every run
+   FakeEngine.handlers['radiant:get_config'] = function (key) { var o = {}; o[key] = cfg[key]; return o; };
+   var loaded;
+   window.App = Ember.Namespace.create({
+      stonehearth: { modalStack: [] },
+      hotkeyManager: { bindActionsWithin: function () {}, unbindActionsWithin: function () {} },
+      stonehearthClient: { gameState: { saveKey: 'save_3' }, settlementName: function () { return 'Town'; } },
+      gameView: { getDateTime: function () { return { hour: 6, minute: 30 }; } },
+      jobController: { getNumCrafters: function () { return 1; }, getNumWorkers: function () { return 2; }, getNumSoldiers: function () { return 0; } },
+      minSupportedSaveVersion: 1, currentSaveVersion: 9,
+      waitForGameLoad: function () { return new Promise(function (r) { loaded = r; }); }
+   });
+   window.i18n = { t: function (k, o) { return String(k); }, lng: function () { return 'en'; } };
+   await loadScript('/ace/ui/root/js/stonehearth/view.js');
+   for (i = 0; i < c.files.length; i++) {
+      var t = await fetchText(c.files[i]);
+      if (spec.variant === 'standdown' && c.aceEdit[0] === c.files[i]) { t = replaceOnce(t, c.aceEdit[1], c.aceEdit[2], 'ace edit'); }
+      inject(t, c.files[i]);
+   }
+   var m = spec.mutation !== undefined ? c.mutations[spec.mutation] : null;
+   var otherIx = spec.other !== undefined ? spec.other : (m && m[2] && m[2].other !== undefined ? m[2].other : undefined);
+   if (otherIx !== undefined) { inject(c.others[otherIx].text, 'other_mod.js'); }   // a mod loaded after ACE
+   var fixText = await fetchText(FIX_FILE);
+   if (m) { fixText = replaceOnce(fixText, m[0], m[1], 'mutation ' + spec.mutation); }
+   inject(fixText, 'expanded_ace_ui.js');
+   loaded();
+   await FakeEngine.settle(4);
+   var status = ShperfAceUi.status[spec.case];
+   var data = await c.run(spec.variant);
+   var checkVariant = spec.other !== undefined ? c.others[spec.other].checkAs :
+                      (spec.variant === 'standdown' || spec.variant === 'stock_word') ? 'stock' :
+                      (spec.variant === 'mutation' || spec.variant === 'default' || spec.variant === 'junk') ? 'fixed' : spec.variant;
+   var fails = c.check(checkVariant, data);
+   // the switch rule itself (pre-beta review 2026-11-22), on ShperfAceUi.switchOn: off / on values, unset, junk
+   var ruleFails = [];
+   if (spec.variant === 'junk') {
+      var R = ShperfAceUi.switchOn, both = [true, false];
+      [false, 0, '0', 'false', 'off', ' OFF ', 'False'].forEach(function (v) { both.forEach(function (d) { if (R('k', v, d) !== false) { ruleFails.push('off value ' + JSON.stringify(v)); } }); });
+      [true, 1, '1', 'true', 'on', ' On ', 'TRUE'].forEach(function (v) { both.forEach(function (d) { if (R('k', v, d) !== true) { ruleFails.push('on value ' + JSON.stringify(v)); } }); });
+      [undefined, null].forEach(function (v) { both.forEach(function (d) { if (R('k', v, d) !== d) { ruleFails.push('unset ' + v); } }); });
+      var before = logs.length;
+      ['yes', '', 2, '2', 0.5, {}].forEach(function (v) { both.forEach(function (d) { if (R('k', v, d) !== d) { ruleFails.push('junk ' + JSON.stringify(v)); } }); });
+      if (logs.length - before !== 12) { ruleFails.push('junk: ' + (logs.length - before) + ' console lines, want 12'); }
+   }
+   console.log = consoleLog;
+   return { status: status, fails: fails, counts: ShperfAceUi.counts[spec.case] || {}, data: data, ruleFails: ruleFails,
+            logs: logs.filter(function (l) { return l.indexOf('is not a switch value') >= 0; }) };
+}
+
+// ---- the orchestrator -----------------------------------------------------------------------------------------------
+function runInFrame(spec) {
+   return new Promise(function (resolve) {
+      var f = document.createElement('iframe');
+      f.style.display = 'none';
+      var done = false;
+      var timer = setTimeout(function () { if (!done) { done = true; f.remove(); resolve({ error: 'timeout' }); } }, 30000);
+      window.addEventListener('message', function onMsg(ev) {
+         if (done || ev.source !== f.contentWindow) { return; }
+         done = true; clearTimeout(timer); window.removeEventListener('message', onMsg); f.remove(); resolve(ev.data);
+      });
+      f.src = location.pathname + '?run=' + encodeURIComponent(JSON.stringify(spec));
+      document.body.appendChild(f);
+   });
+}
+
+var RUN = param('run', '');
+if (RUN) {
+   var spec = JSON.parse(RUN);
+   runOne(spec).then(function (r) { parent.postMessage(r, '*'); },
+                     function (e) { parent.postMessage({ error: String(e && e.stack || e) }, '*'); });
+} else {
+   (async function () {
+      var only = param('case', ''), lines = [], fails = [];
+      var names = Object.keys(CASES).filter(function (n) { return !only || n === only; });
+      for (var ci = 0; ci < names.length; ci++) {
+         var name = names[ci], c = CASES[name];
+         var specs = [{ case: name, variant: 'stock' }, { case: name, variant: 'fixed' }, { case: name, variant: 'standdown' }];
+         if (c.guard) { specs.splice(2, 0, { case: name, variant: 'default' }, { case: name, variant: 'stock_word' }, { case: name, variant: 'junk' }); }
+         for (var oi = 0; oi < (c.others || []).length; oi++) { specs.push({ case: name, variant: c.others[oi].variant, other: oi }); }
+         for (var mi = 0; mi < c.mutations.length; mi++) { specs.push({ case: name, variant: 'mutation', mutation: mi }); }
+         for (var si = 0; si < specs.length; si++) {
+            var s = specs[si], r = await runInFrame(s);
+            var label = name + ' ' + s.variant + (s.mutation !== undefined ? ' ' + s.mutation : '');
+            var bad = [];
+            var mopt = s.mutation !== undefined ? (c.mutations[s.mutation][2] || {}) : {};
+            if (r.error) { bad.push('error: ' + r.error); }
+            else if (s.other !== undefined) {
+               if (!new RegExp(c.others[s.other].status).test(r.status)) { bad.push('status ' + r.status); }
+               bad = bad.concat(r.fails);
+            } else if (s.variant === 'mutation' && mopt.byStatus) {
+               if (r.status === 'applied' && !r.fails.length) { bad.push('mutation not caught'); }
+            } else if (s.variant === 'stock' || s.variant === 'stock_word') {
+               if (!/^off/.test(r.status)) { bad.push('status ' + r.status); }
+               if (r.logs.length) { bad.push('console: ' + r.logs[0]); }
+               bad = bad.concat(r.fails);
+            } else if (s.variant === 'junk') {
+               if (r.status !== 'applied') { bad.push('status ' + r.status); }
+               var want = 'setting mods.stonehearth.shperf_' + name + ' = "maybe" is not a switch value';
+               if (!r.logs.some(function (l) { return l.indexOf(want) >= 0; })) { bad.push('no console line: ' + want); }
+               bad = bad.concat(r.fails, r.ruleFails);
+            } else if (s.variant === 'fixed' || s.variant === 'default') {
+               if (r.status !== 'applied') { bad.push('status ' + r.status); }
+               bad = bad.concat(r.fails);
+            } else if (s.variant === 'standdown') {
+               if (!/^NOT applied: ACE changed/.test(r.status)) { bad.push('status ' + r.status); }
+               bad = bad.concat(r.fails);
+            } else {
+               if (r.status !== 'applied') { bad.push('status ' + r.status); }
+               if (!r.fails.length) { bad.push('mutation not caught'); }
+            }
+            lines.push((bad.length ? 'FAIL ' : 'ok   ') + label + (r.status ? '  [' + r.status + ']' : '') +
+                       (s.variant === 'fixed' ? '  counts ' + JSON.stringify(r.counts) : '') +
+                       (s.variant === 'mutation' && r.fails && r.fails.length ? '  caught: ' + String(r.fails[0]).substring(0, 90) : ''));
+            if (bad.length) { fails.push(label + ': ' + bad.join(' / ')); }
+         }
+      }
+      out.textContent = (fails.length ? 'FAILED\n' + fails.join('\n') + '\n\n' : 'PASS\n') + lines.join('\n');
+   })();
+}
+</script>
+</body></html>

@@ -1,0 +1,40 @@
+{
+	"shaders" : {
+		"SHPERF_EASU" : {
+			"state" : "states/voxel/replace.state",
+			"shader" : "shaders/shperf/easu.shader"
+		},
+		"SHPERF_SEAMFILL" : {
+			"state" : "states/voxel/replace.state",
+			"shader" : "shaders/shperf/seamfill.shader"
+		},
+		"SHPERF_SSAO" : {
+			"state" : "states/voxel/replace.state",
+			"shader" : "shaders/shperf/ssao.shader",
+			"inputs" : [
+				{
+					"name" : "shperfAo",
+					"default" : [12.0, 0.9, 0.65, 0.0],
+					"bind_to_material_input" : "shperfAo"
+				}
+			]
+		},
+		"SHPERF_AO_APPLY" : {
+			"state" : "states/voxel/mult.state",
+			"shader" : "shaders/shperf/ao_blur.shader",
+			"inputs" : [
+				{
+					"name" : "shperfAo",
+					"default" : [12.0, 0.9, 0.65, 0.0],
+					"bind_to_material_input" : "shperfAo"
+				}
+			]
+		}
+	},
+	"inputs" : [
+		{
+			"name" : "shperfAo",
+			"default" : [12.0, 0.9, 0.65, 0.0]
+		}
+	]
+}

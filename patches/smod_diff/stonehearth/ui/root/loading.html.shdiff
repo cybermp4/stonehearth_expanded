@@ -1,0 +1,71 @@
+SHEXPDIFF 1
+base 8CDB32D58E2FF0C5DBB162ADF098B916082D623717EEFD5A190ADDC2A41822C4 252
+result 4AFCBB155F913CC3FA05EF0460BC21E827A59183CEC33ED7B634D8E27EE0EAFB 310
+@ 147 1 1
+      var numBackgrounds = 7;   // [shperf] stock 6: bg6.jpg (the trapper) was never shown (user, play test 2026-11-20)
+@ 240 2 3
+               shperfRelease('timer');
+            }
+         }, 1000);
+@ 243 2 59
+      // [shperf] Release the loading screen as soon as the client has caught up (StonehearthPerf docs/load_time.md
+      // section 6, fix 1). Stock waits 0.7 x the load time after 100 %, at most 35 s; on big saves the client is done
+      // about 8 s after 100 % and the rest is waiting. On by default (since 2026-11-18, user OK): the page asks the client
+      // a trivial question (radiant:get_config) every 250 ms once loading is at 100 % and releases when 3 answers in a row
+      // came back within 100 ms (the client thread is free again), at the earliest 2 s after 100 %. The stock timer above
+      // stays the upper limit. "mods" : { "stonehearth" : { "shperf_loading_release" : 0 } } in user_settings.json = stock.
+      // The page leaves what it saw in localStorage 'shperf_loading_release' (read by the benchmark scripts).
+      var shperfReleased = false, shperfMode = 0, shperfT100 = null, shperfFast = 0, shperfProbes = 0, shperfRtts = [];
+      var SHPERF_KEY = 'mods.stonehearth.shperf_loading_release';
+      function shperfRelease(why) {
+         if (shperfReleased) {
+            if (why === 'timer') {
+               radiant.call('radiant:reload_browser');   // stock repeats this every second until the page is replaced
+            }
+            return;
+         }
+         shperfReleased = true;
+         displayedLoadedProgress = 100;
+         updateProgressBarVisuals(); // Do one final update to say we're at 100%
+         try {
+            window.localStorage.setItem('shperf_loading_release', JSON.stringify({
+               mode: shperfMode, why: why, ms_after_100: shperfT100 === null ? -1 : Date.now() - shperfT100,
+               ticks_spent_loading: ticksSpentLoading, probes: shperfProbes, last_rtts_ms: shperfRtts.slice(-12) }));
+         } catch (e) {
+         }
+         // Call the client to refresh browser, which should pull us into the in game UI
+         radiant.call('radiant:reload_browser');
+      }
+      function shperfProbe() {
+         if (shperfReleased) {
+            return;
+         }
+         if (!finishedLoading) {
+            setTimeout(shperfProbe, 250);
+            return;
+         }
+         if (shperfT100 === null) {
+            shperfT100 = Date.now();
+         }
+         var t0 = Date.now();
+         radiant.call('radiant:get_config', SHPERF_KEY)
+            .always(function() {
+               var rtt = Date.now() - t0;
+               shperfProbes++;
+               shperfRtts.push(rtt);
+               shperfFast = rtt < 100 ? shperfFast + 1 : 0;
+               if (shperfFast >= 3 && Date.now() - shperfT100 >= 2000) {
+                  shperfRelease('client_ready');
+               } else {
+                  setTimeout(shperfProbe, 250);
+               }
+            });
+      }
+      radiant.call('radiant:get_config', SHPERF_KEY)
+         .done(function(o) {
+            var v = o ? o[SHPERF_KEY] : undefined;
+            shperfMode = (v === undefined || v === null) ? 1 : (Number(v) || 0);   // on unless set to 0
+            if (shperfMode >= 1) {
+               shperfProbe();
+@ 246 1 1
+         });

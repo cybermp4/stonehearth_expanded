@@ -1,0 +1,221 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>object.js trace fixes test</title></head>
+<body>
+<!-- Offline test of patches/smod/radiant/js/radiant/object.js (AOC list batch 3, catalogue B2 + B3; switches
+     mods.stonehearth.shperf_trace_remove_pending / shperf_trace_replay_once) on ui_fake_engine.js. Serve /repo/ (this
+     worktree) and /src/ (the extracted stock smods: radiant/radiant/js/...) over http and open
+     /repo/tools/luarun/tests/object_js_trace_test.html. Each run is a fresh iframe with jQuery, underscore,
+     simple_class, the stock core.js, the fake engine and one object.js:
+       stock     the stock object.js
+       off       our copy, both switches at 0: every number must equal the stock run
+       default   our copy, no switch set (on by default since 2026-11-22): the fixed checks, as on
+       on        our copy, both switches on: the fixed checks
+       mutation:N our copy, switches on, with mutation N: the fixed checks must FAIL
+     The scenarios (S1-S5 B2, S6-S8 B3):
+       S1 a trace given up in the same turn it was made (still in the batch)
+       S2 a trace given up after its batch was sent, before the install answered (the engine answers after 40 ms)
+       S3 as S2, and the uri traced again at once: the new trace must work and the old one end
+       S4 a trace given up after its answer (the normal case: the same in every run)
+       S5 a batch whose only trace was given up: is install_traces still sent?
+       S6 a second trace on a traced uri, and a real update before its replay: how often does its callback run?
+       S7 a second trace, no update before the replay: the replay still comes
+       S8 a second trace whose callback is added after a real update: jQuery hands it the value; the replay repeats it -->
+<pre id="out">running</pre>
+<script>
+var out = document.getElementById('out');
+function param(name, dflt) { var m = new RegExp('[?&]' + name + '=([^&]*)').exec(location.search); return m ? decodeURIComponent(m[1]) : dflt; }
+var STOCK = '/src/radiant/radiant/js/radiant/object.js', OURS = '/repo/patches/smod/radiant/js/radiant/object.js';
+var MUTATIONS = [
+   ['delete object._enqueuedTraces[this._uri];   // not sent yet', 'void 0;   // not sent yet'],
+   ["radiant.call('radiant:remove_trace', k, call_id);", 'void 0;'],
+   ['return;   // SHPerf B2: every trace of this batch', 'void 0;   // SHPerf B2: every trace of this batch'],
+   ['trace._shperfUpdated = true;   // SHPerf B3', 'void 0;   // SHPerf B3']
+];
+function loadScript(src) {
+   return new Promise(function (resolve, reject) {
+      var s = document.createElement('script'); s.src = src; s.onload = resolve;
+      s.onerror = function () { reject('could not load ' + src); };
+      document.head.appendChild(s);
+   });
+}
+function fetchText(src) { return fetch(src, { cache: 'no-store' }).then(function (r) { if (!r.ok) { throw 'could not fetch ' + src; } return r.text(); }); }
+function inject(text, name) { var s = document.createElement('script'); s.textContent = text + '\n//# sourceURL=' + name; document.head.appendChild(s); }
+function replaceOnce(text, from, to) {
+   var i = text.indexOf(from);
+   if (i < 0 || text.indexOf(from, i + 1) >= 0) { throw 'edit text not found exactly once: ' + from; }
+   return text.substring(0, i) + to + text.substring(i + from.length);
+}
+function wait(ms) { return new Promise(function (r) { setTimeout(r, ms); }); }
+
+async function runOne(spec) {
+   var libs = ['/src/radiant/radiant/js/external/jquery-2.1.4.js', '/src/radiant/radiant/js/external/underscore-1.5.2.js',
+               '/src/radiant/radiant/js/external/simple_class.js', '/src/radiant/radiant/js/radiant/core.js',
+               '/repo/tools/luarun/tests/ui_fake_engine.js'];
+   for (var i = 0; i < libs.length; i++) { await loadScript(libs[i]); }
+   var E = FakeEngine;
+   var on = spec.variant === 'on' || spec.variant === 'mutation' || spec.variant === 'default';
+   // default: no answer for the key (the switches are on by default since 2026-11-22); off: the switches at 0;
+   // the switch rule (pre-beta review 2026-11-22): off_word = " Off " (off too), on_word = "TRUE", junk = "maybe" (not a
+   // switch value: the default, on, with a console line)
+   var WORD = { off_word: ' Off ', on_word: 'TRUE', junk: 'maybe' };
+   E.handlers['radiant:get_config'] = function (key) { var o = {}; o[key] = spec.variant === 'default' ? undefined : WORD.hasOwnProperty(spec.variant) ? WORD[spec.variant] : (on ? 1 : 0); return o; };
+   var logs = [], consoleLog = console.log;
+   console.log = function () { var l = Array.prototype.join.call(arguments, ' '); if (l.indexOf('is not a switch value') >= 0) { logs.push(l); } return consoleLog.apply(console, arguments); };
+   var batches = 0, realAjax = jQuery.ajax;
+   jQuery.ajax = function (opts) { if (opts && /install_traces/.test(opts.url)) { batches++; } return realAjax.apply(this, arguments); };
+   var text = await fetchText(spec.variant === 'stock' ? STOCK : OURS);
+   if (spec.variant === 'mutation') { var m = MUTATIONS[spec.mutation]; text = replaceOnce(text, m[0], m[1]); }
+   inject(text, 'object.js');
+   await new Promise(function (r) { $(r); });
+   await wait(30);   // the config answers
+   var d = {};
+   var installsOf = function (u) { return E.installs.filter(function (x) { return x === u; }).length; };
+   var removesOf = function (u) { return E.removes.filter(function (x) { return x.uri === u; }).map(function (x) { return x.known ? 'id' : 'noid'; }).join(','); };
+   E.installDelay = 40;
+   // S1
+   var t1 = radiant.trace('object://S1'); t1.destroy();
+   await wait(150);
+   d.s1 = { installs: installsOf('object://S1'), live: E.live('object://S1'), removes: removesOf('object://S1') };
+   // S5 (right after S1's batch: a batch with nothing but a given-up trace)
+   var b0 = batches;
+   var t5 = radiant.trace('object://S5'); t5.destroy();
+   await wait(150);
+   d.s5 = { batches: batches - b0, installs: installsOf('object://S5'), live: E.live('object://S5') };
+   // S2
+   E.values['object://S2'] = { v: 1 };
+   var got2 = 0;
+   var t2 = radiant.trace('object://S2').progress(function () { got2++; });
+   await wait(10);
+   t2.destroy();
+   await wait(150);
+   E.push('object://S2', { v: 2 });
+   await wait(20);
+   d.s2 = { installs: installsOf('object://S2'), live: E.live('object://S2'), removes: removesOf('object://S2'), got: got2 };
+   // S3
+   E.values['object://S3'] = { v: 1 };
+   var t3 = radiant.trace('object://S3');
+   await wait(10);
+   t3.destroy();
+   var got3 = [];
+   var t3b = radiant.trace('object://S3').progress(function (o) { got3.push(o.v); });
+   await wait(150);
+   E.push('object://S3', { v: 2 });
+   await wait(20);
+   d.s3 = { installs: installsOf('object://S3'), live: E.live('object://S3'), removes: removesOf('object://S3'), got: got3.join(',') };
+   t3b.destroy();
+   await wait(20);
+   d.s3.liveAfter = E.live('object://S3');
+   // S4
+   E.values['object://S4'] = { v: 1 };
+   var t4 = radiant.trace('object://S4');
+   await wait(150);
+   t4.destroy();
+   await wait(20);
+   d.s4 = { installs: installsOf('object://S4'), live: E.live('object://S4'), removes: removesOf('object://S4') };
+   E.installDelay = 0;
+   // S6 / S7 / S8: uri S6 traced by A first
+   E.values['object://S6'] = { v: 1 };
+   var gotA = [];
+   var tA = radiant.trace('object://S6').progress(function (o) { gotA.push(o.v); });
+   await wait(30);
+   var gotB = [];
+   var tB = radiant.trace('object://S6').progress(function (o) { gotB.push(o.v); });
+   E.push('object://S6', { v: 2 });   // a real update before B's replay
+   await wait(30);
+   d.s6 = { a: gotA.join(','), b: gotB.join(',') };
+   var gotC = [];
+   var tC = radiant.trace('object://S6').progress(function (o) { gotC.push(o.v); });
+   await wait(30);
+   d.s7 = { c: gotC.join(',') };
+   var gotD = [];
+   var tD = radiant.trace('object://S6');
+   E.push('object://S6', { v: 3 });   // before D has a callback
+   tD.progress(function (o) { gotD.push(o.v); });
+   await wait(30);
+   d.s8 = { d: gotD.join(','), a: gotA.join(',') };
+   tA.destroy(); tB.destroy(); tC.destroy(); tD.destroy();
+   await wait(20);
+   d.end = { live: JSON.stringify(E.liveUris()) };
+   d.counts = radiant._shperfTraceFix ? radiant._shperfTraceFix.counts : null;
+   d.logs = logs; console.log = consoleLog;
+   return d;
+}
+
+function check(variant, d) {
+   var f = [];
+   var want = function (ok, what) { if (!ok) { f.push(what + ' ' + JSON.stringify(d)); } };
+   if (variant === 'on') {
+      want(d.s1.installs === 0 && d.s1.live === 0 && d.s1.removes === '', 'S1: never sent, nothing removed');
+      want(d.s5.batches === 0, 'S5: no empty install_traces');
+      want(d.s2.installs === 1 && d.s2.live === 0 && d.s2.removes === 'id' && d.s2.got === 0, 'S2: removed with its id on the answer, no updates');
+      want(d.s3.installs === 2 && d.s3.live === 1 && d.s3.removes === 'id' && d.s3.got === '1,2' && d.s3.liveAfter === 0, 'S3: old one removed, new one works');
+      want(d.s6.b === '2', 'S6: B gets the update once');
+      want(d.s8.d === '3', 'S8: D gets the value once');
+   } else {
+      want(d.s1.installs === 1 && d.s1.live === 1 && d.s1.removes === 'noid', 'stock S1: sent, remove without id, the engine keeps it');
+      want(d.s5.batches === 1, 'stock S5: install_traces sent');
+      want(d.s2.live === 1 && d.s2.removes === 'noid', 'stock S2: remove without id, the engine keeps it');
+      want(d.s6.b === '2,2', 'stock S6: B gets the update twice');
+      want(d.s8.d === '3,3', 'stock S8: D gets the value twice');
+   }
+   // every run
+   want(d.s4.installs === 1 && d.s4.live === 0 && d.s4.removes === 'id', 'S4: the normal remove');
+   want(d.s7.c === '2', 'S7: the replay comes when there was no update');
+   want(d.s6.a === '1,2' && d.s8.a === '1,2,3', 'S6/S8: the first trace gets each update once');
+   if (variant === 'on') { want(d.end.live === '{}', 'end: nothing traced'); }
+   else { want(d.end.live === JSON.stringify({ 'object://S1': 1, 'object://S5': 1, 'object://S2': 1, 'object://S3': 1 }), 'stock end: the given-up traces stay on the server'); }
+   return f;
+}
+
+function runInFrame(spec) {
+   return new Promise(function (resolve) {
+      var fr = document.createElement('iframe'); fr.style.display = 'none';
+      var done = false;
+      var timer = setTimeout(function () { if (!done) { done = true; fr.remove(); resolve({ error: 'timeout' }); } }, 20000);
+      window.addEventListener('message', function onMsg(ev) {
+         if (done || ev.source !== fr.contentWindow) { return; }
+         done = true; clearTimeout(timer); window.removeEventListener('message', onMsg); fr.remove(); resolve(ev.data);
+      });
+      fr.src = location.pathname + '?run=' + encodeURIComponent(JSON.stringify(spec));
+      document.body.appendChild(fr);
+   });
+}
+
+var RUN = param('run', '');
+if (RUN) {
+   runOne(JSON.parse(RUN)).then(function (d) { parent.postMessage({ data: d }, '*'); },
+                                function (e) { parent.postMessage({ error: String(e && e.stack || e) }, '*'); });
+} else {
+   (async function () {
+      var lines = [], fails = [], res = {};
+      var specs = [{ variant: 'stock' }, { variant: 'off' }, { variant: 'on' }, { variant: 'default' }, { variant: 'off_word' },
+                   { variant: 'on_word' }, { variant: 'junk' }];
+      for (var mi = 0; mi < MUTATIONS.length; mi++) { specs.push({ variant: 'mutation', mutation: mi }); }
+      for (var i = 0; i < specs.length; i++) {
+         var s = specs[i], r = await runInFrame(s), label = s.variant + (s.mutation !== undefined ? ' ' + s.mutation : ''), bad = [];
+         res[label] = r.data;
+         if (r.error) { bad.push(r.error); }
+         else if (s.variant === 'stock') { bad = check('stock', r.data); }
+         else if (s.variant === 'off' || s.variant === 'off_word') {
+            var a = JSON.stringify(Object.assign({}, res.stock, { counts: null, logs: null })), b = JSON.stringify(Object.assign({}, r.data, { counts: null, logs: null }));
+            if (a !== b) { bad.push('switches off differ from stock:\n  stock ' + a + '\n  off   ' + b); }
+            if (r.data.logs.length) { bad.push('console: ' + r.data.logs[0]); }
+         } else if (s.variant === 'on' || s.variant === 'default' || s.variant === 'on_word') {
+            bad = check('on', r.data);
+            if (r.data.logs.length) { bad.push('console: ' + r.data.logs[0]); }
+         } else if (s.variant === 'junk') {
+            bad = check('on', r.data);
+            ['remove_pending', 'replay_once'].forEach(function (n) {
+               var want = 'setting mods.stonehearth.shperf_trace_' + n + ' = maybe is not a switch value';
+               if (!r.data.logs.some(function (l) { return l.indexOf(want) >= 0; })) { bad.push('no console line: ' + want); }
+            });
+         }
+         else { var mf = check('on', r.data); if (!mf.length) { bad.push('mutation not caught'); } else { label += '  caught: ' + mf[0].substring(0, 80); } }
+         lines.push((bad.length ? 'FAIL ' : 'ok   ') + label + (s.variant === 'on' ? '  counts ' + JSON.stringify(r.data.counts) : ''));
+         if (bad.length) { fails.push(label + ': ' + bad.join(' / ')); }
+      }
+      out.textContent = (fails.length ? 'FAILED\n' + fails.join('\n') + '\n\n' : 'PASS\n') + lines.join('\n');
+   })();
+}
+</script>
+</body></html>

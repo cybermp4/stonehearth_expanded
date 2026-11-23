@@ -1,0 +1,33 @@
+SHEXPDIFF 1
+base 8F1A8F141A135022CE084395A73D8B35454FCB20361957040D7A0DA057CA4B24 75
+result AC4C7129754713C1BFDFB6C1840B775E0DEEA1C56D9DDC463C3C97C8F175B957 104
+@ 53 0 29
+   // [shperf] speed cap (mods.shperf_bugfix.speed_cap): a speed above the cap for the town's size is greyed out
+   #ffButton.shperfCapped, #speedThreeButton.shperfCapped {
+      opacity: 0.35;
+      -webkit-filter: grayscale(100%);
+      filter: grayscale(100%);
+      cursor: default;
+   }
+
+   // [shperf] speed cap: the notice after a step-down, above the buttons. right: 60px keeps it clear of the multiplayer
+   // chat button (stock chat.less #chatButton: bottom 40px, right 7px, ~48px wide); bottom: 66px keeps it above ACE's
+   // slice / x-ray / heatmaps buttons next to the speed buttons (their icons reach ~58px up and covered the last line,
+   // in-game check 2026-11-21 06:21); z-index so nothing else in that corner draws over it
+   #shperfSpeedNotice {
+      position: absolute;
+      bottom: 66px;
+      right: 60px;
+      z-index: 100;
+      width: 300px;
+      padding: 8px 10px;
+      font-size: 14px;
+      line-height: 18px;
+      color: #ffffff;
+      text-align: left;
+      background: rgba(0, 0, 0, 0.8);
+      border: 1px solid #000000;
+      border-radius: 3px;
+      pointer-events: none;
+   }
+

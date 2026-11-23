@@ -1,0 +1,221 @@
+{
+   "discord": {
+      "day": "Day __day__",
+      "hearthlings_one": "1 hearthling",
+      "hearthlings_other": "__n__ hearthlings",
+      "hosting": "Hosting",
+      "in_town": "In a town",
+      "join": {
+         "ask": "Ask me",
+         "ask_text": "Friends can ask to join your hosted game; you accept in Discord.",
+         "label": "Join through Discord",
+         "off": "Off",
+         "off_text": "No \"Ask to Join\" on your Discord status.",
+         "text": "While you host a multiplayer game with room left, friends can press \"Ask to Join\" on your Discord status. Discord shows you their request with its own \"Invite to Join\" button; nobody joins unless you press it. The game still connects through Steam, as a Steam invite does. Applies within a few seconds."
+      },
+      "loading_town": "Loading a town",
+      "main_menu": "In the main menu",
+      "multiplayer": "Multiplayer",
+      "new_town": "Starting a new town",
+      "paused": "Paused",
+      "season_day": "__season__, day __day__",
+      "setting": {
+         "label": "Discord status",
+         "on": "On",
+         "on_text": "Hearthling count, season and day, whether the game is paused, the weather, and in multiplayer the number of players, with a \"Get Stonehearth Expanded\" button that links to the mod's page. No town or kingdom name.",
+         "on_town": "On, with town name",
+         "on_town_text": "The same, plus your town's name and your kingdom's name.",
+         "text": "Shows what you are doing in Stonehearth Expanded on your Discord profile (needs the Discord app running on this PC). Sent only to the Discord app on this PC. To hide it, turn off activity sharing in Discord's own settings (Activity Privacy). Applies within a few seconds."
+      }
+   },
+   "graphics": {
+      "anim": {
+         "cpu": "CPU (game default)",
+         "cpu_threads": "CPU multi-threaded",
+         "label": "Animation (character poses)"
+      },
+      "ao": {
+         "enhanced": "Enhanced",
+         "fallback_note": "Not used by the fallback renderer (it has no ambient occlusion)",
+         "game_default": "Game default",
+         "label": "Ambient occlusion (shading in corners and under objects)"
+      },
+      "fps_limit": {
+         "label": "Frame rate limit"
+      },
+      "heading": "Expanded graphics",
+      "off": "Off",
+      "particles": {
+         "full": "Full",
+         "label": "Particles (smoke, fire, sparkles)",
+         "minimal": "Minimal",
+         "reduced": "Reduced"
+      },
+      "render_scale": {
+         "full": "100 % (off)",
+         "label": "Render scale (3D view only, the UI stays sharp)"
+      },
+      "speed_note": "changes speed, not memory"
+   },
+   "launcher_check": {
+      "a": {
+         "text": "WARNING: Stonehearth Expanded needs its launcher, a separate download. This Workshop item only shows this message; the speed and memory improvements and the fixes come with the launcher. Install it and start the game with it.",
+         "title": "Stonehearth Expanded needs its launcher"
+      },
+      "b": {
+         "text": "Stonehearth Expanded is installed but not running this time, so the speed and memory fixes are off. If you pressed Play in Steam, start the game with the \"Stonehearth Expanded\" shortcut instead, or make Steam's Play button use it (launcher, Settings). If you started it with the launcher, the launcher window says what went wrong.",
+         "title": "Stonehearth Expanded is not running"
+      },
+      "c": {
+         "text": "Stonehearth Expanded parts don't match (launcher __launcher__, mod __mod__). Update the launcher, or the parts that need each other stay off.",
+         "title": "Stonehearth Expanded parts don't match"
+      },
+      "continue": "Continue",
+      "dont_show_again": "Don't show again",
+      "get": "Get Stonehearth Expanded",
+      "link_version": "Stonehearth Expanded __version__",
+      "search": "Search for \"Stonehearth Expanded\" on Nexus Mods or GitHub."
+   },
+   "settings": {
+      "after_restart": "after a restart",
+      "ambient_occlusion": "Ambient occlusion",
+      "bar": {
+         "change": "change",
+         "cpu_value": "__pct__ % of __threads__ threads",
+         "live_use": "live use __where__",
+         "measuring": "measuring…",
+         "newer_host": "needs a newer interface host"
+      },
+      "changes_one": "1 change (hover here or a bar for the list)",
+      "changes_other": "__n__ changes (hover here or a bar for the list)",
+      "force_32bit": "Force 32-bit",
+      "game": "Game",
+      "integrated_gpu": "(integrated: video memory is system RAM)",
+      "interface": "Interface",
+      "interface_heading": "Interface",
+      "kind": {
+         "estimate": "estimate",
+         "measured": "measured",
+         "none": "uses no memory",
+         "unknown": "not measured yet"
+      },
+      "legend": {
+         "budget": "budget",
+         "freed": "freed",
+         "game": "game",
+         "interface": "interface",
+         "more": "more"
+      },
+      "memory_ram": "Memory (RAM)",
+      "needs_modern": "needs the Modern interface engine",
+      "needs_windows10": "needs Windows 10 or 11",
+      "net_compression": {
+         "enhanced": "Enhanced",
+         "enhanced_text": "When you host: about 3x less processor time per joined player for packing the game data, so the host keeps up better; about 1.5 % more network data. Players joining you need nothing.",
+         "label": "Multiplayer compression",
+         "note": "Enhanced: when you host, about 3x less processor time per joined player and about 1.5 % more network data; players joining you need nothing. Standard is the base game. Needs a restart.",
+         "standard": "Standard",
+         "standard_text": "The base game's setting: slightly less network data, about 3x more processor time per joined player.",
+         "text": "How the game packs the data it sends to the players who join your game. Single player is not affected."
+      },
+      "no_memory": {
+         "anim_mode": "the same animation work on more threads",
+         "ao_quality": "our shaders in the same pass; no new buffers",
+         "draw_distance": "how far the camera draws; nothing is allocated for it",
+         "enable_dynamic_icons": "icons only",
+         "enable_ssao": "switches the ambient occlusion pass; its buffers always exist",
+         "frame_timing": "frame timing only",
+         "fullscreen": "window mode; the bars use the current window size",
+         "max_lights": "how many lights are drawn; no buffers",
+         "max_shadows": "how many lamps draw their shadows; their maps exist anyway",
+         "msaa_samples": "switches the edge-smoothing pass; its buffers always exist",
+         "particles": "fewer new particles; per-frame data only"
+      },
+      "no_status": "shown with the Modern interface engine",
+      "not_available": "Not available on this PC: __why__.",
+      "off": "off",
+      "on": "on",
+      "processor": "Processor",
+      "ram_lower": "RAM",
+      "restart_dialog": {
+         "message": "Game requires restart to apply changes:",
+         "title": "Restart required"
+      },
+      "restart_note": "Takes effect after restarting the game.",
+      "system_heading": "Stonehearth Expanded",
+      "tip": {
+         "after_ok": "After OK:",
+         "cpu_not_estimated": "The options here are not estimated for the processor.",
+         "cpu_share": "Share of the whole processor (all __threads__ threads) over the last __seconds__ s: game __game__ %, interface __ui__ %. One fully busy thread is __one__ %.",
+         "in_use": "In use now: game __game__, interface __ui__, total __total__.",
+         "in_use_budget": "In use now: game __game__, interface __ui__, budget Windows gives the game __budget__, total __total__.",
+         "live_use_is": "Live use is __where__.",
+         "no_changes": "No pending changes. Pick another choice in any option on this tab to see here what it would cost: orange = more memory, green = memory freed.",
+         "pending_changes": "Pending changes"
+      },
+      "ui_gpu_raster": {
+         "cpu": "CPU",
+         "cpu_text": "The interface is drawn on the processor and copied to the graphics card every frame. Works on every graphics card.",
+         "gpu": "Graphics card",
+         "gpu_text": "The interface is drawn on the graphics card and handed to the game without copies through the processor. Uses more RAM and video memory and did not lower processor use in our tests, so CPU is the better choice for most players. On integrated graphics the video memory also comes from system RAM. If the card or driver cannot do it, the game switches back to CPU by itself.",
+         "label": "Interface rendering",
+         "text": "Where the interface is drawn. Needs the Modern interface engine."
+      },
+      "ui_host": {
+         "classic": "Classic",
+         "classic_text": "The browser that ships with the game (Chrome 54, from 2016). Always works, also on Windows 7 and 8.",
+         "label": "Interface engine",
+         "modern": "Modern",
+         "modern_text": "Runs the interface in a separate, up-to-date browser (Chromium 156). Less memory, faster scripts, dropdown menus work, and if the interface ever crashes it restarts by itself instead of taking the game down. Windows 10 or 11. Falls back to Classic automatically if it cannot start; if that would happen at every start, the game stays on Classic until you pick Modern here again.",
+         "text": "Which browser draws the game's interface."
+      },
+      "ui_retry_next_start": "The Modern interface is tried again at the next start.",
+      "video_memory": "Video memory",
+      "video_memory_lower": "video memory",
+      "why": {
+         "measured": "one game start per value",
+         "render_buffers": "render buffers at the window size",
+         "shadow_quality": "from the shadow buffer sizes, scaled to the measured top level"
+      }
+   },
+   "title_corner": {
+      "discord_tooltip": "Click to join the ACE Discord!",
+      "kofi_tooltip": "Click to support ACE on Ko-fi!",
+      "workshop": "Workshop"
+   },
+   "ui_status": {
+      "classic_failed_before": "The game is using the Classic interface (Chrome 54): the Modern interface failed in an earlier session (__what__), so it is not started any more. __retry__",
+      "classic_remembered": "The game is using the Classic interface (Chrome 54) this session: __why__. The next starts use Classic too. __retry__",
+      "classic_this_session": "The game is using the Classic interface (Chrome 54) this session: __why__. Your setting is unchanged; the Modern interface is tried again at the next start.",
+      "crash_restart": "The interface crashed and restarted by itself (__n__ of 3 restarts). The game kept running.",
+      "details_in_log": "Details are in hook.log.",
+      "failed": {
+         "crashed_3_times": "its process crashed 3 times in one session",
+         "page_process": "its page process kept crashing before the game's interface loaded",
+         "stopped_starting": "its process stopped while starting; a file of it may be missing or blocked by an antivirus",
+         "unknown": "see hook.log"
+      },
+      "gpu": {
+         "copy_failed": "copying the interface image failed",
+         "no_gpu": "the interface process could not use the graphics card",
+         "no_interop": "the graphics driver cannot share the interface image with the game",
+         "no_texture": "the game's interface texture was not found",
+         "no_upload": "this game build has no OpenGL texture upload to hook",
+         "test": "test switch",
+         "unknown": "unknown reason"
+      },
+      "gpu_switched": "Interface rendering switched from the graphics card to the CPU: __why__. Everything keeps working; your setting is unchanged.",
+      "page_process_restarted": "The Modern interface's page process kept crashing, so the interface was restarted. The next starts use the Classic interface (Chrome 54). __retry__",
+      "retry": "To try it again, choose Modern under Settings > Graphics > Interface engine.",
+      "warning_title": "Interface warning",
+      "why": {
+         "host_missing": "ShUiHost.exe is missing (the uihost folder next to shperf_hook.dll)",
+         "not_hooked": "the browser start-up of this game build could not be taken over",
+         "page_process": "the Modern interface's page process kept crashing while starting",
+         "stopped_starting": "the Modern interface stopped while starting (a file of it may be missing or blocked by an antivirus)",
+         "timeout": "the Modern interface did not start in time",
+         "unknown": "the Modern interface could not start",
+         "windows10": "the Modern interface needs Windows 10 or 11"
+      }
+   }
+}

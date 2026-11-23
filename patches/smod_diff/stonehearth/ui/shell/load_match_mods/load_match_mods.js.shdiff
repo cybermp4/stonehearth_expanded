@@ -1,0 +1,57 @@
+SHEXPDIFF 1
+base 97A1EB56D4CDE873167CCDEB0AAADD2467DF6F98B202F87FE9BF7C5FA37B920C 165
+result 0B7F793A1E797ED80ADDE24C9891D6B4088E82958823686864CEA63910D3B5DE 214
+@ 43 0 4
+      // Stonehearth Expanded (hook switch base_hash_same): before the list is built, ask the hook which radiant /
+      // stonehearth hash differences are the player's own stock archive or one of our installed builds
+      // (_shperfBaseHashCheck below). Without the hook those questions fail and the window is stock.
+      var shperfMods = $.Deferred();
+@ 44 0 2
+         .done(function (allMods) { self._shperfBaseHashCheck(allMods, shperfMods); });
+      shperfMods
+@ 76 1 1
+                     displayList[modname].hashMismatched = displayList[modname].hash != modData.hash && !self._shperfSameHash(modname, displayList[modname].hash, modData.hash);
+@ 136 0 43
+   },
+
+   // Stonehearth Expanded (hook switch base_hash_same, native\hook\base_hash.h): for radiant / stonehearth only, a save
+   // made with the player's own stock archive, or with one of our patched builds the launcher installed, counts as the
+   // same mod while the loaded archive is exactly the one the launcher installed. The hook decides:
+   // GET /stonehearth/ui/shperf_hook_only/hashsame/<mod>/<saved hash>/<loaded hash> answers "1". The engine's own load
+   // gate uses the same rule, so for these two this window only opens when something else differs as well.
+   _shperfBaseHashCheck: function(mods, out) {
+      var self = this;
+      var hex = /^[0-9a-fA-F]{64}$/;
+      var asks = [];
+      self._shperfSame = {};
+      radiant.each(mods, function(_, modData) {
+         var name = modData.name;
+         var saved = self._mods && self._mods.mods ? self._mods.mods[name] : null;
+         if ((name == 'radiant' || name == 'stonehearth') && saved && hex.test(saved.hash || '') && hex.test(modData.hash || '') &&
+             saved.hash != modData.hash) {
+            asks.push({ name: name, saved: saved.hash, loaded: modData.hash });
+         }
+      });
+      var left = asks.length;
+      if (left == 0) {
+         out.resolve(mods);
+         return;
+      }
+      asks.forEach(function(a) {
+         $.ajax({ url: '/stonehearth/ui/shperf_hook_only/hashsame/' + a.name + '/' + a.saved + '/' + a.loaded, dataType: 'text', cache: false })
+            .done(function(reply) {
+               if (String(reply).trim() == '1') {
+                  self._shperfSame[a.name + '|' + a.saved + '|' + a.loaded] = true;
+               }
+            })
+            .always(function() {
+               left--;
+               if (left == 0) {
+                  out.resolve(mods);
+               }
+            });
+      });
+   },
+
+   _shperfSameHash: function(name, saved, loaded) {
+      return !!(this._shperfSame && this._shperfSame[name + '|' + saved + '|' + loaded]);

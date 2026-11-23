@@ -1,0 +1,113 @@
+SHEXPDIFF 1
+base F8A4EC21DF8E5AAF22B78E9F9C3CE29EC6F8709FD29D81EAB791B7EEFA0F846B 89
+result 50797A3536987DC09B1581DE6BE48C7BA3CC003166EF3FE8D6095CC023BB4CEE 195
+eol lf
+@ 8 1 2
+-- stock version (kept: used when the switch is off, and as the reference in verify mode)
+local stock_generate_subsets = function(mat_parts)
+@ 26 0 105
+   end
+   return material_subsets, num_subparts
+end
+
+-- [shperf] fast material subsets (StonehearthPerf docs/load_time.md section 6, fix 3). Same keys, same insertion order,
+-- same count as the stock version above, with far less work (it was ~17 s of the server's save load with ACE).
+-- On by default since 2026-11-18 (user OK; in-game verify run: 2,500 tag lists, 0 mismatches). Switch in user_settings.json:
+-- "mods" : { "stonehearth" : { "shperf_fast_material" : 0 } } = stock code, 2 = on + verify every tag list against the
+-- stock version and log any difference.
+--   * Subsets come in the stock order (power_set order = bit masks 1 .. 2^n-1, bit i = mat_parts[i]); the subset of mask
+--     m is the subset of m without its top bit plus that top tag appended, so every subset string is ONE concatenation.
+--   * radiant.util.hash_str walks the string in 3-byte groups; a group that lies fully inside a prefix does not depend on
+--     the string's length, so a subset continues from its parent's state over its full groups and only re-does its own
+--     bytes. Same double operations in the same order as hash_str, so the keys are bit-identical.
+local fmod, sbyte = math.fmod, string.byte
+local function hash_full_groups(counter, text, start)   -- hash_str's loop over the full 3-byte groups from `start` on
+   local len = #text
+   for i = start, len - 2, 3 do
+      local b1, b2, b3 = sbyte(text, i, i + 2)
+      counter = fmod(counter*8161, 4294967279) + (b1*16776193) + (b2*8372226) + (b3*3932164)
+   end
+   return counter
+end
+local function hash_finish(counter, text, start)        -- the last, partial group (if any) and hash_str's final fmod
+   local len = #text
+   if start <= len then
+      local b1, b2 = sbyte(text, start, start + 1)
+      counter = fmod(counter*8161, 4294967279) + (b1*16776193) + ((b2 or (len-start+256))*8372226) + ((len-start+256)*3932164)
+   end
+   return fmod(counter, 4294967291)
+end
+local fast_generate_subsets = function(mat_parts)
+   local n = #mat_parts
+   local material_subsets = {}
+   local strs, states = { [0] = '' }, { [0] = 1 }   -- per mask: subset string, hash state after its full groups
+   local total = 2 ^ n - 1
+   local top, next_pow = 0, 1
+   for m = 1, total do
+      if m == next_pow then
+         top = top + 1
+         next_pow = next_pow * 2
+      end
+      local parent = m - next_pow / 2
+      local ps = strs[parent]
+      local s = ps .. '+' .. mat_parts[top]
+      local len = #s
+      local c = hash_full_groups(states[parent], s, #ps - #ps % 3 + 1)
+      material_subsets[hash_finish(c, s, len - len % 3 + 1)] = true
+      strs[m] = s
+      states[m] = c
+   end
+   return material_subsets, total
+end
+
+local _fast_mode
+local function fast_mode()
+   if _fast_mode == nil then
+      -- the switch rule of all our mods (pre-beta review 2026-11-22): off = false / 0 / "0" / "false" / "off", on = true /
+      -- 1 / "1" / "true" / "on", 2 (or "2") = verify, unset = 1, anything else = 1 with one log line
+      local v = radiant.util.get_global_config('mods.stonehearth.shperf_fast_material', nil)
+      local s = type(v) == 'string' and v:lower():match('^%s*(.-)%s*$') or v
+      if v == nil then
+         _fast_mode = 1
+      elseif s == false or s == 0 or s == '0' or s == 'false' or s == 'off' then
+         _fast_mode = 0
+      elseif s == true or s == 1 or s == '1' or s == 'true' or s == 'on' then
+         _fast_mode = 1
+      elseif s == 2 or s == '2' then
+         _fast_mode = 2
+      else
+         _fast_mode = 1
+         radiant.log.write_('stonehearth', 0, '%s', 'setting mods.stonehearth.shperf_fast_material = ' .. tostring(v) ..
+               ' is not a switch value (off: false / 0 / "0" / "false" / "off"; on: true / 1 / "1" / "true" / "on"; 2 = verify); its default (1) is used')
+      end
+      radiant.log.write_('stonehearth', 0, '%s', 'shperf_fast_material: mode ' .. _fast_mode .. (_fast_mode == 2 and ' (verify)' or ''))
+   end
+   return _fast_mode
+end
+local _verified, _verify_bad = 0, 0
+local generate_subset_cache = function(hash, mat_parts)
+   local mode = fast_mode()
+   local material_subsets, num_subparts
+   if mode >= 1 then
+      material_subsets, num_subparts = fast_generate_subsets(mat_parts)
+      if mode >= 2 then
+         local ref, ref_n = stock_generate_subsets(mat_parts)
+         local ok = ref_n == num_subparts
+         local ka, kb = radiant.keys(material_subsets), radiant.keys(ref)
+         ok = ok and #ka == #kb
+         for i = 1, #ka do
+            if not ok then break end
+            ok = ka[i] == kb[i]
+         end
+         _verified = _verified + 1
+         if not ok then
+            _verify_bad = _verify_bad + 1
+            radiant.log.write_('stonehearth', 0, '%s', 'shperf_fast_material: MISMATCH for "' .. table.concat(mat_parts, ' ') .. '" (' ..
+                               tostring(num_subparts) .. ' vs ' .. tostring(ref_n) .. ' subsets)')
+         end
+         if _verified % 500 == 0 then
+            radiant.log.write_('stonehearth', 0, '%s', 'shperf_fast_material: verified ' .. _verified .. ' tag lists, ' .. _verify_bad .. ' mismatches')
+         end
+      end
+   else
+      material_subsets, num_subparts = stock_generate_subsets(mat_parts)

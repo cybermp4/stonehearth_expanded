@@ -1,0 +1,120 @@
+SHEXPDIFF 1
+base 926C2F9FDFFE83B2C51D4844C458C42ADAFE975558F8724F2D4C7BB10494CE09 1403
+result 280740ACABB07C02F58D76FDC9C108BD1870A44135FFE0A6D003BD02B224E935 1505
+@ 24 0 22
+-- SHPerf: the switch rule of all our mods (pre-beta review 2026-11-22): off = false / 0 / "0" / "false" / "off", on =
+-- true / 1 / "1" / "true" / "on", unset = the default, anything else = the default with one log line.
+local _shperf_warned = {}
+local function shperf_switch(key, default)
+   local v = radiant.util.get_global_config(key, nil)
+   if v == nil then
+      return default
+   end
+   local s = type(v) == 'string' and v:lower():match('^%s*(.-)%s*$') or v
+   if s == false or s == 0 or s == '0' or s == 'false' or s == 'off' then
+      return false
+   elseif s == true or s == 1 or s == '1' or s == 'true' or s == 'on' then
+      return true
+   end
+   if not _shperf_warned[key] then
+      _shperf_warned[key] = true
+      radiant.log.write_('stonehearth', 0, '%s', 'setting ' .. key .. ' = ' .. tostring(v) .. ' is not a switch value ' ..
+            '(off: false / 0 / "0" / "false" / "off"; on: true / 1 / "1" / "true" / "on"); its default (' .. tostring(default) .. ') is used')
+   end
+   return default
+end
+
+@ 234 0 7
+   -- SHPerf (docs\building_templates.md F3; opt-in): only the header of each built-in template is needed here, but
+   -- radiant.resources.load_json keeps the WHOLE building as a Lua table in radiant's Lua cache, and the engine keeps the
+   -- parsed JSON in its own cache, both for the whole session (~70 templates with ACE). With the setting on, each template
+   -- is loaded without the Lua cache and dropped from the engine cache right after its header is taken. Placing a
+   -- built-in template still loads (and caches) that one template when it is used, as before.
+   -- Enable in user_settings.json:  "mods" : { "stonehearth" : { "shperf_tpl_default_nocache" : true } }
+   local shperf_nocache = shperf_switch('mods.stonehearth.shperf_tpl_default_nocache', false)
+@ 249 1 6
+               if shperf_nocache then
+                  template_json = radiant.resources.load_json(template_path, false)   -- not into radiant's Lua cache
+                  _radiant.res.remove_from_json_cache(template_path)                  -- nor kept in the engine's
+               else
+                  template_json = radiant.resources.load_json(template_path)
+               end
+@ 282 0 8
+         -- SHPerf: remember what the engine adds to own (saved_objects/stonehearth) templates, for the single-template refresh
+         if not self._shperf_own_mod_fields and template.header.mod_name == 'stonehearth' then
+            self._shperf_own_mod_fields = {
+               mod_name = template.header.mod_name,
+               mod_type = template.header.mod_type,
+               steam_file_id = template.header.steam_file_id,
+            }
+         end
+@ 363 0 9
+   -- SHPerf (docs\building_templates.md F6; opt-in): this runs on every left click that no building widget takes, also
+   -- outside build mode, and always marked the service changed, so every UI trace of the building service (template
+   -- list, designer, cost list, ...) re-ran. When nothing was selected (selected and selected_uris empty; the clear can't
+   -- change them then), the remoted data stays the same: the clear itself still runs (widget / highlight update), only
+   -- the needless "changed" notice is skipped. (selected_uris can be stale after clear_selected, so it is checked too.)
+   -- Enable in user_settings.json:  "mods" : { "stonehearth" : { "shperf_click_guard" : true } }
+   local sel = self._sv.selection
+   local unchanged = sel and next(sel.selected) == nil and next(sel.selected_uris or {}) == nil and sel.hilighted == nil
+                     and shperf_switch('mods.stonehearth.shperf_click_guard', false)
+@ 365 0 3
+   if unchanged then
+      return
+   end
+@ 857 0 4
+-- SHPerf (AOC list V-495, catalogue B10; on by default): the template picture is taken of the building selected when the
+-- server answers, which is another one if the player clicked a different building meanwhile. With the setting on, the
+-- picture is taken of the building the save was asked for (stock's choice when that building is gone meanwhile).
+-- On by default (user 2026-11-22: every fix on); off in user_settings.json:  "mods" : { "stonehearth" : { "shperf_template_picture_fix" : false } }
+@ 858 0 1
+   local shperf_saved_id = self._current_building_id
+@ 861 0 3
+            if shperf_switch('mods.stonehearth.shperf_template_picture_fix', true) then
+               b = self._buildings:get(shperf_saved_id) or b
+            end
+@ 868 1 1
+               self:_shperf_refresh_saved_template(res.template_id)
+@ 873 1 1
+                     self:_shperf_refresh_saved_template(res.template_id)
+@ 881 0 40
+end
+
+-- SHPerf (docs\building_templates.md, F1; opt-in). After a template save, vanilla re-reads EVERY
+-- own and template-mod template file (_collect_custom_templates: the engine header pass, tens of MB with template
+-- packs) on the client thread. With the setting on, only the saved template's header is read and put into the list,
+-- with the same fields the full pass adds (mod_name / mod_type / steam_file_id of the own templates, is_custom_template,
+-- file_name) and the same "new or revision changed" rule. Templates added to the folders from outside while the game
+-- runs then show up after the next load instead of after the next save.
+-- Enable in user_settings.json:  "mods" : { "stonehearth" : { "shperf_tpl_save_refresh" : true } }
+-- Falls back to the full re-read when the setting is off, when no own template has been seen yet (the mod fields are
+-- unknown), or when the saved file can't be read.
+function BuildingService:_shperf_refresh_saved_template(template_id)
+   local own = self._shperf_own_mod_fields
+   if not (template_id and own and shperf_switch('mods.stonehearth.shperf_tpl_save_refresh', false)) then
+      self:_collect_custom_templates()
+      return
+   end
+
+   local template = _radiant.res.get_custom_building_template(template_id)
+   if not (template and template.header) then
+      self:_collect_custom_templates()
+      return
+   end
+
+   local header = template.header
+   header.mod_name = own.mod_name
+   header.mod_type = own.mod_type
+   header.steam_file_id = own.steam_file_id
+   self:_update_custom_template_header(template, template_id)
+
+   if not self._sv.custom_templates:contains(template_id) then
+      self._sv.custom_templates:add(template_id, header)
+   else
+      local old = self._sv.custom_templates:get(template_id)
+      if old.revision ~= header.revision then
+         self._sv.custom_templates:add(template_id, header)
+      end
+   end
+
+   self.__saved_variables:mark_changed()

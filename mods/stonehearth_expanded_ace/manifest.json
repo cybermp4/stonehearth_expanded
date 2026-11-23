@@ -1,0 +1,17 @@
+{
+   "info": {
+      "name": "Stonehearth Expanded ACE",
+      "namespace": "stonehearth_expanded_ace",
+      "version": 3
+   },
+   "dependencies": [
+      "stonehearth_ace"
+   ],
+   "server_init_script": "file(stonehearth_expanded_ace_server)",
+   "client_init_script": "file(stonehearth_expanded_ace_client)",
+   "ui": {
+      "js": [
+         "file(ui/expanded_ace_ui.js)"
+      ]
+   }
+}

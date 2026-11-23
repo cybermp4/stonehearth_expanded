@@ -1,0 +1,6 @@
+{
+   "info": { "name": "splash 404 test (harness only)", "namespace": "shperf_splashtest", "version": 3 },
+   "overrides": {
+      "stonehearth/ui/shell/title/images/foreground.png": "file(missing_on_purpose.png)"
+   }
+}

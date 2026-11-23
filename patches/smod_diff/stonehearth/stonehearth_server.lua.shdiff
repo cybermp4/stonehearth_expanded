@@ -1,0 +1,20 @@
+SHEXPDIFF 1
+base 67003D5E88556E4FBF4B2B3698F3495D54BA9107AE677EA820983EC4A9A0F03E 145
+result 889AFD8D1A4AE71C8F7AC096DEE4EA74258EA936C262C8B24912966880FF4100 160
+eol lf
+@ 144 0 15
+-- SHPerf (Stonehearth Expanded): our exact runtime fixes for the AI and Lua position traces, our builder fixes and our
+-- stock bug guards (stonehearth/shperf/*.lua, sources in the SHPerf repo: mods\shperf_aifix, mods\shperf_tracefix,
+-- mods\shperf_buildfix, mods\shperf_bugfix; stock code only, ACE fixes live in the separate mod stonehearth_expanded_ace),
+-- and our world markers (mods\shperf_markers: the hammer sign over a building that needs materials).
+-- aifix, buildfix, bugfix and markers apply at radiant:required_loaded; tracefix
+-- applies right here, before stonehearth's radiant:init creates the services (required_loaded if AOC is listed). Each one
+-- stands down by itself (AOC installed, function not the stock one, or switched off in user_settings.json).
+for _, path in ipairs({ 'stonehearth.shperf.aifix_server', 'stonehearth.shperf.tracefix_server',
+                        'stonehearth.shperf.buildfix_server', 'stonehearth.shperf.bugfix_server',
+                        'stonehearth.shperf.markers_server' }) do
+   local ok, err = pcall(require, path)
+   if not ok then
+      radiant.log.write('stonehearth', 0, 'shperf: %s not loaded: %s', path, tostring(err))
+   end
+end

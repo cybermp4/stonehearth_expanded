@@ -1,0 +1,3 @@
+# patches\smod_diff\*.shdiff: byte-exact line diffs (launcher\src\LineDiff.cs) whose added lines keep the original's CRLF
+# or LF; their SHA-256 checks fail on any end-of-line conversion, so git must never touch them.
+patches/smod_diff/** -text -diff

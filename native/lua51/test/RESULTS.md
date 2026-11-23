@@ -1,0 +1,41 @@
+﻿# Differential test: rebuilt lua-5.1.5.dll vs the game's original (2026-11-17)
+
+`lua_difftest.exe <lua dll> <reference lua dir> [bench]` run against both dlls, outputs diffed line by line.
+
+- 3,289 output lines, **0 differences**.
+- [bytecode] 3,195 Lua files (vanilla, ACE, ~50 other mods, from the references folder) compile to byte-identical bytecode
+  (combined FNV hash e103d7fef0dd2e50 in both).
+- [behaviour] number formatting, string functions and patterns, pairs order (table internals and hashing), sort, error
+  messages, coroutines including Coco's yield across a C call (lua_call): identical.
+- [radiant] second allocator (called with L, ud shared), GC gate (op 8; STEP returns 5 while closed), per-thread GC hook
+  (balanced begin/end), invalid op -1: identical.
+- [bench] (not diffed) original 0.430 s, rebuild 0.422 s: same speed.
+
+## Prefetch build (RADIANT_LUA_GCPREFETCH) vs the game's original (2026-11-17)
+- Battery extended with a GC finalization-order test: 102,000 userdata with __gc, live/dead interleaved, 6 rounds of
+  incremental steps plus a full collect; the exact finalizer order is hashed.
+- 3,296 lines, **0 differences**: same bytecode, same behaviour, same finalization order (hash 1772449029).
+- bench: original 0.410 s, prefetch build 0.400 s (small heap; the walk gain needs the game's ~1.7 M userdata).
+
+## In game: first rebuild (no prefetch) - run 20261117_071550 (2026-11-17)
+- Benchmark save plus a user play test: +50 spawned hearthlings, a new build, a fight on a moving golem, campaign nodes.
+- 15 min: 0 asserts, 0 Lua errors, no crash. 17.09 ticks/s, 95.8 % busy, 163 Lua updates >= 100 ms. Not comparable with
+  earlier runs (50 more hearthlings, and no GC prefetch: the binary hooks stay off on a rebuild, by design).
+- NaN tripwire: 4.8 M transform writes, 0 server NaN. 7 client events, all the ore highlight's deliberate
+  Point3(MAX_INT32 x3) "far away" parking (terrain_highlight_service.lua:114); the tripwire now ignores that idiom.
+
+## GC pause counters (RADIANT_LUA_GCSTATS, always on) - 2026-11-17
+- src\lradiant_stats.c times every atomic() per global_State; extra export `radiant_gcstats` (127 exports; the game
+  imports by name, so an extra one is invisible). The hook logs them every 60 s as "Lua GC atomic() server, SOURCE BUILD".
+- Difftest after adding them: 3,296 lines, **0 differences** (gcfin hash 1772449029); counters recorded 997 atomic() in
+  the test (all < 1 ms, small heap).
+
+## In game: prefetch source build - run 20261117_073526 (2026-11-17, hands-off benchmark, 105 hearthlings, 20 min)
+| run | Lua | atomic() avg / max | ticks/s | Lua updates >= 100 ms | frames > 66 ms |
+|---|---|---|---|---|---|
+| 062634 | original + binary port (hook) | 35.9 / 72.1 ms | 19.15 | 24 | 1.5 % |
+| 065116 | original + binary port (hook) | 38.7 / 79.0 ms | 19.06 | 29 | 1.7 % |
+| 073526 | **source build, prefetch** | 38.9 / 92.7 ms | 18.94 | 30 | 1.9 % |
+
+Same range as the binary port (stock: ~100 ms avg, 256 ms max). 0 asserts, 0 NaN events, no crash. 50-100 ms pauses: 57
+(vs 24 / 53) - a slightly heavier tail, within what two port runs already differ by; watch it on the 200-hearthling save.

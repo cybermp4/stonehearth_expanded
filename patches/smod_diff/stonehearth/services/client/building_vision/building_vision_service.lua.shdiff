@@ -1,0 +1,39 @@
+SHEXPDIFF 1
+base F2D01EAFA2F2E6E9A1BD4C049AB95E6DD0A929EB8A317AB61409371C16681F8E 615
+result 92A5188D26BEA23CF377AFB7BF62D9DD005FBF3C03C311B5B29ABA24D9F3515C 647
+@ 8 0 21
+-- SHPerf: the switch rule of all our mods (pre-beta review 2026-11-22): off = false / 0 / "0" / "false" / "off", on =
+-- true / 1 / "1" / "true" / "on", unset = the default, anything else = the default with one log line.
+local _shperf_warned = {}
+local function shperf_switch(key, default)
+   local v = radiant.util.get_global_config(key, nil)
+   if v == nil then
+      return default
+   end
+   local s = type(v) == 'string' and v:lower():match('^%s*(.-)%s*$') or v
+   if s == false or s == 0 or s == '0' or s == 'false' or s == 'off' then
+      return false
+   elseif s == true or s == 1 or s == '1' or s == 'true' or s == 'on' then
+      return true
+   end
+   if not _shperf_warned[key] then
+      _shperf_warned[key] = true
+      radiant.log.write_('stonehearth', 0, '%s', 'setting ' .. key .. ' = ' .. tostring(v) .. ' is not a switch value ' ..
+            '(off: false / 0 / "0" / "false" / "off"; on: true / 1 / "1" / "true" / "on"); its default (' .. tostring(default) .. ') is used')
+   end
+   return default
+end
+@ 88 0 7
+   -- SHPerf fix (docs\building_templates.md "Cutaway view"; on by default): in the cutaway view ('rpg'
+   -- mode: walls drawn as stubs, roofs hidden) windows, doors and roofs are hidden only when the mode is switched on.
+   -- Ones that register later (installed by builders, roofs being built, a fixture's renderer re-created) stayed visible
+   -- and float above the wall stubs. With the setting on they get the cutaway state when they register, as x-ray already
+   -- does. On by default (user 2026-11-22: every fix on); off in user_settings.json:  "mods" : { "stonehearth" : { "shperf_vision_fix" : false } }
+   self._shperf_vision_fix = shperf_switch('mods.stonehearth.shperf_vision_fix', true)
+
+@ 184 0 2
+   elseif self._mode == RPG_MODE and self._shperf_vision_fix then
+      entry:set_rpg_mode(true)   -- same as _set_rpg_mode does for entries that existed when the mode was switched on
+@ 193 0 2
+   elseif self._mode == RPG_MODE and self._shperf_vision_fix then
+      entry:set_visible(false)   -- _set_rpg_mode hides every roof entry

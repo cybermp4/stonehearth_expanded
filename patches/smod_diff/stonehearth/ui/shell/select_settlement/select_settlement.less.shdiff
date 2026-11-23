@@ -1,0 +1,13 @@
+SHEXPDIFF 1
+base F70A488933E1AD34EF8FD4395BADD2FAC3ECC4BD8EF2871AD1A6BDAC90B2FAD2 233
+result D73CB6FF142BC23FDE67CB2E586BF7AAE1F363DCEEEF557883410321969A62FB 242
+@ 100 0 9
+         // SHPerf (play-test note 22): the 4 rating icons of a row stay on one line. Chromium's newer table layout
+         // (Modern interface engine) gave this column less than its 4 icons need (185 px), so the 4th wrapped and the
+         // panel grew past its scroll; Chrome 54 (Classic) fit them. nowrap + width 1% = the column is exactly as wide as
+         // its icons and the titles keep the rest (all three on one line), in both engines.
+         #vegetation, #wildlife, #minerals {
+            white-space: nowrap;
+            width: 1%;
+         }
+

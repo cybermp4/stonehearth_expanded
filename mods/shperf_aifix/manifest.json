@@ -1,0 +1,11 @@
+{
+   "info": {
+      "name": "SHPerf AI fixes (dev)",
+      "namespace": "shperf_aifix",
+      "version": 3
+   },
+   "dependencies": [
+      "stonehearth"
+   ],
+   "server_init_script": "file(shperf_aifix_server)"
+}
