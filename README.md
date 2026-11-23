@@ -11,8 +11,8 @@ game. It has three parts:
 - **game-side fixes**: Lua and UI changes applied to your own copy of the game's files, plus fixes for the Stonehearth
   ACE mod in their own mod.
 
-Branches: **`stable`** is the stable release line (empty until the first stable release), **`dev`** has the newest
-changes (tested, but less played), **`beta`** is the snapshot of the current test build.
+Branches: **`stable`** will hold the stable releases and **`dev`** the newest development changes; both are empty for
+now. **`beta`** has the code of the current test build; its download is on the **Releases** page.
 
 ## Requirements
 
