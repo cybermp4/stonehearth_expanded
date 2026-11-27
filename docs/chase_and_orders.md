@@ -1,7 +1,7 @@
 # Chases to a target's old spot, and crossbows ignoring attack orders (play-test notes 28 / 29; 2026-11-21)
 
-Both came from the same 1x session on the 200 save (loaded 00:19 via the mods dialog, shperf_acefix not loaded). Both
-are base-game code, so both opt-in fixes are in **shperf_bugfix**. ACE overrides neither file:
+Both came from the same 1x session on the 200 save (loaded 00:19 via the mods dialog, stonehearth_expanded_acefix not loaded). Both
+are base-game code, so both opt-in fixes are in **stonehearth_expanded_bugfix**. ACE overrides neither file:
 - `chase_entity_action.lua` is not in ACE's manifest overrides or monkey patches;
 - ACE's `ace_attack_ranged_action.lua` only replaces `_shoot`, and its `_choose_attack_action` copy is commented out.
 
@@ -29,7 +29,7 @@ Used by melee attacks (`attack_melee_action.lua`), ranged chase-until-targetable
 - That is exactly "walks to the old path".
 
 ### Fix: `chase_repath` (bugfix, on by default, gameplay)
-`mods.shperf_bugfix.chase_repath = true` (4 blocks), or a number of blocks (at least 2).
+`mods.stonehearth_expanded_bugfix.chase_repath = true` (4 blocks), or a number of blocks (at least 2).
 - **When it starts a re-plan.** All of these hold:
   - stock's direct re-path has just found nothing;
   - the walker is moving (the mover runs);
@@ -105,11 +105,11 @@ The per-chain timeline (each ranged chain's attack choice and run) shows the rea
 - **The ON flip at 29.95 s** (the ordered chain fired first that cycle and kept winning) looks like same-tick ordering.
   One run cannot attribute it to the switch.
 
-**Status:** `ranged_cooldown_exact` is **dropped**: it did not address the cause. It is removed from shperf_bugfix
+**Status:** `ranged_cooldown_exact` is **dropped**: it did not address the cause. It is removed from stonehearth_expanded_bugfix
 (code, offline test, play-test row 19). The fix is stonehearth_expanded_ace PATCH 38 `follow_attack_order`, below.
 
 ### Fix: PATCH 38 `follow_attack_order` (stonehearth_expanded_ace, on by default, gameplay)
-`mods.stonehearth.shperf_follow_attack_order = 1`. ACE replaces the find-target observer, so the fix lives in the ACE
+`mods.stonehearth.stonehearth_expanded_follow_attack_order = 1`. ACE replaces the find-target observer, so the fix lives in the ACE
 mod, span-checked against the Workshop ACE 0.9.6.21b `find_target_observer.lua` (494-540, 548-581, 583-618) and the
 stock `combat_server_commands_service.lua` (351-367, 559-561).
 - **What changes.** The unit may have an active player attack-entity order on a valid hostile target in the world:
@@ -159,7 +159,7 @@ re-checks **every 1,000 ms** ("instead of trying to guess which cooldowns to tra
   the order's priority. Bows are unaffected.
 
 ### `ranged_cooldown_exact` (bugfix, opt-in; DROPPED and removed 2026-11-21, it did not address the cause)
-`mods.shperf_bugfix.ranged_cooldown_exact = true` (no longer exists).
+`mods.stonehearth_expanded_bugfix.ranged_cooldown_exact = true` (no longer exists).
 - **What changes.** On the "no ranged attack free" path only, the retry is set for the **earliest cooldown end** among
   the unit's ranged attacks. It reads the combat state's end times (ACE shared cooldowns included) and is never later
   than stock's 1,000 ms.

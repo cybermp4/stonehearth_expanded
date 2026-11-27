@@ -1,0 +1,11 @@
+{
+   "info": {
+      "name": "Stonehearth Expanded trace fixes (dev)",
+      "namespace": "stonehearth_expanded_tracefix",
+      "version": 3
+   },
+   "dependencies": [
+      "stonehearth"
+   ],
+   "server_init_script": "file(stonehearth_expanded_tracefix_server)"
+}

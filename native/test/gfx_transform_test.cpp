@@ -13,7 +13,7 @@
 #include <fstream>
 #include <sstream>
 
-// --- stubs for what gfx.h uses from shperf_hook.cpp
+// --- stubs for what gfx.h uses from stonehearth_expanded.cpp
 static std::string g_logText;
 static void logf(const char* fmt, ...) { char b[1024]; va_list ap; va_start(ap, fmt); vsnprintf(b, sizeof(b), fmt, ap); va_end(ap); g_logText += b; g_logText += "\n"; }
 struct Features { int gfxScale = -999, gfxFps = -999, gfxVsync = -999, gfxParticles = -999, gfxAo = -999; bool gfxDiag = false, clientProbe = false, gfxSeamFill = false, gfxLightOnce = false; };
@@ -29,7 +29,7 @@ static FILE* open_run_file(const wchar_t*, const wchar_t*) { return nullptr; }
 static bool patch_iat(HMODULE, const char*, const char*, void*, void**) { return false; }
 struct Site { uint32_t rva; uint8_t expect[16]; uint8_t stolen; const char* name; };
 static void* install_hook(uint8_t*, const uint8_t*, size_t, void*, const char*, void** = nullptr) { return nullptr; }
-namespace brand { static const char kGfx[] = "/stonehearth/ui/shperf_hook_only/gfx"; static void (*g_gfxCmd)(const char*, size_t, char*, size_t); }
+namespace brand { static const char kGfx[] = "/stonehearth/ui/stonehearth_expanded_hook/gfx"; static void (*g_gfxCmd)(const char*, size_t, char*, size_t); }
 #include "../hook/gfx.h"
 
 static int count(const std::string& s, const std::string& sub) { int n = 0; for (size_t p = s.find(sub); p != std::string::npos; p = s.find(sub, p + 1)) n++; return n; }
@@ -55,14 +55,14 @@ int main(int argc, char** argv) {
         if (g_logText.find("NOT applied") != std::string::npos) errs.push_back("not applied: " + g_logText);
         char sc[16]; snprintf(sc, sizeof(sc), "scale=\"%.3f\"", c.o.scale / 100.0);
         int nScaled = count(x, sc);
-        int wantScaled = 8 + 1 /* ShperfAA */;
+        int wantScaled = 8 + 1 /* ShExpAA */;
         if (c.o.scale < 100 && nScaled != wantScaled) errs.push_back("scaled targets " + std::to_string(nScaled) + " want " + std::to_string(wantScaled));
-        if (up && count(x, "target=\"ShperfAA\"") < 2) errs.push_back("FSAA/Composite not retargeted");
-        if (up && count(x, "<Stage id=\"ShperfUpscale\">") != 1) errs.push_back("no upscale stage");
-        if (!up && count(x, "Shperf") != 0) errs.push_back("unexpected Shperf text");
-        if (count(x, "SHPERF_") != (up ? 1 : 0) + (c.o.ao ? 2 : 0)) errs.push_back("unexpected number of our material contexts");
+        if (up && count(x, "target=\"ShExpAA\"") < 2) errs.push_back("FSAA/Composite not retargeted");
+        if (up && count(x, "<Stage id=\"ShExpUpscale\">") != 1) errs.push_back("no upscale stage");
+        if (!up && count(x, "ShExp") != 0) errs.push_back("unexpected ShExp text");
+        if (count(x, "SHEXP_") != (up ? 1 : 0) + (c.o.ao ? 2 : 0)) errs.push_back("unexpected number of our material contexts");
         if (count(x, "<SetUniform") != (c.o.ao ? 1 : 0)) errs.push_back("unexpected number of SetUniform");
-        if (count(x, "ShperfGI") != 0 || count(x, "SHPERF_GI") != 0) errs.push_back("GI text (GI was removed)");
+        if (count(x, "ShExpGI") != 0 || count(x, "SHEXP_GI") != 0) errs.push_back("GI text (GI was removed)");
         if (gfx::is_identity(c.o, gfx::PIPE_HQ) && x != in) errs.push_back("off text differs");
         // enhanced AO: both DrawQuads of "Collect SSAO" use our contexts, nothing outside that stage changes
         size_t si, ei, sx, ex;
@@ -70,16 +70,16 @@ int main(int argc, char** argv) {
         if (!stIn || !stX) errs.push_back("Collect SSAO stage missing");
         else if (c.o.ao) {
             std::string st = x.substr(sx, ex - sx);
-            if (count(st, "context=\"SHPERF_SSAO\"") != 1 || count(st, "context=\"SHPERF_AO_APPLY\"") != 1) errs.push_back("AO contexts not in Collect SSAO");
+            if (count(st, "context=\"SHEXP_SSAO\"") != 1 || count(st, "context=\"SHEXP_AO_APPLY\"") != 1) errs.push_back("AO contexts not in Collect SSAO");
             if (count(x, "context=\"SSAO\"") != 0 || count(st, "context=\"BLUR_SUB\"") != 0) errs.push_back("stock SSAO draws left in");
-            std::string want = "uniform=\"shperfAo\" a=\"" + std::to_string(gfx::kAoSteps[c.o.ao].samples) + "\"";
+            std::string want = "uniform=\"shexpAo\" a=\"" + std::to_string(gfx::kAoSteps[c.o.ao].samples) + "\"";
             if (count(st, want) != 1) errs.push_back("AO step uniform missing: " + want);
             if (st.find("<SetUniform") > st.find("<DrawQuad")) errs.push_back("AO step uniform after the first draw");
             if (!up && (x.compare(0, sx, in, 0, si) != 0 || x.compare(ex, std::string::npos, in, ei, std::string::npos) != 0))
                 errs.push_back("AO changed text outside Collect SSAO");
         } else if (in.substr(si, ei - si) != x.substr(sx, ex - sx)) errs.push_back("Collect SSAO changed with AO off");
         if (up) {   // every render target the chain switches to or reads must be declared
-            for (const char* rt : { "ShperfAA" })
+            for (const char* rt : { "ShExpAA" })
                 if (x.find(std::string("\"") + rt + "\"") != std::string::npos && x.find(std::string("id=\"") + rt + "\"") == std::string::npos)
                     errs.push_back(std::string("undeclared target ") + rt);
             if (count(x, "<SwitchTarget target=\"\" />") < 1) errs.push_back("chain never reaches the window");
@@ -102,16 +102,16 @@ int main(int argc, char** argv) {
             if (count(x, "<Stage") != count(x, "</Stage>")) errs.push_back("Stage tags unbalanced");
             if (count(x, "<") != count(x, ">")) errs.push_back("< > unbalanced");
             if (g_logText.find("NOT applied") != std::string::npos) errs.push_back("not applied: " + g_logText);
-            if (!id && count(x, "target=\"ShperfFwd\"") != 2) errs.push_back("Init/Starfield not retargeted");
-            if (!id && x.find("<Stage id=\"ShperfUpscale\">") > x.find("<Stage id=\"AlwaysOnTop\">")) errs.push_back("upscale stage not before AlwaysOnTop");
+            if (!id && count(x, "target=\"ShExpFwd\"") != 2) errs.push_back("Init/Starfield not retargeted");
+            if (!id && x.find("<Stage id=\"ShExpUpscale\">") > x.find("<Stage id=\"AlwaysOnTop\">")) errs.push_back("upscale stage not before AlwaysOnTop");
             if (id && x != lin) errs.push_back("off text differs");
             printf("LQ %-7s %6zu -> %6zu bytes  %s\n", c.name, lin.size(), x.size(), errs.empty() ? "OK" : "FAIL");
             for (auto& e : errs) printf("    %s\n", e.c_str());
             fails += !errs.empty();
             if (!outDir.empty()) { std::ofstream o(outDir + "\\lq_" + c.name + ".pipeline.xml", std::ios::binary); o << x; }
         }
-        // gfx_seam_fill (fallback renderer white dots, play-test note 9): the 3D part into ShperfFwd, a ShperfSeamFill
-        // stage before AlwaysOnTop reading its colour + depth (bufIndex 32); to the window at 100 %, to ShperfSeam (then
+        // gfx_seam_fill (fallback renderer white dots, play-test note 9): the 3D part into ShExpFwd, a ShExpSeamFill
+        // stage before AlwaysOnTop reading its colour + depth (bufIndex 32); to the window at 100 %, to ShExpSeam (then
         // the upscale reads it) below 100 %. The high-quality pipeline does not change.
         g_feat.gfxSeamFill = true;
         for (int sc : { 100, 75 }) {
@@ -123,20 +123,20 @@ int main(int argc, char** argv) {
             if (id) errs.push_back("seam fill on, but the low-quality pipeline counts as unchanged");
             if (count(x, "<Stage") != count(x, "</Stage>") || count(x, "<") != count(x, ">")) errs.push_back("tags unbalanced");
             if (g_logText.find("NOT applied") != std::string::npos || g_logText.find("seam fill on") == std::string::npos) errs.push_back("log: " + g_logText);
-            if (count(x, "target=\"ShperfFwd\"") != 2) errs.push_back("Init/Starfield not retargeted");
-            size_t sf = x.find("<Stage id=\"ShperfSeamFill\">"), aot = x.find("<Stage id=\"AlwaysOnTop\">");
-            if (count(x, "<Stage id=\"ShperfSeamFill\">") != 1 || !(sf < aot)) errs.push_back("seam fill stage missing or after AlwaysOnTop");
+            if (count(x, "target=\"ShExpFwd\"") != 2) errs.push_back("Init/Starfield not retargeted");
+            size_t sf = x.find("<Stage id=\"ShExpSeamFill\">"), aot = x.find("<Stage id=\"AlwaysOnTop\">");
+            if (count(x, "<Stage id=\"ShExpSeamFill\">") != 1 || !(sf < aot)) errs.push_back("seam fill stage missing or after AlwaysOnTop");
             std::string st = sf == std::string::npos ? "" : x.substr(sf, x.find("</Stage>", sf) - sf);
-            if (count(st, "sampler=\"depthTex\" sourceRT=\"ShperfFwd\" bufIndex=\"32\"") != 1 || count(st, "sampler=\"srcTex\" sourceRT=\"ShperfFwd\" bufIndex=\"0\"") != 1 ||
-                count(st, "context=\"SHPERF_SEAMFILL\"") != 1) errs.push_back("seam fill stage content");
-            char fwd[96]; snprintf(fwd, sizeof(fwd), "id=\"ShperfFwd\" numColBufs=\"1\" depthBuf=\"true\" format=\"RGBA8\" scale=\"%.3f\"", sc / 100.0);
+            if (count(st, "sampler=\"depthTex\" sourceRT=\"ShExpFwd\" bufIndex=\"32\"") != 1 || count(st, "sampler=\"srcTex\" sourceRT=\"ShExpFwd\" bufIndex=\"0\"") != 1 ||
+                count(st, "context=\"SHEXP_SEAMFILL\"") != 1) errs.push_back("seam fill stage content");
+            char fwd[96]; snprintf(fwd, sizeof(fwd), "id=\"ShExpFwd\" numColBufs=\"1\" depthBuf=\"true\" format=\"RGBA8\" scale=\"%.3f\"", sc / 100.0);
             if (count(x, fwd) != 1) errs.push_back(std::string("target missing: ") + fwd);
             if (sc == 100) {
-                if (count(st, "<SwitchTarget target=\"\" />") != 1 || count(x, "ShperfUpscale") != 0 || count(x, "ShperfSeam\"") != 0) errs.push_back("100 %: not straight to the window");
+                if (count(st, "<SwitchTarget target=\"\" />") != 1 || count(x, "ShExpUpscale") != 0 || count(x, "ShExpSeam\"") != 0) errs.push_back("100 %: not straight to the window");
             } else {
-                size_t up = x.find("<Stage id=\"ShperfUpscale\">");
-                if (count(st, "<SwitchTarget target=\"ShperfSeam\" />") != 1 || count(x, "id=\"ShperfSeam\"") != 1 || !(sf < up && up < aot) ||
-                    count(x, "sampler=\"srcTex\" sourceRT=\"ShperfSeam\"") != 1) errs.push_back("75 %: seam fill -> ShperfSeam -> upscale chain");
+                size_t up = x.find("<Stage id=\"ShExpUpscale\">");
+                if (count(st, "<SwitchTarget target=\"ShExpSeam\" />") != 1 || count(x, "id=\"ShExpSeam\"") != 1 || !(sf < up && up < aot) ||
+                    count(x, "sampler=\"srcTex\" sourceRT=\"ShExpSeam\"") != 1) errs.push_back("75 %: seam fill -> ShExpSeam -> upscale chain");
             }
             printf("LQ seam%-3d %6zu -> %6zu bytes  %s\n", sc, lin.size(), x.size(), errs.empty() ? "OK" : "FAIL");
             for (auto& e : errs) printf("    %s\n", e.c_str());
@@ -150,7 +150,7 @@ int main(int argc, char** argv) {
           printf("%-62s %s\n", "seam fill off: low-quality pipeline unchanged at 100 %", lqId ? "OK" : "FAIL"); fails += !lqId; }
     } else printf("(no %s: low-quality pipeline not tested)\n", lqPath.c_str());
 
-    // settings: the UI's startup sync vs explicit commands, SHPERF_NO_USER_SETTINGS, VSync only once confirmed
+    // settings: the UI's startup sync vs explicit commands, SHEXP_NO_USER_SETTINGS, VSync only once confirmed
     auto check = [&](const char* what, bool ok) { printf("%-62s %s\n", what, ok ? "OK" : "FAIL"); fails += !ok; };
     auto cmd = [](const char* tail) { std::string p = std::string(brand::kGfx) + tail; char r[16] = {}; gfx::ui_cmd(p.c_str(), p.size(), r, sizeof(r)); };
     gfx::g_noUser = false; gfx::g_opt = gfx::Opt();
@@ -158,14 +158,14 @@ int main(int argc, char** argv) {
     check("normal start: the UI's saved values apply", gfx::g_opt.scale == 75 && gfx::g_opt.fps == 60 && gfx::g_opt.vsync == 1 && gfx::g_opt.particles == 2);
     gfx::g_noUser = true; gfx::g_opt = gfx::Opt();
     cmd("/sync_s75_f60_v1_p2");
-    check("SHPERF_NO_USER_SETTINGS=1: the UI's startup copy is ignored", gfx::g_opt.eq(gfx::Opt()));
+    check("SHEXP_NO_USER_SETTINGS=1: the UI's startup copy is ignored", gfx::g_opt.eq(gfx::Opt()));
     cmd("/s50_f0_v-1_p0");
-    check("SHPERF_NO_USER_SETTINGS=1: explicit commands (test scripts) apply", gfx::g_opt.scale == 50 && gfx::g_opt.vsync == -1);
+    check("SHEXP_NO_USER_SETTINGS=1: explicit commands (test scripts) apply", gfx::g_opt.scale == 50 && gfx::g_opt.vsync == -1);
     cmd("");
     check("availability ping changes nothing", gfx::g_opt.scale == 50);
     gfx::g_opt = gfx::Opt();
     cmd("/sync_s100_f0_v-1_p0_a1");
-    check("SHPERF_NO_USER_SETTINGS=1: saved enhanced AO ignored (stock SSAO)", gfx::g_opt.ao == 0);
+    check("SHEXP_NO_USER_SETTINGS=1: saved enhanced AO ignored (stock SSAO)", gfx::g_opt.ao == 0);
     cmd("/s100_f0_v-1_p0_a1");
     check("explicit command turns enhanced AO on", gfx::g_opt.ao == 1);
     cmd("/a7");
@@ -185,27 +185,27 @@ int main(int argc, char** argv) {
     std::string sp = std::string(tmp) + "gfx_test_user_settings.json";
     gfx::g_settingsPath = std::wstring(sp.begin(), sp.end());
     auto readWith = [&](const char* json) { { std::ofstream o(sp, std::ios::binary); o << json; } gfx::Opt o; bool r = gfx::read_settings(o, false); return std::make_pair(r, o); };
-    auto r1 = readWith("{ \"renderer\" : { \"enable_vsync\" : false }, \"shperf_gfx\" : { \"render_scale\" : 90, \"fps_limit\" : 0, \"particles\" : 0 } }");
+    auto r1 = readWith("{ \"renderer\" : { \"enable_vsync\" : false }, \"stonehearth_expanded_gfx\" : { \"render_scale\" : 90, \"fps_limit\" : 0, \"particles\" : 0 } }");
     check("file: stock VSync box (unticked), never confirmed -> not touched", r1.first && r1.second.scale == 90 && r1.second.vsync == -1);
-    auto r2 = readWith("{ \"renderer\" : { \"enable_vsync\" : false }, \"shperf_gfx\" : { \"render_scale\" : 100, \"vsync_managed\" : 2 } }");
+    auto r2 = readWith("{ \"renderer\" : { \"enable_vsync\" : false }, \"stonehearth_expanded_gfx\" : { \"render_scale\" : 100, \"vsync_managed\" : 2 } }");
     check("file: box changed in the settings screen (2) -> box applied (off)", r2.first && r2.second.vsync == 0);
-    auto r2b = readWith("{ \"renderer\" : { \"enable_vsync\" : false }, \"shperf_gfx\" : { \"render_scale\" : 100, \"vsync_managed\" : 1 } }");
+    auto r2b = readWith("{ \"renderer\" : { \"enable_vsync\" : false }, \"stonehearth_expanded_gfx\" : { \"render_scale\" : 100, \"vsync_managed\" : 1 } }");
     check("file: an older build's vsync_managed 1 (any OK) -> VSync left to the driver", r2b.first && r2b.second.vsync == -1);
-    auto r2c = readWith("{ \"renderer\" : { \"enable_vsync\" : true }, \"shperf_gfx\" : { \"vsync_managed\" : true } }");
+    auto r2c = readWith("{ \"renderer\" : { \"enable_vsync\" : true }, \"stonehearth_expanded_gfx\" : { \"vsync_managed\" : true } }");
     check("file: vsync_managed true (= 1) -> VSync left to the driver", r2c.first && r2c.second.vsync == -1);
     auto r3 = readWith("{ \"renderer\" : { \"enable_vsync\" : true } }");
     check("file without our block: defaults, VSync not touched", r3.first && r3.second.eq(gfx::Opt()));
-    auto r4 = readWith("{ \"shperf_gfx\" : { \"render_scale\" : 100, \"ao_quality\" : 1 } }");
+    auto r4 = readWith("{ \"stonehearth_expanded_gfx\" : { \"render_scale\" : 100, \"ao_quality\" : 1 } }");
     check("file: an older AO step saved -> Enhanced (kAoOn)", r4.first && r4.second.ao == gfx::kAoOn && r4.second.scale == 100);
-    auto r4b = readWith("{ \"shperf_gfx\" : { \"ao_quality\" : 3 } }");
+    auto r4b = readWith("{ \"stonehearth_expanded_gfx\" : { \"ao_quality\" : 3 } }");
     check("file: AO 3 saved -> Enhanced (kAoOn)", r4b.first && r4b.second.ao == gfx::kAoOn);
-    auto r5 = readWith("{ \"shperf_gfx\" : { \"gi_quality\" : 3 } }");
+    auto r5 = readWith("{ \"stonehearth_expanded_gfx\" : { \"gi_quality\" : 3 } }");
     check("file: a saved gi_quality is ignored (GI removed)", r5.first && r5.second.eq(gfx::Opt()));
     // Animation: CPU multi-threaded by default (user 2026-11-22), a saved CPU (0) kept
     check("Animation default: CPU multi-threaded (Opt().anim == 1)", gfx::Opt().anim == 1);
-    auto r6 = readWith("{ \"shperf_gfx\" : { \"render_scale\" : 100, \"particles\" : 1 } }");
+    auto r6 = readWith("{ \"stonehearth_expanded_gfx\" : { \"render_scale\" : 100, \"particles\" : 1 } }");
     check("file: our block without anim_mode -> multi-threaded", r6.first && r6.second.anim == 1);
-    auto r7 = readWith("{ \"shperf_gfx\" : { \"render_scale\" : 100, \"anim_mode\" : 0 } }");
+    auto r7 = readWith("{ \"stonehearth_expanded_gfx\" : { \"render_scale\" : 100, \"anim_mode\" : 0 } }");
     check("file: a saved anim_mode 0 keeps CPU", r7.first && r7.second.anim == 0);
     DeleteFileA(sp.c_str());
 

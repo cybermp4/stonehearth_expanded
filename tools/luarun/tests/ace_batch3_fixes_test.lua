@@ -32,11 +32,19 @@ elseif MUTATION == 'owner' then mutate('local old_storage = self._sv.player_stor
 elseif MUTATION == 'dead' then mutate('            sv.storages[id] = nil\n            for _, category', '            for _, category')
 elseif MUTATION == 'fish' then mutate('      if target and target:is_valid() and swimming(target) then', '      if false then')
 elseif MUTATION == 'destroyspan' then mutate("rawget(US, '__user_destroy') or US.destroy", 'US.destroy')
+elseif MUTATION == 'nostanddown' then mutate("   if v and (compare_versions(v, '0.9.6.22') or -1) >= 0 then\n", "   if false then\n")
+elseif MUTATION == 'alwaysstanddown' then mutate("   if v and (compare_versions(v, '0.9.6.22') or -1) >= 0 then\n", "   if v then\n")
 elseif MUTATION then error('unknown mutation') end
 debug.getupvalue, debug.setupvalue, debug.sethook, debug.getregistry, debug.setlocal = nil, nil, nil, nil, nil
 
 local fails = 0
 local function expect(c, m) if not c then fails = fails + 1; print('FAIL: ' .. m) end end
+-- ACE's own version (the extract's stonehearth_ace/version.json), served by radiant.resources.load_json: the double fix
+-- 66 stands down on 0.9.6.22 (ACE fixed it itself); NO_VERSION = true serves none (unreadable: ours applies)
+local ACE_VERSION = read(A .. '/version.json'):match('"version"%s*:%s*"([^"]+)"')
+assert(ACE_VERSION, 'no version in ' .. A .. '/version.json')
+local ACE22 = ACE_VERSION == '0.9.6.22'
+local NO_VERSION = false
 -- ACE's class library, loaded once from the Workshop file under its real name; the globals it sets are put back
 local function ace_class_lib(ace_dir)
    local names = { 'class', 'typeof', 'classof', 'implements', 'is_a', 'shared' }
@@ -139,6 +147,7 @@ local function world(config)
       },
       terrain = { get_entities_in_region = function() return {} end },
       mods = { require = function(p) return W.modules[p] end, load_script = function(p) return W.modules[p] end },
+      resources = { load_json = function(p) if p == 'stonehearth_ace/version.json' and not NO_VERSION then return { version = ACE_VERSION } end end },
       create_controller = function() error('create_controller not expected') end,
    }
    _G.stonehearth = { constants = CONSTANTS, town = { get_town = function() return nil end }, ai = { reconsider_entity = function() end } }
@@ -195,22 +204,22 @@ local function place_case(config, what, ace_src, terrain)
    local result = ok and 'ok' or (type(err) == 'table' and ('abort: ' .. err.abort) or ('error: ' .. tostring(err)))
    return { status = status, result = result, calls = table.concat(W.calls, ','), ghost = ghost:is_valid(), log = logs() }
 end
-local ace_n, fix_n = place_case({ ['mods.stonehearth.shperf_place_on_structure_recheck'] = 0 }, nil), place_case({}, nil)
+local ace_n, fix_n = place_case({ ['mods.stonehearth.stonehearth_expanded_place_on_structure_recheck'] = 0 }, nil), place_case({}, nil)
 expect(ace_n.status and ace_n.status:find('off', 1, true), '65: switch 0 turns it off: ' .. tostring(ace_n.status))
 expect(fix_n.status == nil and fix_n.log:find('place_on_structure_recheck: on', 1, true), '65: on by default: ' .. tostring(fix_n.status))
 expect(ace_n.result == 'ok' and fix_n.result == 'ok' and ace_n.calls == fix_n.calls, '65: a normal placement: the same calls\n   ACE: ' .. ace_n.calls .. '\n   fix: ' .. fix_n.calls)
 expect(fix_n.calls:find('add_child wall chair', 1, true) and fix_n.calls:find('destroy ghost', 1, true), '65: placed and ghost destroyed: ' .. fix_n.calls)
-local ace_s, fix_s = place_case({ ['mods.stonehearth.shperf_place_on_structure_recheck'] = 0 }, 'support'), place_case({}, 'support')
+local ace_s, fix_s = place_case({ ['mods.stonehearth.stonehearth_expanded_place_on_structure_recheck'] = 0 }, 'support'), place_case({}, 'support')
 expect(ace_s.result:find('^error') and ace_s.calls:find('remove_carrying', 1, true), '65: ACE: the support gone during the animation raises after remove_carrying: ' .. ace_s.result .. ' | ' .. ace_s.calls)
 expect(fix_s.result == 'abort: supporting structure no longer exists' and not fix_s.calls:find('remove_carrying', 1, true) and not fix_s.ghost,
        '65: fixed: aborted as ACE\'s early check, ghost destroyed, item not removed: ' .. fix_s.result .. ' | ' .. fix_s.calls)
-local ace_i, fix_i = place_case({ ['mods.stonehearth.shperf_place_on_structure_recheck'] = 0 }, 'item'), place_case({}, 'item')
+local ace_i, fix_i = place_case({ ['mods.stonehearth.stonehearth_expanded_place_on_structure_recheck'] = 0 }, 'item'), place_case({}, 'item')
 expect(ace_i.result:find('^error'), '65: ACE: the item gone during the animation raises: ' .. ace_i.result)
 expect(fix_i.result == 'abort: carried item gone during the placement animation' and fix_i.ghost and not fix_i.calls:find('remove_carrying', 1, true),
        '65: fixed: aborted, ghost kept: ' .. fix_i.result .. ' | ' .. fix_i.calls)
 -- an item that must sit on the terrain: a support gone during the animation is no error in ACE (it parents the item to
 -- the root entity), so the re-check leaves it alone (pre-beta review #1)
-local ace_t, fix_t = place_case({ ['mods.stonehearth.shperf_place_on_structure_recheck'] = 0 }, 'support', nil, true), place_case({}, 'support', nil, true)
+local ace_t, fix_t = place_case({ ['mods.stonehearth.stonehearth_expanded_place_on_structure_recheck'] = 0 }, 'support', nil, true), place_case({}, 'support', nil, true)
 expect(ace_t.result == 'ok' and ace_t.calls:find('add_child world_root chair', 1, true), '65: ACE places a terrain item on the root even with the support gone: ' .. ace_t.result .. ' | ' .. ace_t.calls)
 expect(fix_t.result == 'ok' and fix_t.calls == ace_t.calls, '65: fixed: the same for a terrain item (no abort)\n   ACE: ' .. ace_t.calls .. '\n   fix: ' .. fix_t.result .. ' | ' .. fix_t.calls)
 radiant._root_entity = nil
@@ -221,7 +230,7 @@ expect(sd.status and sd.status:find('is not the ACE 0.9.6.21b one', 1, true), '6
 -- 66 ----------------------------------------------------------------------------------------------------------------------
 local USS_FILE = 'stonehearth_ace/services/server/universal_storage/universal_storage_service.lua'
 local function owner_case(on)   -- on: true = 1, false = 0, nil = unset (on by default since 2026-11-22)
-   world(on == nil and {} or { ['mods.stonehearth.shperf_storage_owner_change'] = on and 1 or 0 })
+   world(on == nil and {} or { ['mods.stonehearth.stonehearth_expanded_storage_owner_change'] = on and 1 or 0 })
    local USS = load(A .. '/services/server/universal_storage/universal_storage_service.lua', USS_FILE)
    W.modules['stonehearth_ace.services.server.universal_storage.universal_storage_service'] = USS
    local status = load_mod().storage_owner_change()
@@ -256,17 +265,35 @@ local function owner_case(on)   -- on: true = 1, false = 0, nil = unset (on by d
    return r
 end
 local ace_o, fix_o, def_o = owner_case(false), owner_case(true), owner_case(nil)
-expect(ace_o.status and ace_o.status:find('off', 1, true) and fix_o.status == nil, '66: switch 0 turns it off: ' .. tostring(ace_o.status) .. ' / ' .. tostring(fix_o.status))
-expect(def_o.status == nil and def_o.log:find('storage_owner_change: on', 1, true), '66: on by default: ' .. tostring(def_o.status))
-expect(ace_o.start == 'A' and ace_o.to_b == 'A,B', '66: ACE: after A -> B the node is with both owners (' .. ace_o.to_b .. ')')
-expect(fix_o.start == 'A' and fix_o.to_b == 'B' and fix_o.to_a == 'A' and fix_o.traces_b == 1 and fix_o.traces_a == 1,
-       '66: fixed: only with the current owner, one owner trace (' .. fix_o.to_b .. ' / ' .. fix_o.to_a .. ' / ' .. fix_o.traces_b .. ' ' .. fix_o.traces_a .. ')')
-expect(ace_o.traces_b == 1 and ace_o.group == nil and fix_o.group == nil, '66: the group cleared and one trace in both')
+NO_VERSION = true
+local nov_o = owner_case(true)   -- ACE's version not readable: ours applies on every version (on 0.9.6.22 a double fix)
+NO_VERSION = false
+local STOOD = 'stands down: ACE 0.9.6.22 fixed it (ACE version 0.9.6.22)'
+expect(ace_o.status and ace_o.status:find('off', 1, true), '66: switch 0 turns it off: ' .. tostring(ace_o.status))
+local function fixed_result(o, what)
+   expect(o.start == 'A' and o.to_b == 'B' and o.to_a == 'A' and o.traces_b == 1 and o.traces_a == 1 and o.group == nil,
+          '66: ' .. what .. ': only with the current owner, one owner trace (' .. o.to_b .. ' / ' .. o.to_a .. ' / ' .. o.traces_b .. ' ' .. o.traces_a .. ')')
+end
+if ace_o.to_b == 'B' then   -- ACE 0.9.6.22 unregisters under the old owner itself: ours stands down there
+   expect(ACE22, '66: ACE moves the node to the new owner itself only in 0.9.6.22 (extract ' .. ACE_VERSION .. ')')
+   expect(ace_o.start == 'A', '66: ACE 0.9.6.22 moves the node to the new owner itself (' .. ace_o.to_b .. ')')
+   expect(fix_o.status == STOOD and def_o.status == STOOD, '66: ACE 0.9.6.22: ours stands down (on and by default): ' .. tostring(fix_o.status) .. ' / ' .. tostring(def_o.status))
+   fixed_result(fix_o, 'ACE 0.9.6.22 alone')
+   expect(nov_o.status == nil and nov_o.log:find('storage_owner_change: on', 1, true), '66: ACE 0.9.6.22, version unreadable: ours applies: ' .. tostring(nov_o.status))
+   fixed_result(nov_o, 'ACE 0.9.6.22 + ours (version unreadable)')
+else
+   expect(not ACE22, '66: ACE 0.9.6.22 moves the node itself')
+   expect(fix_o.status == nil and def_o.status == nil and def_o.log:find('storage_owner_change: on', 1, true), '66: on, and on by default: ' .. tostring(fix_o.status) .. ' / ' .. tostring(def_o.status))
+   expect(ace_o.start == 'A' and ace_o.to_b == 'A,B', '66: ACE: after A -> B the node is with both owners (' .. ace_o.to_b .. ')')
+   fixed_result(fix_o, 'fixed')
+   fixed_result(nov_o, 'fixed (version unreadable)')
+end
+expect(ace_o.traces_b == 1 and ace_o.group == nil, '66: ACE: the group cleared and one trace')
 
 -- 67 ----------------------------------------------------------------------------------------------------------------------
 local US_FILE = 'stonehearth_ace/services/server/universal_storage/universal_storage.lua'
 local function dead_case(on, ace_cls)   -- on: true = 1, false = 0, nil = unset (on by default since 2026-11-22)
-   world(on == nil and {} or { ['mods.stonehearth.shperf_storage_dead_entries'] = on and 1 or 0 })
+   world(on == nil and {} or { ['mods.stonehearth.stonehearth_expanded_storage_dead_entries'] = on and 1 or 0 })
    _G.class = ace_cls and ACE_CLASS or class                          -- ace_cls: built by ACE's class library, as in game
    local US = load(A .. '/services/server/universal_storage/universal_storage.lua', US_FILE)
    _G.class = class
@@ -341,13 +368,13 @@ local function target_case(config, with23)
    end
    return { status = status, s23 = s23, picks = table.concat(results, ',') }
 end
-local ace_t, fix_t = target_case({ ['mods.stonehearth.shperf_swimming_target_skip'] = 0 }), target_case({ ['mods.stonehearth.shperf_swimming_target_skip'] = 1 })
+local ace_t, fix_t = target_case({ ['mods.stonehearth.stonehearth_expanded_swimming_target_skip'] = 0 }), target_case({ ['mods.stonehearth.stonehearth_expanded_swimming_target_skip'] = 1 })
 expect(ace_t.status and ace_t.status:find('off', 1, true) and fix_t.status == nil, '68: switch 0 turns it off: ' .. tostring(ace_t.status) .. ' / ' .. tostring(fix_t.status))
 local def_t = target_case({})
 expect(def_t.status == nil and def_t.picks == fix_t.picks, '68: on by default: ' .. tostring(def_t.status) .. ' (' .. def_t.picks .. ')')
 expect(ace_t.picks == 'fish_in_lake,fish_on_land,wolf', '68: ACE: the archer takes the fish in the lake (' .. ace_t.picks .. ')')
 expect(fix_t.picks == 'none,fish_on_land,wolf', '68: fixed: no fish in the water, the rest as ACE (' .. fix_t.picks .. ')')
-local chain = target_case({ ['mods.stonehearth.shperf_swimming_target_skip'] = 1, ['mods.stonehearth.shperf_stale_target_drop_ace'] = 1 }, true)
+local chain = target_case({ ['mods.stonehearth.stonehearth_expanded_swimming_target_skip'] = 1, ['mods.stonehearth.stonehearth_expanded_stale_target_drop_ace'] = 1 }, true)
 expect(chain.s23 == nil and chain.status == nil and chain.picks == 'none,fish_on_land,wolf', '68: on top of PATCH 23: ' .. tostring(chain.s23) .. ' / ' .. tostring(chain.status) .. ' / ' .. chain.picks)
 
 if fails > 0 then print('FAIL: ' .. fails .. (MUTATION and (' (mutation ' .. MUTATION .. ')') or '')) else print('PASS' .. (MUTATION and (' (mutation ' .. MUTATION .. ')') or '')) end

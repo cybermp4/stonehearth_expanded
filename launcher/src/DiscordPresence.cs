@@ -9,7 +9,7 @@
 // Never blocks the window or PLAY: one background thread; the window only posts the wanted card (latest wins). All
 // pipe I/O has short timeouts. Discord not running = nothing happens (a new try every 15 s while a card is wanted).
 // Switches, as the hook's: features.ini / features.user.ini discord=0 (no Discord code runs) and discord_app_id=;
-// SHPERF_NO_USER_SETTINGS=1 (benchmarks) = off. The player's Discord status setting has no Off (user decision
+// SHEXP_NO_USER_SETTINGS=1 (benchmarks) = off. The player's Discord status setting has no Off (user decision
 // 2026-11-22) and the launcher never shows a town name, so it does not read that setting.
 using System;
 using System.Collections.Generic;
@@ -51,10 +51,10 @@ public static class Presence {
     // once, when the window opens (game = the game folder or null)
     public static void Init(string game) {
         if (Enabled || Off != null) return;
-        if (Environment.GetEnvironmentVariable("SHPERF_NO_USER_SETTINGS") == "1") { Off = "SHPERF_NO_USER_SETTINGS=1"; return; }
+        if (Environment.GetEnvironmentVariable("SHEXP_NO_USER_SETTINGS") == "1") { Off = "SHEXP_NO_USER_SETTINGS=1"; return; }
         if (game != null) {
             foreach (var f in new[] { "features.ini", "features.user.ini" }) {     // the user file is read after (it wins)
-                string p = Path.Combine(game, "x64", "shperf", f);
+                string p = Path.Combine(game, "x64", "stonehearth_expanded", f);
                 try {
                     if (!File.Exists(p)) continue;
                     foreach (var raw in File.ReadAllLines(p)) {

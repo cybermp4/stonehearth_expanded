@@ -396,8 +396,8 @@ void FileBackend::Process(Job& job) {
     HandleCall(job);
     return;
   }
-  if (job.req.path == "/shperf/status" && mock_->HasKey("shperf_status")) {  // Settings page bars (preview)
-    job.done(UiResponse{200, "application/json", ToJson(mock_->GetValue("shperf_status")), {}});
+  if (job.req.path == "/stonehearth_expanded/status" && mock_->HasKey("stonehearth_expanded_status")) {  // Settings page bars (preview)
+    job.done(UiResponse{200, "application/json", ToJson(mock_->GetValue("stonehearth_expanded_status")), {}});
     return;
   }
   UiResponse resp;

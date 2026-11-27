@@ -19,7 +19,7 @@
 #include <vector>
 #include <memory>
 
-// --- stubs for what client_perf.h uses from shperf_hook.cpp
+// --- stubs for what client_perf.h uses from stonehearth_expanded.cpp
 static void logf(const char*, ...) {}
 static FILE* open_run_file(const wchar_t*, const wchar_t*) { return nullptr; }
 struct Site { uint32_t rva; uint8_t expect[16]; uint8_t stolen; const char* name; };

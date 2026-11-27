@@ -12,7 +12,7 @@ the scripts it adds are modified copies of the game's own Lua and JavaScript.
 Stonehearth (Radiant Entertainment)
 ----------------------------------------------------------------------------------------------------
 Stonehearth is (c) Radiant Entertainment. The fix scripts this package adds to the game's archives
-(stonehearth/shperf/*.lua, the UI scripts under stonehearth/ui/shperf/) and the line patches it applies to the
+(stonehearth/stonehearth_expanded/*.lua, the UI scripts under stonehearth/ui/stonehearth_expanded/) and the line patches it applies to the
 game's scripts contain code modified from Stonehearth's Lua and JavaScript, as Stonehearth mods do. Stonehearth
 Expanded is not affiliated with or endorsed by Radiant Entertainment or Riot Games.
 
@@ -47,7 +47,7 @@ SOFTWARE.
 ----------------------------------------------------------------------------------------------------
 mimalloc 3.6.1 (Microsoft Corporation, Daan Leijen) - MIT License
 ----------------------------------------------------------------------------------------------------
-Linked into shperf_hook.dll.
+Linked into stonehearth_expanded.dll.
 
 MIT License
 

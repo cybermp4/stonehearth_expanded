@@ -1,4 +1,0 @@
-{
-   "info": { "name": "startup race test (harness only)", "namespace": "shperf_racetest", "version": 3 },
-   "ui": { "js": [ "file(racetest.js)" ] }
-}

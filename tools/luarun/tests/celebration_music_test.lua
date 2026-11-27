@@ -108,7 +108,7 @@ L.expect(track_of(celebrate(nil)) == 'stonehearth:music:celebration', 'A: a town
 print('A ok (ACE: Firstbloom celebration silent of its own; Frostfeast / Candledark / town tier play)')
 
 -- B
-world({ cfg = { ['mods.stonehearth.shperf_celebration_music'] = 1 } })
+world({ cfg = { ['mods.stonehearth.stonehearth_expanded_celebration_music'] = 1 } })
 L.expect(W.applied == nil, 'B: applied: ' .. tostring(W.applied), W.log)
 L.expect(L.has(W.log, 'celebration_music: on; ACE celebration music keys missing from the sound constants: firstbloom_celebration'), 'B: load line', W.log)
 L.expect(track_of(celebrate(custom_music('firstbloom'))) == 'stonehearth:music:celebration', 'B: Firstbloom plays the default celebration track')
@@ -124,9 +124,9 @@ print('B ok (fixed: Firstbloom -> the default celebration track; the others unch
 -- C
 world({})
 L.expect(W.applied == nil and L.has(W.log, 'celebration_music: on; ACE celebration music keys missing from the sound constants: firstbloom_celebration'), 'C: applied by default: ' .. tostring(W.applied), W.log)
-world({ cfg = { ['mods.stonehearth.shperf_celebration_music'] = 0 } })
-L.expect(type(W.applied) == 'string' and W.applied:find('off (mods.stonehearth.shperf_celebration_music = 0; default 1)', 1, true) and W.applied:find('missing from the sound constants: firstbloom_celebration', 1, true), 'C: off: ' .. tostring(W.applied))
-world({ tue_src = '\n' .. TUE_SRC, cfg = { ['mods.stonehearth.shperf_celebration_music'] = 1 } })
+world({ cfg = { ['mods.stonehearth.stonehearth_expanded_celebration_music'] = 0 } })
+L.expect(type(W.applied) == 'string' and W.applied:find('off (mods.stonehearth.stonehearth_expanded_celebration_music = 0; default 1)', 1, true) and W.applied:find('missing from the sound constants: firstbloom_celebration', 1, true), 'C: off: ' .. tostring(W.applied))
+world({ tue_src = '\n' .. TUE_SRC, cfg = { ['mods.stonehearth.stonehearth_expanded_celebration_music'] = 1 } })
 L.expect(type(W.applied) == 'string' and W.applied:find('not the ACE 0.9.6.21b one', 1, true), 'C: moved: ' .. tostring(W.applied))
 print('C ok (on by default; off when set to 0, missing key logged; stands down on a changed function)')
 print('ALL OK')

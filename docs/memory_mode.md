@@ -6,7 +6,7 @@ toggle had nothing to put in it. Removed on ai-churn:
 - `native\hook\memory_mode.h`, `native\test\memory_mode_test.cpp`, the `.../memmode` endpoint in `brand.h`;
 - `memory_mode` in `native\features.ini` and `packaging\features.player.ini`.
 
-`astar_shrink` keeps its default (1024). Testers who saved `mods.stonehearth.shperf_memory_mode` keep a harmless key in
+`astar_shrink` keeps its default (1024). Testers who saved `mods.stonehearth.stonehearth_expanded_memory_mode` keep a harmless key in
 `user_settings.json` that nothing reads, and an old ini's `memory_mode=` line is ignored (unknown key). The text below
 is the design as it was, kept for the record.
 
@@ -35,11 +35,11 @@ The Settings page takes the RAM figure and the hint text from the hook, so nothi
 ## Where and how
 
 - **Settings:** System tab, "Stonehearth Expanded" block, row "Memory use" with the choices Normal and More for speed
-  (`mods\shperf_settings\ui\shperf_settings.js`).
+  (`mods\stonehearth_expanded_settings\ui\stonehearth_expanded_settings.js`).
   - The block has its own RAM bar. It shows the change before OK (≈ = estimate), like the Graphics tab's header.
   - The hint under the row comes from the hook, e.g. "More for speed uses about 170 MB more RAM for faster
     pathfinding; needs a restart."
-- **Saved:** `user_settings.json` `mods.stonehearth.shperf_memory_mode` = 0 / 1, written on OK.
+- **Saved:** `user_settings.json` `mods.stonehearth.stonehearth_expanded_memory_mode` = 0 / 1, written on OK.
 - **Hook:** `memmode::apply()` runs right after `features.ini` is read, before anything is installed.
   - "More" sets the table's switches through `set_feature()`, over the values in `features.ini`.
   - A change applies after a restart. The levers are installed at start.
@@ -51,8 +51,8 @@ The Settings page takes the RAM figure and the hint text from the hook, so nothi
   - on PCs with less than 16 GB of RAM installed (`GetPhysicallyInstalledSystemMemory`; 512 MB slack). The Settings
     page greys More out there and gives the reason, e.g. "needs 16 GB of RAM (this PC has 8 GB)". A saved More counts
     as Normal there;
-  - in benchmark runs (`SHPERF_NO_USER_SETTINGS=1`).
-- **Hook reply:** the Settings page asks `GET /stonehearth/ui/shperf_hook_only/memmode` (`brand.h`) and gets
+  - in benchmark runs (`SHEXP_NO_USER_SETTINGS=1`).
+- **Hook reply:** the Settings page asks `GET /stonehearth/ui/stonehearth_expanded_hook/memmode` (`brand.h`) and gets
   `m<running>_<MB>_<GB>_<what>`, e.g. `m0_170_32_p`. The fields are:
   - whether More runs in this session (a saved More that has not been restarted yet still shows as a change);
   - the table's extra RAM in MB;

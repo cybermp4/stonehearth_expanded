@@ -10,6 +10,6 @@ extern "C" __declspec(dllexport) int st_start(const wchar_t* dir, int beatMs, in
     return sess::start(dir) ? 1 : 0;
 }
 BOOL APIENTRY DllMain(HMODULE, DWORD reason, LPVOID reserved) {
-    if (reason == DLL_PROCESS_DETACH) sess::on_detach(reserved != nullptr);   // as shperf_hook.cpp's DllMain
+    if (reason == DLL_PROCESS_DETACH) sess::on_detach(reserved != nullptr);   // as stonehearth_expanded.cpp's DllMain
     return TRUE;
 }

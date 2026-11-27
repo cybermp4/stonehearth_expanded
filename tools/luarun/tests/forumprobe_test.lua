@@ -1,7 +1,7 @@
--- Offline test for the dev check probe mods\shperf_forumprobe (tools\forum_game_test.ps1), so the game slot is not spent on
+-- Offline test for the dev check probe mods\stonehearth_expanded_forumprobe (tools\forum_game_test.ps1), so the game slot is not spent on
 -- a probe mistake. An ACE game as on the dev copy, with the REAL stock walk_in_formation_action.lua,
 -- add_citizen_encounter.lua and game_master_lib.lua (destroy_node), the REAL Workshop ACE add_lone_wanderer.lua and
--- feed_pasture_adjacent_action.lua, the REAL shperf_bugfix and stonehearth_expanded_ace, and the probe's own files. The
+-- feed_pasture_adjacent_action.lua, the REAL stonehearth_expanded_bugfix and stonehearth_expanded_ace, and the probe's own files. The
 -- location searcher is a stand-in that calls the bound callback the way the engine's does (check_location, then
 -- set_location); the engine's topology / placement calls throw on a nil location as their bindings do.
 --  with the switches on: setup logs the immigrant / wanderer starts, the feed check (inside the pasture: true), the
@@ -9,7 +9,7 @@
 --  finish adds the broken blueprint entry and pauses; check lists the services; the log lines forum_game_test.ps1 parses
 --  with the switches off: no next step (the callbacks throw), the feed outside, 1 NaN to the caller
 -- Usage: luarun.exe <lua dll> forumprobe_test.lua <extracted stonehearth.smod root> <Workshop ACE stonehearth_ace dir>
---        <shperf_bugfix_server.lua> <stonehearth_expanded_ace_server.lua> <mods\shperf_forumprobe dir>
+--        <stonehearth_expanded_bugfix_server.lua> <stonehearth_expanded_ace_server.lua> <mods\stonehearth_expanded_forumprobe dir>
 local ROOT, ACE_ROOT, BUGFIX_PATH, ACEMOD_PATH, PROBE_DIR = arg[1], arg[2], arg[3], arg[4], arg[5]
 local function read(p) local f = assert(io.open(p, 'rb')); local s = f:read('*a'); f:close(); return (s:gsub('\r', '')) end
 -- the server services stock creates after building, read from stock's own data/constants.json (SERVICE_CREATION_ORDER):
@@ -34,7 +34,7 @@ local F = {
 local SRC = { formation = read(ROOT .. '/' .. F.formation), add_citizen = read(ROOT .. '/' .. F.add_citizen), gml = read(ROOT .. '/' .. F.gml),
               wanderer = read(ACE_ROOT .. '/data/gm/campaigns/game_events/arcs/trigger/game_events/encounters/add_lone_wanderer.lua'),
               feed = read(ACE_ROOT .. '/ai/actions/feed_pasture_adjacent_action.lua'),
-              probe = read(PROBE_DIR .. '/shperf_forumprobe_server.lua'), arc = read(PROBE_DIR .. '/probe_arc.lua'),
+              probe = read(PROBE_DIR .. '/stonehearth_expanded_forumprobe_server.lua'), arc = read(PROBE_DIR .. '/probe_arc.lua'),
               node = read(PROBE_DIR .. '/probe_node.lua'), calls = read(PROBE_DIR .. '/forumprobe_calls.lua'),
               bugfix = read(BUGFIX_PATH), acemod = read(ACEMOD_PATH) }
 local MAN = read(PROBE_DIR .. '/manifest.json')
@@ -80,9 +80,9 @@ end
 local function world(on)
    W = { log = {}, rl = {}, next_id = 100, ents = {}, cfg = {}, speed = nil }
    for _, k in ipairs({ 'formation_speed_nan', 'blueprint_fixup_nil', 'blueprint_bid_ge', 'immigrant_fallback_restore', 'pasture_feed_spot' }) do
-      W.cfg['mods.shperf_bugfix.' .. k] = on
+      W.cfg['mods.stonehearth_expanded_bugfix.' .. k] = on
    end
-   W.cfg['mods.shperf_forumprobe.phase'] = 'setup'
+   W.cfg['mods.stonehearth_expanded_forumprobe.phase'] = 'setup'
    _G.class = class
    _G.stonehearth_ace = {}
    _G._radiant = { om = { Entity = {} }, csg = { Point3 = setmetatable({ zero = Point3(0, 0, 0) }, { __call = function(_, ...) return Point3(...) end }), Cube3 = Cube3 },
@@ -172,8 +172,8 @@ local function world(on)
    W.FP = assert(loadstring(SRC.feed, '@' .. F.feed))()
    controllers['stonehearth:game_master:encounters:add_citizen'] = W.AC
    controllers[F.wanderer] = W.LW
-   controllers['shperf_forumprobe:probe_arc'] = assert(loadstring(SRC.arc, '@shperf_forumprobe/probe_arc.lua'))()
-   controllers['shperf_forumprobe:probe_node'] = assert(loadstring(SRC.node, '@shperf_forumprobe/probe_node.lua'))()
+   controllers['stonehearth_expanded_forumprobe:probe_arc'] = assert(loadstring(SRC.arc, '@stonehearth_expanded_forumprobe/probe_arc.lua'))()
+   controllers['stonehearth_expanded_forumprobe:probe_node'] = assert(loadstring(SRC.node, '@stonehearth_expanded_forumprobe/probe_node.lua'))()
    radiant.mods.require = function(p)
       if p == 'stonehearth.services.server.game_master.controllers.encounters.add_citizen_encounter' then return W.AC end
       if p == 'stonehearth_ace.lib.item_quality.item_quality_lib' then return { copy_quality = noop } end
@@ -192,18 +192,18 @@ local function world(on)
       get_feed = function(self) return self.feed end, set_feed = function(self, f) self.feed = f end,
       get_center_point = function() return Point3(105, 20, 204) end, _destroy_existing_feed = function(self) self.feed = nil end }
    W.pasture = pasture
-   _G.aoc, _G.shperf_bugfix, _G.stonehearth_expanded_ace, _G.shperf_forumprobe = nil, nil, nil, nil
-   assert(loadstring(SRC.bugfix, '@stonehearth/shperf/bugfix_server.lua'))()
+   _G.aoc, _G.stonehearth_expanded_bugfix, _G.stonehearth_expanded_ace, _G.stonehearth_expanded_forumprobe = nil, nil, nil, nil
+   assert(loadstring(SRC.bugfix, '@stonehearth/stonehearth_expanded/bugfix_server.lua'))()
    for _, l in ipairs(W.rl) do if l.ev == 'radiant:required_loaded' then l.run() end end
    W.rl = {}
    assert(loadstring(SRC.acemod, '@stonehearth_expanded_ace/stonehearth_expanded_ace_server.lua'))()
    for _, l in ipairs(W.rl) do if l.ev == 'stonehearth_ace:server:required_loaded' then l.run() end end
 end
 local function probe(phase)
-   W.cfg['mods.shperf_forumprobe.phase'] = phase
-   _G.shperf_forumprobe = nil
+   W.cfg['mods.stonehearth_expanded_forumprobe.phase'] = phase
+   _G.stonehearth_expanded_forumprobe = nil
    W.rl = {}
-   assert(loadstring(SRC.probe, '@shperf_forumprobe/shperf_forumprobe_server.lua'))()
+   assert(loadstring(SRC.probe, '@stonehearth_expanded_forumprobe/stonehearth_expanded_forumprobe_server.lua'))()
    for _, l in ipairs(W.rl) do if l.ev == 'radiant:game_loaded' then l.run() end end
 end
 local function has(s) for _, l in ipairs(W.log) do if l:find(s, 1, true) then return true end end return false end
@@ -228,7 +228,7 @@ for _, on in ipairs({ true, false }) do
    local tag = on and 'on' or 'off'
    world(on)
    probe('setup')
-   expect(has('shperf_forumprobe: phase setup (player player_1)') and has('shperf_forumprobe: setup running'), tag .. ': setup ran')
+   expect(has('stonehearth_expanded_forumprobe: phase setup (player player_1)') and has('stonehearth_expanded_forumprobe: setup running'), tag .. ': setup ran')
    expect(count('FAILED') == 0 or not on, tag .. ': no probe step failed')
    expect(has('formation setup: counting intercept speeds'), tag .. ': formation counting')
    expect(has('immigrant setup: search started (fallback spot (10,20,-4) cleared, as a load leaves it)'), tag .. ': immigrant started, field cleared')
@@ -238,19 +238,19 @@ for _, on in ipairs({ true, false }) do
    drive_searchers()
    if on then
       expect(s == 6, 'on: the 0/0 case gets the cap')
-      expect(count('shperf_forumprobe: immigrant next step') == 1 and has('immigrant_fallback_restore: an immigrant search resumed after a load'), 'on: the immigrant arrives once')
-      expect(count('shperf_forumprobe: wanderer next step') == 1 and has('wanderer_fallback_restore: a lone wanderer search resumed after a load'), 'on: the wanderer arrives once')
+      expect(count('stonehearth_expanded_forumprobe: immigrant next step') == 1 and has('immigrant_fallback_restore: an immigrant search resumed after a load'), 'on: the immigrant arrives once')
+      expect(count('stonehearth_expanded_forumprobe: wanderer next step') == 1 and has('wanderer_fallback_restore: a lone wanderer search resumed after a load'), 'on: the wanderer arrives once')
       expect(has('pasture_feed_spot_ace: ') and has('would have dropped feed outside'), 'on: PATCH 55 moved the feed')
    else
       expect(s ~= s, 'off: stock gives NaN')
       expect(count('next step') == 0, 'off: no newcomer arrives (the callbacks throw)')
    end
-   shperf_forumprobe.finish()
+   stonehearth_expanded_forumprobe.finish()
    expect(has(string.format('formation counts: 1 intercept speeds, %d NaN reached the caller', on and 0 or 1)), tag .. ': formation counts line')
    expect(has('finish: broken blueprint entry added (key 1003,') and has('1 good entries; _next_id 12)'), tag .. ': broken entry added')
    expect(has('finish done; game paused (ok)') and W.speed and W.speed[1] == 0 and W.speed[2] == true, tag .. ': paused as a player request')
    probe('check')
    expect(has('check: services after building present: ' .. table.concat(STOCK_AFTER_BUILDING, ',') .. '; missing: none'), tag .. ': services line (stock\'s list after building)')
-   expect(has('check: building service made, entries without a blueprint component: 1, _next_id 12') and has('shperf_forumprobe: check done'), tag .. ': building line')
+   expect(has('check: building service made, entries without a blueprint component: 1, _next_id 12') and has('stonehearth_expanded_forumprobe: check done'), tag .. ': building line')
 end
 print('PASS')

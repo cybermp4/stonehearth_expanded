@@ -42,17 +42,17 @@ this file is the design it came from.
 
 Two small changes in `Client::Save`, nothing else:
 - **Rename instead of delete**: replace the `remove_all` at step 1 (one call site) with a rename of the existing folder
-  to `<id>_shperf_prev`. The save then goes into a fresh `<id>` folder exactly as stock (same name, same files, same
+  to `<id>_stonehearth_expanded_prev`. The save then goes into a fresh `<id>` folder exactly as stock (same name, same files, same
   order).
 - **Delete the old copy only after success**: when the done callback has written `metadata.json` into `<id>` (a
-  post-hook on the writer `0x180235760`, matched by folder), delete `<id>_shperf_prev`. Stock deleted that copy before
+  post-hook on the writer `0x180235760`, matched by folder), delete `<id>_stonehearth_expanded_prev`. Stock deleted that copy before
   the save even started; we delete it later.
 
 The details:
-- **If a `<id>_shperf_prev` already exists** (left by an earlier crash), it is never touched. The folder being replaced
-  goes to `<id>_shperf_prev2` (`3`, ...) instead.
+- **If a `<id>_stonehearth_expanded_prev` already exists** (left by an earlier crash), it is never touched. The folder being replaced
+  goes to `<id>_stonehearth_expanded_prev2` (`3`, ...) instead.
 - **If the folder being replaced has no `metadata.json`** (an earlier crashed save), it is renamed to
-  `<id>_shperf_incomplete_<time>` and left alone; it can still hold a complete state. The launcher reports such folders.
+  `<id>_stonehearth_expanded_incomplete_<time>` and left alone; it can still hold a complete state. The launcher reports such folders.
 - **If the rename fails** (a file held by antivirus, a backup tool or an Explorer preview), retry briefly. Then fall back
   to stock's delete: today's behaviour, no regression.
 
@@ -64,13 +64,13 @@ How it rates:
   - **Disk space**: two saves exist at once (about 160 MB for the 100 save, more for big towns). On a nearly full disk
     the new save can fail where stock's would "succeed"; but stock then writes a truncated save without noticing
     (no write-error check), so A is safer.
-  - **Leftover folders**: after a crash, `<id>_shperf_prev` stays and is listed in the load list (it has its
+  - **Leftover folders**: after a crash, `<id>_stonehearth_expanded_prev` stays and is listed in the load list (it has its
     `metadata.json`). That is the point (the player can load it), but it is one more entry until the player deletes it.
   - **The rename**: anything that holds a file in the folder makes it fail. Covered by the retry and the stock fallback.
   - **Multiplayer**: only the host saves; clients are not affected.
 - **Never touches**: the content of any save; any other save folder; a folder it did not rename itself in this same save.
   It deletes only the copy that stock would already have deleted, and only after its replacement is complete.
-- **Covers both crash cases**: during the server write, the old save survives as `_shperf_prev` and is listed. Between
+- **Covers both crash cases**: during the server write, the old save survives as `_stonehearth_expanded_prev` and is listed. Between
   the server and `metadata.json`, the old one survives too, and the new complete one is hidden but intact (Option B can
   list it).
 - **Effort**: M.
@@ -118,7 +118,7 @@ should be shown to the player, never applied silently. It is optional, because w
 autosave.
 
 **One choice for the user**: after a successful save, A deletes the replaced copy, as stock does, only later. The
-stricter alternative keeps the last replaced autosave as an extra listed save (`<id>_shperf_prev`, one save's disk
+stricter alternative keeps the last replaced autosave as an extra listed save (`<id>_stonehearth_expanded_prev`, one save's disk
 space). Default: delete it as stock does.
 
 ## Built: option A (`save_keep_old`, user yes 2026-11-22; merged 00265a0, no-dot names 676930f; in-game check PASS 2026-11-22 22:04)
@@ -132,18 +132,18 @@ space). Default: delete it as stock does.
     `lea r8,[rcx+30h]; lea rdx,[rcx+10h]; mov rbx,rcx; mov rcx,[rcx+8]`, and the target 0x235760 through its thunk.
   - **Any difference**: REFUSED, stock.
 - **The rules** (class `savekeep::Rules`, file operations behind an interface):
-  - **A complete save** (`metadata.json` > 0 bytes) is renamed to `<id>_shperf_prev`, or the first free of
-    `_shperf_prev2..99`.
-  - **An unfinished folder** is renamed to `<id>_shperf_incomplete_<yyyymmdd_hhmmss>` (`_2..` if taken) and kept.
+  - **A complete save** (`metadata.json` > 0 bytes) is renamed to `<id>_stonehearth_expanded_prev`, or the first free of
+    `_stonehearth_expanded_prev2..99`.
+  - **An unfinished folder** is renamed to `<id>_stonehearth_expanded_incomplete_<yyyymmdd_hhmmss>` (`_2..` if taken) and kept.
   - **A failing rename**: 10 tries 100 ms apart, then stock's `remove_all`.
-  - **After the writer**: only the folder this same save renamed to `_shperf_prev*` is deleted, and only if the new
+  - **After the writer**: only the folder this same save renamed to `_stonehearth_expanded_prev*` is deleted, and only if the new
     `metadata.json` is > 0 bytes. A guard refuses any other path.
   - **Path text**: read from the engine's boost path (an MSVC std::wstring), accepted only inside `saved_games`;
     anything else is stock.
   - **Links are never followed** (security review of beta1, L5; branch `savekeep-junction-beta1`). The delete is
     `win_remove_tree`.
     - **Before**: links inside the folder were skipped, but not the folder itself. A junctioned `saved_games\<id>`
-      (renamed aside by `before_delete`, which moves only the link) was listed as `<id>_shperf_prev\*`, which lists
+      (renamed aside by `before_delete`, which moves only the link) was listed as `<id>_stonehearth_expanded_prev\*`, which lists
       the junction TARGET's contents, and those were deleted.
     - **Now**: the entry's own attributes are checked first. A junction or symbolic link is removed as a link
       (`RemoveDirectoryW` / `DeleteFileW` do not touch the target) and never entered. That covers the folder itself and
@@ -155,10 +155,10 @@ space). Default: delete it as stock does.
       into `saved_games` at that moment, and such a writer could delete the files itself.
   - **No '.' in the added names** (fixed after in-game run 1, below): the load list (`radiant:client:get_save_games`,
     `std__ios_base.c` ~:815) stores each folder under its name with the JSON path setter 0x1DC4D0, which splits the
-    name at the first '.' (0x7ACA10, `memchr(name, '.')`). The first version named the kept copy `<id>.shperf_prev`: the
-    list then held `list["<id>"]["shperf_prev"]`, an entry without `gameinfo`, and the save view's `_formatSaves`
+    name at the first '.' (0x7ACA10, `memchr(name, '.')`). The first version named the kept copy `<id>.stonehearth_expanded_prev`: the
+    list then held `list["<id>"]["stonehearth_expanded_prev"]`, an entry without `gameinfo`, and the save view's `_formatSaves`
     (stock and ACE) reads `v.gameinfo.save_version` of every entry, so after a crash the whole save list would break.
-    Now `<id>_shperf_prev`, `<id>_shperf_incomplete_<time>`.
+    Now `<id>_stonehearth_expanded_prev`, `<id>_stonehearth_expanded_incomplete_<time>`.
   - **Not ours, same cause** (possible `stonehearth_expanded_ace` fix after beta1, `roadmap.md` section 7): a save id
     that itself has a '.' is split the same way. ACE's "unique autosave files" (off by default) build the id in
     `save_view.js` `_saveGame` as `'auto_save ' + d.toLocaleString(navigator.language)`, with only `/\?%*:|"<>`
@@ -175,8 +175,8 @@ space). Default: delete it as stock does.
       autosaves would still need a rename, and that rename would change player files, so it would be offered, never
       done silently.
 - **Offline test** `native\test\save_keep_test.cpp` + `build_save_keep_test.cmd`:
-  - **Every leftover combination**: the folder absent / complete / unfinished x `_shperf_prev`, `_shperf_prev2`,
-    `_shperf_incomplete_*` each present or not x the rename works / fails 3 times / always fails x the save finishes /
+  - **Every leftover combination**: the folder absent / complete / unfinished x `_stonehearth_expanded_prev`, `_stonehearth_expanded_prev2`,
+    `_stonehearth_expanded_incomplete_*` each present or not x the rename works / fails 3 times / always fails x the save finishes /
     dies before the server / dies before `metadata.json` / `metadata.json` not written. 288 cases, each compared with
     stock's result from the same start.
   - **Sequences**: a crash then the next save, 10 autosaves, all 99 names taken, case and slash differences, the guard,
@@ -194,20 +194,20 @@ space). Default: delete it as stock does.
   - **Run**: merged at main 00265a0 with 6 mutants: 1758 checks PASS, all 6 mutants fail. The no-dot fix
     (branch savekeep-check) still has to be compiled and run.
 - **ACE's autosave limit** (`auto_save_max_files`, default 3): ACE counts every list key that starts with `auto_save`
-  and deletes the oldest when there are more (`save_view.js` `_deleteOldAutoSaves`). So `auto_save_shperf_prev` counts
-  as an autosave. With unique files off (the only case where a `_shperf_prev` arises) there is normally one autosave, so
+  and deletes the oldest when there are more (`save_view.js` `_deleteOldAutoSaves`). So `auto_save_stonehearth_expanded_prev` counts
+  as an autosave. With unique files off (the only case where a `_stonehearth_expanded_prev` arises) there is normally one autosave, so
   ACE deletes a kept copy only after 3 or more crashes left kept copies, and then by the player's own limit, oldest
   first. Not changed; noted for the beta.
 - **In-game check** `tools\save_keep_game_test.ps1` (beta A3, slot 'free for autosave check'), on a COPY of the 100
-  save, to its own id `shperf_savekeep_check` (the autosave's engine call; the dev copy's real `auto_save` is never
+  save, to its own id `stonehearth_expanded_savekeep_check` (the autosave's engine call; the dev copy's real `auto_save` is never
   touched):
-  - **(1)**: a save over an existing folder. Expected: renamed to `_shperf_prev`, the new save complete, then the old
+  - **(1)**: a save over an existing folder. Expected: renamed to `_stonehearth_expanded_prev`, the new save complete, then the old
     copy deleted; the two hook lines.
-  - **(2)**: a save killed after the rename, while `server_state.bin` is written. Expected: `_shperf_prev` the same
+  - **(2)**: a save killed after the rename, while `server_state.bin` is written. Expected: `_stonehearth_expanded_prev` the same
     bytes as the save before; after a restart it is in the load list and loads (a marker in the town's saved
     variables proves which state loaded).
-  - **(2b)**: the next save after the crash. Expected: the unfinished folder kept as `_shperf_incomplete_<time>` (same
-    bytes), `_shperf_prev` untouched.
+  - **(2b)**: the next save after the crash. Expected: the unfinished folder kept as `_stonehearth_expanded_incomplete_<time>` (same
+    bytes), `_stonehearth_expanded_prev` untouched.
   - **(3)**: back as found. Every other entry of `saved_games` and `user_settings.json` compared with the start.
   - `-SelfTest <dir>` checks the kill-point watcher against a simulated save, and `-DryRun <dir>` the pre-checks.
   - **Run 1** (2026-11-22 21:23, main 6dc97f5, the first version with '.' names; `runs\_savekeep\20261122_212310`):
@@ -217,7 +217,7 @@ space). Default: delete it as stock does.
       byte for byte the save before (155 MB), and the new folder held only `screenshot.png` + an empty
       `server_state.bin`. That is the moment that loses everything in stock.
     - (2) restart: loading the kept copy by its folder name worked (marker B: save 2's state). **FAIL**: the load
-      list had `shperf_savekeep_check` without gameinfo instead of the kept copy (the '.' split above).
+      list had `stonehearth_expanded_savekeep_check` without gameinfo instead of the kept copy (the '.' split above).
     - (2b) PASS: the unfinished folder kept as `_incomplete_<time>`, same bytes; the kept copy untouched.
     - (3) PASS: 29 entries as before, `user_settings.json` byte for byte.
     - One Lua error in launch 2, from the `citizen_equipment` mod while the in-game load tore down the first game
@@ -226,28 +226,28 @@ space). Default: delete it as stock does.
   - **Run 2** (21:50, main a1238c7, the no-dot hook; `runs\_savekeep\20261122_215008`): 3 of 5 PASS, and the hook part
     held.
     - (1) PASS; (2) kill PASS (727 ms in, the kept copy byte for byte); (3) PASS.
-    - The load list is now right: `shperf_savekeep_check_shperf_prev=save_keep check 2`, and no entry of the whole list
-      lacks `gameinfo`. The engine loaded that folder (`Loading save: "shperf_savekeep_check_shperf_prev"`, then
+    - The load list is now right: `stonehearth_expanded_savekeep_check_stonehearth_expanded_prev=save_keep check 2`, and no entry of the whole list
+      lacks `gameinfo`. The engine loaded that folder (`Loading save: "stonehearth_expanded_savekeep_check_stonehearth_expanded_prev"`, then
       `finished loading game`).
-    - FAIL, from the check script itself, not the hook: the state marker read `nil`. A bulk rename of `.shperf_` in the
-      script had also turned the probe's `t._sv.shperf_savekeep_marker` into `t._sv_shperf_savekeep_marker`, a plain
+    - FAIL, from the check script itself, not the hook: the state marker read `nil`. A bulk rename of `.stonehearth_expanded_` in the
+      script had also turned the probe's `t._sv.stonehearth_expanded_savekeep_marker` into `t._sv_stonehearth_expanded_savekeep_marker`, a plain
       field that is never saved. (2b) was skipped because of it.
-    - Fixed for run 3: the key is `t._sv.skcheck_marker` (no 'shperf' in it), and the value `SKMARK-<x>` is also
+    - Fixed for run 3: the key is `t._sv.skcheck_marker` (no 'stonehearth_expanded' in it), and the value `SKMARK-<x>` is also
       looked for in the saved `server_state.bin`. A probe that never reaches the save now shows as such. (2b) runs
       once the engine has logged loading the kept folder.
     - UI language: `en-US` (Modern host), so ACE's unique autosave id would be `auto_save 11-22-2026, 9-24-17 PM`,
       without a dot.
   - **Run 3** (22:04, main a1238c7 + the check script 42af56e, the no-dot hook; `runs\_savekeep\20261122_220358`):
     **all 5 PASS**.
-    - (1) PASS: renamed to `_shperf_prev`, the new save complete, the old copy deleted after `metadata.json`.
+    - (1) PASS: renamed to `_stonehearth_expanded_prev`, the new save complete, the old copy deleted after `metadata.json`.
       `SKMARK-B` is in save 2's `server_state.bin`.
     - (2) kill PASS: killed 762 ms in, while `server_state.bin` was being written (0 bytes so far). The kept copy is
       save 2 byte for byte, with `SKMARK-B` in its state.
     - (2) restart PASS:
-      - the list shows `shperf_savekeep_check_shperf_prev=save_keep check 2`, and no entry lacks `gameinfo`;
-      - the engine logged `Loading save: "shperf_savekeep_check_shperf_prev"`;
+      - the list shows `stonehearth_expanded_savekeep_check_stonehearth_expanded_prev=save_keep check 2`, and no entry lacks `gameinfo`;
+      - the engine logged `Loading save: "stonehearth_expanded_savekeep_check_stonehearth_expanded_prev"`;
       - the loaded town reads `SKMARK-B`, so the state is the kept save's.
-    - (2b) PASS: the unfinished folder was kept as `_shperf_incomplete_20261122_220652`, the same bytes as after the
+    - (2b) PASS: the unfinished folder was kept as `_stonehearth_expanded_incomplete_20261122_220652`, the same bytes as after the
       kill, and the kept copy was untouched.
     - (3) PASS: 29 entries as before, `user_settings.json` byte for byte, no `ui_host_failed.txt`. Only the check's
       own folders were deleted.

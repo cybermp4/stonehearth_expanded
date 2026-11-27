@@ -1,13 +1,13 @@
--- Offline test for shperf_bugfix feed_data_missing (error path only; AOC list V-1121, catalogue G3).
+-- Offline test for stonehearth_expanded_bugfix feed_data_missing (error path only; AOC list V-1121, catalogue G3).
 -- Loads the real stock 1.1.0.949 ai/actions/pasture_animal/eat_feed_adjacent_action.lua and ACE 0.9.6.21b's stop wrapper
--- (monkey_patches/ace_eat_feed_adjacent_action.lua), then shperf_bugfix:
+-- (monkey_patches/ace_eat_feed_adjacent_action.lua), then stonehearth_expanded_bugfix:
 --  A. food with feed data (with and without effect_loops, stacks or not, ACE wrapper or not): run + stop make the same
 --     calls in the same order as stock
 --  B. food without feed data (the seed): stock raises indexing the nil data; patched aborts via ai:abort before
 --     touching the food (no status text, no effect); stop then does nothing (stock's and ACE's); one log line per uri
 --  C. off / AOC / moved: not applied
 -- Usage: luarun.exe <lua dll> feed_data_missing_test.lua <stock eat_feed_adjacent_action.lua> <ACE ace_eat_feed_adjacent_action.lua>
---        <shperf_bugfix_server.lua>
+--        <stonehearth_expanded_bugfix_server.lua>
 local STOCK_PATH, ACE_PATH, MOD_PATH = arg[1], arg[2], arg[3]
 local function read(p) local f = assert(io.open(p, 'rb')); local s = f:read('*a'); f:close(); return (s:gsub('\r', '')) end
 local STOCK_SRC, ACE_SRC, MOD_SRC = read(STOCK_PATH), read(ACE_PATH), read(MOD_PATH)
@@ -20,7 +20,7 @@ local function rec(...) local t = {} for i = 1, select('#', ...) do t[i] = tostr
 local function world(opts)
    opts = opts or {}
    W = { log = {}, listen = {}, calls = {}, config = opts.config or {}, data = {} }
-   _G.shperf_bugfix = nil
+   _G.stonehearth_expanded_bugfix = nil
    _G.aoc = opts.aoc
    _G.class = class
    _G._radiant = { om = { Entity = 'Entity' } }
@@ -44,6 +44,7 @@ local function world(opts)
    W.EFA = assert(loadstring(opts.src or STOCK_SRC, '@stonehearth/ai/actions/pasture_animal/eat_feed_adjacent_action.lua'))()
    _G.require = function(p)
       if p == 'stonehearth.ai.actions.pasture_animal.eat_feed_adjacent_action' then return W.EFA end
+      if p == 'stonehearth_ace.lib.item_quality.item_quality_lib' then return {} end   -- (ACE 0.9.6.22 requires it)
       error('unexpected require ' .. tostring(p))
    end
    if opts.ace then
@@ -51,7 +52,7 @@ local function world(opts)
       for k, v in pairs(Ace) do if type(v) == 'function' then W.EFA[k] = v end end
    end
    W.stock_run = W.EFA.run
-   assert(loadstring(MOD_SRC, '@stonehearth/shperf/bugfix_server.lua'))()
+   assert(loadstring(MOD_SRC, '@stonehearth/stonehearth_expanded/bugfix_server.lua'))()
    for _, l in ipairs(W.listen) do if l.ev == 'radiant:required_loaded' then l.fn() end end
 end
 local function has(s) for _, l in ipairs(W.log) do if l:find(s, 1, true) then return true end end return false end
@@ -118,7 +119,7 @@ for _, with_ace in ipairs({ false, true }) do
    expect(not ok1 and tostring(e1):find('_animal_feed_data', 1, true), 'B: stock raises: ' .. tostring(e1))
    local ok2, e2, c2 = eat(W.EFA.run, food('seed', nil))
    expect(ok2, 'B: patched does not raise: ' .. tostring(e2))
-   expect(c2 == 'abort shperf_bugfix: food has no stonehearth:animal_feed data', 'B: only the abort, food untouched: ' .. c2)
+   expect(c2 == 'abort stonehearth_expanded_bugfix: food has no stonehearth:animal_feed data', 'B: only the abort, food untouched: ' .. c2)
    eat(W.EFA.run, food('seed', nil))
    expect(count('feed_data_missing: ') == 2, 'B: one line per uri (applied + one)')     -- 'applied' line + one food line
    -- a reused instance that still holds feed data from an earlier run (whose stop raised before clearing it): the seed
@@ -136,7 +137,7 @@ for _, with_ace in ipairs({ false, true }) do
 end
 
 -- C
-world({ config = { ['mods.shperf_bugfix.feed_data_missing'] = false } })
+world({ config = { ['mods.stonehearth_expanded_bugfix.feed_data_missing'] = false } })
 expect(W.EFA.run == W.stock_run and has('feed_data_missing: NOT applied (off'), 'C: off')
 world({ aoc = {} })
 expect(W.EFA.run == W.stock_run and has('feed_data_missing: NOT applied (AOC'), 'C: AOC')

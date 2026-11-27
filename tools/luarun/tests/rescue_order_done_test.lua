@@ -1,6 +1,6 @@
--- Offline test for shperf_bugfix rescue_order_done (on by default, GAMEPLAY / visual; play test 2026-11-22 row 34: "the revive
+-- Offline test for stonehearth_expanded_bugfix rescue_order_done (on by default, GAMEPLAY / visual; play test 2026-11-22 row 34: "the revive
 -- icon remained on the hearthling even after being fully recovered"). Loads the REAL stock
--- combat_server_commands_service.lua and combat_commands_lib.lua, and the REAL shperf_bugfix_server.lua. Fake world: a
+-- combat_server_commands_service.lua and combat_commands_lib.lua, and the REAL stonehearth_expanded_bugfix_server.lua. Fake world: a
 -- soldier (AI with the combat task groups, a party member with a party) and a downed hearthling of the same player whose
 -- incapacitation state the test moves (awaiting rescue, carried, recuperating, normal, dead).
 --  A. on by default; set false: not applied; the stock gap reproduced: after the rescue order's task completes, the rescue effect
@@ -18,7 +18,7 @@
 --     6. move and attack orders finish exactly as in stock
 --  C. stand-downs: a moved stock file and AOC -> not applied
 -- Usage: luarun.exe <lua dll> rescue_order_done_test.lua <stock combat_server_commands_service.lua>
---        <stock combat_commands_lib.lua> <shperf_bugfix_server.lua>
+--        <stock combat_commands_lib.lua> <stonehearth_expanded_bugfix_server.lua>
 local SVC_PATH, LIB_PATH, MOD_PATH = arg[1], arg[2], arg[3]
 local function read(p) local f = assert(io.open(p, 'rb')); local s = f:read('*a'); f:close(); return (s:gsub('\r', '')) end
 local SVC_SRC, LIB_SRC, MOD_SRC = read(SVC_PATH), read(LIB_PATH), read(MOD_PATH)
@@ -134,10 +134,10 @@ end
 local function apply(CSC, cfg, aoc)
    W.log, W.cfg = {}, cfg or {}
    _G.aoc = aoc and {} or nil
-   _G.shperf_bugfix = nil
+   _G.stonehearth_expanded_bugfix = nil
    radiant.mods = { load_script = function(p) error('not stubbed ' .. tostring(p)) end,
                     require = function(p) if p == 'stonehearth.services.server.combat_server_commands.combat_server_commands_service' then return CSC end return nil end }
-   assert(loadstring(MOD_SRC, '@stonehearth/shperf/bugfix_server.lua'))()
+   assert(loadstring(MOD_SRC, '@stonehearth/stonehearth_expanded/bugfix_server.lua'))()
    W.required_loaded()
    _G.aoc = nil
 end
@@ -201,14 +201,14 @@ local function load_again(cfg, sv)
 end
 
 -- A: off - the stock gap
-local function off_cfg() return { ['mods.shperf_bugfix.rescue_order_done'] = false } end
+local function off_cfg() return { ['mods.stonehearth_expanded_bugfix.rescue_order_done'] = false } end
 do
    local CSC = load_svc()
    apply(CSC, {})
    expect(has('rescue_order_done: applied'), 'A: applied by default')
    CSC = load_svc()
    apply(CSC, off_cfg())
-   expect(has('rescue_order_done: NOT applied (off (mods.shperf_bugfix.rescue_order_done = false; default true))'), 'A: off when set false')
+   expect(has('rescue_order_done: NOT applied (off (mods.stonehearth_expanded_bugfix.rescue_order_done = false; default true))'), 'A: off when set false')
    local soldier, hurt = world()
    local sv = {}
    local s = service(CSC, sv)
@@ -227,7 +227,7 @@ do
 end
 print('A ok')
 
-local function on_cfg() return { ['mods.shperf_bugfix.rescue_order_done'] = true } end
+local function on_cfg() return { ['mods.stonehearth_expanded_bugfix.rescue_order_done'] = true } end
 local function fresh()
    local CSC = load_svc()
    apply(CSC, on_cfg())

@@ -1,4 +1,4 @@
-// clock_wrap_fix core (shared by shperf_hook.cpp and native\test\clock_fix_test.cpp). Engine 1.1.0.949 clocks:
+// clock_wrap_fix core (shared by stonehearth_expanded.cpp and native\test\clock_fix_test.cpp). Engine 1.1.0.949 clocks:
 //   0x7A5AC0  clock units: QPC, or timeGetTime() zero-extended when the flag at engine+0x262A4D1 is set
 //             ("force_low_res_timer" config, or "QPC doesn't seem reliable; resorting to timeGetTime()" at startup)
 //   0x7A5B00  ms: QPC*1000/freq (integer) or timeGetTime(), then ALWAYS truncated to 32 bits (mov eax,eax)

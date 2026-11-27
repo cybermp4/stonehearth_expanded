@@ -250,7 +250,7 @@ override wins, so there is no conflict.
 Branch build 208d3d2 (main 9417d94 merged). Smods built from the branch's `patches\smod` (main's patches + `material.lua` +
 `loading.html`). One run each with `bench_run.ps1` (5 s settle, 20 s measure; only the load counts). Batch log
 `runs\_load_fix_batch.log`, rows in `runs\load_results.tsv`.
-- **Verify run** `20261118_121251`: `mod_hash_cache=2`, `canon_memo=2`, `shperf_fast_material=2`. Results:
+- **Verify run** `20261118_121251`: `mod_hash_cache=2`, `canon_memo=2`, `stonehearth_expanded_fast_material=2`. Results:
   - mod hashes: 113 cache misses at startup (filling the cache), then **152 verified, 0 mismatches**;
   - canonical paths: **0 mismatches** (14,717 hits checked by the start of the load's first reload; a mismatch logs a line
     of its own, and there was none);
@@ -283,10 +283,10 @@ Switches (all ON by default since 2026-11-18, user OK; `bench_run -Vanilla` turn
 |---|---|---|
 | mod hash cache | `mod_hash_cache=1` (default; 0 = off, 2 = verify) | `native\features.ini` (hook) |
 | path memo | `canon_memo=1` (default; 0 = off, 2 = verify) | `native\features.ini` (hook) |
-| fast material subsets | on unless `"shperf_fast_material" : 0` (2 = verify) | `user_settings.json` -> `mods.stonehearth`; needs the smods built from this branch's `patches\smod` |
-| loading screen release | on unless `"shperf_loading_release" : 0` | `user_settings.json` -> `mods.stonehearth`; same smods |
+| fast material subsets | on unless `"stonehearth_expanded_fast_material" : 0` (2 = verify) | `user_settings.json` -> `mods.stonehearth`; needs the smods built from this branch's `patches\smod` |
+| loading screen release | on unless `"stonehearth_expanded_loading_release" : 0` | `user_settings.json` -> `mods.stonehearth`; same smods |
 
-`bench_run.ps1 -StonehearthMods "shperf_fast_material=1,shperf_loading_release=1"` sets the two user_settings switches for
+`bench_run.ps1 -StonehearthMods "stonehearth_expanded_fast_material=1,stonehearth_expanded_loading_release=1"` sets the two user_settings switches for
 one run and restores the file afterwards (with the defaults on, it is only needed for 0 = off or 2 = verify).
 
 ## Tools

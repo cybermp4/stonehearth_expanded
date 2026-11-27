@@ -13,7 +13,7 @@
 //    the same as before, else the copy is put back and the player told;
 //  - Remove (and Uninstall) puts back exactly the previous value (or no LaunchOptions at all, if there was none) where
 //    the value is still ours; a value changed since is left alone and named.
-// What was changed is recorded in <game>\shperf\steam_launch_option.json (file, previous value, ours, the copy).
+// What was changed is recorded in <game>\stonehearth_expanded\steam_launch_option.json (file, previous value, ours, the copy).
 // Dev builds (tests): SHEXP_TEST_STEAM_DIR names a fixture Steam folder and SHEXP_TEST_STEAM_RUNNING (0 / 1) stands in
 // for Steam's process (with it set, the real Steam is never asked, closed or looked at); a dev build refuses to write
 // anything inside the registry's real Steam folder and never closes the real Steam. Release builds ignore both.
@@ -395,6 +395,37 @@ public static class SteamConfig {
                           (copies > 0 ? "; the launcher's " + (copies == 1 ? "copy" : copies + " copies") + " of the file removed" : "") + ".");
                 Log.W("steam launch option: put back for " + c.File);
                 rec.Changes.Remove(c);
+            } catch (StopException e) { lines.Add("Account " + c.Account + ": " + e.Message); }
+            catch (Exception e) { lines.Add("Account " + c.Account + ": " + e.Message); }
+        }
+        Save(sh, rec);
+        return lines;
+    }
+    // after beta 1's folder got its new name (Manager.MoveOldLayout, Steam closed): a launch option that Set wrote names the
+    // launcher at its old path; where it is still exactly ours it is rewritten to the new path. The record keeps the value
+    // from before Set and Set's copy of the file, so Remove still puts back what was there before beta 1's Set.
+    public static List<string> Repoint(string sh, string oldExe, string newExe) {
+        var rec = Load(sh); var lines = new List<string>();
+        if (rec.Changes.Count == 0) return lines;
+        string steamDir = SteamDir();
+        if (steamDir == null) { lines.Add("Steam's folder was not found, so Stonehearth's launch option still names " + oldExe + ". Use Settings → Set it for me again."); return lines; }
+        DropInvalid(rec, steamDir, lines);   // (L2)
+        if (Running()) { lines.Add("Steam is running, so Stonehearth's launch option still names " + oldExe + ". Close Steam, then use Settings → Set it for me again."); Save(sh, rec); return lines; }
+        foreach (var c in rec.Changes) {
+            if (c.Ours == null || c.Ours.IndexOf(oldExe, StringComparison.OrdinalIgnoreCase) < 0) continue;
+            try {
+                GuardWrite(c.File);
+                if (!File.Exists(c.File)) { lines.Add("Account " + c.Account + ": its settings file is gone; nothing to change."); continue; }
+                Encoding enc; bool bom;
+                var app = AppNode(VdfText.Parse(VdfText.Lex(ReadText(c.File, out enc, out bom))));
+                string now = app?.Kid("LaunchOptions")?.ValTok?.Value;
+                if (now != c.Ours) { lines.Add("Account " + c.Account + ": the launch option was changed since (now: " + (now ?? "none") + "): left as it is."); continue; }
+                int at = c.Ours.IndexOf(oldExe, StringComparison.OrdinalIgnoreCase);
+                string ours = c.Ours.Substring(0, at) + newExe + c.Ours.Substring(at + oldExe.Length);
+                bool hadKey; Edit(c.File, ours, BackupName(c.File), out hadKey);
+                c.Ours = ours; c.WrittenSha = Hash.Sha256File(c.File);
+                lines.Add("Account " + c.Account + ": Steam's launch option now starts " + newExe + ".");
+                Log.W("steam launch option: " + c.File + " now names " + newExe);
             } catch (StopException e) { lines.Add("Account " + c.Account + ": " + e.Message); }
             catch (Exception e) { lines.Add("Account " + c.Account + ": " + e.Message); }
         }

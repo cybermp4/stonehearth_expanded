@@ -1,6 +1,6 @@
--- Offline test for shperf_bugfix ai_destroyed_task_group (default on; written from the stock files only). Loads the REAL
+-- Offline test for stonehearth_expanded_bugfix ai_destroyed_task_group (default on; written from the stock files only). Loads the REAL
 -- stock ai_component.lua, ai_injector.lua and reference_counter.lua (stonehearth.smod 1.1.0.949), once as stock and once
--- patched by shperf_bugfix_server.lua. Fake engine pieces: AI thread / action index objects, task groups (instantiate,
+-- patched by stonehearth_expanded_bugfix_server.lua. Fake engine pieces: AI thread / action index objects, task groups (instantiate,
 -- add_worker, destroy recorded), the observers component and remove_component (recorded).
 --  A. 2,000 random add / remove sequences on a live AI component (two injectors with overlapping task groups, plus direct
 --     add / remove calls): stock and patched make the same task group calls in the same order and give the same counts
@@ -10,7 +10,7 @@
 --     group call, one log line for the 1st and every 100th
 --  C. switched off (= false) / AOC installed / moved stock function: not applied, stock untouched
 -- Usage: luarun.exe <lua dll> ai_destroyed_task_group_test.lua <stock ai_component.lua> <stock ai_injector.lua>
---        <stock reference_counter.lua> <shperf_bugfix_server.lua>
+--        <stock reference_counter.lua> <stonehearth_expanded_bugfix_server.lua>
 local AIC_PATH, INJ_PATH, RC_PATH, MOD_PATH = arg[1], arg[2], arg[3], arg[4]
 local function read(p) local f = assert(io.open(p, 'rb')); local s = f:read('*a'); f:close(); return (s:gsub('\r', '')) end
 local AIC_SRC, INJ_SRC, RC_SRC, MOD_SRC = read(AIC_PATH), read(INJ_PATH), read(RC_PATH), read(MOD_PATH)
@@ -36,7 +36,7 @@ _G.radiant = {
    class = new_class,
    log = { create_logger = function() return nolog end, write_ = function(_, _, m) W.log[#W.log + 1] = m end },
    util = { get_config = function(_, d) return d end,
-            get_global_config = function(k, d) if k == 'mods.shperf_bugfix.ai_destroyed_task_group' and W.switch ~= nil then return W.switch end return d end },
+            get_global_config = function(k, d) if k == 'mods.stonehearth_expanded_bugfix.ai_destroyed_task_group' and W.switch ~= nil then return W.switch end return d end },
    events = { listen = function(obj, ev, a, b) if obj == radiant and ev == 'radiant:required_loaded' then W.required_loaded = function() b(a) end end
                  return { destroy = function() end } end },
    resources = { load_json = function() return {} end },
@@ -69,10 +69,10 @@ local function apply(AIC, opts)
    opts = opts or {}
    W.log, W.switch = {}, opts.switch
    _G.aoc = opts.aoc and {} or nil
-   _G.shperf_bugfix = nil
+   _G.stonehearth_expanded_bugfix = nil
    radiant.mods = { require = function(p) if p == 'stonehearth.components.ai.ai_component' then return AIC end return nil end,
                     load_script = function(p) error('not stubbed ' .. p) end }
-   assert(loadstring(MOD_SRC, '@stonehearth/shperf/bugfix_server.lua'))()
+   assert(loadstring(MOD_SRC, '@stonehearth/stonehearth_expanded/bugfix_server.lua'))()
    W.required_loaded()
    _G.aoc = nil
 end
@@ -170,7 +170,7 @@ print('B ok')
 local OAIC = load_world()
 local off_fn = OAIC.remove_personal_task_group
 apply(OAIC, { switch = false })
-expect(has('ai_destroyed_task_group: NOT applied (off (mods.shperf_bugfix.ai_destroyed_task_group = false))') and OAIC.remove_personal_task_group == off_fn, 'C: off')
+expect(has('ai_destroyed_task_group: NOT applied (off (mods.stonehearth_expanded_bugfix.ai_destroyed_task_group = false))') and OAIC.remove_personal_task_group == off_fn, 'C: off')
 local AAIC = load_world()
 local aoc_fn = AAIC.remove_personal_task_group
 apply(AAIC, { aoc = true })

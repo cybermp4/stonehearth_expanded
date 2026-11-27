@@ -1,0 +1,115 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>speed button cursor test</title></head>
+<body><pre id="out">running</pre>
+<script>
+// U5 (beta 3 list, user 2026-11-26): the speed buttons did not use the Stonehearth cursor. Our speed cap greys out the 2x
+// and 4x buttons (shexpCapped) and gave them "cursor: default" = the Windows arrow; it beats the hand of the stock
+// ".control" rule (base.less "".handCursor !important"": the game's less 1.3.3 drops that !important). Now they get
+// Stonehearth's own arrow (.arrowCursor), like the stock disabled buttons; the same for our Settings bars.
+// Compiles with the game's own less-1.3.3.js and the cursor mixins of base.less (both unpatched by us; taken from a
+// stonehearth.smod and served as /src/stock/ by the local test server; nothing of it is in this repo) and checks each
+// case twice: "classic" = the compiled CSS as Chrome 54
+// gets it, "modern" = after ShUiHost's cursor shim (kCursorShim, read from native/uihost/host_client.cpp), which turns
+// each url() cursor into image-set(url() 32x). Served by scratchpad uitest_serve.ps1: /repo/ = this repo.
+(async function () {
+   var out = document.getElementById('out'), lines = [], fails = 0;
+   var check = function (cond, msg) { lines.push((cond ? 'ok   ' : 'FAIL ') + msg); if (!cond) { fails++; } return cond; };
+   var get = function (u) { return fetch(u, { cache: 'no-store' }).then(function (r) { if (!r.ok) { throw new Error(u + ': HTTP ' + r.status); } return r.text(); }); };
+   var compile = function (text) {
+      return new Promise(function (resolve, reject) {
+         new window.less.Parser({}).parse(text, function (e, tree) {
+            if (e) { reject(new Error('less: ' + e.message + ' (line ' + e.line + ')')); return; }
+            try { resolve(tree.toCSS()); } catch (x) { reject(new Error('less toCSS: ' + (x && (x.message || JSON.stringify(x))) + (x && x.line ? ' (line ' + x.line + ')' : ''))); }
+         });
+      });
+   };
+   var shim = null;
+   // a fresh document with the compiled CSS (after the shim for "modern"); returns cursor(selector)
+   var page = async function (css, engine, html) {
+      var f = document.createElement('iframe');
+      f.style.cssText = 'width: 1280px; height: 300px; border: 0';
+      document.body.appendChild(f);
+      var d = f.contentDocument;
+      d.open(); d.write('<html><head></head><body></body></html>'); d.close();   // no doctype, like the game's page
+      if (engine === 'modern') { var s0 = d.createElement('script'); s0.textContent = shim; d.head.appendChild(s0); }
+      var st = d.createElement('style'); st.textContent = css; d.head.appendChild(st);
+      d.body.innerHTML = html;
+      await new Promise(function (r) { setTimeout(r, 30); });   // the shim's MutationObserver
+      return {
+         cursor: function (sel) { var el = d.querySelector(sel); return el ? f.contentWindow.getComputedStyle(el).cursor : 'missing'; },
+         rule: function (sel) { var rs = st.sheet.cssRules; for (var i = 0; i < rs.length; i++) { if (rs[i].selectorText === sel) { return rs[i]; } } return null; },
+         close: function () { f.remove(); }
+      };
+   };
+   var hand = /^(image-set\()?url\("[^"]*\/?Finalhand\.cur"\)/, arrow = /^(image-set\()?url\("[^"]*\/?arrow\.cur"\)/;
+   var form = function (engine, v) { return engine === 'modern' ? /^image-set\(url\(.* 32dppx\), default$/.test(v) : /^url\(.*\), default$/.test(v); };
+   var speedHtml = '<div id="gameSpeed"><div id="controls"><div id="pauseToggleButton"></div><div id="pauseButton" class="unselected"></div>' +
+                   '<div id="playButton" class="selected"></div><div id="ffButton" class="unselected shexpCapped"></div>' +
+                   '<div id="speedThreeButton" class="unselected shexpCapped"></div></div></div>';
+   var settingsHtml = '<div id="graphicsTab"><div id="shexpGfxHeader"><div class="shexpBar">bar</div></div><div id="shexpChanges">changes</div></div>';
+   try {
+      var lessJs = await get('/src/stock/stonehearth/ui/root/js/libs/less-1.3.3.js');
+      var base = await get('/src/stock/stonehearth/ui/root/css/base.less');
+      var ourSpeed = await get('/repo/patches/smod/stonehearth/ui/game/widgets/game_speed/game_speed.less');
+      var ourSettings = await get('/repo/mods/stonehearth_expanded_settings/ui/stonehearth_expanded_settings.less');
+      var hostCpp = await get('/repo/native/uihost/host_client.cpp');
+      shim = hostCpp.split('R"JS(')[1].split(')JS"')[0];
+      // base.less needs variables of other stock files: take only the mixins the cursors come from, as the game has them
+      var mixin = function (name) {
+         var at = base.replace(/\r/g, '').search(new RegExp('\\n\\' + name + '\\s*\\{'));
+         if (at < 0) { throw new Error('base.less has no ' + name); }
+         var rest = base.replace(/\r/g, '').substring(at), end = rest.indexOf('\n}');
+         return rest.substring(0, end + 2);
+      };
+      base = mixin('.handCursor') + '\n' + mixin('.arrowCursor') + '\n.controlFont { }\n' + mixin('.control') + '\n';
+      check(/\.handCursor !important;/.test(base) && /images\/cursors\/arrow\.cur/.test(base), 'stock mixins: .control = .handCursor !important, .arrowCursor = arrow.cur');
+      (0, eval)(lessJs);
+      if (!window.less || !window.less.Parser) { throw new Error('less-1.3.3.js did not load'); }
+
+      // the speed widget: [name, game_speed.less text, expect capped = arrow (true) / hand (stock: no capped rule)]
+      var oldSpeed = ourSpeed.replace(/(\.shexpCapped \{[^}]*?)\.arrowCursor;/, '$1cursor: default;');
+      check(oldSpeed !== ourSpeed, 'mutation: the capped rule\'s .arrowCursor found and turned back into "cursor: default"');
+      var speedCases = [['ours', ourSpeed, 'arrow'], ['mutation (cursor: default, as in beta 2)', oldSpeed, 'arrow']];
+      for (var ci = 0; ci < speedCases.length; ci++) {
+         var sc = speedCases[ci], css = await compile(base + '\n' + sc[1]);
+         var engines = ['classic', 'modern'];
+         for (var ei = 0; ei < engines.length; ei++) {
+            var eng = engines[ei], p = await page(css, eng, speedHtml), bad = [];
+            ['#pauseButton', '#playButton'].forEach(function (s) { var v = p.cursor(s); if (!hand.test(v) || !form(eng, v)) { bad.push(s + ' = ' + v + ' (want the Stonehearth hand)'); } });
+            ['#ffButton', '#speedThreeButton'].forEach(function (s) {
+               var v = p.cursor(s), want = sc[2] === 'arrow' ? arrow : hand;
+               if (!want.test(v) || !form(eng, v)) { bad.push(s + '.shexpCapped = ' + v + ' (want the Stonehearth ' + sc[2] + ')'); }
+            });
+            var ctl = p.rule('#gameSpeed #controls div');
+            var important = ctl ? ctl.style.getPropertyPriority('cursor') : 'no rule';
+            p.close();
+            if (sc[0].indexOf('mutation') === 0) {
+               check(bad.length > 0, 'speed buttons, ' + sc[0] + ', ' + eng + ': caught (' + (bad[0] || 'nothing') + ')');
+            } else {
+               check(bad.length === 0, 'speed buttons, ' + sc[0] + ', ' + eng + (bad.length ? ': ' + bad.join('; ') : ': pause / play = hand, capped 2x / 4x = ' + sc[2]));
+               check(important === '', 'speed buttons, ' + sc[0] + ', ' + eng + ': the .control hand has no !important after less 1.3.3 (' + (important || 'none') + ')');
+            }
+         }
+      }
+
+      // our Settings page bars and change list
+      var oldSettings = ourSettings.replace('#shexpChanges, .shexpBar { .arrowCursor; }', '#shexpChanges, .shexpBar { cursor: default; }');
+      check(oldSettings !== ourSettings, 'mutation: the Settings rule found and turned back into "cursor: default"');
+      var setCases = [['ours', ourSettings], ['mutation (cursor: default)', oldSettings]];
+      for (var si = 0; si < setCases.length; si++) {
+         var css2 = await compile(base + '\n' + setCases[si][1]);
+         for (var ej = 0; ej < 2; ej++) {
+            var eng2 = ej ? 'modern' : 'classic', p2 = await page(css2, eng2, settingsHtml), bad2 = [];
+            ['#shexpChanges', '.shexpBar'].forEach(function (s) { var v = p2.cursor(s); if (!arrow.test(v) || !form(eng2, v)) { bad2.push(s + ' = ' + v); } });
+            p2.close();
+            if (si) { check(bad2.length > 0, 'Settings, ' + setCases[si][0] + ', ' + eng2 + ': caught (' + (bad2[0] || 'nothing') + ')'); }
+            else { check(bad2.length === 0, 'Settings, ours, ' + eng2 + (bad2.length ? ': ' + bad2.join('; ') : ': bars and change list = Stonehearth arrow')); }
+         }
+      }
+   } catch (e) {
+      check(false, 'error: ' + (e && e.stack || e));
+   }
+   out.textContent = (fails ? 'FAIL (' + fails + ')' : 'PASS') + '\n' + lines.join('\n');
+})();
+</script>
+</body></html>

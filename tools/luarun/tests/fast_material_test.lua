@@ -1,4 +1,4 @@
--- fast_material_test.lua - offline check of the shperf_fast_material patch (patches\smod\stonehearth\components\material\material.lua)
+-- fast_material_test.lua - offline check of the stonehearth_expanded_fast_material patch (patches\smod\stonehearth\components\material\material.lua)
 -- against the stock subset generator: same count, same keys, same key order (radiant.keys), for real ACE tag lists plus
 -- random ones, then timing stock vs fast.
 -- Usage: luarun.exe <lua-5.1.5.dll> fast_material_test.lua <material.lua> <tag list file> [random lists]
@@ -32,7 +32,7 @@ end
 function util.is_string(s) return type(s) == 'string' end
 function util.split_string(s) local r = {} for w in s:gmatch('%S+') do r[#r + 1] = w end return r end
 local MODE = 0
-function util.get_global_config(k, d) if k == 'mods.stonehearth.shperf_fast_material' then return MODE end return d end
+function util.get_global_config(k, d) if k == 'mods.stonehearth.stonehearth_expanded_fast_material' then return MODE end return d end
 
 local logged = {}
 radiant = {

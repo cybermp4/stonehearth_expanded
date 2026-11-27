@@ -9,7 +9,7 @@
 #   patches\smod_add.txt  new entries, appended: "<entry> <= <source file in the repo>" (our own files), "<entry>/" (a
 #                         directory), or "<entry> <= gen:<kind> ..." made from the original archive at build time
 #                         (launcher\src\SmodGen.cs: gen:copy / gen:replace / gen:fit_png; for Radiant-derived files).
-#   -Build    write patched copies to <GameDir>\shperf_smods\patched\<mod>.smod (raw zip rewrite: every other
+#   -Build    write patched copies to <GameDir>\stonehearth_expanded_smods\patched\<mod>.smod (raw zip rewrite: every other
 #             entry is copied byte for byte; only the replaced entries are re-deflated)
 #   -Apply    make the patched archives active (instant: files are moved, never copied)
 #   -Restore  make the original archives active again (for base-game benchmark runs)
@@ -25,7 +25,7 @@ $ErrorActionPreference = 'Stop'
 if ($GameDir -like '*steamapps*') { throw "refusing to patch a Steam install: $GameDir" }
 . "$PSScriptRoot\smod_lib.ps1"
 $mods = Join-Path $GameDir 'mods'
-$side = Join-Path $GameDir 'shperf_smods'
+$side = Join-Path $GameDir 'stonehearth_expanded_smods'
 $stateFile = Join-Path $side 'state.txt'
 $repoRoot = Split-Path $PSScriptRoot -Parent
 $PatchDir = if (Test-Path $PatchDir) { (Resolve-Path $PatchDir).Path } else { $null }   # dev only
@@ -180,6 +180,51 @@ public static class SmodPatcher {
 Add-Type -AssemblyName System.IO.Compression.FileSystem
 
 function Get-State { if (Test-Path $stateFile) { (Get-Content $stateFile -Raw).Trim() } else { 'original' } }
+# Moves files as one step for -Apply / -Restore (2026-11-26: a -Restore whose second move hit a file in use left the dev
+# copy without stonehearth.smod). $moves: in order, @{ From; To; Replace } (Replace: To may exist and is replaced).
+#   1. before anything moves, every From must exist and every From and every To that will be replaced must open
+#      exclusively (FileShare None: this also fails while another hard link of the same file is open somewhere);
+#      otherwise it throws and nothing has moved
+#   2. a To that is replaced is first set aside (<To>.swapbak) instead of overwritten, so it can come back
+#   3. on any failure the moves done so far are undone in reverse, the set-aside files go back, and it throws; on
+#      success the set-aside files are deleted
+function Invoke-SmodSwap($moves) {
+    $vacated = @{}                                                     # paths an earlier move takes away
+    foreach ($mv in $moves) {
+        if (-not (Test-Path -LiteralPath $mv.From -PathType Leaf)) { throw "nothing moved: $($mv.From) is missing" }
+        if (-not $mv.Replace -and -not $vacated.ContainsKey($mv.To) -and (Test-Path -LiteralPath $mv.To)) { throw "nothing moved: $($mv.To) exists already" }
+        $vacated[$mv.From] = $true
+        $check = @($mv.From) + $(if ($mv.Replace -and (Test-Path -LiteralPath $mv.To -PathType Leaf)) { @($mv.To) } else { @() })
+        foreach ($f in $check) {
+            try { $s = [IO.File]::Open($f, [IO.FileMode]::Open, [IO.FileAccess]::Read, [IO.FileShare]::None); $s.Close() }
+            catch { throw "nothing moved: $f is in use by another process ($($_.Exception.InnerException.Message))" }
+        }
+    }
+    $done = New-Object System.Collections.Generic.List[object]
+    try {
+        foreach ($mv in $moves) {
+            $bak = $null
+            if ($mv.Replace -and (Test-Path -LiteralPath $mv.To -PathType Leaf)) {
+                $bak = "$($mv.To).swapbak"
+                if (Test-Path -LiteralPath $bak) { Remove-Item -LiteralPath $bak -Force }
+                Move-Item -LiteralPath $mv.To $bak
+                $done.Add(@{ From = $mv.To; To = $bak })                  # undo: the set-aside file goes back
+            }
+            Move-Item -LiteralPath $mv.From $mv.To
+            $done.Add(@{ From = $mv.From; To = $mv.To })
+        }
+    } catch {
+        $why = $_.Exception.Message
+        $left = @()
+        for ($i = $done.Count - 1; $i -ge 0; $i--) {
+            try { Move-Item -LiteralPath $done[$i].To $done[$i].From -ErrorAction Stop }
+            catch { $left += "$($done[$i].To) -> $($done[$i].From)" }
+        }
+        if ($left.Count) { throw "move failed ($why) and the roll-back did not finish: still to move back by hand: $($left -join '; ')" }
+        throw "move failed ($why); rolled back, nothing changed"
+    }
+    foreach ($mv in $done) { if ($mv.To -like '*.swapbak' -and (Test-Path -LiteralPath $mv.To)) { Remove-Item -LiteralPath $mv.To -Force } }
+}
 function Assert-NotRunning {   # a game running from this GameDir (or one whose path can't be read) blocks; others don't
     $gd = (Resolve-Path $GameDir).Path.TrimEnd('\') + '\'
     if (Get-Process Stonehearth -ErrorAction SilentlyContinue | Where-Object { -not $_.Path -or $_.Path.StartsWith($gd, [StringComparison]::OrdinalIgnoreCase) }) {
@@ -253,19 +298,21 @@ if ($Build -or ($Apply -and -not ($targets | Where-Object { Test-Path (Join-Path
 }
 
 if ($Apply -and (Get-State) -ne 'patched') {
-    foreach ($m in $targets) {
-        Move-Item (Join-Path $mods "$m.smod") (Join-Path $side "original\$m.smod")
-        Move-Item (Join-Path $side "patched\$m.smod") (Join-Path $mods "$m.smod")
+    $moves = foreach ($m in $targets) {
+        @{ From = (Join-Path $mods "$m.smod"); To = (Join-Path $side "original\$m.smod"); Replace = $false }
+        @{ From = (Join-Path $side "patched\$m.smod"); To = (Join-Path $mods "$m.smod"); Replace = $false }
     }
+    Invoke-SmodSwap @($moves)                                          # all or nothing (see Invoke-SmodSwap)
     Set-Content $stateFile 'patched'
     "applied: $($targets -join ', ') now patched"
 }
 if ($Restore -and (Get-State) -ne 'original') {
-    foreach ($m in $targets) {
-        # -Force: after a -Build + copy, patched\ already holds a copy of the active archive; the active one wins
-        Move-Item -Force (Join-Path $mods "$m.smod") (Join-Path $side "patched\$m.smod")
-        Move-Item (Join-Path $side "original\$m.smod") (Join-Path $mods "$m.smod")
+    $moves = foreach ($m in $targets) {
+        # Replace: after a -Build + copy, patched\ already holds a copy of the active archive; the active one wins
+        @{ From = (Join-Path $mods "$m.smod"); To = (Join-Path $side "patched\$m.smod"); Replace = $true }
+        @{ From = (Join-Path $side "original\$m.smod"); To = (Join-Path $mods "$m.smod"); Replace = $false }
     }
+    Invoke-SmodSwap @($moves)                                          # all or nothing (see Invoke-SmodSwap)
     Set-Content $stateFile 'original'
     "restored: $($targets -join ', ') now original"
 }

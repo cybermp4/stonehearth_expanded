@@ -1,5 +1,5 @@
 -- Offline test for the stale primary target fix: stonehearth_expanded_ace PATCH 23 stale_target_drop_ace (ACE observer) and
--- shperf_bugfix stale_target_drop (stock observer); both GAMEPLAY, opt-in. Loads the REAL ACE and the REAL stock
+-- stonehearth_expanded_bugfix stale_target_drop (stock observer); both GAMEPLAY, opt-in. Loads the REAL ACE and the REAL stock
 -- find_target_observer.lua in a fake world (sight sensor, aggro table, combat state, combat service, AI task chain,
 -- game clock and timers). For each observer (ACE + acefix, stock + bugfix):
 --  A. off (ACE: on by default, set to 0 here; stock: off by default): the bug as in the game. A cougar fought at 10 blocks flees out of sight to 40 and then 300 blocks
@@ -14,7 +14,7 @@
 --  C. stand-downs: off by default; the other observer's file -> not applied (ACE fix on stock, stock fix on ACE); AOC
 --     (bugfix); a number switch sets the grace
 -- Usage: luarun.exe <lua dll> stale_target_drop_test.lua <ACE find_target_observer.lua> <stock find_target_observer.lua>
---        <stonehearth_expanded_ace_server.lua> <shperf_bugfix_server.lua>
+--        <stonehearth_expanded_ace_server.lua> <stonehearth_expanded_bugfix_server.lua>
 local ACE_PATH, STOCK_PATH, ACEFIX_PATH, BUGFIX_PATH = arg[1], arg[2], arg[3], arg[4]
 local function read(p) local f = assert(io.open(p, 'rb')); local s = f:read('*a'); f:close(); return (s:gsub('\r', '')) end
 local ACE_SRC, STOCK_SRC, ACEFIX_SRC, BUGFIX_SRC = read(ACE_PATH), read(STOCK_PATH), read(ACEFIX_PATH), read(BUGFIX_PATH)
@@ -107,7 +107,7 @@ end
 local function apply(src, chunk, FTO, cfg, aoc)
    W.log, W.cfg = {}, cfg or {}
    _G.aoc = aoc and {} or nil
-   _G.stonehearth_expanded_ace, _G.shperf_bugfix = nil, nil
+   _G.stonehearth_expanded_ace, _G.stonehearth_expanded_bugfix = nil, nil
    radiant.mods = { load_script = function(uri)
                        if uri == 'stonehearth:observers:find_target' or uri == 'stonehearth/ai/observers/find_target_observer.lua' then return FTO end
                        error('not stubbed ' .. tostring(uri)) end,
@@ -189,17 +189,17 @@ end
 local CASES = {
    { name = 'ACE', src = ACE_SRC, chunk = '@stonehearth_ace/ai/observers/find_target_observer.lua',
      fix_src = ACEFIX_SRC, fix_chunk = '@stonehearth_expanded_ace/stonehearth_expanded_ace_server.lua',
-     on = { ['mods.stonehearth.shperf_stale_target_drop_ace'] = 1 }, tag = 'stale_target_drop_ace',
+     on = { ['mods.stonehearth.stonehearth_expanded_stale_target_drop_ace'] = 1 }, tag = 'stale_target_drop_ace',
      -- on by default (off: 0); PATCH 38 follow_attack_order and PATCH 68 swimming_target_skip (on by default) wrap the same
      -- ACE observer: set off in every world here (the test compares stale_target_drop_ace alone with ACE)
-     off = { ['mods.stonehearth.shperf_stale_target_drop_ace'] = 0 }, off_text = 'mods.stonehearth.shperf_stale_target_drop_ace = 0; default 1',
-     base = { ['mods.stonehearth.shperf_follow_attack_order'] = 0, ['mods.stonehearth.shperf_swimming_target_skip'] = 0 },
+     off = { ['mods.stonehearth.stonehearth_expanded_stale_target_drop_ace'] = 0 }, off_text = 'mods.stonehearth.stonehearth_expanded_stale_target_drop_ace = 0; default 1',
+     base = { ['mods.stonehearth.stonehearth_expanded_follow_attack_order'] = 0, ['mods.stonehearth.stonehearth_expanded_swimming_target_skip'] = 0 },
      other_src = STOCK_SRC, other_chunk = '@stonehearth/ai/observers/find_target_observer.lua' },
    { name = 'stock', src = STOCK_SRC, chunk = '@stonehearth/ai/observers/find_target_observer.lua',
-     fix_src = BUGFIX_SRC, fix_chunk = '@stonehearth/shperf/bugfix_server.lua',
-     on = { ['mods.shperf_bugfix.stale_target_drop'] = true }, tag = 'stale_target_drop',
+     fix_src = BUGFIX_SRC, fix_chunk = '@stonehearth/stonehearth_expanded/bugfix_server.lua',
+     on = { ['mods.stonehearth_expanded_bugfix.stale_target_drop'] = true }, tag = 'stale_target_drop',
      -- on by default since 2026-11-22 (the stock twin of the ACE fix; off: false)
-     off = { ['mods.shperf_bugfix.stale_target_drop'] = false }, off_text = 'mods.shperf_bugfix.stale_target_drop = false; default true',
+     off = { ['mods.stonehearth_expanded_bugfix.stale_target_drop'] = false }, off_text = 'mods.stonehearth_expanded_bugfix.stale_target_drop = false; default true',
      other_src = ACE_SRC, other_chunk = '@stonehearth_ace/ai/observers/find_target_observer.lua' },
 }
 local function cfg_of(C, extra)                                     -- the case's base settings plus extra

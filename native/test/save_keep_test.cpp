@@ -1,7 +1,7 @@
 // Offline test for save_keep_old (native\hook\save_keep.h; forum row 14, docs\save_overwrite_design.md option A): the
 // folder rules of an overwriting save, on a fake file system, for every leftover combination:
 //   the folder being saved over: absent / a complete save (metadata.json) / an unfinished one (no metadata.json)
-//   x leftovers <id>_shperf_prev / _shperf_prev2 / _shperf_incomplete_<time>: each absent or present
+//   x leftovers <id>_stonehearth_expanded_prev / _stonehearth_expanded_prev2 / _stonehearth_expanded_incomplete_<time>: each absent or present
 //   x the rename: works / fails 3 times then works / always fails
 //   x the save: finishes / the game dies before the server writes / dies before metadata.json / metadata.json not written
 // and checks, each time, what stock would have done next to what we did:
@@ -9,10 +9,10 @@
 //     saved over, which is gone only when stock would have deleted it AND (with a working rename) only once the new save
 //     is complete; a rename that never works gives stock's result exactly;
 //   - a finished save leaves the new save in the folder (with metadata.json), as stock;
-//   - an unfinished save never loses the old complete save (it is in a _shperf_prev* folder, with its metadata.json);
+//   - an unfinished save never loses the old complete save (it is in a _stonehearth_expanded_prev* folder, with its metadata.json);
 //   - leftovers are never touched; nothing outside the folder's own names is ever renamed or deleted.
 // Plus: two saves in a row after a crash (names prev -> prev2, incomplete kept), all 99 prev names taken (stock), the
-// delete guard (only <id>_shperf_prev / prev2..99), a writer call for a save that renamed nothing, case / slash
+// delete guard (only <id>_stonehearth_expanded_prev / prev2..99), a writer call for a save that renamed nothing, case / slash
 // differences in the path, and read_wpath on fake MSVC wstrings (inline buffer, heap, garbage, outside saved_games).
 // And the load list (a model of radiant:client:get_save_games, which splits names at the first '.'): every listed
 // folder keeps an entry of its own, and the kept save is in it under its own name.
@@ -151,9 +151,9 @@ static void combinations() {
       make_save(fs, ROOT + L"\\other_save", 7, true);       // an unrelated save
       if (start == 1) make_save(fs, D, 100, true);
       if (start == 2) make_save(fs, D, 101, false);
-      if (lp) make_save(fs, D + L"_shperf_prev", 200, true);
-      if (lp2) make_save(fs, D + L"_shperf_prev2", 202, true);
-      if (li) make_save(fs, D + L"_shperf_incomplete_20261101_120000", 300, false);
+      if (lp) make_save(fs, D + L"_stonehearth_expanded_prev", 200, true);
+      if (lp2) make_save(fs, D + L"_stonehearth_expanded_prev2", 202, true);
+      if (li) make_save(fs, D + L"_stonehearth_expanded_incomplete_20261101_120000", 300, false);
       // what stock does from the same start
       FakeFs st = fs;
       run_save(st, nullptr, D, 999, (Outcome)oc);
@@ -165,9 +165,9 @@ static void combinations() {
             " incomplete=" + std::to_string(li) + " [" + wn(renm[rm]) + ", " + wn(outs[oc]) + "]: ";
       // leftovers and the unrelated save: untouched, with their content
       check(fs.tag(ROOT + L"\\other_save") == 7 && fs.complete(ROOT + L"\\other_save"), tagline + "the unrelated save is untouched");
-      if (lp) check(fs.tag(D + L"_shperf_prev") == 200 && fs.complete(D + L"_shperf_prev"), tagline + "leftover _shperf_prev untouched");
-      if (lp2) check(fs.tag(D + L"_shperf_prev2") == 202 && fs.complete(D + L"_shperf_prev2"), tagline + "leftover _shperf_prev2 untouched");
-      if (li) check(fs.tag(D + L"_shperf_incomplete_20261101_120000") == 300, tagline + "leftover incomplete folder untouched");
+      if (lp) check(fs.tag(D + L"_stonehearth_expanded_prev") == 200 && fs.complete(D + L"_stonehearth_expanded_prev"), tagline + "leftover _stonehearth_expanded_prev untouched");
+      if (lp2) check(fs.tag(D + L"_stonehearth_expanded_prev2") == 202 && fs.complete(D + L"_stonehearth_expanded_prev2"), tagline + "leftover _stonehearth_expanded_prev2 untouched");
+      if (li) check(fs.tag(D + L"_stonehearth_expanded_incomplete_20261101_120000") == 300, tagline + "leftover incomplete folder untouched");
       // the folder being saved over now holds what stock's would hold (the new save, complete or not as stock)
       check(fs.tag(D) == st.tag(D) && fs.complete(D) == st.complete(D), tagline + "the folder holds what stock's holds (" +
             std::to_string(fs.tag(D)) + " vs " + std::to_string(st.tag(D)) + ")");
@@ -184,7 +184,7 @@ static void combinations() {
          else {
             check(where.size() == 1 && fs.complete(where[0]), tagline + "unfinished: the old save survives, complete and listed");
             if (where.size() == 1) {
-               std::wstring want = key_of(D) + (lp ? (lp2 ? L"_shperf_prev3" : L"_shperf_prev2") : L"_shperf_prev");
+               std::wstring want = key_of(D) + (lp ? (lp2 ? L"_stonehearth_expanded_prev3" : L"_stonehearth_expanded_prev2") : L"_stonehearth_expanded_prev");
                check(where[0] == want, tagline + "kept as " + wn(want) + " (got " + wn(where[0]) + ")");
                bool br = false; auto keys = load_list(fs, br);
                check(keys.count(leaf_of(where[0])) == 1, tagline + "the kept save is in the load list under its own name");
@@ -193,8 +193,8 @@ static void combinations() {
       } else if (start == 2) {                              // the old unfinished folder: kept (stock deleted it)
          if (rm == 2) check(where.empty(), tagline + "rename never works: stock");
          else {
-            check(where.size() == 1 && where[0].find(L"_shperf_incomplete_20261122_160000") != std::wstring::npos,
-                  tagline + "the unfinished folder is kept as _shperf_incomplete_<now>");
+            check(where.size() == 1 && where[0].find(L"_stonehearth_expanded_incomplete_20261122_160000") != std::wstring::npos,
+                  tagline + "the unfinished folder is kept as _stonehearth_expanded_incomplete_<now>");
          }
       }
       // the load list: every listed folder has an entry of its own (no '.' in the names we make)
@@ -218,22 +218,22 @@ static void sequences() {
       FakeFs fs; fs.mkdir(ROOT);
       make_save(fs, D, 100, true);
       { Rules r1; run_save(fs, &r1, D, 500, Outcome::DiesBeforeServer); }
-      check(fs.complete(D + L"_shperf_prev") && fs.tag(D + L"_shperf_prev") == 100 && !fs.complete(D), "seq1: after the crash the old save is listed as _shperf_prev");
+      check(fs.complete(D + L"_stonehearth_expanded_prev") && fs.tag(D + L"_stonehearth_expanded_prev") == 100 && !fs.complete(D), "seq1: after the crash the old save is listed as _stonehearth_expanded_prev");
       { bool br = false; auto keys = load_list(fs, br);
-        check(!br && keys.size() == 1 && keys.count(L"auto_save_shperf_prev") == 1, "seq1: the load list has exactly auto_save_shperf_prev, as its own entry"); }
+        check(!br && keys.size() == 1 && keys.count(L"auto_save_stonehearth_expanded_prev") == 1, "seq1: the load list has exactly auto_save_stonehearth_expanded_prev, as its own entry"); }
       fs.now = L"20261122_161500";
       Rules r2; run_save(fs, &r2, D, 600, Outcome::Finishes);
       check(fs.complete(D) && fs.tag(D) == 600, "seq1: the next save finishes in the folder");
-      check(fs.complete(D + L"_shperf_prev") && fs.tag(D + L"_shperf_prev") == 100, "seq1: the crash's kept save is never deleted later");
-      check(fs.exists(D + L"_shperf_incomplete_20261122_161500"), "seq1: the crashed half save is kept as _shperf_incomplete_<time>");
-      check(fs.folders().size() == 4, "seq1: root, folder, _shperf_prev, the incomplete one");
+      check(fs.complete(D + L"_stonehearth_expanded_prev") && fs.tag(D + L"_stonehearth_expanded_prev") == 100, "seq1: the crash's kept save is never deleted later");
+      check(fs.exists(D + L"_stonehearth_expanded_incomplete_20261122_161500"), "seq1: the crashed half save is kept as _stonehearth_expanded_incomplete_<time>");
+      check(fs.folders().size() == 4, "seq1: root, folder, _stonehearth_expanded_prev, the incomplete one");
    }
    // 2. a crash between the server and metadata.json: the new save is complete but hidden; the old one is listed
    {
       FakeFs fs; fs.mkdir(ROOT);
       make_save(fs, D, 100, true);
       { Rules r1; run_save(fs, &r1, D, 500, Outcome::DiesBeforeMetadata); }
-      check(fs.complete(D + L"_shperf_prev") && fs.tag(D) == 500 && !fs.complete(D), "seq2: old listed, new hidden but intact");
+      check(fs.complete(D + L"_stonehearth_expanded_prev") && fs.tag(D) == 500 && !fs.complete(D), "seq2: old listed, new hidden but intact");
    }
    // 3. ten finished autosaves in a row: one folder, no leftovers, each old copy deleted after its replacement
    {
@@ -242,21 +242,21 @@ static void sequences() {
       for (int i = 0; i < 10; i++) run_save(fs, &r, D, 1000 + i, Outcome::Finishes);
       check(fs.folders().size() == 2 && fs.tag(D) == 1009 && fs.deletes == 10, "seq3: 10 autosaves: one folder, 10 old copies deleted");
    }
-   // 4. all 99 _shperf_prev names taken: stock (the old one deleted first, as today)
+   // 4. all 99 _stonehearth_expanded_prev names taken: stock (the old one deleted first, as today)
    {
       FakeFs fs; fs.mkdir(ROOT); Rules r;
       make_save(fs, D, 100, true);
-      make_save(fs, D + L"_shperf_prev", 1, true);
-      for (int k = 2; k <= 99; k++) make_save(fs, D + L"_shperf_prev" + std::to_wstring(k), k, true);
+      make_save(fs, D + L"_stonehearth_expanded_prev", 1, true);
+      for (int k = 2; k <= 99; k++) make_save(fs, D + L"_stonehearth_expanded_prev" + std::to_wstring(k), k, true);
       run_save(fs, &r, D, 700, Outcome::DiesBeforeServer);
-      check(!fs.exists(D + L"_shperf_prev100") && fs.tag(D + L"_shperf_prev50") == 50, "seq4: all names taken: stock, leftovers untouched");
+      check(!fs.exists(D + L"_stonehearth_expanded_prev100") && fs.tag(D + L"_stonehearth_expanded_prev50") == 50, "seq4: all names taken: stock, leftovers untouched");
    }
    // 5. the writer for a save that renamed nothing (a new folder): nothing deleted
    {
       FakeFs fs; fs.mkdir(ROOT); Rules r;
-      make_save(fs, D + L"_shperf_prev", 200, true);
+      make_save(fs, D + L"_stonehearth_expanded_prev", 200, true);
       run_save(fs, &r, D, 800, Outcome::Finishes);
-      check(fs.complete(D + L"_shperf_prev") && fs.deletes == 0, "seq5: a new folder's metadata write deletes nothing");
+      check(fs.complete(D + L"_stonehearth_expanded_prev") && fs.deletes == 0, "seq5: a new folder's metadata write deletes nothing");
    }
    // 6. the same folder with other case and a trailing slash in the writer's path
    {
@@ -264,28 +264,28 @@ static void sequences() {
       make_save(fs, D, 100, true);
       check(r.before_delete(D, fs) == Action::Renamed, "seq6: renamed");
       fs.mkdir(D); fs.file(D + L"\\metadata.json", 50);
-      check(r.after_metadata(ROOT + L"\\AUTO_SAVE\\", fs) && !fs.exists(D + L"_shperf_prev"), "seq6: matched across case / slash");
+      check(r.after_metadata(ROOT + L"\\AUTO_SAVE\\", fs) && !fs.exists(D + L"_stonehearth_expanded_prev"), "seq6: matched across case / slash");
    }
    // 7. same-second incomplete names: _2
    {
       FakeFs fs; fs.mkdir(ROOT); Rules r;
       make_save(fs, D, 101, false);
-      make_save(fs, D + L"_shperf_incomplete_20261122_160000", 300, false);
-      check(r.before_delete(D, fs) == Action::Renamed && fs.tag(D + L"_shperf_incomplete_20261122_160000_2") == 101, "seq7: _2 on a taken name");
+      make_save(fs, D + L"_stonehearth_expanded_incomplete_20261122_160000", 300, false);
+      check(r.before_delete(D, fs) == Action::Renamed && fs.tag(D + L"_stonehearth_expanded_incomplete_20261122_160000_2") == 101, "seq7: _2 on a taken name");
    }
    // 8. the delete guard
-   check(Rules::is_our_prev(D, D + L"_shperf_prev") && Rules::is_our_prev(D, D + L"_shperf_prev2") && Rules::is_our_prev(D, D + L"_SHPERF_PREV99"),
-         "guard: _shperf_prev / 2 / 99 accepted");
-   check(!Rules::is_our_prev(D, D) && !Rules::is_our_prev(D, D + L"_shperf_prev1") && !Rules::is_our_prev(D, D + L"_shperf_prev100") &&
-         !Rules::is_our_prev(D, D + L"_shperf_prev02") && !Rules::is_our_prev(D, D + L"_shperf_incomplete_20261122_160000") &&
-         !Rules::is_our_prev(D, ROOT + L"\\other_shperf_prev") && !Rules::is_our_prev(D, D + L"_shperf_prev\\x") && !Rules::is_our_prev(D, ROOT),
+   check(Rules::is_our_prev(D, D + L"_stonehearth_expanded_prev") && Rules::is_our_prev(D, D + L"_stonehearth_expanded_prev2") && Rules::is_our_prev(D, D + L"_STONEHEARTH_EXPANDED_PREV99"),
+         "guard: _stonehearth_expanded_prev / 2 / 99 accepted");
+   check(!Rules::is_our_prev(D, D) && !Rules::is_our_prev(D, D + L"_stonehearth_expanded_prev1") && !Rules::is_our_prev(D, D + L"_stonehearth_expanded_prev100") &&
+         !Rules::is_our_prev(D, D + L"_stonehearth_expanded_prev02") && !Rules::is_our_prev(D, D + L"_stonehearth_expanded_incomplete_20261122_160000") &&
+         !Rules::is_our_prev(D, ROOT + L"\\other_stonehearth_expanded_prev") && !Rules::is_our_prev(D, D + L"_stonehearth_expanded_prev\\x") && !Rules::is_our_prev(D, ROOT),
          "guard: anything else refused");
    // 9. a rename that worked but the folder vanished before the delete (someone deleted it): no crash, nothing else deleted
    {
       FakeFs fs; fs.mkdir(ROOT); Rules r;
       make_save(fs, D, 100, true);
       r.before_delete(D, fs);
-      fs.remove_tree(D + L"_shperf_prev"); fs.deletes = 0;
+      fs.remove_tree(D + L"_stonehearth_expanded_prev"); fs.deletes = 0;
       fs.mkdir(D); fs.file(D + L"\\metadata.json", 50);
       check(!r.after_metadata(D, fs) && fs.deletes == 0, "seq9: an aside folder that vanished: nothing deleted");
    }
@@ -351,7 +351,7 @@ static void scratch_clean(const std::wstring& p) {
 static void junctions() {
    wchar_t tmp[MAX_PATH + 1] = {};
    if (!GetTempPathW(MAX_PATH, tmp)) { check(false, "links: no temp folder"); return; }
-   const std::wstring S = std::wstring(tmp) + L"shperf_savekeep_links_" + std::to_wstring(GetCurrentProcessId());
+   const std::wstring S = std::wstring(tmp) + L"stonehearth_expanded_savekeep_links_" + std::to_wstring(GetCurrentProcessId());
    scratch_clean(S);
    const std::wstring G = S + L"\\saved_games";
    bool fx = make_dir(S) && make_dir(G) &&
@@ -365,7 +365,7 @@ static void junctions() {
 
    // 1. the review's case: the folder being deleted is itself a junction -> only the link goes
    {
-      const std::wstring J = G + L"\\a_shperf_prev";
+      const std::wstring J = G + L"\\a_stonehearth_expanded_prev";
       check(make_junction(J, S + L"\\outside"), "links 1: junction fixture made (mklink /J)");
       bool link = false;
       const bool ok = win_remove_tree(J, &link);
@@ -375,7 +375,7 @@ static void junctions() {
    }
    // 2. a junction inside a real folder: the folder goes, the junction's target stays
    {
-      const std::wstring B = G + L"\\b_shperf_prev";
+      const std::wstring B = G + L"\\b_stonehearth_expanded_prev";
       const bool f2 = make_dir(B) && make_file(B + L"\\own.txt", "own") && make_dir(B + L"\\dir") && make_file(B + L"\\dir\\own2.txt", "own 2") &&
             make_junction(B + L"\\inner", S + L"\\outside_inner");
       check(f2, "links 2: fixture made (a folder with a junction inside)");
@@ -388,11 +388,11 @@ static void junctions() {
       const std::wstring A = G + L"\\auto_save";
       check(make_junction(A, S + L"\\outside_save"), "links 3: junction fixture made");
       TestWinFs fs; Rules r;
-      check(r.before_delete(A, fs) == Action::Renamed && is_link(A + L"_shperf_prev") && gone(A),
+      check(r.before_delete(A, fs) == Action::Renamed && is_link(A + L"_stonehearth_expanded_prev") && gone(A),
             "links 3: the junction itself renamed aside (the link moved, nothing copied)");
       const bool f3 = make_dir(A) && make_file(A + L"\\metadata.json", "{\"name\":\"new\"}") && make_file(A + L"\\server_state.bin", "new state");
       check(f3, "links 3: the new save written");
-      check(r.after_metadata(A, fs) && gone(A + L"_shperf_prev"), "links 3: after metadata.json the kept link is removed");
+      check(r.after_metadata(A, fs) && gone(A + L"_stonehearth_expanded_prev"), "links 3: after metadata.json the kept link is removed");
       check(file_there(S + L"\\outside_save\\metadata.json") && file_there(S + L"\\outside_save\\server_state.bin"),
             "links 3: the save the junction pointed to is untouched");
       check(file_there(A + L"\\metadata.json"), "links 3: the new save is in place");
@@ -402,7 +402,7 @@ static void junctions() {
    }
    // 4. a plain folder (no links) is still deleted completely, read-only files too
    {
-      const std::wstring C = G + L"\\c_shperf_prev";
+      const std::wstring C = G + L"\\c_stonehearth_expanded_prev";
       const bool f4 = make_dir(C) && make_file(C + L"\\x.txt", "x") && make_dir(C + L"\\d") && make_file(C + L"\\d\\ro.txt", "ro") &&
             SetFileAttributesW((C + L"\\d\\ro.txt").c_str(), FILE_ATTRIBUTE_READONLY) != 0;
       check(f4, "links 4: fixture made");
@@ -412,7 +412,7 @@ static void junctions() {
    // 5. a path that does not exist: false, nothing else touched
    {
       bool link = true;
-      check(!win_remove_tree(G + L"\\missing_shperf_prev", &link) && !link, "links 5: a missing folder: false");
+      check(!win_remove_tree(G + L"\\missing_stonehearth_expanded_prev", &link) && !link, "links 5: a missing folder: false");
    }
    scratch_clean(S);
    check(gone(S), "links: scratch folder cleaned up");

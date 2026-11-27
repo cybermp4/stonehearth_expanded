@@ -1,7 +1,7 @@
--- Offline test for the dev check probe mods\shperf_devfixprobe (tools\devfix_game_test.ps1), so the game slot is not spent
+-- Offline test for the dev check probe mods\stonehearth_expanded_devfixprobe (tools\devfix_game_test.ps1), so the game slot is not spent
 -- on a probe mistake. An ACE game as on the dev copy: the REAL stock bulletin.lua, donation_dialog_encounter.lua and
 -- jungle_day_buff.lua, the REAL Workshop ACE ace_bulletin.lua / ace_donation_dialog_encounter.lua (mixed in as ACE does),
--- the REAL shperf_bugfix (jungle_day_restore, gift_letter_expiry) and stonehearth_expanded_ace (PATCH 39), and the probe's
+-- the REAL stonehearth_expanded_bugfix (jungle_day_restore, gift_letter_expiry) and stonehearth_expanded_ace (PATCH 39), and the probe's
 -- own two files. Buffs: a first add runs the script's on_buff_added, a load runs it again with _is_restore (stock buff.lua
 -- 52 / 93-110 / 303-311). A save / load drops every Lua listener and rebuilds the encounter from its saved _sv.
 --  1 setup: the Jungle Day goes on the hearth (multiplier 1 -> 1/3), a real gift letter is posted with a 4 h expiry whose
@@ -10,7 +10,7 @@
 --    "gift letter next step" line from the probe arc
 --  3 with both switches off (the check script's -Baseline): the load divides again (1/9) and no next step
 -- Usage: luarun.exe <lua dll> devfixprobe_test.lua <extracted stonehearth.smod root> <Workshop ACE stonehearth_ace dir>
---        <shperf_bugfix_server.lua> <stonehearth_expanded_ace_server.lua> <mods\shperf_devfixprobe dir>
+--        <stonehearth_expanded_bugfix_server.lua> <stonehearth_expanded_ace_server.lua> <mods\stonehearth_expanded_devfixprobe dir>
 local ROOT, ACE_ROOT, BUGFIX_PATH, ACEMOD_PATH, PROBE_DIR = arg[1], arg[2], arg[3], arg[4], arg[5]
 local function read(p) local f = assert(io.open(p, 'rb')); local s = f:read('*a'); f:close(); return (s:gsub('\r', '')) end
 local F = {
@@ -21,7 +21,7 @@ local F = {
 local SRC = { bulletin = read(ROOT .. '/' .. F.bulletin), dde = read(ROOT .. '/' .. F.dde), jungle = read(ROOT .. '/' .. F.jungle),
               ace_bulletin = read(ACE_ROOT .. '/monkey_patches/ace_bulletin.lua'),
               ace_dde = read(ACE_ROOT .. '/monkey_patches/ace_donation_dialog_encounter.lua'),
-              probe = read(PROBE_DIR .. '/shperf_devfixprobe_server.lua'), arc = read(PROBE_DIR .. '/probe_arc.lua'),
+              probe = read(PROBE_DIR .. '/stonehearth_expanded_devfixprobe_server.lua'), arc = read(PROBE_DIR .. '/probe_arc.lua'),
               bugfix = read(BUGFIX_PATH), acemod = read(ACEMOD_PATH) }
 assert(read(PROBE_DIR .. '/manifest.json'):find('"probe_arc": "file(probe_arc.lua)"', 1, true), 'probe manifest registers probe_arc')
 debug.getupvalue, debug.setupvalue, debug.sethook, debug.getregistry, debug.setlocal = nil, nil, nil, nil, nil
@@ -57,12 +57,12 @@ local function fire(name, ev) for _, l in ipairs(W.rl) do if l.ev == ev then l.r
 
 local function world(fixes)
    W = { log = {}, rl = {}, listeners = {}, async = {}, loop = {}, timers = {}, board = {}, next_id = 1, speed = nil,
-         cfg = { ['mods.shperf_bugfix.jungle_day_restore'] = fixes, ['mods.shperf_bugfix.gift_letter_expiry'] = fixes } }
+         cfg = { ['mods.stonehearth_expanded_bugfix.jungle_day_restore'] = fixes, ['mods.stonehearth_expanded_bugfix.gift_letter_expiry'] = fixes } }
    W.weather = { _sv = { uri = 'stonehearth:weather:sunny', plant_growth_time_multiplier = 1 } }
    W.hearth = { id = 42, buffs = {} }
    _G.class, _G.Bulletin, _G.aoc = class, nil, nil
    _G.stonehearth_ace = {}
-   _G.shperf_bugfix, _G.stonehearth_expanded_ace, _G.shperf_devfixprobe = nil, nil, nil
+   _G.stonehearth_expanded_bugfix, _G.stonehearth_expanded_ace, _G.stonehearth_expanded_devfixprobe = nil, nil, nil
    _G._radiant = { math = { get_default_rng = function() return { get_int = function(_, a) return a end } end }, csg = { Point3 = {} } }
    _G.radiant = {
       class = class,
@@ -79,7 +79,7 @@ local function world(fixes)
       is_almost_controller = function() return true end,
       gamestate = { now = function() return 0 end },
       create_controller = function(name)
-         local cls = name == 'shperf_devfixprobe:probe_arc' and W.Arc or name == 'stonehearth:game_master:encounters:donation_dialog' and W.DDE
+         local cls = name == 'stonehearth_expanded_devfixprobe:probe_arc' and W.Arc or name == 'stonehearth:game_master:encounters:donation_dialog' and W.DDE
          assert(cls, 'unexpected controller ' .. tostring(name))
          local o = setmetatable({ _sv = {}, __saved_variables = SV }, cls)
          if o.initialize then o:initialize() end
@@ -124,14 +124,14 @@ local function world(fixes)
    W.Bulletin = assert(loadstring(SRC.bulletin, '@' .. F.bulletin))()
    W.DDE = assert(loadstring(SRC.dde, '@' .. F.dde))()
    W.J = assert(loadstring(SRC.jungle, '@' .. F.jungle))()
-   W.Arc = assert(loadstring(SRC.arc, '@shperf_devfixprobe/probe_arc.lua'))()
+   W.Arc = assert(loadstring(SRC.arc, '@stonehearth_expanded_devfixprobe/probe_arc.lua'))()
    radiant.mods.require = function(p)
       if p == 'stonehearth.services.server.bulletin_board.bulletin' then return W.Bulletin end
       if p == 'stonehearth.services.server.game_master.controllers.encounters.donation_dialog_encounter' then return W.DDE end
       return nil
    end
    radiant.mods.load_script = function(p) if p == F.jungle then return W.J end error('not stubbed load_script ' .. tostring(p)) end
-   assert(loadstring(SRC.bugfix, '@stonehearth/shperf/bugfix_server.lua'))()
+   assert(loadstring(SRC.bugfix, '@stonehearth/stonehearth_expanded/bugfix_server.lua'))()
    for k, v in pairs(assert(loadstring(SRC.ace_bulletin, '@stonehearth_ace/monkey_patches/ace_bulletin.lua'))()) do if type(v) == 'function' then W.Bulletin[k] = v end end
    for k, v in pairs(assert(loadstring(SRC.ace_dde, '@stonehearth_ace/monkey_patches/ace_donation_dialog_encounter.lua'))()) do if type(v) == 'function' then W.DDE[k] = v end end
    fire(nil, 'radiant:required_loaded')
@@ -140,10 +140,10 @@ local function world(fixes)
    fire(nil, 'stonehearth_ace:server:required_loaded')
 end
 local function probe(phase)                      -- a launch: the probe mod loads, then radiant:game_loaded
-   W.cfg['mods.shperf_devfixprobe.phase'] = phase
-   _G.shperf_devfixprobe = nil
+   W.cfg['mods.stonehearth_expanded_devfixprobe.phase'] = phase
+   _G.stonehearth_expanded_devfixprobe = nil
    W.rl = {}
-   assert(loadstring(SRC.probe, '@shperf_devfixprobe/shperf_devfixprobe_server.lua'))()
+   assert(loadstring(SRC.probe, '@stonehearth_expanded_devfixprobe/stonehearth_expanded_devfixprobe_server.lua'))()
    fire(nil, 'radiant:game_loaded')
 end
 local function save_load()
@@ -169,7 +169,7 @@ local function expire() for _, t in ipairs(W.timers) do if t.alive and t.name ==
 -- 1 + 2 with the fixes on
 world(true)
 probe('setup')
-expect(has('shperf_devfixprobe: phase setup (player player_1)'), '1: phase line')
+expect(has('stonehearth_expanded_devfixprobe: phase setup (player player_1)'), '1: phase line')
 expect(has('jungle setup: hearth') and has('had_buff=false weather=stonehearth:weather:sunny multiplier 1 -> 0.33333333333333'), '1: jungle setup line, multiplier 1 -> 1/3')
 expect(has('gift setup: letter posted (bulletin 1, expires in 4h)'), '1: gift letter posted')
 expect(W.timers[1] and W.timers[1].dur == '4h', '1: the letter has the 4 h expiry')
@@ -181,7 +181,7 @@ expect(has('jungle_day_restore: Jungle Day restored on load'), '2: jungle_day_re
 expect(has('gift check: probe letters still pending after the load: 1'), '2: one letter pending')
 expect(has('gift_letter_expiry: a pending gift letter was loaded; its expiry listener is back (1 times)'), '2: PATCH 39 line')
 expire()
-expect(count('shperf_devfixprobe: gift letter next step (trigger_next_encounter call 1)') == 1 and count('gift letter next step') == 1, '2: exactly one next step')
+expect(count('stonehearth_expanded_devfixprobe: gift letter next step (trigger_next_encounter call 1)') == 1 and count('gift letter next step') == 1, '2: exactly one next step')
 print('fixes on ok')
 -- 3 baseline
 world(false)

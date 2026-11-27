@@ -1,4 +1,4 @@
--- Offline test for shperf_bugfix raid_count_after_load (forum_dev_notes.md 2b #17, t/38189: raid sizes that grow with each run
+-- Offline test for stonehearth_expanded_bugfix raid_count_after_load (forum_dev_notes.md 2b #17, t/38189: raid sizes that grow with each run
 -- of an encounter freeze after a load). Loads the REAL files:
 --   stock stonehearth/services/server/game_master/controllers/node_context.lua (contexts: children get the parent's
 --   fields by reference)
@@ -14,7 +14,7 @@
 --  D. a plain table as ctx (ACE calls create_citizens with { player_id = ... }) and no ctx: no change, no error
 --  E. the same with ACE's wrapper in front (either order)
 -- Usage: luarun.exe <lua dll> raid_count_after_load_test.lua <stock node_context.lua> <stock game_master_lib.lua>
---        <ACE ace_game_master_lib.lua> <shperf_bugfix_server.lua> [mutation]
+--        <ACE ace_game_master_lib.lua> <stonehearth_expanded_bugfix_server.lua> [mutation]
 --   mutation 'norelink': the fix's relink removed - must FAIL
 local NC_PATH, GML_PATH, ACE_PATH, MOD_PATH, MUTATION = arg[1], arg[2], arg[3], arg[4], arg[5]
 local function read(p) local f = assert(io.open(p, 'rb')); local s = f:read('*a'); f:close(); return (s:gsub('\r', '')) end
@@ -31,7 +31,7 @@ local W
 local function world(opts)
    opts = opts or {}
    W = { log = {}, listen = {}, config = opts.config or {}, made = 0 }
-   _G.shperf_bugfix = nil
+   _G.stonehearth_expanded_bugfix = nil
    _G.aoc = opts.aoc
    local function class() local c = {}; c.__index = c; return c end
    _G.class = class
@@ -78,7 +78,7 @@ local function world(opts)
       W.GML.create_citizens = ACE.create_citizens                  -- as ACE's monkey patching merges it in
    end
    local ok, err = pcall(function()
-      assert(loadstring(MOD_SRC, '@stonehearth/shperf/bugfix_server.lua'))()
+      assert(loadstring(MOD_SRC, '@stonehearth/stonehearth_expanded/bugfix_server.lua'))()
       W.pre = W.GML.create_citizens         -- after the file load (animal_despawn wraps it there), before required_loaded
       for _, l in ipairs(W.listen) do if l.ev == 'radiant:required_loaded' then l.fn() end end
    end)
@@ -131,8 +131,8 @@ end
 -- A ------------------------------------------------------------------------------------------------------------------------
 world()
 expect(has('raid_count_after_load: applied') and W.GML.create_citizens ~= W.stock_fn, 'A: applied by default')
-world({ config = { ['mods.shperf_bugfix.raid_count_after_load'] = false } })
-expect(has('raid_count_after_load: NOT applied (off (mods.shperf_bugfix.raid_count_after_load = false; default true))')
+world({ config = { ['mods.stonehearth_expanded_bugfix.raid_count_after_load'] = false } })
+expect(has('raid_count_after_load: NOT applied (off (mods.stonehearth_expanded_bugfix.raid_count_after_load = false; default true))')
        and W.GML.create_citizens == W.pre, 'A: off when set false')
 world({ aoc = {} })
 expect(has('raid_count_after_load: NOT applied (AOC is installed)'), 'A: AOC')
@@ -157,7 +157,7 @@ local function scenario(opts)
    sizes[#sizes + 1] = raid_size(child)
    return table.concat(sizes, ','), rawget(arc_ctx, '_sv').arc_encounters == after_load_table
 end
-local stock_sizes = scenario({ config = { ['mods.shperf_bugfix.raid_count_after_load'] = false } })
+local stock_sizes = scenario({ config = { ['mods.stonehearth_expanded_bugfix.raid_count_after_load'] = false } })
 local fixed_sizes, arc_kept = scenario({})
 expect(stock_sizes == '2,4,6,6,6,6,6,6', 'C stock: after the load the raid stays at 3 runs\' size (the bug): ' .. stock_sizes)
 expect(fixed_sizes == '2,4,6,8,10,12,14,16', 'C fixed: follows the live count: ' .. fixed_sizes)
@@ -169,9 +169,9 @@ local function no_load(opts)
    local arc, arc_ctx, enc_ctx = setup()
    local sizes = {}
    for i = 1, 6 do run_once(arc_ctx); sizes[#sizes + 1] = raid_size(enc_ctx) end
-   return table.concat(sizes, ','), shperf_bugfix and shperf_bugfix._raid_count_after_load and shperf_bugfix._raid_count_after_load.relinked
+   return table.concat(sizes, ','), stonehearth_expanded_bugfix and stonehearth_expanded_bugfix._raid_count_after_load and stonehearth_expanded_bugfix._raid_count_after_load.relinked
 end
-local s_b = no_load({ config = { ['mods.shperf_bugfix.raid_count_after_load'] = false } })
+local s_b = no_load({ config = { ['mods.stonehearth_expanded_bugfix.raid_count_after_load'] = false } })
 local f_b, relinked = no_load({})
 expect(s_b == f_b and f_b == '2,4,6,8,10,12' and relinked == 0, 'B: no load: identical to stock, nothing relinked (' .. s_b .. ' / ' .. f_b .. ')')
 print('B ok (no load: identical, 2,4,6,8,10,12)')
@@ -184,7 +184,7 @@ local okd = pcall(function()
    W.GML.create_citizens(population, { from_population = { role = 'x', min = 1, max = 1 } }, { x = 0, y = 0, z = 0 }, { player_id = 'player_1' })
    W.GML.create_citizens(population, { from_population = { role = 'x', min = 1, max = 1 } }, { x = 0, y = 0, z = 0 }, nil)
 end)
-expect(okd and shperf_bugfix._raid_count_after_load.relinked == 0, 'D: plain-table / nil ctx: no change, no error')
+expect(okd and stonehearth_expanded_bugfix._raid_count_after_load.relinked == 0, 'D: plain-table / nil ctx: no change, no error')
 print('D ok (plain ctx and nil ctx)')
 
 -- E ------------------------------------------------------------------------------------------------------------------------

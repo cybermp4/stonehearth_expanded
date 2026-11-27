@@ -8,11 +8,11 @@ these, so it says nothing. ACE checked in the workshop smod the game loads (1577
 
 | item | in our logs | code check | verdict |
 |---|---|---|---|
-| V-1122 effect missing from the rig (vanilla radiant) | **1 time = 3 errors, 1 of 198 logs** (run 20261118_225351, 23:06:13, server: cy_pet_expansion alligator pet, `sit_on_ground` effect not in its rig; via `sit_on_ground_action` -> `run_effect_action`) | radiant `effect_tracks.lua:38-41`: load_json reports the missing file, `effect_manager.lua:77` verify reports again, then `effect.tracks` on nil throws; the effect was already added to the entity's effect list (line 20) and is never removed | **real** -> guard `missing_effect` (shperf_bugfix, below) |
+| V-1122 effect missing from the rig (vanilla radiant) | **1 time = 3 errors, 1 of 198 logs** (run 20261118_225351, 23:06:13, server: cy_pet_expansion alligator pet, `sit_on_ground` effect not in its rig; via `sit_on_ground_action` -> `run_effect_action`) | radiant `effect_tracks.lua:38-41`: load_json reports the missing file, `effect_manager.lua:77` verify reports again, then `effect.tracks` on nil throws; the effect was already added to the entity's effect list (line 20) and is never removed | **real** -> guard `missing_effect` (stonehearth_expanded_bugfix, below) |
 | V-1187 promotion with an empty talisman string (ACE) | 0 | ACE `ace_job_component.lua` `_drop_talisman`: `talisman_uri = current_talisman_uri or old_job_json.talisman_uri`, an empty string passes `if talisman_uri` and `spawn_items({[''] = 1})` would throw inside demote. But no job in the base game, ACE, the dev copy's mods or any of the 55 workshop smods has `"talisman_uri": ""`, and `current_talisman_uri` is always a real uri | not reachable with the installed content; no guard |
 | V-1127 farmer without a world position (vanilla + engine) | 0 | harvest goes through the standard compound actions (ACE `harvest_field_action.lua` override); needs a farmer outside the world while harvesting | not seen; no guard |
 | V-1189 loot-table entry without items (vanilla) | 0 | `loot_table.lua:132` `pairs(data.items)` would throw on an entry without `items` | not seen; no guard (would need a scan of every installed loot table) |
-| V-111 ACE is_multiplayer after the presence component is gone (in-game load) | **2 of 2 in-game loads** (ingameload2_200, run 20261119_115357, 2026-11-19): `ace_presence_service.lua:5` via `ace_storage_component.lua:713` `_consider_marking_changed` <- `remove_item` (storage destroy, inventory remove), each followed by the engine's native echo "c++ exception: lua runtime error" (no frame; the same echo follows other Lua errors raised under a C++ call in 20 earlier logs) | ACE `is_multiplayer` (ace_presence_service.lua:3-6) indexes `get_component('stonehearth:presence')` without a check | **real** -> guard `presence_teardown` (shperf_acefix PATCH 9, below) |
+| V-111 ACE is_multiplayer after the presence component is gone (in-game load) | **2 of 2 in-game loads** (ingameload2_200, run 20261119_115357, 2026-11-19): `ace_presence_service.lua:5` via `ace_storage_component.lua:713` `_consider_marking_changed` <- `remove_item` (storage destroy, inventory remove), each followed by the engine's native echo "c++ exception: lua runtime error" (no frame; the same echo follows other Lua errors raised under a C++ call in 20 earlier logs) | ACE `is_multiplayer` (ace_presence_service.lua:3-6) indexes `get_component('stonehearth:presence')` without a check | **real** -> guard `presence_teardown` (stonehearth_expanded_acefix PATCH 9, below) |
 | V-111_collect / V-807 (ACE) | 0 in 2 in-game loads | | not seen; no guard |
 | V-1156 saved timer of a controller that was not restored (radiant) | 0 in 2 in-game loads ("zombie" never logged) | | not seen; no guard |
 | V-469 building removed while the client waits for terrain (client) | 0 in 2 in-game loads | | not seen; no guard |
@@ -23,8 +23,8 @@ cascades (2 runs each), 15 `set_think_output() multiple times` CHECKs (15 runs; 
 errors from four load-profiling runs (2026-11-18 10:46-10:57) whose startup broke at our then-patched `material.lua`
 (`util.keys(nil)` in catalog init); later runs do not show it.
 
-## Guard `missing_effect` (new baked mod `shperf_bugfix`, stock code only)
-`mods\shperf_bugfix\shperf_bugfix_server.lua`, baked as `stonehearth/shperf/bugfix_server.lua` (`patches\smod_add.txt`,
+## Guard `missing_effect` (new baked mod `stonehearth_expanded_bugfix`, stock code only)
+`mods\stonehearth_expanded_bugfix\stonehearth_expanded_bugfix_server.lua`, baked as `stonehearth/stonehearth_expanded/bugfix_server.lua` (`patches\smod_add.txt`,
 loaded by the patched `stonehearth_server.lua` with aifix / tracefix / buildfix). Replaces radiant
 `EffectTracks:__init` (`effect_tracks.lua:16-191`, span-checked) with: the first time an effect path is used, check it
 quietly with `radiant.resources.load_json(path, true, false)` (for an existing file this caches the same table stock's own
@@ -32,8 +32,8 @@ quietly with `radiant.resources.load_json(path, true, false)` (for an existing f
 errors, no effect-list entry, a 1 s finish timer that does what stock's does (finished callback, cleanup, removed from the
 manager) - 1 s as stock's own fallback for a missing animation inside an effect (`effect_tracks.lua:56-63`, so the AI does
 not loop); one log line per missing path. Behaviour change only where stock threw: the calling action now finishes after a
-1 s pause instead of aborting with three errors. Switch `mods.shperf_bugfix.missing_effect = false`; stands down with AOC.
-In game, the first effect played logs `shperf_bugfix: missing_effect: patched code is running`, which also proves the
+1 s pause instead of aborting with three errors. Switch `mods.stonehearth_expanded_bugfix.missing_effect = false`; stands down with AOC.
+In game, the first effect played logs `stonehearth_expanded_bugfix: missing_effect: patched code is running`, which also proves the
 patched class is the one the game uses.
 
 Offline `tools\luarun\tests\missing_effect_test.lua` (real radiant effect_manager.lua + effect_tracks.lua, both Lua DLLs):
@@ -42,7 +42,7 @@ generic, looping), args, stops and time: stock and patched event logs identical;
 throw + entry left, patched 0 errors, no entry, finished at exactly 1000 ms, stop() works, one log line per path; mixed
 sequences 0 errors; off / AOC / moved function -> not applied.
 
-## Guard `presence_teardown` (shperf_acefix PATCH 9, ACE, error path only; 2026-11-19)
+## Guard `presence_teardown` (stonehearth_expanded_acefix PATCH 9, ACE, error path only; 2026-11-19)
 In-game load test ingameload2_200 (run `20261119_115357`; `tools\ingame_load.ps1`, the save loaded twice from inside the
 game; the load menu's mods check answered `different_mods` and opened its dialog, so both loads went through the tool's
 direct `radiant:client:load_game` fallback - the same call the dialog's "continue anyway" button makes, stock
@@ -63,13 +63,13 @@ into a fake stock service, both Lua DLLs): 2,000 random states identical to ACE;
 entity / no `_sv` / never answered: ACE raises, the guard answers the last value or false, one log line; moved function ->
 not applied. In-game check: the next in-game load run should show errors 1 and 2 gone and the log line once per load.
 
-## Guard `cooldown_stall` (shperf_bugfix, stock code only; ON by default, gameplay: play test first; 2026-11-19)
+## Guard `cooldown_stall` (stonehearth_expanded_bugfix, stock code only; ON by default, gameplay: play test first; 2026-11-19)
 Our hunger / combat catalogue B4 (`docs\hunger_combat.md` 3.2, 8.2). Stock `wait_for_global_attack_cooldown_action.lua:12-34`
 waits for a unit's global attack recovery with a combat timer of the time left. When that timer fires while the
 cooldown has not quite ended, stock logs "Aborting attack. Global_attack_recovery on X still not expired." and sets no
 think output: the attack chain stays unready until something else makes the unit re-think. The error line is in every
 run we checked (5-22 per run). hclong_200 (run `20261119_131954`, 1x, 40 min) measured the effect with the probe: 4
-stalls, the timer 0.05 game s early, one archer standing 78.6 s. With `mods.shperf_bugfix.cooldown_stall = true` that path
+stalls, the timer 0.05 game s early, one archer standing 78.6 s. With `mods.stonehearth_expanded_bugfix.cooldown_stall = true` that path
 re-arms the same timer for the time left (+ stock's epsilon) and sets the think output once the cooldown has ended,
 as stock does when the timer is on time. A cooldown that something extended is waited out the same way. On-time timers
 take stock's path unchanged. Log: `cooldown_stall: the recovery timer fired before the cooldown ended; waiting the rest
@@ -81,7 +81,7 @@ timer; off by default / AOC / moved -> not applied. Not a default: units on both
 instead of standing, which changes
 fights (a play-test item).
 
-## Guard `death_effect_unplaced` (shperf_bugfix, stock code only; default on, error path only; 2026-11-19)
+## Guard `death_effect_unplaced` (stonehearth_expanded_bugfix, stock code only; default on, error path only; 2026-11-19)
 Seen once in 322 logs: hcpar4x2_200 (run `20261119_225946`, 4x, 23:17:50), "No matching overload found" in
 `get_standable_point`, from radiant `terrain.lua:78` `place_entity`, from stock `run_death_effect_action.lua:12`. ACE
 does not override this file. The death action is stock `death_action.lua` (ACE's override has the same steps) ->
@@ -99,7 +99,7 @@ world as before. A plain `return` would not be exact: the die chain would go on 
 would kill the unit at once instead of when it is back. With the unit in the world, stock's `run` is called unchanged
 (one extra location read first). Log: `death_effect_unplaced: <entity> died outside the world; no death effect proxy,
 the death waits until it is back (N times)` (first, then every 100th). Applies only to the stock function (span 8-20
-checked); stands down with AOC; off with `mods.shperf_bugfix.death_effect_unplaced = false`.
+checked); stands down with AOC; off with `mods.stonehearth_expanded_bugfix.death_effect_unplaced = false`.
 Offline `tools\luarun\tests\death_effect_unplaced_test.lua` (real stock action file, both Lua DLLs):
 - 1,000 deaths in the world give the same calls in the same order as stock: create the proxy, place it, run
   `stonehearth:effects:death`, destroy the proxy when the effect finishes.
@@ -118,7 +118,7 @@ It is nil only for an entity without a mob component. The 14 base game and ACE f
 all world objects with a mob: trees, the destructible-object mixin, the rabbit statue, three ACE traps, the undead crypt
 and seven ACE door / gate mixins. No guard.
 
-## Guard `ai_destroyed_task_group` (shperf_bugfix, stock code only; default on, error path only; 2026-11-20)
+## Guard `ai_destroyed_task_group` (stonehearth_expanded_bugfix, stock code only; default on, error path only; 2026-11-20)
 Seen once, live in rs4x3_200 (4x, goblin raid, town alert on; dev copy log 00:09:23, 2026-11-20); in none of the 322
 run logs before it. Error: `ai_component.lua:267: attempt to index field '_ref_counts' (a nil value)` in
 `remove_personal_task_group`. Then the engine's native echo `c++ exception: lua runtime error` in `[C] destroy`.
@@ -147,7 +147,7 @@ and destroy clears that too (`_terminate_thread`, 669-671). The observers compon
 function (its `ace_ai_component.lua` only replaces `set_status_text_key` and adds suspend / continue).
 Log: `ai_destroyed_task_group: task group <uri> removed from <entity> after its AI component was destroyed; nothing to
 do (N times)` (first, then every 100th). Applies only to the stock functions (spans 158-218 and 266-276 checked);
-stands down with AOC; off with `mods.shperf_bugfix.ai_destroyed_task_group = false`.
+stands down with AOC; off with `mods.stonehearth_expanded_bugfix.ai_destroyed_task_group = false`.
 
 Offline `tools\luarun\tests\ai_destroyed_task_group_test.lua` (real stock `ai_component.lua`, `ai_injector.lua`,
 `reference_counter.lua`, both Lua DLLs):
@@ -158,7 +158,7 @@ Offline `tools\luarun\tests\ai_destroyed_task_group_test.lua` (real stock `ai_co
   every 100th.
 - Switched off, with AOC, or with the stock function moved, the patch is not applied.
 
-**It never applied in ACE games (found in rs4x3b, 2026-11-20), fixed by an ACE copy in shperf_acefix (PATCH 21).**
+**It never applied in ACE games (found in rs4x3b, 2026-11-20), fixed by an ACE copy in stonehearth_expanded_acefix (PATCH 21).**
 - valid_100, valid_200, jobdiag2_100 and rs4x3b_200 all log `ai_destroyed_task_group: NOT applied (AIComponent is not
   the stock one ...)`.
 - The reason is ACE's class library (`stonehearth_ace/radiant/lib/unclasslib.lua:88, 285-295`). It stores a class's own
@@ -169,7 +169,7 @@ Offline `tools\luarun\tests\ai_destroyed_task_group_test.lua` (real stock `ai_co
 - Per the ACE-only-in-acefix rule, bugfix stays as it is (stock games). acefix PATCH 21 `ai_destroyed_task_group` is
   the same guard, checking `__user_destroy` (158-218) and `remove_personal_task_group` (266-276). It stands down
   without ACE's class library, with AOC, or when another guard already wraps the function. Off with
-  `mods.stonehearth.shperf_ai_destroyed_task_group = 0`.
+  `mods.stonehearth.stonehearth_expanded_ai_destroyed_task_group = 0`.
 - Offline `tools\luarun\tests\ai_destroyed_task_group_ace_test.lua` loads ACE's real unclasslib.lua, with the stock
   files under it (both Lua DLLs):
   - bugfix stands down there (as in game) and acefix applies;
@@ -189,9 +189,9 @@ group. Error-free in stock, so not seen in logs; a possible memory follow-up.
   stonehearth_expanded_ace PATCH 21 `ai_destroyed_task_group`. Disabling stonehearth_expanded_ace in an ACE game therefore
   brings the `_ref_counts` error back. Known and by design (ACE fixes live only in that mod); nothing to change.
 
-## Guard `animal_despawn` (shperf_bugfix, stock code only; ON by default, gameplay: play test first; 2026-11-21)
+## Guard `animal_despawn` (stonehearth_expanded_bugfix, stock code only; ON by default, gameplay: play test first; 2026-11-21)
 Leftover animals; design and every detail in `docs\animal_despawn.md` (user's request, their mod `hunting_for_all_v2` as
-the reference). `mods.shperf_bugfix.animal_despawn = true` turns on four parts (each with its own
+the reference). `mods.stonehearth_expanded_bugfix.animal_despawn = true` turns on four parts (each with its own
 `animal_despawn_<part>` switch, default on under the master switch): `hunt` tags game-master hunt animals (npc
 `animals`: NA hunting, ACE's additions, the hunter mod) with stock `despawn:after_day` at spawn (stock leaves them for
 good); `trap` tags a critter freed from a trap with the plain `despawn` (stock frees it untagged); `pet` makes
@@ -201,11 +201,11 @@ Old saves: `animal_despawn_old_saves` (on by default since 2026-11-22, user; `= 
 <game hours>` logs a count. Applied at file load (before ACE wraps two of the functions); spans checked; stands down
 with AOC. Offline `tools\luarun\tests\animal_despawn_test.lua` (real stock files, both Lua DLLs).
 
-## Guard `jungle_day_restore` (shperf_bugfix, stock code only; ON by default, gameplay: play test first; 2026-11-21)
+## Guard `jungle_day_restore` (stonehearth_expanded_bugfix, stock code only; ON by default, gameplay: play test first; 2026-11-21)
 Dev-comment #6 (`docs\dev_comment_bugs.md`). Stock `jungle_day_buff.lua:3-13` divides the current weather state's
 `plant_growth_time_multiplier` by 3. The buff is persistent, and on load stock's `Buff:restore` sets `_is_restore` and
 calls the script's `on_buff_added` again, while the weather state saved the divided value. So every load during a
-Jungle Day sped crops up 3x more (3x, 9x, 27x). With `mods.shperf_bugfix.jungle_day_restore = true`, a restore skips
+Jungle Day sped crops up 3x more (3x, 9x, 27x). With `mods.stonehearth_expanded_bugfix.jungle_day_restore = true`, a restore skips
 the divide; it still sends stock's growth-rate event. A first add runs stock unchanged. ACE (Workshop 0.9.6.21b)
 changes none of the files involved. Old saves: nothing is written; a save that is already sped up recovers by itself
 at the next weather change (a new weather state reads its JSON), so no repair is needed. A Jungle Day two days running
@@ -213,8 +213,8 @@ only renews the buff, so the second day gets no bonus (stock): that is `jungle_d
 `tools\luarun\tests\jungle_day_restore_test.lua`: the real stock `buff.lua` add / restore path with the real script,
 both Lua DLLs; the `always_divide` mutation fails it.
 
-## Guard `gift_letter_expiry` (shperf_bugfix stock part + stonehearth_expanded_ace PATCH 39; ON by default, gameplay; 2026-11-21)
-Dev-comment #5. One key, `mods.shperf_bugfix.gift_letter_expiry = true`, turns on both parts.
+## Guard `gift_letter_expiry` (stonehearth_expanded_bugfix stock part + stonehearth_expanded_ace PATCH 39; ON by default, gameplay; 2026-11-21)
+Dev-comment #5. One key, `mods.stonehearth_expanded_bugfix.gift_letter_expiry = true`, turns on both parts.
 - **Stock part.** A gift letter (donation-dialog encounter) with an `expiration_timeout` that the player leaves
   unopened: stock `bulletin.lua:150-155` removes it when the timer fires, and the encounter's
   `_destroy_bulletin` (`trigger_next_encounter`) never runs, so the next step is lost. Now, after stock's removal, a
@@ -231,7 +231,7 @@ Dev-comment #5. One key, `mods.shperf_bugfix.gift_letter_expiry = true`, turns o
   Lua DLLs. It covers accept, expire, expire after a load, other bulletins, and both apply orders against ACE (always
   exactly one next step). The `stock_no_call` and `ace_no_relisten` mutations fail it.
 - **In-game check (both guards).** `tools\devfix_game_test.ps1` runs two launches with the dev probe
-  `mods\shperf_devfixprobe` (deployed for the run only). The setup launch puts a Jungle Day on the hearth, posts a real
+  `mods\stonehearth_expanded_devfixprobe` (deployed for the run only). The setup launch puts a Jungle Day on the hearth, posts a real
   gift letter with a 4 h expiry, pauses and saves as a probe save. The check launch loads that save, reads the
   multiplier, and lets the letter expire. `-Baseline` first shows both bugs with the switches off. An ACE game, so the
   stock part of `gift_letter_expiry` is covered offline only. The probe's own offline test is
@@ -290,9 +290,9 @@ Dev-comment #5. One key, `mods.shperf_bugfix.gift_letter_expiry = true`, turns o
     - a plain class: left alone;
     - the `no_stock_destroy` mutation fails it.
 
-## Guard `jungle_day_repeat` (shperf_bugfix stock part + stonehearth_expanded_ace PATCH 70; ON by default, gameplay; 2026-11-22)
+## Guard `jungle_day_repeat` (stonehearth_expanded_bugfix stock part + stonehearth_expanded_ace PATCH 70; ON by default, gameplay; 2026-11-22)
 Decision 17 (the user: "Build it, opt-in"), the follow-up of dev-comment #6. One key,
-`mods.shperf_bugfix.jungle_day_repeat = true`, turns on both parts.
+`mods.stonehearth_expanded_bugfix.jungle_day_repeat = true`, turns on both parts.
 - **The gap.** The Cheer hearth adds one deity buff at 06:00 (`cheer_town_bonus.lua:7, 27-42`); the weather switches to a
   new weather state at 04:30 (`weather_service.lua:8, 146-160`), whose multiplier comes fresh from its JSON. Jungle Day
   divides the weather's crop growth time by 3 when it is added. Picked again the next morning while the first one still
@@ -311,9 +311,9 @@ Decision 17 (the user: "Build it, opt-in"), the follow-up of dev-comment #6. One
   in a row, a renew on the same weather, loads with and without `jungle_day_restore`, another buff, no weather, and
   ACE's extra-stacks add. Both Lua DLLs; the `no_divide`, `no_base_check` and `ace_no_divide` mutations fail it.
 
-## Guard `gift_letter_expired_repair` (shperf_bugfix stock part + stonehearth_expanded_ace PATCH 71; ON by default, gameplay, changes an old save's quest state; 2026-11-22)
+## Guard `gift_letter_expired_repair` (stonehearth_expanded_bugfix stock part + stonehearth_expanded_ace PATCH 71; ON by default, gameplay, changes an old save's quest state; 2026-11-22)
 Decision 16 (the user: "Build it, opt-in"), the follow-up of dev-comment #5. One key,
-`mods.shperf_bugfix.gift_letter_expired_repair = true`, turns on both parts. It is meant together with `gift_letter_expiry`,
+`mods.stonehearth_expanded_bugfix.gift_letter_expired_repair = true`, turns on both parts. It is meant together with `gift_letter_expiry`,
 but each works alone.
 - **The state.** A letter that expired unopened before `gift_letter_expiry` (stock; or in an ACE game after a load, or
   with The Hunter's start, which makes no listener) left its donation-dialog encounter holding a letter that is off the
@@ -344,7 +344,7 @@ but each works alone.
   Both Lua DLLs; the `stock_no_repair`, `no_board_check`, `no_recheck`, `no_defer`, `ace_no_repair` and
   `ace_no_unlisten` mutations fail it.
 
-## Forum cross-check guards (shperf_bugfix + stonehearth_expanded_ace PATCH 54 / 55; all OPT-IN; 2026-11-21)
+## Forum cross-check guards (stonehearth_expanded_bugfix + stonehearth_expanded_ace PATCH 54 / 55; all OPT-IN; 2026-11-21)
 From `docs\forum_dev_notes.md`. Each has its own switch, and spans are checked on the stock and Workshop ACE
 0.9.6.21b files. Each has an offline test on the real files with both Lua DLLs and a mutation that fails it.
 - **`formation_speed_nan`** (`walk_in_formation_action.lua:85-98`). `_get_intercept_speed` divides member distance by
@@ -368,7 +368,7 @@ From `docs\forum_dev_notes.md`. Each has its own switch, and spans are checked o
   stock's own load-time bounds (`shepherd_pasture_component.lua:68-70`) becomes `find_placement_point(get_center_point(),
   0, 2)`, where stock places new animals (:587). Inside the bounds the run matches stock call for call. Test:
   `pasture_feed_spot_test.lua`; mutations `stock_no_check` and `ace_no_check`.
-- **In-game check (all five).** `tools\forum_game_test.ps1` uses the dev probe `mods\shperf_forumprobe`, deployed for
+- **In-game check (all five).** `tools\forum_game_test.ps1` uses the dev probe `mods\stonehearth_expanded_forumprobe`, deployed for
   the run only. The loaded save is backed up and restored, and a probe save is made and deleted.
   - Setup launch: the probe counts patrol intercept speeds over `-RunMinutes` at 1x and starts a real stock immigrant
     and ACE lone wanderer with their fallback spot cleared, which is the state a load leaves. A live search can't be
@@ -396,7 +396,7 @@ From `docs\forum_dev_notes.md`. Each has its own switch, and spans are checked o
     list fails it). The immigrant and wanderer checks reproduce the post-load state by clearing the fallback-spot
     field on a live search (see above), not through a real save of a pending search.
 
-## Guard `territory_batch` (shperf_bugfix, stock code only; ON by default until its in-game re-time; meant to be exact; 2026-11-22)
+## Guard `territory_batch` (stonehearth_expanded_bugfix, stock code only; ON by default until its in-game re-time; meant to be exact; 2026-11-22)
 Forum reports t/37453 and others ("game time freezes when a building finishes or is deleted"); measured and profiled in
 `docs\building_templates.md` ("End-of-life results", "Profile results"); the full write-up is there under "T1 built".
 - **What stock does:** `lib/player/territory.lua:94-103` `remove_entity` rebuilds the whole territory for every
@@ -404,7 +404,7 @@ Forum reports t/37453 and others ("game time freezes when a building finishes or
   world-entity trace calls it twice per removed entity (the player's territory and the total one).
 - **Cost:** a deleted 684-piece Cathedral spent 8.5 s in the engine's trace flush; a failed Castle plan 14.6 s in one
   tick (100 save).
-- **With `mods.shperf_bugfix.territory_batch = true`:**
+- **With `mods.stonehearth_expanded_bugfix.territory_batch = true`:**
   - the rebuild runs once per burst, with stock's own function;
   - it is triggered by an ASYNC trace on a private datastore, so it fires in the next round of the same trace flush;
   - every getter and every change rebuilds a waiting territory first;
@@ -418,20 +418,20 @@ Forum reports t/37453 and others ("game time freezes when a building finishes or
   0.14 s (failed plan) and from 8.5 s to about 1.2 s spread over ~20 ticks of at most 89 ms (deletes); 754 removals
   -> 58 rebuilds; never LATE; no script errors. Play test row 83.
 
-## Guard `water_merge_level` (stonehearth_expanded_ace PATCH 69; EXPERIMENTAL, OPT-IN; moved from shperf_bugfix 2026-11-22)
+## Guard `water_merge_level` (stonehearth_expanded_ace PATCH 69; EXPERIMENTAL, OPT-IN; moved from stonehearth_expanded_bugfix 2026-11-22)
 AOC list V-1186, catalogue G7. It patches stock code (`hydrology_service.lua` `merge_water_bodies` 572-591,
 `_pre_merge_fixup` 593-628, `_merge_water_bodies_impl` 726-731, exact spans), but only ACE's infinite world-edge water can
 reach the assert at `:626` (removals do nothing to it: `ace_water_component.lua:262-270`); in a stock game
 `_can_equalize_water_levels` never lets such a pair through. So, by the user's decision 2 of 2026-11-22 ("Move it, off
 until tested"), it lives in stonehearth_expanded_ace, applies only on ACE's `required_loaded` event (no ACE, no change)
 and stands down for AOC. ACE's hydrology mixin replaces other functions of the service, not these three.
-- Switch: `mods.stonehearth.shperf_water_merge_level = 1` (the old `mods.shperf_bugfix.water_merge_level` does nothing
+- Switch: `mods.stonehearth.stonehearth_expanded_water_merge_level = 1` (the old `mods.stonehearth_expanded_bugfix.water_merge_level` does nothing
   now). Off by default. With it on, a merge whose top layers still differ after stock's fixup goes on in the water
   code's uneven-merge mode instead of the assert; every other merge runs stock's code.
 - Not verified: whether the uneven merge settles or splits and merges again every tick. The real `_merge_regions` works on
   native csg regions, so there is no cheap offline run; it waits for a world-edge check in game.
 - Test: `water_merge_level_test.lua` (stock hydrology file, the class built by the Workshop ACE `unclasslib.lua`, the ACE
-  mod applied on ACE's event; also: nothing changes without the event, and shperf_bugfix no longer patches it).
+  mod applied on ACE's event; also: nothing changes without the event, and stonehearth_expanded_bugfix no longer patches it).
 ## Audit: span checks of `destroy` against ACE's class library (2026-11-21, after PATCH 39's in-game miss)
 ACE puts its own `radiant/lib/unclasslib.lua` in place of radiant's (manifest override), so in an ACE game every
 `class()` class, stock or ACE, client or server, is built by it (`:83-89, 284-295`). A class's own `destroy` is kept
@@ -441,13 +441,13 @@ therefore never matches in an ACE game, and a wrapper that captured `Class.destr
 again, which returns at once, so the real destroy would be skipped. `radiant.class()` classes (radiant/modules/commons.lua)
 are not built by it and are not affected.
 - **Were off in ACE games** (now read `rawget(Class, '__user_destroy') or Class.destroy`, for the check and the call):
-  - shperf_bugfix client `party_outline_release` (stock `PartyRenderer`, `party_renderer.lua:20-26`);
+  - stonehearth_expanded_bugfix client `party_outline_release` (stock `PartyRenderer`, `party_renderer.lua:20-26`);
   - stonehearth_expanded_ace PATCH 48 `cistern_roof_recheck` (ACE `WaterSpongeComponent`, `:95-118`);
   - stonehearth_expanded_ace PATCH 67 `storage_dead_entries` (ACE `UniversalStorage`, `:77-81`).
   All three were opt-in then (on by default since 2026-11-22) and none had run in a game yet (the cistern switch was off; the other two are newer than the
   last bake), so no play test saw the miss.
 - **Already right:** PATCH 21 `ai_destroyed_task_group` and PATCH 39 `gift_letter_expiry` read `__user_destroy`.
-  shperf_bugfix `ai_destroyed_task_group` stands down in ACE games by design (PATCH 21 covers them); the in-game log
+  stonehearth_expanded_bugfix `ai_destroyed_task_group` stands down in ACE games by design (PATCH 21 covers them); the in-game log
   shows exactly that.
 - **Not affected** (`radiant.class()`, or not a `destroy` span): aifix `task_listen_index` / `task_wait_wake`
   (TaskAction), bugfix `chase_repath` and `nearby_search_early_finish`, buildfix's ChunkPermits / BuildingCompletionJob

@@ -1,4 +1,4 @@
-// names_core_test.cpp - offline test of native\hook\names_core.h + names_file.h (<game>\shperf\names.txt for the
+// names_core_test.cpp - offline test of native\hook\names_core.h + names_file.h (<game>\stonehearth_expanded\names.txt for the
 // launcher's bug reports). No game: the hook's request handler runs against a temp folder.
 // Build + run: native\test\build_names_core_test.cmd (output in native\build\names\).
 // --replay <folder>: also feeds the requests tools\presence_js_test.ps1 -ReplayDir <folder> captured from the real UI
@@ -117,7 +117,7 @@ static void unit_tests() {
 }
 
 // ------------------------------------------------------------------ the hook's request handler (names_file.h)
-static const std::string kP = "/stonehearth/ui/shperf_hook_only/names";
+static const std::string kP = "/stonehearth/ui/stonehearth_expanded_hook/names";
 static std::string ask(const std::string& tail, double* us = nullptr) {
     std::string p = kP + tail; char reply[16] = {};
     LARGE_INTEGER a, b, q; QueryPerformanceCounter(&a);

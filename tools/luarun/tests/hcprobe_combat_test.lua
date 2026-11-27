@@ -1,4 +1,4 @@
--- Offline functional test for mods\shperf_hcprobe\hcprobe_combat.lua (ranged-combat probe, logging only): fake archers,
+-- Offline functional test for mods\stonehearth_expanded_hcprobe\hcprobe_combat.lua (ranged-combat probe, logging only): fake archers,
 -- hostiles and combat service; checks the R1 out-of-range abort prediction and the shot, an R6 stall, and the
 -- SHOOTING / ELEVATION_BLOCKED / NO_TARGET_BUT_HOSTILE/SENSOR_MISS classes in the cmin line.
 -- Usage: luarun.exe <lua dll> hcprobe_combat_test.lua <hcprobe_combat.lua>

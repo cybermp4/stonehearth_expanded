@@ -1,6 +1,7 @@
 // server_phases.h - server-thread phases physics / lua_traces / timers_real (branch server-phases, docs\server_phases.md).
-// Included once by shperf_hook.cpp (after the native sampler and the Lua GC diagnostics); uses its helpers
-// (install_hook, patch_call, alloc_near, suspend_others, logf, open_run_file, g_engBase, g_serverTid, g_simPtr, ...).
+// Included once by stonehearth_expanded.cpp (after the native sampler and the Lua GC diagnostics); uses its helpers
+// (install_hook, patch_call, codemem.h's pages, write_code, suspend_others, logf, open_run_file, g_engBase, g_serverTid,
+// g_simPtr, ...).
 //
 // Features (features.ini, all off by default):
 //   sensor_dedup=1|2      exact: the sensor-contents update 0x683C50 de-duplicates the entities it finds in its nav tiles
@@ -23,7 +24,7 @@
 //                         with rounds (0x4CD580) / objects / time, real-time timer census once a minute; sensor dirty
 //                         census (why each contents update ran, tile notifications, Map adds / removes, sampled tiles).
 
-// g_spProf (phase_prof on), g_phaseNow and the sp_prof_add / sp_prof_dump prototypes live in shperf_hook.cpp (the
+// g_spProf (phase_prof on), g_phaseNow and the sp_prof_add / sp_prof_dump prototypes live in stonehearth_expanded.cpp (the
 // sampler and hk_phase come before this file).
 #include "sensor_dedup_core.h"
 #include "lua_cb_core.h"
@@ -71,20 +72,18 @@ static void sd_install(uint8_t* eng) {
         logf("REFUSED sensor_dedup: loop bytes differ"); return;
     }
     uint8_t* site = eng + kRvaSdPatch;
-    uint8_t* mem = alloc_near(site);
-    if (!mem || !fits_rel32(site + 5, mem)) { logf("REFUSED sensor_dedup: no near memory"); return; }
+    uint8_t* mem = cm::page_near(site + 5);                // codemem.h: the stub written, sealed, then the site (W^X)
+    if (!mem) { logf("REFUSED sensor_dedup: no near memory"); return; }
     const size_t stubLen = sd_build_stub(mem, (const void*)&sd_test, (uint64_t)(eng + kRvaSdNotSeen), (uint64_t)(eng + kRvaSdSeen));
-    FlushInstructionCache(GetCurrentProcess(), mem, stubLen);
+    if (stubLen > cm::kPage || !cm::seal(mem, cm::kPage)) { logf("REFUSED sensor_dedup: the stub page could not be made executable"); return; }
     uint8_t patch[6] = { 0xE9, 0, 0, 0, 0, 0x90 };
     *(int32_t*)(patch + 1) = (int32_t)(mem - (site + 5));
     for (int attempt = 0; attempt < 20; attempt++) {
         ThreadSet ts;
         if (suspend_others(ts, site + 1, 5)) {                            // nobody inside 684064..684068
-            DWORD old; VirtualProtect(site, 8, PAGE_EXECUTE_READWRITE, &old);
-            memcpy(site, patch, 6);
-            VirtualProtect(site, 8, old, &old);
-            FlushInstructionCache(GetCurrentProcess(), site, 6);
+            const bool wrote = write_code(site, patch, 6);
             resume_all(ts);
+            if (!wrote) { logf("REFUSED sensor_dedup: the loop's page could not be made writable"); return; }
             g_sdOn = true;
             logf("patched sensor contents de-dup loop at %p (stub %p, %zu bytes)", site, mem, stubLen);
             return;
@@ -903,7 +902,7 @@ static sp_lua_gettop_t g_lcbGettop; static sp_lua_topointer_t g_lcbTopointer; st
 static gen4_t g_lcbPcallOrig, g_lcbWakeOrig, g_lcbSleepOrig;
 struct LcbAgg { std::string name; uint64_t calls = 0, sleeps0 = 0, sleepsN = 0, argsPassed = 0; int64_t ticks = 0, maxTicks = 0;
                 int nparams = -1, vararg = -1;                    // Lua functions: Proto numparams / is_vararg (-1 = C / unknown)
-                int grid = 0;                                     // grid-trace wrapper: 1 stock filtered_trace.lua, 2 shperf_tracefix
+                int grid = 0;                                     // grid-trace wrapper: 1 stock filtered_trace.lua, 2 stonehearth_expanded_tracefix
                 uint64_t blockChanges = 0, gridUnknown = 0;       // per subscriber row: calls whose grid location changed
                 int64_t gcTicks = 0; };                           // job_lua_diag: Lua GC atomic() ticks inside (source-built dll)
 static uint64_t g_lcbAllCalls;                                   // every luabind pcall on the server thread (any phase)
@@ -933,8 +932,8 @@ static void lcb_name(lua_State* L, int idx, uint64_t key, LcbAgg& a) {
         }
     } else sprintf_s(buf, "? %llX", (unsigned long long)key);
     a.name = buf;
-    // grid_trace ships twice: the dev mod (mods/shperf_tracefix/shperf_tracefix_server.lua) and the copy baked into
-    // stonehearth.smod (stonehearth/shperf/tracefix_server.lua); short_src may be cut to "...<tail>", so match the tail
+    // grid_trace ships twice: the dev mod (mods/stonehearth_expanded_tracefix/stonehearth_expanded_tracefix_server.lua) and the copy baked into
+    // stonehearth.smod (stonehearth/stonehearth_expanded/tracefix_server.lua); short_src may be cut to "...<tail>", so match the tail
     if (strstr(buf, "filtered_trace.lua")) a.grid = 1;
     else if (strstr(buf, "tracefix_server.lua")) a.grid = 2;
 }
@@ -1006,7 +1005,7 @@ static uint64_t hk_noarg_pcall(uint64_t a, uint64_t b, uint64_t c, uint64_t d) {
 }
 
 static bool g_lcbCensus;                                 // phase_diag census on the pcall hook
-// ---- job_lua_diag (shperf_hook.cpp t_jobNow / t_jl / jl_begin / jl_end): Lua called by native jobs in the job phase.
+// ---- job_lua_diag (stonehearth_expanded.cpp t_jobNow / t_jl / jl_begin / jl_end): Lua called by native jobs in the job phase.
 //      The outermost such pcall is timed per job type and callee (inclusive; nested pcalls are inside it), and the Lua
 //      sampler records inside it. Same calls, same arguments, same order: only clocks and counters around the call.
 static std::unordered_map<uint64_t, LcbAgg>* g_jlCb[JB_COUNT];   // per job type: callee key -> stats (under g_lcbLock)

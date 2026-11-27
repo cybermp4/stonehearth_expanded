@@ -29,14 +29,14 @@ already banked does not count as missing), still with the "!". The town check is
   are byte-deterministic (own PNG decode / area scaling / stored-deflate PNG writer; byte-level JSON substitution) and
   check a baked archive with `-Smod <original> -Check <patched stonehearth.smod>` (icon sha256 bdf7108a…, effect
   14f7e37b… for the 1.1.0.949 stonehearth.smod).
-- Stock part `mods\shperf_markers` (baked as `stonehearth/shperf/markers_server.lua`, loaded by the patched
+- Stock part `mods\stonehearth_expanded_markers` (baked as `stonehearth/stonehearth_expanded/markers_server.lua`, loaded by the patched
   `stonehearth_server.lua`, applied at `radiant:required_loaded`): while one of the two stock checks runs,
   `radiant.effects.run_effect` starts the hammer effect where the check asks for attention_effect. Nothing else in
   the checks changes. Line-span guard (a moved function is left alone); the effect file is checked once (missing:
   stands down, "!" stays).
 - ACE part: `stonehearth_expanded_ace` PATCH 26 `needs_materials_marker_ace` wraps ACE's copy the same way
-  (`shperf_markers.wrap`); needs the baked stock part, stands down without it.
-- Switch: `mods.shperf_markers.needs_materials = false` in user_settings.json (both parts). Visual only.
+  (`stonehearth_expanded_markers.wrap`); needs the baked stock part, stands down without it.
+- Switch: `mods.stonehearth_expanded_markers.needs_materials = false` in user_settings.json (both parts). Visual only.
 
 ## Checks
 - Offline: `tools\luarun\tests\needs_materials_marker_test.lua` (real stock and ACE functions at their real lines):

@@ -1,6 +1,6 @@
--- Offline test for shperf_bugfix territory_batch (on by default; docs\building_templates.md "T1"). Loads the REAL stock
+-- Offline test for stonehearth_expanded_bugfix territory_batch (on by default; docs\building_templates.md "T1"). Loads the REAL stock
 -- lib/player/territory.lua and lib/algorithms/convex_hull.lua (stonehearth.smod 1.1.0.949) and runs the same scripted
--- world twice, once stock and once with shperf_bugfix_server.lua's territory_batch applied, and compares everything a
+-- world twice, once stock and once with stonehearth_expanded_bugfix_server.lua's territory_batch applied, and compares everything a
 -- reader or the engine can see.
 -- The csg stand-ins are ORDER-SENSITIVE on purpose: Region2 keeps its cubes in insertion order, optimize() merges in list
 -- order, and the centroid sums floats in list order. So a rebuild in another order, or an incremental add onto a stale
@@ -23,7 +23,7 @@
 --     stock behaviour, every later point equal
 --  D. mutations, each must be caught: M1 the batch trace does nothing; M2 readers do not rebuild first; M3 the rebuild
 --     goes through a re-made structures table (other pairs order); M4 add_entity does not rebuild first
--- Usage: luarun.exe <lua dll> territory_batch_test.lua <extracted stonehearth.smod root> <shperf_bugfix_server.lua>
+-- Usage: luarun.exe <lua dll> territory_batch_test.lua <extracted stonehearth.smod root> <stonehearth_expanded_bugfix_server.lua>
 local ROOT, MOD_PATH = arg[1], arg[2]
 local function read(p) local f = assert(io.open(p, 'rb')); local s = f:read('*a'); f:close(); return (s:gsub('\r', '')) end
 local TFILE, HFILE = 'stonehearth/lib/player/territory.lua', 'stonehearth/lib/algorithms/convex_hull.lua'
@@ -115,7 +115,7 @@ local function new_world(opts)
       class = function() local c = {}; c.__index = c; c.__class = c; return c end,
       log = { create_logger = function() return setmetatable({}, { __index = function() return noop end }) end,
               write_ = function(_, _, m) W.log[#W.log + 1] = m end },
-      util = { get_global_config = function(k, d) local v = W.cfg[(k:gsub('^mods%.shperf_bugfix%.', ''))]; if v == nil then return d end return v end },
+      util = { get_global_config = function(k, d) local v = W.cfg[(k:gsub('^mods%.stonehearth_expanded_bugfix%.', ''))]; if v == nil then return d end return v end },
       resources = { get_mod_list = function() return { 'radiant', 'stonehearth' } end, load_manifest = function(n) return { info = { namespace = n } } end },
       events = { listen = function(o, e, a, b)
             if e == 'radiant:required_loaded' then W.required_loaded = function() b(a) end return end
@@ -149,14 +149,14 @@ local function new_world(opts)
                     load_script = function() return nil end }
    W.T = T
    if opts.patched then
-      _G.shperf_bugfix = nil
+      _G.stonehearth_expanded_bugfix = nil
       local src = MOD_SRC
       for _, m in ipairs(opts.mutations or {}) do
          local n
          src, n = src:gsub(m[1], m[2])
          assert(n == 1, 'mutation did not apply: ' .. m[1])
       end
-      assert(loadstring(src, '@stonehearth/shperf/bugfix_server.lua'))()
+      assert(loadstring(src, '@stonehearth/stonehearth_expanded/bugfix_server.lua'))()
       W.required_loaded()
    end
    local stock_recalc = T._recalculate_region_and_hull
@@ -339,7 +339,7 @@ do
    new_world({ patched = true, cfg = {} })
    expect(has('territory_batch: applied') and not has('territory_batch: NOT applied ('), 'A: applied by default')
    new_world({ patched = true, cfg = { territory_batch = false } })
-   expect(has('territory_batch: NOT applied (off (mods.shperf_bugfix.territory_batch = false; default true))'), 'A: off when set false')
+   expect(has('territory_batch: NOT applied (off (mods.stonehearth_expanded_bugfix.territory_batch = false; default true))'), 'A: off when set false')
    new_world({ patched = true, cfg = ON, aoc = true })
    expect(has('territory_batch: NOT applied (AOC is installed)'), 'A: AOC')
    new_world({ patched = true, cfg = ON, moved = true })

@@ -5,12 +5,13 @@
 // +1.5 % bytes, level 1 0.45 ms for +19 %).
 // Exact for the receiver (section 10, proved on a real capture with the engine's own zlib): inflate reads any level and
 // gives the same bytes. Players without Expanded can join as before.
-// - The choice: Settings, System tab, our "Stonehearth Expanded" block (mods\shperf_settings\ui\shperf_settings.js),
-//   saved on OK as user_settings.json mods.stonehearth.shperf_net_compression = 6 (Enhanced, the default) / 9 (Standard
-//   = the base game). Read once at start: a change applies after a restart.
+// - The choice: Settings, System tab, our "Stonehearth Expanded" block (mods\stonehearth_expanded_settings\ui\stonehearth_expanded_settings.js),
+//   saved on OK as user_settings.json mods.stonehearth.stonehearth_expanded_net_compression = 6 (Enhanced) / 9 (Standard = the base
+//   game, the default: user decision 2026-11-26 after the beta 2 play test, was Enhanced). Read once at start: a change
+//   applies after a restart.
 // - features.ini net_zlib_level: -1 = that choice decides (default), 1..9 = forced (tests). Benchmark runs
-//   (SHPERF_NO_USER_SETTINGS=1) do not read the Settings: the default, Enhanced.
-// - GET /stonehearth/ui/shperf_hook_only/netcomp (brand.h) -> "z<level>": the level this session runs, for the page's
+//   (SHEXP_NO_USER_SETTINGS=1) do not read the Settings: the default, Standard.
+// - GET /stonehearth/ui/stonehearth_expanded_hook/netcomp (brand.h) -> "z<level>": the level this session runs, for the page's
 //   "takes effect after restarting" note.
 //
 // The patch site: SendQueue's constructor 0x69D1A0 calls deflateInit2_ (0x1129D80, through a jump thunk) at 0x69D45A
@@ -36,14 +37,16 @@ static const uint32_t kRvaLevelSeq = 0x69D446, kRvaCall = 0x69D45A, kRvaDeflateI
 static const uint8_t kStock[13] = { 0xBA, 0x09, 0x00, 0x00, 0x00, 0x44, 0x8D, 0x4A, 0x06, 0x44, 0x8D, 0x42, 0xFF };
 static const uint8_t kAfter[8] = { 0x48, 0x8B, 0x8E, 0x90, 0x00, 0x00, 0x00, 0xE8 };   // mov rcx,[rsi+90h]; call
 static const int kEnhanced = 6, kStandard = 9;
+static const int kDefault = kStandard;   // nothing saved (or not one of the two values), and benchmark runs
 
 // features.ini net_zlib_level: 1..9 = forced; anything else (-1, the default) = the player's choice decides
 inline bool forced(int feat) { return feat >= 1 && feat <= 9; }
 
-// The saved choice in user_settings.json's text: "shperf_net_compression" : 6 / 9 (a text search: the file has
+// The saved choice in user_settings.json's text: "stonehearth_expanded_net_compression" : 6 / 9 (a text search: the file has
 // case-duplicate keys, no JSON round trip). -1 = not saved or not one of the two values.
 inline int parse_choice(const std::string& t) {
-    size_t k = t.find("\"shperf_net_compression\"");
+    size_t k = t.find("\"stonehearth_expanded_net_compression\"");
+    if (k == std::string::npos) k = t.find("\"shperf_net_compression\"");   // old-name-ok: beta 1 key (the launcher renames it)
     if (k == std::string::npos) return -1;
     size_t p = t.find(':', k);
     if (p == std::string::npos) return -1;
@@ -57,11 +60,11 @@ inline int parse_choice(const std::string& t) {
 // The level for this start: features.ini, a benchmark run, the saved choice (-1 = none). *from says why.
 inline int decide(int feat, bool noUser, int saved, const char** from) {
     if (forced(feat)) { *from = "features.ini"; return feat; }
-    if (noUser) { *from = "benchmark run: Settings not used, Enhanced"; return kEnhanced; }
+    if (noUser) { *from = "benchmark run: Settings not used, Standard (the default)"; return kDefault; }
     if (saved == kStandard) { *from = "Settings: Standard"; return kStandard; }
     if (saved == kEnhanced) { *from = "Settings: Enhanced"; return kEnhanced; }
-    *from = "Settings: nothing saved, Enhanced (the default)";
-    return kEnhanced;
+    *from = "Settings: nothing saved, Standard (the default)";
+    return kDefault;
 }
 
 // GET .../netcomp: "z<level>" (brand.h's small-string reply)

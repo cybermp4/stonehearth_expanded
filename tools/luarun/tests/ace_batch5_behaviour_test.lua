@@ -1,5 +1,5 @@
 -- Offline test for stonehearth_expanded_ace PATCH 90-96 (ACE behaviour fixes the user approved on 2026-11-23, all on by
--- default) and PATCH 97 (the ACE twin of shperf_bugfix faction_destroyed_listeners, error path), on the real Workshop ACE
+-- default) and PATCH 97 (the ACE twin of stonehearth_expanded_bugfix faction_destroyed_listeners, error path), on the real Workshop ACE
 -- 0.9.6.21b files and the stock files they patch, loaded under their real names so the span checks see the real code.
 -- Each case runs ACE's code (switch 0) and the patched code (default) on the same mocks; a changed ACE file (every line
 -- one lower) must stand the fix down with its reason:
@@ -25,6 +25,7 @@
 -- Usage: luarun.exe <lua dll> ace_batch5_behaviour_test.lua <stock stonehearth dir> <ACE stonehearth_ace dir>
 --        <stonehearth_expanded_ace_server.lua> [mutation]
 --   mutation = promote2 | trackerkey | received | feedkey | iconic | huntnot | huntrestore | eggdur | faction
+--              | nostanddown | alwaysstanddown | shepver | dmgver | feedver
 --              (each removes one essential part of one fix): must FAIL
 local K, A, MOD_PATH, MUTATION = arg[1], arg[2], arg[3], arg[4]
 local function read(p) local f = assert(io.open(p, 'rb')); local s = f:read('*a'); f:close(); return (s:gsub('\r', '')) end
@@ -38,7 +39,7 @@ local MUTATIONS = {
    promote2 = { '      self:_ace_old_promote_craft(json_path)\n   end\n', '      self:_ace_old_promote_craft(json_path)\n      self:_ace_old_promote_shep(json_path)\n   end\n' },
    trackerkey = { '      return tostring(entity:get_id())\n', '      return key\n' },
    received = { "local target_attributes_component = target:get_component('stonehearth:attributes')", "local target_attributes_component = attacker:get_component('stonehearth:attributes')" },
-   feedkey = { "radiant.entities.get_entity_data(args.food, 'stonehearth:animal_feed')   -- [shperf]", "radiant.entities.get_entity_data(args.food, 'stonehearth_ace:animal_feed')   -- [shperf]" },
+   feedkey = { "radiant.entities.get_entity_data(args.food, 'stonehearth:animal_feed')   -- [stonehearth_expanded]", "radiant.entities.get_entity_data(args.food, 'stonehearth_ace:animal_feed')   -- [stonehearth_expanded]" },
    iconic = { 'radiant.terrain.place_entity(self._entity, location, { force_iconic = false })', 'radiant.terrain.place_entity(self._entity, location)' },
    huntnot = { "            if not properties_comp:has_property('avoid_hunting') then\n               n.offered", "            if properties_comp:has_property('avoid_hunting') then\n               n.offered" },
    huntrestore = { "      svc.filter_from_key = before                                 -- the service's own method again\n      if not ok then\n         error(err, 0)\n      end\n      local listener",
@@ -46,6 +47,14 @@ local MUTATIONS = {
    eggdur = { "         if duration == nil and type(info.eggs.duration) == 'string' then", '         if false then' },
    faction = { '      if self._sv.threat_data == nil then                              -- destroyed (population_faction.lua:243-246)\n         ran()\n         n.ignored',
                '      if false then\n         ran()\n         n.ignored' },
+   -- the ACE 0.9.6.22 stand-down of the double fixes 91 / 94 / 95 / 96 (fails with the 0.9.6.22 extract / the 0.9.6.21b one only)
+   nostanddown = { "   if v and (compare_versions(v, '0.9.6.22') or -1) >= 0 then\n", "   if false then\n" },
+   alwaysstanddown = { "   if v and (compare_versions(v, '0.9.6.22') or -1) >= 0 then\n", "   if v then\n" },
+   -- 90 / 92 / 93 say why they stand down on 0.9.6.22 (each fails with the 0.9.6.22 extract only: the span check alone
+   -- still stands it down, with the old "not the ACE 0.9.6.21b one")
+   shepver = { "   local ace_fixed = ace_fixed_it_itself()   -- (ACE 0.9.6.22 promotes once itself", "   local ace_fixed = nil   -- (ACE 0.9.6.22 promotes once itself" },
+   dmgver = { "   local ace_fixed = ace_fixed_it_itself()   -- (ACE 0.9.6.22 reads the target's", "   local ace_fixed = nil   -- (ACE 0.9.6.22 reads the target's" },
+   feedver = { "   local ace_fixed = ace_fixed_it_itself()   -- (ACE 0.9.6.22 reads 'stonehearth:animal_feed'", "   local ace_fixed = nil   -- (ACE 0.9.6.22 reads 'stonehearth:animal_feed'" },
 }
 if MUTATION then
    local m = MUTATIONS[MUTATION]
@@ -138,8 +147,16 @@ local function fire(obj, ev, args)
    for _, l in ipairs(W.listeners) do if l.alive and l.obj == obj and l.ev == ev then list[#list + 1] = l end end
    for _, l in ipairs(list) do l.fn(args) end
 end
+-- ACE's own version (the extract's stonehearth_ace/version.json), served by radiant.resources.load_json: the double fixes
+-- 91 / 94 / 95 / 96 stand down on 0.9.6.22 (ACE fixed them itself); NO_VERSION = true serves none (unreadable: ours applies)
+local ACE_VERSION = read(A .. '/version.json'):match('"version"%s*:%s*"([^"]+)"')
+assert(ACE_VERSION, 'no version in ' .. A .. '/version.json')
+local ACE22 = ACE_VERSION == '0.9.6.22'
+local NO_VERSION = false
+local STOOD = 'stands down: ACE 0.9.6.22 fixed it (ACE version 0.9.6.22)'
 local function world(config)
-   W = { log = {}, modules = {}, calls = {}, config = config or {}, n = 0, seq = {}, json = {}, listeners = {}, filters = {} }
+   W = { log = {}, modules = {}, calls = {}, config = config or {}, n = 0, seq = {}, listeners = {}, filters = {},
+         json = { ['stonehearth_ace/version.json'] = (not NO_VERSION) and { version = ACE_VERSION } or nil } }
    _G.stonehearth_expanded_ace, _G.aoc = nil, nil
    _G.class = class
    local rng = { get_int = function(_, a) local v = table.remove(W.seq, 1); if v == nil then return a end return v end,
@@ -258,6 +275,16 @@ end
 local function off(key) return { ['mods.stonehearth.' .. key] = 0 } end
 local function is_off(status) return type(status) == 'string' and status:find('off', 1, true) == 1 end
 local function stood_down(status) return type(status) == 'string' and status:find('not the ACE 0.9.6.21b one', 1, true) ~= nil end
+-- 90 / 92 / 93 on 0.9.6.22: ACE's version says why (STOOD); with the version unreadable the span check still stands
+-- them down (stood_down). A changed ACE file: either, as the version decides.
+local function stood_down_any(status) return status == STOOD or stood_down(status) end
+local function by_span_without_version(case, ...)   -- the same case with ACE's version unreadable
+   NO_VERSION = true
+   local ok, r = pcall(case, ...)
+   NO_VERSION = false
+   assert(ok, r)
+   return r
+end
 
 -- the file compiles: Lua 5.1 allows a function (the main chunk too) at most 200 local variables -----------------------------
 do
@@ -313,17 +340,25 @@ local function shepherd_case(config, ace_src)
    return r
 end
 do
-   local ace, fix = shepherd_case(off('shperf_shepherd_promote_once')), shepherd_case({})
-   expect(is_off(ace.status) and fix.status == nil, '90: switch 0 off, on by default: ' .. tostring(ace.status) .. ' / ' .. tostring(fix.status))
-   expect(ace.promote == 'ok' and ace.listeners == 10 and ace.xp_promoted == 20 and ace.commands_promoted == 2,
-          '90: ACE: two sets of listeners, double XP, the command added twice (' .. ace.promote .. ', ' .. ace.listeners .. ' listeners, XP ' .. ace.xp_promoted .. ')')
+   local ace, fix = shepherd_case(off('stonehearth_expanded_shepherd_promote_once')), shepherd_case({})
+   if ace.listeners == 5 and ace.xp_promoted == 10 then   -- ACE 0.9.6.22 promotes once itself: ours stands down there
+      expect(ACE22, '90: ACE promotes once itself only in 0.9.6.22 (extract ' .. ACE_VERSION .. ')')
+      expect(is_off(ace.status) and fix.status == STOOD, '90: ACE 0.9.6.22 fixed it: ours stands down by ACE\'s version: ' .. tostring(fix.status))
+      local nv = by_span_without_version(shepherd_case, {})
+      expect(stood_down(nv.status), '90: ACE 0.9.6.22, its version unreadable: the span check stands it down: ' .. tostring(nv.status))
+      ace = fix                                                       -- (ACE's own code in both runs: the fixed checks below)
+   else
+      expect(is_off(ace.status) and fix.status == nil, '90: switch 0 off, on by default: ' .. tostring(ace.status) .. ' / ' .. tostring(fix.status))
+      expect(ace.promote == 'ok' and ace.listeners == 10 and ace.xp_promoted == 20 and ace.commands_promoted == 2,
+             '90: ACE: two sets of listeners, double XP, the command added twice (' .. ace.promote .. ', ' .. ace.listeners .. ' listeners, XP ' .. ace.xp_promoted .. ')')
+      expect(ace.demote == 'ok' and ace.left == 5 and ace.xp_after == 10, '90: ACE: after demote one set stays and keeps giving XP (' .. ace.left .. ' listeners, XP ' .. ace.xp_after .. ')')
+   end
    expect(fix.promote == 'ok' and fix.listeners == 5 and fix.xp_promoted == 10 and fix.commands_promoted == 1,
           '90: fixed: one set, single XP, the command once (' .. fix.promote .. ', ' .. fix.listeners .. ' listeners, XP ' .. fix.xp_promoted .. ')')
-   expect(ace.demote == 'ok' and ace.left == 5 and ace.xp_after == 10, '90: ACE: after demote one set stays and keeps giving XP (' .. ace.left .. ' listeners, XP ' .. ace.xp_after .. ')')
    expect(fix.demote == 'ok' and fix.left == 0 and fix.xp_after == 0 and fix.freed == 1 and ace.freed == 1,
           '90: fixed: nothing left after demote, the following animal freed as ACE (' .. fix.left .. ' listeners, XP ' .. fix.xp_after .. ', freed ' .. fix.freed .. ')')
    local sd = shepherd_case({}, shifted(A .. '/monkey_patches/ace_shepherd.lua'))
-   expect(stood_down(sd.status), '90: a changed ACE file stands it down: ' .. tostring(sd.status))
+   expect(stood_down_any(sd.status), '90: a changed ACE file stands it down: ' .. tostring(sd.status))
 end
 
 -- 91 ----------------------------------------------------------------------------------------------------------------------
@@ -368,14 +403,26 @@ local function tracker_case(config, ace_src)
    return r
 end
 do
-   local ace, fix = tracker_case(off('shperf_healing_tracker_per_item')), tracker_case({})
-   expect(is_off(ace.status) and fix.status == nil, '91: switch 0 off, on by default: ' .. tostring(ace.status) .. ' / ' .. tostring(fix.status))
-   expect(ace.add == 'ok' and ace.both == 'tonic2' and ace.remove == 'ok' and ace.after == '',
-          '91: ACE: one tonic per kind tracked, and none once that one is used (' .. ace.both .. ' / ' .. ace.after .. ')')
+   local ace = tracker_case(off('stonehearth_expanded_healing_tracker_per_item'))
+   expect(is_off(ace.status), '91: switch 0 off: ' .. tostring(ace.status))
+   if ace.both == 'tonic1,tonic2' then   -- ACE 0.9.6.22 keys by entity id itself: ours stands down there
+      expect(ACE22, '91: ACE tracks every tonic itself only in 0.9.6.22 (extract ' .. ACE_VERSION .. ')')
+      expect(ace.add == 'ok' and ace.remove == 'ok' and ace.after == 'tonic1', '91: ACE 0.9.6.22 tracks every tonic itself (' .. ace.both .. ' / ' .. ace.after .. ')')
+      local own = tracker_case({})
+      expect(own.status == STOOD and own.both == 'tonic1,tonic2' and own.after == 'tonic1', '91: ACE 0.9.6.22: ours stands down by default: ' .. tostring(own.status))
+      NO_VERSION = true   -- the cases below test our code: on 0.9.6.22 only with ACE's version unreadable (ours applies)
+   else
+      expect(not ACE22, '91: ACE 0.9.6.22 tracks every tonic itself')
+      expect(ace.add == 'ok' and ace.both == 'tonic2' and ace.remove == 'ok' and ace.after == '',
+             '91: ACE: one tonic per kind tracked, and none once that one is used (' .. ace.both .. ' / ' .. ace.after .. ')')
+   end
+   local fix = tracker_case({})
+   expect(fix.status == nil, '91: on by default: ' .. tostring(fix.status))
    expect(fix.add == 'ok' and fix.both == 'tonic1,tonic2' and fix.remove == 'ok' and fix.after == 'tonic1' and fix.cached and ace.cached,
           '91: fixed: both tracked, the other stays when one is used; the uri still cached (' .. fix.both .. ' / ' .. fix.after .. ')')
    local sd = tracker_case({}, shifted(A .. '/services/server/inventory/healing_item_tracker.lua'))
    expect(stood_down(sd.status), '91: a changed ACE file stands it down: ' .. tostring(sd.status))
+   NO_VERSION = false
 end
 
 -- 92 ----------------------------------------------------------------------------------------------------------------------
@@ -403,18 +450,26 @@ local function damage_case(config, ace_src)
             on_netted = hit(plain, netted), plain = hit(plain, plain), no_attrs = hit(netted, ent('training_dummy')) }
 end
 do
-   local ace, fix = damage_case(off('shperf_damage_received_target')), damage_case({})
-   expect(is_off(ace.status) and fix.status == nil, '92: switch 0 off, on by default: ' .. tostring(ace.status) .. ' / ' .. tostring(fix.status))
-   expect(ace.on_pavise == 15 and ace.by_pavise == 6 and ace.by_netted == 18 and ace.on_netted == 15,
-          '92: ACE: the attacker\'s received modifier (on pavise ' .. tostring(ace.on_pavise) .. ', by pavise ' .. tostring(ace.by_pavise)
-          .. ', by netted ' .. tostring(ace.by_netted) .. ', on netted ' .. tostring(ace.on_netted) .. ')')
+   local ace, fix = damage_case(off('stonehearth_expanded_damage_received_target')), damage_case({})
+   if ace.on_pavise == 6 then   -- ACE 0.9.6.22 reads the target's modifier itself: ours stands down there
+      expect(ACE22, '92: ACE reads the target\'s modifier itself only in 0.9.6.22 (extract ' .. ACE_VERSION .. ')')
+      expect(is_off(ace.status) and fix.status == STOOD, '92: ACE 0.9.6.22 fixed it: ours stands down by ACE\'s version: ' .. tostring(fix.status))
+      local nv = by_span_without_version(damage_case, {})
+      expect(stood_down(nv.status), '92: ACE 0.9.6.22, its version unreadable: the span check stands it down: ' .. tostring(nv.status))
+      ace = { plain = fix.plain, no_attrs = 18 }                     -- (the old ACE answers for the shared check below)
+   else
+      expect(is_off(ace.status) and fix.status == nil, '92: switch 0 off, on by default: ' .. tostring(ace.status) .. ' / ' .. tostring(fix.status))
+      expect(ace.on_pavise == 15 and ace.by_pavise == 6 and ace.by_netted == 18 and ace.on_netted == 15,
+             '92: ACE: the attacker\'s received modifier (on pavise ' .. tostring(ace.on_pavise) .. ', by pavise ' .. tostring(ace.by_pavise)
+             .. ', by netted ' .. tostring(ace.by_netted) .. ', on netted ' .. tostring(ace.on_netted) .. ')')
+   end
    expect(fix.on_pavise == 6 and fix.by_pavise == 15 and fix.by_netted == 15 and fix.on_netted == 18,
           '92: fixed: the target\'s (on pavise ' .. tostring(fix.on_pavise) .. ', by pavise ' .. tostring(fix.by_pavise)
           .. ', by netted ' .. tostring(fix.by_netted) .. ', on netted ' .. tostring(fix.on_netted) .. ')')
    expect(ace.plain == 15 and fix.plain == 15 and ace.no_attrs == 18 and fix.no_attrs == 15,
           '92: plain units the same; a target without attributes: no received modifier (' .. tostring(ace.no_attrs) .. ' / ' .. tostring(fix.no_attrs) .. ')')
    local sd = damage_case({}, shifted(A .. '/monkey_patches/ace_combat_service.lua'))
-   expect(stood_down(sd.status), '92: a changed ACE file stands it down: ' .. tostring(sd.status))
+   expect(stood_down_any(sd.status), '92: a changed ACE file stands it down: ' .. tostring(sd.status))
 end
 
 -- 93 ----------------------------------------------------------------------------------------------------------------------
@@ -423,8 +478,9 @@ local function feed_case(config, with_chances, ace_src)
    world(config)
    local EFA = load(K .. '/ai/actions/pasture_animal/eat_feed_adjacent_action.lua', 'stonehearth/ai/actions/pasture_animal/eat_feed_adjacent_action.lua')
    W.modules['stonehearth.ai.actions.pasture_animal.eat_feed_adjacent_action'] = EFA
-   mixin(EFA, load(A .. '/monkey_patches/ace_eat_feed_adjacent_action.lua', FEED_ACE, ace_src))
+   -- (before ACE's file: ACE 0.9.6.22 requires the quality lib when the file loads)
    W.modules['stonehearth_ace.lib.item_quality.item_quality_lib'] = load(A .. '/lib/item_quality/item_quality_lib.lua', 'stonehearth_ace/lib/item_quality/item_quality_lib.lua')
+   mixin(EFA, load(A .. '/monkey_patches/ace_eat_feed_adjacent_action.lua', FEED_ACE, ace_src))
    local status = load_mod().feed_quality_key()
    local feed = { calorie_gain = 75, effect_loops = 4, applied_buffs = { 'stonehearth_ace:buffs:hearth_fodder' } }
    if with_chances then feed.quality_chances = { { 4, 0.02 }, { 3, 0.08 }, { 2, 0.1 } } end   -- as hearth_fodder_ground.json:43-58
@@ -443,16 +499,23 @@ local function feed_case(config, with_chances, ace_src)
    return { status = status, result = result, quality = sheep._quality, calls = table.concat(W.calls, ',') }
 end
 do
-   local ace, fix = feed_case(off('shperf_feed_quality_key'), true), feed_case({}, true)
-   expect(is_off(ace.status) and fix.status == nil, '93: switch 0 off, on by default: ' .. tostring(ace.status) .. ' / ' .. tostring(fix.status))
-   expect(ace.result == 'ok' and ace.quality == nil, '93: ACE: premium feed leaves the animal\'s quality alone (' .. ace.result .. ', ' .. tostring(ace.quality) .. ')')
+   local ace, fix = feed_case(off('stonehearth_expanded_feed_quality_key'), true), feed_case({}, true)
+   if ace.quality ~= nil then   -- ACE 0.9.6.22 reads the right data key itself: ours stands down there
+      expect(ACE22, '93: ACE reads the right feed key itself only in 0.9.6.22 (extract ' .. ACE_VERSION .. ')')
+      expect(is_off(ace.status) and fix.status == STOOD, '93: ACE 0.9.6.22 fixed it: ours stands down by ACE\'s version: ' .. tostring(fix.status))
+      local nv = by_span_without_version(feed_case, {}, true)
+      expect(stood_down(nv.status), '93: ACE 0.9.6.22, its version unreadable: the span check stands it down: ' .. tostring(nv.status))
+   else
+      expect(is_off(ace.status) and fix.status == nil, '93: switch 0 off, on by default: ' .. tostring(ace.status) .. ' / ' .. tostring(fix.status))
+      expect(ace.result == 'ok' and ace.quality == nil, '93: ACE: premium feed leaves the animal\'s quality alone (' .. ace.result .. ', ' .. tostring(ace.quality) .. ')')
+   end
    expect(fix.result == 'ok' and fix.quality == 3, '93: fixed: the rolled quality, capped at the town\'s max (' .. fix.result .. ', ' .. tostring(fix.quality) .. ')')
    expect(ace.calls == fix.calls and fix.calls:find('add_buff sheep stonehearth_ace:buffs:hearth_fodder', 1, true) and fix.calls:find('destroy hearth_fodder', 1, true),
           '93: the feed buff and the stock stop as ACE\n   ACE: ' .. ace.calls .. '\n   fix: ' .. fix.calls)
-   local ace_n, fix_n = feed_case(off('shperf_feed_quality_key'), false), feed_case({}, false)
+   local ace_n, fix_n = feed_case(off('stonehearth_expanded_feed_quality_key'), false), feed_case({}, false)
    expect(ace_n.result == 'ok' and fix_n.result == 'ok' and fix_n.quality == nil and fix_n.calls == ace_n.calls, '93: feed without quality chances as ACE')
    local sd = feed_case({}, true, shifted(A .. '/monkey_patches/ace_eat_feed_adjacent_action.lua'))
-   expect(stood_down(sd.status), '93: a changed ACE file stands it down: ' .. tostring(sd.status))
+   expect(stood_down_any(sd.status), '93: a changed ACE file stands it down: ' .. tostring(sd.status))
 end
 
 -- 94 ----------------------------------------------------------------------------------------------------------------------
@@ -471,15 +534,27 @@ local function pet_case(config, restoring, ace_src)
    return { status = status, result = result, pet = tostring(pet._placed), iconic = tostring(iconic._placed), calls = table.concat(W.calls, ',') }
 end
 do
-   local ace, fix = pet_case(off('shperf_pet_activate_not_iconic'), true), pet_case({}, true)
-   expect(is_off(ace.status) and fix.status == nil, '94: switch 0 off, on by default: ' .. tostring(ace.status) .. ' / ' .. tostring(fix.status))
-   expect(ace.result == 'ok' and ace.iconic == '(0,1,0)' and ace.pet == 'nil', '94: ACE: the item form is put down in town, the pet stays (' .. ace.iconic .. ' / ' .. ace.pet .. ')')
+   local ace = pet_case(off('stonehearth_expanded_pet_activate_not_iconic'), true)
+   expect(is_off(ace.status), '94: switch 0 off: ' .. tostring(ace.status))
+   if ace.pet == '(0,1,0)' then   -- ACE 0.9.6.22 places the pet itself (force_iconic = false): ours stands down there
+      expect(ACE22, '94: ACE moves the pet itself only in 0.9.6.22 (extract ' .. ACE_VERSION .. ')')
+      expect(ace.result == 'ok' and ace.iconic == 'nil', '94: ACE 0.9.6.22 moves the pet itself (' .. ace.pet .. ' / ' .. ace.iconic .. ')')
+      local own = pet_case({}, true)
+      expect(own.status == STOOD and own.result == 'ok' and own.pet == '(0,1,0)' and own.iconic == 'nil', '94: ACE 0.9.6.22: ours stands down by default: ' .. tostring(own.status))
+      NO_VERSION = true   -- the cases below test our code: on 0.9.6.22 only with ACE's version unreadable (ours applies)
+   else
+      expect(not ACE22, '94: ACE 0.9.6.22 moves the pet itself')
+      expect(ace.result == 'ok' and ace.iconic == '(0,1,0)' and ace.pet == 'nil', '94: ACE: the item form is put down in town, the pet stays (' .. ace.iconic .. ' / ' .. ace.pet .. ')')
+   end
+   local fix = pet_case({}, true)
+   expect(fix.status == nil, '94: on by default: ' .. tostring(fix.status))
    expect(fix.result == 'ok' and fix.pet == '(0,1,0)' and fix.iconic == 'nil' and fix.calls:find('stock activate', 1, true),
           '94: fixed: the pet itself moves, no item form put down (' .. fix.pet .. ' / ' .. fix.iconic .. ')')
-   local ace_n, fix_n = pet_case(off('shperf_pet_activate_not_iconic'), false), pet_case({}, false)
+   local ace_n, fix_n = pet_case(off('stonehearth_expanded_pet_activate_not_iconic'), false), pet_case({}, false)
    expect(ace_n.calls == 'stock activate' and fix_n.calls == ace_n.calls, '94: not restoring: as ACE (' .. fix_n.calls .. ')')
    local sd = pet_case({}, true, shifted(A .. '/monkey_patches/ace_pet_component.lua'))
    expect(stood_down(sd.status), '94: a changed ACE file stands it down: ' .. tostring(sd.status))
+   NO_VERSION = false
 end
 
 -- 95 ----------------------------------------------------------------------------------------------------------------------
@@ -510,18 +585,31 @@ local function hunt_case(config, avoid, ace_src)
    return r
 end
 do
-   local ace, fix = hunt_case(off('shperf_hunt_toggle'), true), hunt_case({}, true)
-   expect(is_off(ace.status) and fix.status == nil, '95: switch 0 off, on by default: ' .. tostring(ace.status) .. ' / ' .. tostring(fix.status))
-   expect(ace.start == 'ok' and ace.at_start == 0 and ace.after_off == 0 and ace.after_on == 1,
-          '95: ACE: "avoid hunting" off does nothing, on again offers the hunt (' .. ace.at_start .. ' / ' .. ace.after_off .. ' / ' .. ace.after_on .. ')')
+   local ace = hunt_case(off('stonehearth_expanded_hunt_toggle'), true)
+   expect(is_off(ace.status), '95: switch 0 off: ' .. tostring(ace.status))
+   if ace.after_off == 1 then   -- ACE 0.9.6.22's listener has the condition the right way round: ours stands down there
+      expect(ACE22, '95: ACE offers the hunt itself only in 0.9.6.22 (extract ' .. ACE_VERSION .. ')')
+      expect(ace.start == 'ok' and ace.at_start == 0 and ace.after_on == 1, '95: ACE 0.9.6.22: "avoid hunting" off offers the hunt itself ('
+             .. ace.at_start .. ' / ' .. ace.after_off .. ' / ' .. ace.after_on .. ')')
+      local own = hunt_case({}, true)
+      expect(own.status == STOOD and own.after_off == 1 and own.after_on == 1 and own.left == 0, '95: ACE 0.9.6.22: ours stands down by default: ' .. tostring(own.status))
+      NO_VERSION = true   -- the cases below test our code: on 0.9.6.22 only with ACE's version unreadable (ours applies)
+   else
+      expect(not ACE22, '95: ACE 0.9.6.22 offers the hunt itself')
+      expect(ace.start == 'ok' and ace.at_start == 0 and ace.after_off == 0 and ace.after_on == 1,
+             '95: ACE: "avoid hunting" off does nothing, on again offers the hunt (' .. ace.at_start .. ' / ' .. ace.after_off .. ' / ' .. ace.after_on .. ')')
+   end
+   local fix = hunt_case({}, true)
+   expect(fix.status == nil, '95: on by default: ' .. tostring(fix.status))
    expect(fix.start == 'ok' and fix.at_start == 0 and fix.after_off == 1 and fix.after_on == 1 and fix.filter_ok,
           '95: fixed: off offers the hunt with ACE\'s own filter, on again offers nothing more (' .. fix.at_start .. ' / ' .. fix.after_off .. ' / ' .. fix.after_on .. ')')
    expect(fix.restored and fix.stop == 'ok' and fix.left == 0 and ace.left == 0, '95: filter_from_key restored; stop_thinking removes the wait listener')
-   local ace_f, fix_f = hunt_case(off('shperf_hunt_toggle'), false), hunt_case({}, false)
+   local ace_f, fix_f = hunt_case(off('stonehearth_expanded_hunt_toggle'), false), hunt_case({}, false)
    expect(ace_f.at_start == 1 and fix_f.at_start == 1 and fix_f.after_off == 1 and fix_f.after_on == 1 and fix_f.filter_ok and ace_f.filter_ok,
           '95: a hunter without the property: the hunt at once, as ACE')
    local sd = hunt_case({}, true, shifted(A .. '/ai/actions/hunt_action.lua'))
    expect(stood_down(sd.status), '95: a changed ACE file stands it down: ' .. tostring(sd.status))
+   NO_VERSION = false
 end
 
 -- 96 ----------------------------------------------------------------------------------------------------------------------
@@ -546,16 +634,35 @@ local function duration_case(config, file, ace_src)
    return { status = status, s78 = s78, result = result, timer = W.timer, eggs = #hunt._sv.eggs }
 end
 do
-   local ace, fix = duration_case(off('shperf_egg_hunt_duration'), 'egg_hunt_quest.json'), duration_case({}, 'egg_hunt_quest.json')
-   expect(is_off(ace.status) and fix.status == nil, '96: switch 0 off, on by default: ' .. tostring(ace.status) .. ' / ' .. tostring(fix.status))
-   expect(ace.result == 'ok' and ace.timer == '16h' and fix.result == 'ok' and fix.timer == '12h' and fix.s78 == nil and fix.eggs == 1,
-          '96 (egg_hunt_quest.json): ACE 16h, fixed 12h; PATCH 100 applied too, the egg placed (' .. tostring(ace.timer) .. ' / ' .. tostring(fix.timer) .. ')')
-   for _, c in ipairs({ { 'egg_hunt_quest_hard.json', '16h', '10h' }, { 'egg_hunt_quest_easy.json', '16h', '16h' }, { 'practice_egg_hunt.json', '8h', '8h' } }) do
-      local a, f = duration_case(off('shperf_egg_hunt_duration'), c[1]), duration_case({}, c[1])
+   local ace = duration_case(off('stonehearth_expanded_egg_hunt_duration'), 'egg_hunt_quest.json')
+   expect(is_off(ace.status), '96: switch 0 off: ' .. tostring(ace.status))
+   -- ACE 0.9.6.22 moved the duration to the top of the quest data: ACE reads it itself, ours stands down there (it would
+   -- do nothing: it reads the top first); PATCH 100 applies on both versions
+   local data_fixed = hunt_info('egg_hunt_quest.json').duration ~= nil
+   local quest_ace = data_fixed and '12h' or '16h'
+   if data_fixed then
+      expect(ACE22, '96: the quest data has the duration at the top only in 0.9.6.22 (extract ' .. ACE_VERSION .. ')')
+      local own = duration_case({}, 'egg_hunt_quest.json')
+      expect(own.status == STOOD and own.result == 'ok' and own.timer == '12h' and own.s78 == nil,
+             '96: ACE 0.9.6.22: ours stands down by default, ACE reads 12h itself; PATCH 100 applied: ' .. tostring(own.status) .. ' / ' .. tostring(own.timer))
+      NO_VERSION = true   -- the cases below test our code: on 0.9.6.22 only with ACE's version unreadable (ours applies)
+   else
+      expect(not ACE22, '96: ACE 0.9.6.22 has the duration at the top of the quest data')
+   end
+   local fix = duration_case({}, 'egg_hunt_quest.json')
+   expect(fix.status == nil, '96: on by default: ' .. tostring(fix.status))
+   expect(ace.result == 'ok' and ace.timer == quest_ace and fix.result == 'ok' and fix.timer == '12h' and fix.eggs == 1
+          and fix.s78 == nil,
+          '96 (egg_hunt_quest.json): ACE ' .. quest_ace .. ', fixed 12h; PATCH 100 applied too'
+          .. ', the egg placed (' .. tostring(ace.timer) .. ' / ' .. tostring(fix.timer) .. ' / ' .. tostring(fix.s78) .. ')')
+   for _, c in ipairs({ { 'egg_hunt_quest_hard.json', data_fixed and '10h' or '16h', '10h' }, { 'egg_hunt_quest_easy.json', '16h', '16h' },
+                        { 'practice_egg_hunt.json', '8h', '8h' } }) do
+      local a, f = duration_case(off('stonehearth_expanded_egg_hunt_duration'), c[1]), duration_case({}, c[1])
       expect(a.timer == c[2] and f.timer == c[3], '96 (' .. c[1] .. '): ACE ' .. tostring(a.timer) .. ', fixed ' .. tostring(f.timer) .. ' (want ' .. c[2] .. ' / ' .. c[3] .. ')')
    end
    local sd = duration_case({}, 'egg_hunt_quest.json', shifted(A .. '/services/server/game_master/controllers/encounters/firstbloom/egg_hunt_encounter.lua'))
    expect(stood_down(sd.status), '96: a changed ACE file stands it down: ' .. tostring(sd.status))
+   NO_VERSION = false
 end
 
 -- 97 ----------------------------------------------------------------------------------------------------------------------
@@ -576,12 +683,12 @@ local function faction_case(config, destroyed, ace_src)
             n = stonehearth_expanded_ace._faction_destroyed_combat, log = logs() }
 end
 do
-   local ace, fix = faction_case(off('shperf_faction_destroyed_combat'), true), faction_case({}, true)
+   local ace, fix = faction_case(off('stonehearth_expanded_faction_destroyed_combat'), true), faction_case({}, true)
    expect(is_off(ace.status) and fix.status == nil, '97: switch 0 off, on by default: ' .. tostring(ace.status) .. ' / ' .. tostring(fix.status))
    expect(ace.result:find("attempt to index field 'threat_data'", 1, true), '97: ACE: a report for a destroyed population raises: ' .. ace.result)
    expect(fix.result == 'ok' and fix.n.ignored == 1 and fix.log:find('faction_destroyed_combat: an engagement report for the removed population B ignored', 1, true),
           '97: fixed: ignored, one log line (' .. fix.result .. ')')
-   local ace_l, fix_l = faction_case(off('shperf_faction_destroyed_combat'), false), faction_case({}, false)
+   local ace_l, fix_l = faction_case(off('stonehearth_expanded_faction_destroyed_combat'), false), faction_case({}, false)
    expect(ace_l.result == 'ok' and fix_l.result == 'ok' and ace_l.set == 1 and fix_l.set == 1 and ace_l.in_combat and fix_l.in_combat
           and ace_l.listener_gone and fix_l.listener_gone, '97: a live population as ACE (threat set, in combat, listener released)')
    local sd = faction_case({}, true, shifted(A .. '/monkey_patches/ace_population_faction.lua'))

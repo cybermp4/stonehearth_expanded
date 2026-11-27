@@ -1,7 +1,7 @@
-// Offline test of the Discord presence UI script (patches\smod_new\stonehearth\ui\shperf\shperf_presence.js), run by
+// Offline test of the Discord presence UI script (patches\smod_new\stonehearth\ui\stonehearth_expanded\stonehearth_expanded_presence.js), run by
 // tools\presence_js_test.ps1 under Windows' own script engine (cscript, Chakra). It stubs the game's UI objects ($,
-// App, radiant, i18n, SHPerfSettings), runs the script, and decodes what it would send to the hook. No game, no network.
-// Args: <script.js> <JOIN_READY expected: 0|1> [<replay folder>]. Prints "PASS: ..." or "FAILED: ...".
+// App, radiant, i18n, ShExpSettings), runs the script, and decodes what it would send to the hook. No game, no network.
+// Args: <script.js> <the hook's Join switch: 0|1 (start answer "ok" / "okj")> [<replay folder>]. Prints "PASS: ..." or "FAILED: ...".
 // With a replay folder, the names.txt part also writes the requests of its largest list (names_paths.txt) and that list's
 // names as UTF-8 hex (names_expect_hex.txt), which native\test\names_core_test.exe --replay feeds through the hook's code.
 var fso = new ActiveXObject("Scripting.FileSystemObject");
@@ -37,14 +37,15 @@ function runTimers() { for (var n = 0; timers.length && n < 200; n++) { timers.s
 function done(v) { var d = { done: function (f) { f(v); return d; }, fail: function () { return d; }, always: function (f) { f(); return d; } }; return d; }
 function failed() { var d = { done: function () { return d; }, fail: function (f) { f(); return d; }, always: function (f) { f(); return d; } }; return d; }
 
-var sent = [], config = { "shperf.discord_presence": 1, "shperf.discord_join": 1 }, players = 2;
-var BASE = "/stonehearth/ui/shperf_hook_only/presence";
-var NAMES = "/stonehearth/ui/shperf_hook_only/names", namesReq = [], namesStart = "on", namesReply = "ok", namesAsked = 0;
+var sent = [], config = { "stonehearth_expanded_options.discord_presence": 1, "stonehearth_expanded_options.discord_join": 1 }, players = 2;
+var BASE = "/stonehearth/ui/stonehearth_expanded_hook/presence";
+var NAMES = "/stonehearth/ui/stonehearth_expanded_hook/names", namesReq = [], namesStart = "on", namesReply = "ok", namesAsked = 0;
 G.$ = function (sel) { return { length: 0 }; };
 $.ajax = function (o) {
    if (o.url === NAMES) { namesAsked++; return namesStart === "404" ? failed() : done(namesStart); }
    if (o.url.indexOf(NAMES + "/") === 0) { namesReq.push(o.url.substring(NAMES.length + 1)); return namesReply === "404" ? failed() : done(namesReply); }
    if (o.url.indexOf(BASE + "/") === 0) { sent.push(unb64url(o.url.substring(BASE.length + 1))); }
+   if (o.url === BASE) { return done(joinReady ? "okj" : "ok"); }   // the start question: the hook's Join switch
    return done("ok");
 };
 $.get = function (u) { return done({ seconds_per_minute: 60, minutes_per_hour: 60, hours_per_day: 24 }); };
@@ -52,7 +53,7 @@ $.each = function (o, f) { for (var k in o) { if (o.hasOwnProperty(k)) { f(k, o[
 var traces = { clk: { elapsed_time: 5, day: 0 }, seasons: { current_season: { display_name: "i18n:summer" } },
                weather: { current_weather_state: { icon: "/stonehearth/data/weather/rain/rain.png", display_name: "i18n:rain" } },
                pop: { citizens: {} } };
-var clockSilent = false, setConfigCalls = [], callLog = [];
+var clockSilent = false, setConfigCalls = [], callLog = [], callObjLog = [], maxPlayersValue = 4;
 function trace(uri) { return { progress: function (f) { if (!(uri === "clk" && clockSilent)) { f(traces[uri]); } return this; }, destroy: function () { } }; }
 G.RadiantTrace = function (uri) { return trace(uri); };
 G.radiant = {
@@ -65,7 +66,11 @@ G.radiant = {
       if (name === "stonehearth:get_service") { return done({ result: a }); }
       return done(null);
    },
-   call_obj: function () { return done({ max_players: 4 }); }
+   call_obj: function (obj, fn, a) {
+      callObjLog.push(obj + " " + fn);
+      if (fn === "set_max_players_command") { maxPlayersValue = a; return done(null); }
+      return done({ max_players: maxPlayersValue });
+   }
 };
 G.i18n = { t: function (k) { return ({ "i18n:summer": "Summer", "i18n:rain": "Rain", "i18n:asc": "Ascendancy", "i18n:clan": "Clan Muramasa",
                             "i18n(test:named)": "Hilda Stone" })[k] || k; } };
@@ -84,7 +89,7 @@ G.App = {
    constants: { multiplayer: { connection_state: { CONNECTED: 2 } } }
 };
 var rows = [];
-G.SHPerfSettings = { register: function (e) { rows.push(e); } };
+G.ShExpSettings = { register: function (e) { rows.push(e); } };
 G.window = G;
 
 var radiantStub = G.radiant.call;
@@ -138,31 +143,31 @@ check(st.options.length > 0 && st.options[0].text.indexOf("Get Stonehearth Expan
 check(st.options.length > 1 && st.options[0].text.indexOf("kingdom") >= 0 && st.options[0].text.indexOf("No town name") >= 0 && st.options[1].text.indexOf("kingdom") < 0,
       "status row texts: On = kingdom, no town name; On with town name = plus the town");
 if (!joinReady) {
-   check(keys.join(",") === "discord_presence", "gated: only the status row (" + keys.join(",") + ")");
-   check(field("j") === "0", "gated: j=0 while hosting with room and join=Ask me (" + field("j") + ")");
+   check(keys.join(",") === "discord_presence", "Join switch off: only the status row (" + keys.join(",") + ")");
+   check(field("j") === "0", "Join switch off: j=0 while hosting with room and join=Ask me (" + field("j") + ")");
 } else {
-   check(keys.join(",") === "discord_presence,discord_join", "ungated: both rows (" + keys.join(",") + ")");
+   check(keys.join(",") === "discord_presence,discord_join", "Join switch on: both rows (" + keys.join(",") + ")");
    check(rows[1].def === 1 && rows[1].options[0].label === "Ask me" && rows[1].options[1].label === "Off", "join row: Ask me (default) / Off");
-   check(field("j") === "1", "ungated: j=1 hosting with room (" + field("j") + ")");
+   check(field("j") === "1", "Join switch on: j=1 hosting with room (" + field("j") + ")");
    players = 4; now += 70000; tick();
-   check(field("j") === "0" && field("pc") === "4", "ungated: full game -> j=0 (" + field("j") + ", pc " + field("pc") + ")");
-   players = 2; config["shperf.discord_join"] = 0; now += 70000; tick(); now += 1000; tick();
-   check(field("j") === "0", "ungated: join Off -> j=0 (" + field("j") + ")");
-   config["shperf.discord_join"] = 1; gs.isHostPlayer = false; now += 70000; tick(); now += 1000; tick();
-   check(field("j") === "0" && field("s").indexOf("Multiplayer") === 0, "ungated: a guest never offers Join (" + field("j") + ")");
+   check(field("j") === "0" && field("pc") === "4", "Join switch on: full game -> j=0 (" + field("j") + ", pc " + field("pc") + ")");
+   players = 2; config["stonehearth_expanded_options.discord_join"] = 0; now += 70000; tick(); now += 1000; tick();
+   check(field("j") === "0", "Join switch on: join Off -> j=0 (" + field("j") + ")");
+   config["stonehearth_expanded_options.discord_join"] = 1; gs.isHostPlayer = false; now += 70000; tick(); now += 1000; tick();
+   check(field("j") === "0" && field("s").indexOf("Multiplayer") === 0, "Join switch on: a guest never offers Join (" + field("j") + ")");
    gs.isHostPlayer = true;
 }
 // a saved 0 (the play-test build's Off) counts as On and is saved as 1, once
-config["shperf.discord_presence"] = 0; now += 70000; tick(); now += 1000; tick();
+config["stonehearth_expanded_options.discord_presence"] = 0; now += 70000; tick(); now += 1000; tick();
 check(field("m") === "1" && field("d") === "34 hearthlings" + SEP + "Clan Muramasa", "saved 0 -> On (" + show() + ")");
-check(setConfigCalls.join(",") === "shperf.discord_presence=1", "saved 0 rewritten as 1 once (" + setConfigCalls.join(",") + ")");
+check(setConfigCalls.join(",") === "stonehearth_expanded_options.discord_presence=1", "saved 0 rewritten as 1 once (" + setConfigCalls.join(",") + ")");
 now += 70000; tick(); now += 1000; tick();
 check(setConfigCalls.length === 1, "no second rewrite (" + setConfigCalls.length + ")");
-config["shperf.discord_presence"] = 2; now += 70000; tick(); now += 1000; tick();
+config["stonehearth_expanded_options.discord_presence"] = 2; now += 70000; tick(); now += 1000; tick();
 check(field("m") === "2" && field("d") === "Oakvale" + SEP + "34 hearthlings" + SEP + "Clan Muramasa", "On, with town name: town + kingdom (" + field("d") + ")");
 townName = ""; now += 70000; tick();
 check(field("d") === "34 hearthlings" + SEP + "Clan Muramasa", "On, with town name, town not named yet: kingdom still shown (" + field("d") + ")");
-townName = "Oakvale"; config["shperf.discord_presence"] = 1; now += 70000; tick(); now += 1000; tick();
+townName = "Oakvale"; config["stonehearth_expanded_options.discord_presence"] = 1; now += 70000; tick(); now += 1000; tick();
 check(field("m") === "1" && field("d") === "34 hearthlings" + SEP + "Clan Muramasa", "back to On: the town name gone again, the kingdom stays (" + field("d") + ")");
 // single player (this branch was never run before; it used Array.filter, which this engine lacks)
 gs.isMultiplayerEnabled = false; now += 70000; tick();
@@ -175,6 +180,32 @@ check(field("d") === "34 hearthlings", "an unresolved kingdom key is left out ("
 popData = { citizens: { size: 34 }, kingdom: { display_name: "serene_league:data.missing" } }; now += 70000; tick();
 check(field("d") === "34 hearthlings", "a bare locale key is left out (" + field("d") + ")");
 popData = TOWN; now += 70000; tick();
+
+// ---------------------------------------------------------------- max players (beta 2 feedback M2: 2 -> 3 kept "1 of 2")
+gs.isMultiplayerEnabled = true; now += 70000; tick(); runTimers();
+check(field("pm") === "4" && field("pc") === "2", "multiplayer again: 2 of 4 (" + show() + ")");
+callObjLog = [];
+var setAnswer = radiant.call_obj("stonehearth.session_server", "set_max_players_command", 3);
+check(setAnswer && typeof setAnswer.done === "function", "the watched radiant.call_obj still returns the call's answer");
+runTimers();
+check(field("pm") === "3" && field("pc") === "2", "the host sets 3 in game: the card says 2 of 3 at once (" + show() + ")");
+check(callObjLog.join(",") === "stonehearth.session_server set_max_players_command,stonehearth.session_server get_max_players_command",
+      "the set call goes through unchanged, then one read (" + callObjLog.join(",") + ")");
+maxPlayersValue = 6; now += 6000; tick(); runTimers();               // changed by the host on another PC (we are a guest)
+check(field("pm") === "3", "a change elsewhere is not read sooner than 15 s (" + field("pm") + ")");
+now += 10000; tick(); runTimers();
+check(field("pm") === "6", "...and is on the card within 15 s (" + show() + ")");
+var someoneElseObj = radiant.call_obj;                               // another script wraps radiant.call_obj later
+radiant.call_obj = function () { return someoneElseObj.apply(radiant, arguments); };
+now += 5000; tick(); callObjLog = [];
+radiant.call_obj("stonehearth.session_server", "set_max_players_command", 2); runTimers();
+var reads = 0;
+for (var i = 0; i < callObjLog.length; i++) { if (callObjLog[i].indexOf("get_max_players_command") >= 0) { reads++; } }
+check(field("pm") === "2" && reads >= 1 && reads <= 2, "still seen after radiant.call_obj was wrapped again (" + show() + ", " + reads + " reads)");
+gs.isMultiplayerEnabled = false; maxPlayersValue = 4; callObjLog = []; now += 70000; tick(); now += 20000; tick(); runTimers();
+var spReads = 0;
+for (var i = 0; i < callObjLog.length; i++) { if (callObjLog[i].indexOf("get_max_players_command") >= 0) { spReads++; } }
+check(spReads === 0 && field("pm") === "0", "single player: max players never read, no party (" + spReads + " reads, " + show() + ")");
 
 // ---------------------------------------------------------------- names.txt (hook: names_file.h; the launcher's bug report)
 function namesLists() {                              // the lists sent so far, each put together from its parts and decoded
@@ -267,10 +298,10 @@ check(namesReq.length === afterOff, "names: after the hook said \"off\", nothing
 // a second page start: no hook / report_names=0 (404), then a dev run ("off"): no names check at all
 var variants = ["404", "off"];
 for (var v = 0; v < variants.length; v++) {
-   delete G.SHPerfPresence; intervals = []; namesStart = variants[v]; namesReq = []; namesAsked = 0; namesReply = "ok";
+   delete G.ShExpPresence; intervals = []; namesStart = variants[v]; namesReq = []; namesAsked = 0; namesReply = "ok";
    (new Function(src))();
    radiant.call("radiant:client:save_game", "s5", {}); runTimers();
    check(namesAsked === 1 && intervals.length === 1 && namesReq.length === 0,
          "names: the hook answers " + variants[v] + " at start: asked once, no check, nothing sent (" + intervals.length + " intervals, " + namesReq.length + " sent)");
 }
-WScript.Echo((fail ? "FAILED" : "PASS") + ": " + pass + " passed, " + fail + " failed (" + path + ", JOIN_READY expected " + joinReady + ")");
+WScript.Echo((fail ? "FAILED" : "PASS") + ": " + pass + " passed, " + fail + " failed (" + path + ", Join switch " + (joinReady ? "on" : "off") + ")");

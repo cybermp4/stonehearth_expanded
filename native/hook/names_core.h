@@ -1,4 +1,4 @@
-// names_core.h - the pure parts of names_file.h (<game>\shperf\names.txt for the launcher's bug reports): the request
+// names_core.h - the pure parts of names_file.h (<game>\stonehearth_expanded\names.txt for the launcher's bug reports): the request
 // path, putting a list's parts together, base64url, the line checks, the session's merged list and the file write.
 // No hook or engine code, so native\test\names_core_test.cpp builds it alone.
 #pragma once

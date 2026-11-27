@@ -43,7 +43,7 @@ inline bool equal(const Snap& a, const Snap& b) { return a.ok && b.ok && a.n == 
 }  // namespace rgpc
 
 #ifndef REGION_PROBE_CORE_ONLY
-// ---- the hooks (included by shperf_hook.cpp after churn_probe.h: chp::rp_lua_site_seh / chp::t_L for the Lua site)
+// ---- the hooks (included by stonehearth_expanded.cpp after churn_probe.h: chp::rp_lua_site_seh / chp::t_L for the Lua site)
 namespace rgp {
 static volatile bool g_on;
 static SRWLOCK g_lock = SRWLOCK_INIT;

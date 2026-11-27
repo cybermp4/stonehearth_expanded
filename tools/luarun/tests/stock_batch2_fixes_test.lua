@@ -1,4 +1,4 @@
--- Offline test for five shperf_bugfix guards of AOC batch 2 on the real stock 1.1.0.949 files (loaded under their real
+-- Offline test for five stonehearth_expanded_bugfix guards of AOC batch 2 on the real stock 1.1.0.949 files (loaded under their real
 -- names, so the span checks see stock code):
 --  A. permit_earliest_expiry (E7, on)       lib/worker/worker_permit_manager.lua: with two released permits the project
 --     frees a place when the first one ends (stock: the last); a project still full at the timer is re-armed
@@ -13,7 +13,7 @@
 --     item_search.lua: a search that ends during the synchronous replay of a shared search no longer raises and leaves
 --     no callbacks behind; a search that does not end early makes the same calls as stock
 --  F. all five on by default; set false / moved spans: not applied
--- Usage: luarun.exe <lua dll> stock_batch2_fixes_test.lua <stock stonehearth dir> <shperf_bugfix_server.lua> [mutation]
+-- Usage: luarun.exe <lua dll> stock_batch2_fixes_test.lua <stock stonehearth dir> <stonehearth_expanded_bugfix_server.lua> [mutation]
 --   mutation = latest   the permit timer waits for the last permit again: must FAIL
 --   mutation = noguard  the exhausted guard is removed: must FAIL
 local K, MOD_PATH, MUTATION = arg[1], arg[2], arg[3]
@@ -70,7 +70,7 @@ local function world(opts)
    opts = opts or {}
    W = { log = {}, listen = {}, config = opts.config or {}, modules = {}, now = 0, timers = {}, calls = {}, commands = {},
          lease_free = {}, entities = {} }
-   _G.shperf_bugfix, _G.aoc = nil, opts.aoc
+   _G.stonehearth_expanded_bugfix, _G.aoc = nil, opts.aoc
    _G.class = class
    _G._radiant = { om = { Entity = 'Entity' }, csg = { Point3 = function() return {} end, Cube3 = function() return {} end }, math = { get_default_rng = function() return { get_int = function(_, a) return a end } end },
                    sim = { create_item_finder = function(entity, tag, desc, key) return W.new_native(desc, key) end } }
@@ -158,7 +158,7 @@ local function world(opts)
       W.natives[#W.natives + 1] = nf
       return nf
    end
-   assert(loadstring(MOD_SRC, '@stonehearth/shperf/bugfix_server.lua'))()
+   assert(loadstring(MOD_SRC, '@stonehearth/stonehearth_expanded/bugfix_server.lua'))()
    for _, l in ipairs(W.listen) do if l.ev == 'radiant:required_loaded' then l.fn() end end
 end
 local function has(s) for _, l in ipairs(W.log) do if l:find(s, 1, true) then return true end end return false end
@@ -175,10 +175,10 @@ local function run_timers(until_t)
    end
    W.now = until_t
 end
-local ON = { ['mods.shperf_bugfix.permit_earliest_expiry'] = true, ['mods.shperf_bugfix.safety_point_shared'] = true,
-             ['mods.shperf_bugfix.talk_under_orders'] = true, ['mods.shperf_bugfix.opinion_keep_extreme'] = true }
-local OFF = { ['mods.shperf_bugfix.permit_earliest_expiry'] = false, ['mods.shperf_bugfix.safety_point_shared'] = false,
-              ['mods.shperf_bugfix.talk_under_orders'] = false, ['mods.shperf_bugfix.opinion_keep_extreme'] = false }   -- (on by default)
+local ON = { ['mods.stonehearth_expanded_bugfix.permit_earliest_expiry'] = true, ['mods.stonehearth_expanded_bugfix.safety_point_shared'] = true,
+             ['mods.stonehearth_expanded_bugfix.talk_under_orders'] = true, ['mods.stonehearth_expanded_bugfix.opinion_keep_extreme'] = true }
+local OFF = { ['mods.stonehearth_expanded_bugfix.permit_earliest_expiry'] = false, ['mods.stonehearth_expanded_bugfix.safety_point_shared'] = false,
+              ['mods.stonehearth_expanded_bugfix.talk_under_orders'] = false, ['mods.stonehearth_expanded_bugfix.opinion_keep_extreme'] = false }   -- (on by default)
 local ENT_IDS = 0
 local function ent(name) ENT_IDS = ENT_IDS + 1; local e = { _name = name, _id = ENT_IDS }
    function e:get_id() return self._id end
@@ -231,7 +231,7 @@ stonehearth.town = { get_town = function() return { bind_to_safety_point = funct
 radiant.entities.get_player_id = function() return 'player_1' end
 local inst = setmetatable({ _safety_point = point }, W.RTS._base_action)
 W.RTS._base_action.start(inst, {}, ent('citizen'), {})
-expect(bound == 1 and shperf_bugfix._safety_point_shared.reserved == 1, 'B: run counted as a reserved point, stock start ran')
+expect(bound == 1 and stonehearth_expanded_bugfix._safety_point_shared.reserved == 1, 'B: run counted as a reserved point, stock start ran')
 
 -- C. talks under orders -----------------------------------------------------------------------------------------------------
 local function unit(name, ai_idle)
@@ -351,7 +351,7 @@ local function nearby(config, found, exhausted, late)
    return { ok = ok, err = err, out = table.concat(out, ','), cbs = cbs, after = count(), stop_ok = stop_ok, late_ok = late_ok,
             late_err = late_err, natives = #W.natives }
 end
-local STOCK_E = { ['mods.shperf_bugfix.nearby_items_early_end'] = false }   -- (the guard is on by default)
+local STOCK_E = { ['mods.stonehearth_expanded_bugfix.nearby_items_early_end'] = false }   -- (the guard is on by default)
 for k, v in pairs(OFF) do STOCK_E[k] = v end                                -- (and the other four, as before)
 local s1, o1 = nearby(STOCK_E, 20, true), nearby(ON, 20, true)
 expect(not s1.ok and tostring(s1.err):find('_results', 1, true), 'E: stock raises on the replayed exhaust: ' .. tostring(s1.err))
@@ -375,9 +375,9 @@ for _, name in ipairs({ 'permit_earliest_expiry', 'safety_point_shared', 'talk_u
 end
 world({ config = OFF })
 for _, name in ipairs({ 'permit_earliest_expiry', 'safety_point_shared', 'talk_under_orders', 'opinion_keep_extreme' }) do
-   expect(has(name .. ': NOT applied (off (mods.shperf_bugfix.' .. name .. ' = false; default true)'), 'F: ' .. name .. ' off when set false')
+   expect(has(name .. ': NOT applied (off (mods.stonehearth_expanded_bugfix.' .. name .. ' = false; default true)'), 'F: ' .. name .. ' off when set false')
 end
-world({ config = { ['mods.shperf_bugfix.nearby_items_early_end'] = false } })
+world({ config = { ['mods.stonehearth_expanded_bugfix.nearby_items_early_end'] = false } })
 expect(has('nearby_items_early_end: NOT applied (off'), 'F: nearby_items_early_end can be switched off')
 local moved = {}
 for k, s in pairs(SRC) do moved[k] = '\n' .. s end

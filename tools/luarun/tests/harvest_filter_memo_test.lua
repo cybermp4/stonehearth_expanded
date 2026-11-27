@@ -26,7 +26,7 @@ _G.stonehearth = { farming = { rate_field = function() return 1 end },
 _G.radiant = {
    class = class,
    log = { create_logger = function() return nolog end, write_ = function(_, _, m) W.log[#W.log + 1] = m end },
-   util = { get_global_config = function(k, d) if k == 'mods.stonehearth.shperf_harvest_filter_memo' and W.on ~= nil then return W.on end return d end },
+   util = { get_global_config = function(k, d) if k == 'mods.stonehearth.stonehearth_expanded_harvest_filter_memo' and W.on ~= nil then return W.on end return d end },
    events = { listen = function(obj, ev, a, b) if obj == radiant and ev == 'stonehearth_ace:server:required_loaded' then W.required_loaded = function() (b or a)(a) end end
                  return { destroy = function() end } end },
    entities = { get_harvest_range = function() return 1 end },
@@ -60,7 +60,7 @@ expect(Def.start_thinking ~= def_fn, 'A: default -> patched')
 local Off = load_hf()
 local off_fn = Off.start_thinking
 apply(Off, 0)
-expect(has('harvest_filter_memo: NOT applied (off (mods.stonehearth.shperf_harvest_filter_memo = 0') or has('harvest_filter_memo: NOT applied (off'), 'A: 0 -> off')
+expect(has('harvest_filter_memo: NOT applied (off (mods.stonehearth.stonehearth_expanded_harvest_filter_memo = 0') or has('harvest_filter_memo: NOT applied (off'), 'A: 0 -> off')
 expect(Off.start_thinking == off_fn, 'A: untouched')
 print('A ok')
 

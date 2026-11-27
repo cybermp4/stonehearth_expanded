@@ -1,4 +1,4 @@
--- Offline test for shperf_buildfix path_restart_scaled (on by default since 2026-11-22, gameplay above 1x; docs\hunger_combat.md 9).
+-- Offline test for stonehearth_expanded_buildfix path_restart_scaled (on by default since 2026-11-22, gameplay above 1x; docs\hunger_combat.md 9).
 -- Loads the REAL stock find_path_to_entity.lua (stonehearth.smod 1.1.0.949) twice, stock and patched, with a fake
 -- pathfinder component, position trace and game speed. A searcher thinks (start_thinking -> backoff timer -> pathfinder)
 -- and walks a random path one cell per step while the search runs; every search start is recorded with its start cell.
@@ -8,7 +8,7 @@
 --     cell where it first got that far; fewer restarts than stock; one log line
 --  D. after a solve no restart (the trace is gone), as stock; stop_thinking cleans up as stock
 --  E. AOC installed / moved stock function: not applied
--- Usage: luarun.exe <lua dll> path_restart_scaled_test.lua <stock find_path_to_entity.lua> <shperf_buildfix_server.lua>
+-- Usage: luarun.exe <lua dll> path_restart_scaled_test.lua <stock find_path_to_entity.lua> <stonehearth_expanded_buildfix_server.lua>
 local FPE_PATH, MOD_PATH = arg[1], arg[2]
 local function read(p) local f = assert(io.open(p, 'rb')); local s = f:read('*a'); f:close(); return (s:gsub('\r', '')) end
 local FPE_SRC, MOD_SRC = read(FPE_PATH), read(MOD_PATH)
@@ -29,7 +29,7 @@ _G.radiant = {
    class = class,
    log = { create_logger = function() return nolog end, write_ = function(_, _, m) W.log[#W.log + 1] = m end },
    util = { get_global_config = function(k, d)
-      local key = k:gsub('^mods%.shperf_buildfix%.', '')
+      local key = k:gsub('^mods%.stonehearth_expanded_buildfix%.', '')
       if key == 'permit_reap' or key == 'trapped_ladder' or key == 'builder_cap' or key == 'chunk_batch' or key == 'unveil_once'
          or key == 'unveil_when_clear' then return false end
       if key == 'path_restart_scaled' and W.switch ~= nil then return W.switch end
@@ -60,10 +60,10 @@ local function apply(cls, opts)
    opts = opts or {}
    W.log, W.switch = {}, opts.switch
    _G.aoc = opts.aoc and {} or nil
-   _G.shperf_buildfix = nil
+   _G.stonehearth_expanded_buildfix = nil
    radiant.mods = { load_script = function(p) if p:find('find_path_to_entity', 1, true) then return cls end error('not stubbed ' .. p) end,
                     require = function() return nil end }
-   assert(loadstring(MOD_SRC, '@stonehearth/shperf/buildfix_server.lua'))()
+   assert(loadstring(MOD_SRC, '@stonehearth/stonehearth_expanded/buildfix_server.lua'))()
    W.required_loaded()
    _G.aoc = nil
 end
@@ -113,7 +113,7 @@ local stock_fn = Stock._on_position_changed
 local Off = load_fpe()
 local off_fn = Off._on_position_changed
 apply(Off, { switch = false })
-expect(has('path_restart_scaled: NOT applied (off (mods.shperf_buildfix.path_restart_scaled = false; default true))'), 'A: switch off')
+expect(has('path_restart_scaled: NOT applied (off (mods.stonehearth_expanded_buildfix.path_restart_scaled = false; default true))'), 'A: switch off')
 expect(Off._on_position_changed == off_fn and not has('path_restart_scaled: applied'), 'A: not applied')
 local Def = load_fpe()
 local def_fn = Def._on_position_changed

@@ -7,7 +7,7 @@
 # deletes diffs whose working copy is gone.
 # Usage: powershell -File tools\make_smod_diffs.ps1 [-Stock <dir with the stock stonehearth.smod + radiant.smod>] [-Check]
 #   -Check: write nothing; list stale / missing / orphaned diffs; exit code 1 if any
-param([string] $Stock = 'C:\Dev\Stonehearth\shperf_smods\original', [switch] $Check)
+param([string] $Stock = 'C:\Dev\Stonehearth\stonehearth_expanded_smods\original', [switch] $Check)
 $ErrorActionPreference = 'Stop'
 . "$PSScriptRoot\smod_lib.ps1"
 $repo = Split-Path $PSScriptRoot -Parent

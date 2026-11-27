@@ -1,9 +1,9 @@
 // window_icon.h - window_icon=1 (default on): the game window shows Stonehearth Expanded's icon in the taskbar, the title
 // bar and Alt+Tab while the game runs with our hook (user 2026-11-23, beta 2; the launcher chat puts the same icon on the
-// exe files: launcher, starter, the Stonehearth_Expanded.exe copy). Included by shperf_hook.cpp.
+// exe files: launcher, starter, the Stonehearth_Expanded.exe copy). Included by stonehearth_expanded.cpp.
 //
 // WM_SETICON with ICON_BIG and ICON_SMALL loaded from stonehearth_expanded.ico:
-//   - next to shperf_hook.dll (player installs: x64\shperf\stonehearth_expanded.ico, carried by the payload),
+//   - next to stonehearth_expanded.dll (player installs: x64\stonehearth_expanded\stonehearth_expanded.ico, carried by the payload),
 //   - else <dll dir>\..\..\assets\logo\stonehearth_expanded.ico (dev builds in native\build of a checkout).
 // Only this process's own window: the exe and its window class keep their stock icon, and without the hook nothing changes.
 // A worker thread finds the main window (the largest visible top-level window of this process without an owner, not a
@@ -150,7 +150,7 @@ static DWORD WINAPI watch(void*) {
     return 0;
 }
 
-// dllDir: the folder of shperf_hook.dll
+// dllDir: the folder of stonehearth_expanded.dll
 static bool install(const wchar_t* dllDir) {
     g_t0 = GetTickCount();
     if (!find_ico(dllDir, g_ico, MAX_PATH)) {

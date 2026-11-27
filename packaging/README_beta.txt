@@ -1,4 +1,4 @@
-STONEHEARTH EXPANDED {VERSION} - PRIVATE BETA
+STONEHEARTH EXPANDED {VERSION} - PRIVATE TEST
 =============================================
 
 Thank you for testing. Stonehearth Expanded makes Stonehearth run faster and use less memory, and fixes bugs of the
@@ -14,14 +14,20 @@ WHAT YOU NEED
 - Windows 10 or 11, 64-bit.
 - Stonehearth from Steam, version 1.1.0.949, 64-bit (the current Steam version). Steam must be installed; the launcher
   starts it if it is not running.
-- Mods are fine. Stonehearth ACE is supported in the Workshop version 0.9.6.21b.
+- Mods are fine. Stonehearth ACE is supported in the Workshop version 0.9.6.22 (the current one; 0.9.6.21b works too).
+- The game folder's path must be at most about 110 characters (D:\SteamLibrary\steamapps\common\Stonehearth is fine).
+  The launcher says so if it is too long.
 
 
 INSTALL
 -------
-1. Unzip the whole folder anywhere outside the game folder (for example on your desktop).
-2. Run StonehearthExpanded.exe.
-   Windows may show "Windows protected your PC" (SmartScreen). The beta's files are not signed yet, so Windows does not
+1. Get the launcher, in one of two ways (the same program):
+   - The installer (new in beta 3): run the downloaded ...-setup.exe. It installs the launcher for your Windows
+     account only (no administrator needed) into AppData\Local\Programs\Stonehearth Expanded, with a Start menu entry,
+     an optional desktop shortcut and an entry in Windows' Apps & features. At the end it starts the launcher.
+   - The zip ({ZIP}): unzip the whole folder anywhere outside the game folder (for example on your desktop),
+     then run StonehearthExpanded.exe.
+2. Windows may show "Windows protected your PC" (SmartScreen). The beta's files are not signed yet, so Windows does not
    know them. Click "More info", then "Run anyway". You can check the download first with SHA256SUMS.txt (see the end
    of this file).
 3. The launcher finds your Stonehearth folder through Steam. If it cannot, it asks you to choose the folder (the one
@@ -31,14 +37,24 @@ INSTALL
    - It offers a desktop shortcut "Stonehearth Expanded". After the install you can delete the unzipped folder.
 5. The button is now the green PLAY.
 
+UPDATING FROM BETA 1 OR BETA 2: close the game and every Stonehearth Expanded window, start the new release (its
+setup, or StonehearthExpanded.exe in the unzipped folder) and press the yellow UPDATE button (if you used "Set it for
+me", close Steam first: the launcher asks). Your saves, settings and save backups are kept. Stonehearth Expanded's folders in the game folder get
+their new name, stonehearth_expanded (beta 1 and beta 2 still used the project's old working name); the desktop
+shortcut and Steam's launch option are changed to match.
+
 
 PLAYING
 -------
 - Start the game with the "Stonehearth Expanded" shortcut (or StonehearthExpanded.exe) and press PLAY. The launcher
   starts the game and closes itself when the game's title menu is ready.
-- Steam's own Play button starts the game WITHOUT Stonehearth Expanded; the game then shows a message saying so.
-  The launcher can make Steam's Play button go through it ("Set it for me"; it asks once after INSTALL, and it is in
-  Settings -> "Steam's Play button" any time):
+- Game speed is limited by town size (new in beta 3): above 80 hearthlings 4x is greyed out, above 100 also 2x,
+  because units cannot path fast enough at those speeds in big towns. Settings -> System -> "Speed limit by town size"
+  turns it off (not recommended for large towns).
+- Steam's own Play button also starts the game WITH Stonehearth Expanded (since beta 3: the game's own Lua library,
+  replaced by ours, loads it). It skips the launcher, so it has no "Lower memory use" (see below) and no start-up
+  progress or messages. If you want the launcher on every start, it can make Steam's Play button go through it
+  ("Set it for me", optional; it asks once after INSTALL, and it is in Settings -> "Steam's Play button" any time):
     1. Press "Set it for me". Steam has to be closed while its settings change (Steam keeps them in memory and
        writes them back when it closes); the launcher offers "Close Steam now", which asks Steam to exit as its own
        menu's Exit does. Or close Steam yourself first.
@@ -52,8 +68,9 @@ PLAYING
 - Your saves, mods and settings stay as they are. Saves you make with Stonehearth Expanded list its ACE fixes mod
   (stonehearth_expanded_ace) among their mods. With ACE, an older save opens the game's "Different Mods" window once,
   with stonehearth_expanded_ace under "New": press "Continue Anyway".
-- If Steam's "Verify integrity of game files" puts the game's original files back, the launcher puts ours back on the
-  next start (a few seconds).
+- If Steam's "Verify integrity of game files" puts the game's original files back, Stonehearth Expanded is off (also
+  under Steam's Play: the game then shows a message saying so) until the launcher puts ours back: its next PLAY does
+  it (a few seconds), or Settings -> Repair.
 - The game's x64\Stonehearth.exe is never changed. For "Lower memory use" (Settings) the launcher makes a copy of it,
   x64\Stonehearth_Expanded.exe, with Windows' newer memory manager switched on; only PLAY starts that copy. Steam's
   Play button and Play without Expanded start the untouched original. Uninstalling removes the copy.
@@ -134,17 +151,19 @@ KNOWN ISSUES IN THIS BETA
 - With ACE, an old save shows the game's "Different Mods" window once, listing stonehearth_expanded_ace (the ACE
   fixes) as a new mod. "Continue Anyway" is safe; the next save of that town has the mod, so the window does not come
   back.
-- Play without Expanded, and Steam's Play button without the launch option, run the game without Stonehearth
-  Expanded's engine fixes, so the base game's own bugs are there. It can crash at start-up (in our tests about 1
-  start in 10, the first start right after installing among them) or while loading a big save (about 1 load in 5 of
-  a big modded save). PLAY in the launcher, or "Set it for me" for Steam's Play button (Settings), avoids it. Other
-  mods still load there.
+- Play without Expanded (and any start after Steam's "Verify integrity of game files" put the original files back)
+  runs the game without Stonehearth Expanded's engine fixes, so the base game's own bugs are there. It can crash at
+  start-up (in our tests about 1 start in 10) or while loading a big save (about 1 load in 5 of a big modded save).
+  PLAY in the launcher, or Steam's Play button with Stonehearth Expanded installed, avoids it. Other mods still load
+  there.
 - The OpenSSL files that come with Stonehearth Expanded (1.0.2u) are no longer updated by OpenSSL, but they are newer
   than the game's own (1.0.2h). The game uses them only for encrypted connections in multiplayer.
 - The Workshop item of Stonehearth Expanded (a small notice for players who have the mod but not the launcher) is not
   published yet.
-- Built and tested for Stonehearth ACE Workshop version 0.9.6.21b. With another ACE version, fixes that do not match
-  it are skipped (the game log says which).
+- Built and tested for Stonehearth ACE Workshop version 0.9.6.22 (and 0.9.6.21b). With another ACE version, fixes that
+  do not match it are skipped (the game log says which). Where ACE 0.9.6.22 fixed a bug itself, our fix steps aside.
+- AOC: not tested with ACE 0.9.6.22 and this build (AOC and Stonehearth Expanded ran fine together with beta 1 and ACE
+  0.9.6.21b).
 - Two script errors you may see are not from Stonehearth Expanded (they happen without it too):
   - Swamp Goblins, spirit_walker.lua:69: a delayed spirit-ball timer reads its caster's position after the caster
     died, was knocked out or was carried off;
@@ -158,7 +177,6 @@ FILES IN THIS FOLDER
 --------------------
 StonehearthExpanded.exe           the launcher (install, PLAY, Play without Expanded, Settings, Bug report, uninstall)
 StonehearthExpanded.exe.config    its settings file
-shexp_start.exe                   starts the game with Stonehearth Expanded (used by the launcher)
 payload\                          what INSTALL copies into the game folder
 README.txt                        this file
 LICENSE.txt                       Stonehearth Expanded's licence (MIT)
@@ -171,6 +189,6 @@ SHA256SUMS.txt                    the SHA-256 checksum of every file here
 CHECKING THE DOWNLOAD
 ---------------------
 The release page lists the SHA-256 of the zip. In PowerShell:
-    Get-FileHash .\StonehearthExpanded-{VERSION}.zip
+    Get-FileHash .\{ZIP}
 The Hash it prints must match. SHA256SUMS.txt in this folder lists every file; to check one:
     Get-FileHash .\StonehearthExpanded.exe

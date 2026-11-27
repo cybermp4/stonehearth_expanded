@@ -4,7 +4,7 @@
 //  - ErrorDigest: stonehearth.log's script errors grouped by a normalised signature (numbers blanked, message + top
 //    stack lines), the engine's stack-less echo dropped, counts and first / last time;
 //  - NameScrub: names to remove besides paths and the Windows user name: town names (every save's metadata), hearthling
-//    names (<game>\shperf\names.txt, written by the game side when present), the Steam display / account names and
+//    names (<game>\stonehearth_expanded\names.txt, written by the game side when present), the Steam display / account names and
 //    Steam ids of this PC (Steam's loginusers.vdf). A list that cannot be read is SAID (Notes), never skipped silently;
 //  - EnvSummary: versions, the enabled mods with Workshop ids, our switches that differ from the defaults, the fixes
 //    the hook refused;
@@ -126,7 +126,7 @@ public static class NameScrub {
                 }
         } catch (Exception e) { r.Notes.Add("Town names could not be read from your saves (" + e.Message + "), so they are NOT removed."); }
         // hearthling names: the game side's list, when it writes one (one name per line)
-        string nf = Path.Combine(game, "shperf", "names.txt");
+        string nf = Path.Combine(game, "stonehearth_expanded", "names.txt");
         try {
             if (File.Exists(nf)) foreach (var l in File.ReadAllLines(nf)) { add(l, true); r.Hearthlings++; }
             else r.Notes.Add("Hearthling names: the game has not written a name list yet, so they are NOT removed. Look through the zip before you attach it.");
@@ -200,7 +200,7 @@ public static class EnvSummary {
     public static List<string> ChangedSwitches(string game) {
         var r = new List<string>();
         try {
-            string f = Path.Combine(game, "x64", "shperf", "features.user.ini");
+            string f = Path.Combine(game, "x64", "stonehearth_expanded", "features.user.ini");
             if (File.Exists(f)) foreach (var l in File.ReadAllLines(f)) { string t = l.Trim(); if (t.Length > 0 && t[0] != '#' && t[0] != ';' && t.Contains("=")) r.Add(t); }
         } catch { }
         return r;
@@ -222,8 +222,8 @@ public class LastRunRec {
 
 public static class LastRun {
     public const string RecordFile = "last_run.json", SessionFile = "session.json", NamesFile = "names.txt";
-    static string RecPath(string game) { return Path.Combine(game, "shperf", RecordFile); }
-    // right after the starter reported the game's pid (PLAY and Play without Expanded)
+    static string RecPath(string game) { return Path.Combine(game, "stonehearth_expanded", RecordFile); }
+    // right after the game started (its pid; PLAY and Play without Expanded)
     public static void Record(string game, int pid, string mode) {
         if (pid <= 0) return;
         try { Fs.WriteAllText(RecPath(game), new JavaScriptSerializer().Serialize(new LastRunRec { Pid = pid, Start = DateTimeOffset.UtcNow.ToUnixTimeSeconds(), Mode = mode })); }
@@ -245,7 +245,7 @@ public static class LastRun {
         Verdict v = null;
         // 1. the hook's session marker (when the hook writes one): {"pid":N,"state":"running|exited|crashed","heartbeat":unix,"phase":"menu|world","code":"..."}
         try {
-            string sf = Path.Combine(game, "shperf", SessionFile);
+            string sf = Path.Combine(game, "stonehearth_expanded", SessionFile);
             if (File.Exists(sf)) {
                 var s = new JavaScriptSerializer().DeserializeObject(File.ReadAllText(sf)) as Dictionary<string, object>;
                 if (s != null && s.ContainsKey("pid") && Convert.ToInt32(s["pid"]) == rec.Pid) {

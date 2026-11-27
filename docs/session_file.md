@@ -6,8 +6,8 @@ test below; in-game check pending (player-mode install, through the coordinator)
 
 ## Format
 
-`<game>\shperf\session.json`, player mode only (the hook's `g_playerMode`: features.ini next to the DLL, no
-`SHPERF_FEATURES`); dev runs write nothing.
+`<game>\stonehearth_expanded\session.json`, player mode only (the hook's `g_playerMode`: features.ini next to the DLL, no
+`SHEXP_FEATURES`); dev runs write nothing.
 
 ```
 {"pid":N,"state":"running|exited|crashed","heartbeat":<unix s>,"phase":"menu|world","code":null|"0xXXXXXXXX"}
@@ -76,7 +76,7 @@ process; the parent checks the file's exact format, pid, state, phase, code, hea
 - `kill` from outside -> running with a recent heartbeat;
 - `race` (1 ms heartbeats) -> the end wins; `world_exit` -> exited / world.
 
-In game (player-mode install; slot through the coordinator): start, check `shperf\session.json` running / menu; load a
+In game (player-mode install; slot through the coordinator): start, check `stonehearth_expanded\session.json` running / menu; load a
 save, within a second `world`; leave with Exit -> exited; start again, close the window -> exited; hook.log line
 `session.json: running (heartbeat 30 s); crash filter ...`. A crash can only be checked with a deliberate fault (not
 part of the beta check).

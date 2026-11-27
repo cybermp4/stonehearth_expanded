@@ -9,7 +9,7 @@ the exact contents; the user signs in to GitHub and invites the testers.
 |---|---|---|---|
 | A1 | food-choice: our PATCH 10 regression fix + PATCH 75 quality tie-break (user yes) | batch-2 chat | regression running; merge + rebake after |
 | A2 | in-game check: Multiplayer compression toggle (Settings > System shows it, saves, hook logs the level) | churn chat | PASS 21:19 (28 checks incl. the i18n texts, no JS errors; net_stream.md 11) |
-| A3 | in-game check: save_keep_old (kill the game during an autosave on a COPY; restart; the old autosave is listed) | AOC chat | run 21:23: 4 of 5 PASS (kill mid-save keeps the old save byte for byte); FAIL: the "." in <id>.shperf_prev split the engine's save-list key and broke the load list after a crash. Fixed (<id>_shperf_prev, merged 676930f, offline 2095 checks + 7 mutants); hook built; rerun after launcher rerun 4 |
+| A3 | in-game check: save_keep_old (kill the game during an autosave on a COPY; restart; the old autosave is listed) | AOC chat | run 21:23: 4 of 5 PASS (kill mid-save keeps the old save byte for byte); FAIL: the "." in <id>.stonehearth_expanded_prev split the engine's save-list key and broke the load list after a crash. Fixed (<id>_stonehearth_expanded_prev, merged 676930f, offline 2095 checks + 7 mutants); hook built; rerun after launcher rerun 4 |
 | A4 | in-game check: level_cap_repair on a COPY of the benchmark save (3 units back to 6, log lines); level_cap_on_big_xp smoke | batch-2 chat | run 21:30: PATCH 73 applied, 0 errors (OK). PATCH 74 (opt-in) repaired 7 units, not the expected 3 (4 extra: non-current jobs + a cy_pet_expansion pet_trainer 4 -> 3); being analysed for the user; off by default, so not blocking ; rerun 03:51-03:58 with the corrected test: repair on + off PASS (0 errors) |
 | A5 | launcher rerun 3: Play Vanilla controls (stock vs Workshop folder vs ours), needs Discord CLOSED | launcher chat | running 20:24 (Discord closed by the user for the nap) |
 | A6 | ui-i18n (merged 58a947b, user request in the CEF chat): texts through T(), English unchanged; in-game: the Settings rows (with A2) + launcher rerun 4 (pop-ups A / B, menu link, Discord cards) | CEF + launcher chats | i18n check PASS 20:54 (both engines); rerun 4 pending (pop-ups + menu link moved off ACE's ko-fi line) |
@@ -80,6 +80,6 @@ the exact contents; the user signs in to GitHub and invites the testers.
 - Other mods' own errors seen in our runs, not ours: Swamp Goblins spirit_walker.lua:69 (a delayed spirit-ball timer reads the caster's position after it died, was knocked out or was carried off; since 11-19), and stock conversation_lib.lua:63 (a talker without talk animations; since 11-22). README line at the next package rebuild.
 
 ## G. Not in this beta (stay off / dev-only)
-The "shperf" rename (saved user_settings keys, hook URLs, folders) with a key migration: after this beta, coordinated (CEF chat's suggestion; the user asked why things are named shperf).
+The "stonehearth_expanded" rename (saved user_settings keys, hook URLs, folders) with a key migration: after this beta, coordinated (CEF chat's suggestion; the user asked why things are named stonehearth_expanded).
 Parallel A* (v7 gate pending), probes (filter / region / net / churn), wsr_memo, rm_cache, lua GC levers (S4: no gain),
 water_merge_level (waits for the world-edge test), level_cap_repair (opt-in, off).

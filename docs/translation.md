@@ -22,7 +22,7 @@ translation mods or ACE (German, Simplified Chinese). `app.js` `_expandedTextRea
 - English (`en`, `en-US`, ...): nothing is loaded; the English is in the code.
 - Otherwise `/stonehearth/locales/stonehearth_expanded_<language>.json` (e.g. `de-DE`), then the base language
   (`de`). No file, or a broken one: our texts stay English. A text missing from a file is shown in English.
-- Our baked scripts (`shperf_settings.js`, `launcher_check.js`, `shperf_presence.js`) are loaded only after that
+- Our baked scripts (`stonehearth_expanded_settings.js`, `launcher_check.js`, `stonehearth_expanded_presence.js`) are loaded only after that
   (they set up some texts when they run), so they always see the right language. app.js's own texts are looked up
   when they are shown.
 - The Steam Workshop copy of the pop-up runs without our app.js: it shows English.
@@ -44,7 +44,7 @@ translation mods or ACE (German, Simplified Chinese). `app.js` `_expandedTextRea
 - Whole sentences with placeholders, not sentences glued from pieces; counts get a `_one` and an `_other` key.
 - Text that goes into HTML is escaped after translating (`esc(T(...))`), so a translation cannot break the page.
 - After changing texts: `tools\make_expanded_locale.ps1` (writes the file), and `-Check` before sending a branch.
-- Files with their own fallback (`launcher_check.js`, `shperf_presence.js`, `shperf_settings.js`) work without app.js:
+- Files with their own fallback (`launcher_check.js`, `stonehearth_expanded_presence.js`, `stonehearth_expanded_settings.js`) work without app.js:
   `T` then fills the placeholders into the English.
 
 ## Tests
@@ -73,4 +73,4 @@ loaded for English; Settings window texts all present (graphics rows 12 / 12, In
 8 / 8, System tab 4 / 4, no placeholders); test language en through radiant:reload_browser loaded the baked file (158 /
 158 texts), warning text unchanged; test language xx (no file): nothing loaded, title screen up. (The run printed one
 FAIL, "engine as asked", from a bracket bug in the script's own condition - the status shows the right engine; fixed.)
-Not checked in game: a real translation file (none exists yet) and the Discord card (off under SHPERF_NO_USER_SETTINGS).
+Not checked in game: a real translation file (none exists yet) and the Discord card (off under SHEXP_NO_USER_SETTINGS).

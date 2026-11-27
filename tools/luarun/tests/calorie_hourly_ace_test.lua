@@ -83,7 +83,7 @@ local function world(mode, ace_src)
    _G.radiant = {
       class = class,
       log = { create_logger = function() return nolog end, write_ = function(_, _, m) W.log[#W.log + 1] = m end },
-      util = { get_global_config = function(k, d) if k == 'mods.stonehearth.shperf_calorie_hourly_ace' then return mode end return d end,
+      util = { get_global_config = function(k, d) if k == 'mods.stonehearth.stonehearth_expanded_calorie_hourly_ace' then return mode end return d end,
                is_number = function(v) return type(v) == 'number' end },
       events = { listen = function(obj, ev, a, b)
                     if obj == radiant then

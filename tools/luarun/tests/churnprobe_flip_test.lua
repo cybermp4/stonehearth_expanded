@@ -1,4 +1,4 @@
--- Offline test for the TaskAction transition ('flip') and appeal parts of mods\shperf_churnprobe (docs\ai_churn.md),
+-- Offline test for the TaskAction transition ('flip') and appeal parts of mods\stonehearth_expanded_churnprobe (docs\ai_churn.md),
 -- on the REAL stock files: task_action.lua (all of it), appeal_component.lua (all of it; _sample_environment and the
 -- reveal path run for real) and ai_component.lua 404-426 (the registration hook that triggers the TaskAction wrap).
 -- Two worlds play the same random sequence: A without the probe, B with it. Engine-like ops on TaskAction instances:
@@ -14,7 +14,7 @@
 -- task events and engine stops, so exclusive < inclusive is exercised).
 -- The sandbox's missing debug functions are nil'ed first, as in the game.
 -- Usage: luarun.exe <lua dll> churnprobe_flip_test.lua <ai_component.lua> <task_action.lua> <appeal_component.lua>
---        <shperf_churnprobe_server.lua> [seeds] [ops] [mutation]
+--        <stonehearth_expanded_churnprobe_server.lua> [seeds] [ops] [mutation]
 --   mutation: flip_no_task | in_stop_never | self_no_child | appeal_any (the test must FAIL with any of them)
 local AIC_PATH, TA_PATH, AP_PATH, MOD_PATH = arg[1], arg[2], arg[3], arg[4]
 local SEEDS, OPS, MUT = tonumber(arg[5] or '100'), tonumber(arg[6] or '2000'), arg[7]
@@ -145,7 +145,7 @@ local function world(probe, seed)
    env.require = nil
    W.TaskAction, W.AppealComponent = TaskAction, AppealComponent
    load(AIC_CHUNK, '@stonehearth/components/ai/ai_component.lua')(AIC)
-   env.shperf_churnprobe = nil
+   env.stonehearth_expanded_churnprobe = nil
    local rl
    if probe then
       local R = env.radiant
@@ -153,7 +153,7 @@ local function world(probe, seed)
          if sender == R and ev == 'radiant:required_loaded' then rl = a; return {} end
          return listen(sender, ev, a, b)
       end
-      load(MSRC, '@shperf_churnprobe/shperf_churnprobe_server.lua')()
+      load(MSRC, '@stonehearth_expanded_churnprobe/stonehearth_expanded_churnprobe_server.lua')()
       R.events.listen = listen
       rl()                                     -- required_loaded: wraps AppealComponent, starts the report loop
    end

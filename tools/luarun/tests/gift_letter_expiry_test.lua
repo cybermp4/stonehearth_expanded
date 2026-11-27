@@ -1,5 +1,5 @@
--- Offline test for gift_letter_expiry (opt-in; dev-comment #5): the stock part in shperf_bugfix and the ACE part,
--- stonehearth_expanded_ace PATCH 39, one key mods.shperf_bugfix.gift_letter_expiry for both. Loads the REAL stock
+-- Offline test for gift_letter_expiry (opt-in; dev-comment #5): the stock part in stonehearth_expanded_bugfix and the ACE part,
+-- stonehearth_expanded_ace PATCH 39, one key mods.stonehearth_expanded_bugfix.gift_letter_expiry for both. Loads the REAL stock
 -- (stonehearth.smod 1.1.0.949) services/server/bulletin_board/bulletin.lua and
 -- services/server/game_master/controllers/encounters/donation_dialog_encounter.lua and, for ACE games, the REAL Workshop
 -- ACE 0.9.6.21b monkey_patches/ace_bulletin.lua and ace_donation_dialog_encounter.lua (patched in the way ACE's
@@ -19,7 +19,7 @@
 --  A4 PATCH 39 on, a new letter (activate before start): exactly once, no second listener
 --  A5 PATCH 39 on, loaded, then accepted: exactly once, and ACE's destroy removes the re-made listener
 --  A6 ACE's file shifted / not ACE's: PATCH 39 not applied
---  A7 the stock part with ACE installed, whether shperf_bugfix applies before or after ACE's patching: stands down
+--  A7 the stock part with ACE installed, whether stonehearth_expanded_bugfix applies before or after ACE's patching: stands down
 --  A8 a plain class (no ACE class library): PATCH 39 still applies (destroy where it is)
 --  A9 an encounter destroyed with its letter pending: ACE's destroy reaches only the class library's wrapper
 --     (ace_donation_dialog_encounter.lua:116), so stock's destroy never runs and the letter stays (the bug); PATCH 39 on:
@@ -38,7 +38,7 @@
 --  H4 the same after a save / load (the listener made again at activate): exactly once
 --  H5 a letter without an expiry: no listener from the start part; H6 accepted before the expiry: once
 -- Usage: luarun.exe <lua dll> gift_letter_expiry_test.lua <extracted stonehearth.smod root> <Workshop ACE stonehearth_ace dir>
---        <shperf_bugfix_server.lua> <stonehearth_expanded_ace_server.lua>
+--        <stonehearth_expanded_bugfix_server.lua> <stonehearth_expanded_ace_server.lua>
 --        <The Hunter's hunter/monkey_patches/hunter_donation_dialog_encounter.lua> [mutation]
 --   mutation = stock_no_call       the stock part never calls the encounter: must FAIL
 --   mutation = ace_no_relisten     PATCH 39 does not make the listener again: must FAIL
@@ -143,7 +143,7 @@ local function build(opts)
    _G.Bulletin = nil
    _G.aoc = opts.aoc and {} or nil
    _G.stonehearth_ace = opts.ace and {} or nil
-   _G.shperf_bugfix, _G.stonehearth_expanded_ace = nil, nil
+   _G.stonehearth_expanded_bugfix, _G.stonehearth_expanded_ace = nil, nil
    _G._radiant = { math = { get_default_rng = function() return { get_int = function(_, a) return a end } end }, csg = { Point3 = {} } }
    _G.radiant = {
       class = class,
@@ -220,8 +220,8 @@ local function build(opts)
       -- as The Hunter's hunter_server.lua monkey_patching (radiant.mixin), at 'stonehearth_ace:server:required_loaded'
       for k, v in pairs(assert(loadstring(SRC.hunter_dde, '@' .. HUNTER_DDE_FILE))()) do if type(v) == 'function' then W.DDE[k] = v end end
    end
-   -- shperf_bugfix (baked): its radiant:required_loaded apply, before or after ACE's monkey patching (hash order in game)
-   assert(loadstring(BUGFIX_SRC, '@stonehearth/shperf/bugfix_server.lua'))()
+   -- stonehearth_expanded_bugfix (baked): its radiant:required_loaded apply, before or after ACE's monkey patching (hash order in game)
+   assert(loadstring(BUGFIX_SRC, '@stonehearth/stonehearth_expanded/bugfix_server.lua'))()
    if opts.ace and not opts.bugfix_first then ace_patch() end
    for _, l in ipairs(W.radiant_listeners) do if l.ev == 'radiant:required_loaded' then l.run() end end
    if opts.ace and opts.bugfix_first then ace_patch() end
@@ -268,20 +268,20 @@ local function expire(e)                                -- the bulletin's persis
 end
 local function live_listeners() local n = 0 for _, l in ipairs(W.listeners) do if l.alive then n = n + 1 end end return n end
 
-local ON = { ['mods.shperf_bugfix.gift_letter_expiry'] = true }
-local OFF = { ['mods.shperf_bugfix.gift_letter_expiry'] = false }     -- on by default: the stock / ACE worlds set it off
+local ON = { ['mods.stonehearth_expanded_bugfix.gift_letter_expiry'] = true }
+local OFF = { ['mods.stonehearth_expanded_bugfix.gift_letter_expiry'] = false }     -- on by default: the stock / ACE worlds set it off
 
 -- on by default, off when set to false, AOC ------------------------------------------------------------------------------
 build()
 expect(has('gift_letter_expiry: applied') and W.Bulletin._on_remove_bulletin_timer ~= W.stock_timer, 'applied by default (stock part)')
 build({ cfg = OFF })
-expect(has('gift_letter_expiry: NOT applied (off (mods.shperf_bugfix.gift_letter_expiry = false; default true))') and W.Bulletin._on_remove_bulletin_timer == W.stock_timer, 'off when set to false (stock part)')
+expect(has('gift_letter_expiry: NOT applied (off (mods.stonehearth_expanded_bugfix.gift_letter_expiry = false; default true))') and W.Bulletin._on_remove_bulletin_timer == W.stock_timer, 'off when set to false (stock part)')
 build({ cfg = ON, aoc = true })
 expect(has('gift_letter_expiry: NOT applied (AOC is installed)') and W.Bulletin._on_remove_bulletin_timer == W.stock_timer, 'AOC')
 build({ ace = true })
 expect(has('gift_letter_expiry: NOT applied (ACE is installed') and has('gift_letter_expiry: on (a gift letter that expires unopened after a load still moves its quest on)'), 'applied by default (ACE part; the stock part stands down)')
 build({ ace = true, cfg = OFF })
-expect(has('gift_letter_expiry: NOT applied (off (mods.shperf_bugfix.gift_letter_expiry = false; default true))') and count('gift_letter_expiry: NOT applied (off') == 2, 'off when set to false (both parts)')
+expect(has('gift_letter_expiry: NOT applied (off (mods.stonehearth_expanded_bugfix.gift_letter_expiry = false; default true))') and count('gift_letter_expiry: NOT applied (off') == 2, 'off when set to false (both parts)')
 print('switches ok')
 
 -- stock game --------------------------------------------------------------------------------------------------------------

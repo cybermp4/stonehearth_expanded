@@ -56,7 +56,7 @@ _G._radiant = {
 _G.radiant = {
    class = class,
    log = { create_logger = function() return nolog end, write_ = function(_, _, m) W.log[#W.log + 1] = m end },
-   util = { get_global_config = function(k, d) if k == 'mods.stonehearth.shperf_restock_zombie_cleanup' and W.mode ~= nil then return W.mode end if k == 'mods.stonehearth.shperf_restock_shared_cache' and W.shared ~= nil then return W.shared end return d end },
+   util = { get_global_config = function(k, d) if k == 'mods.stonehearth.stonehearth_expanded_restock_zombie_cleanup' and W.mode ~= nil then return W.mode end if k == 'mods.stonehearth.stonehearth_expanded_restock_shared_cache' and W.shared ~= nil then return W.shared end return d end },
    events = {
       listen = function(src, ev, a, b)
          local fn = b and function(...) return b(a, ...) end or a
@@ -155,7 +155,7 @@ for _, off in ipairs({ 0, false, '0' }) do
    local RDo = load_rd()
    local doff = RDo.destroy
    apply(RDo, off)
-   expect(has('restock_zombie_cleanup: NOT applied (off (mods.stonehearth.shperf_restock_zombie_cleanup = 0; 1 on (default) / 2 verify))') and RDo.destroy == doff, 'A: off with ' .. tostring(off))
+   expect(has('restock_zombie_cleanup: NOT applied (off (mods.stonehearth.stonehearth_expanded_restock_zombie_cleanup = 0; 1 on (default) / 2 verify))') and RDo.destroy == doff, 'A: off with ' .. tostring(off))
 end
 print('A ok')
 
@@ -246,7 +246,7 @@ end
 local p_off, b_off = reboots(0, 4)                               -- PATCH 17 is on by default: off set explicitly
 expect(W.n_caches == 5 and p_off[1] ~= p_off[2] and W.cleared == 5, 'F off: 4 + 1 directors, 5 caches, each own predicate, 5 FRCs emptied: ' .. tostring(W.n_caches) .. ' / ' .. tostring(W.cleared))
 local p_on, b_on = reboots(1, 4)
-expect(has('restock_shared_cache: applied') and has('restock_shared_cache: 1 restock directors started on a shared cache key (shperf_restock:player_1:RESTOCK:'), 'F on: install + key line')
+expect(has('restock_shared_cache: applied') and has('restock_shared_cache: 1 restock directors started on a shared cache key (stonehearth_expanded_restock:player_1:RESTOCK:'), 'F on: install + key line')
 expect(p_on[1] == p_on[2] and p_on[2] == p_on[4] and b_on ~= p_on[1], 'F on: one predicate per type')
 expect(W.n_caches == 2, 'F on: 2 native caches (RESTOCK, INPUT_BIN) instead of 5: ' .. tostring(W.n_caches))
 expect(W.cleared == 0, 'F on: shared FRC not emptied by PATCH 11')

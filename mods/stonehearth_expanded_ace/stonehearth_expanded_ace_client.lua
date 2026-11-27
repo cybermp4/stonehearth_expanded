@@ -1,6 +1,6 @@
--- SHPerf ACE fixes, client side (dev). ACE-specific like the server file (user rule 2026-11-19: every ACE change of
+-- Stonehearth Expanded ACE fixes, client side (dev). ACE-specific like the server file (user rule 2026-11-19: every ACE change of
 -- ours lives in stonehearth_expanded_ace, so disabling this mod leaves no ACE change active). ACE's files are not touched.
---   event_menu_music  PATCH 25 (audio; on by default, off: mods.stonehearth.shperf_event_menu_music = 0, or an event name to preview
+--   event_menu_music  PATCH 25 (audio; on by default, off: mods.stonehearth.stonehearth_expanded_event_menu_music = 0, or an event name to preview
 --                     it: candledark / frostfeast / firstbloom; user request 2026-11-20, rule redone 2026-11-21): while
 --                     the installed ACE (with its add-ons) has one of its season events switched on, the main menu plays
 --                     that event's music instead of the game's title track. User decisions 2026-11-21: the menu follows
@@ -23,7 +23,7 @@
 --                     Candledark its night list, Frostfeast its day list (both also ACE's "Game Soundtrack Override"
 --                     lists), Firstbloom the egg-hunt song (music key firstbloom_egg_hunt, lvlmusic_festival_02; ACE has
 --                     no other Firstbloom music). Title screen only; the in-game music is untouched.
---   combat_music_hold_ace  PATCH 27 (audio; on by default, off: mods.stonehearth.shperf_combat_music_hold = 0, or the hold in seconds;
+--   combat_music_hold_ace  PATCH 27 (audio; on by default, off: mods.stonehearth.stonehearth_expanded_combat_music_hold = 0, or the hold in seconds;
 --                     our catalogue B11, AOC README V-804; docs\music_bugs.md): ACE's AceSound:recommend_combat_music
 --                     (ace_sound_service.lua:70-104) faded the combat music out the moment the threat level dropped to
 --                     0.11 or less, so every short pause in a raid (the last visible raider dead, the next group not seen
@@ -94,7 +94,7 @@ stonehearth_expanded_ace_client._switch = switch   -- (offline test)
 
 local MENU_EVENT_WORDS = { candledark = true, frostfeast = true, firstbloom = true }
 local function config_mode()
-   return switch('shperf_event_menu_music', 1, MENU_EVENT_WORDS)
+   return switch('stonehearth_expanded_event_menu_music', 1, MENU_EVENT_WORDS)
 end
 
 local function listed(index, campaign)
@@ -160,7 +160,7 @@ end
 function stonehearth_expanded_ace_client.event_menu_music()
    local mode = config_mode()
    if mode == 0 or mode == '0' or mode == false then
-      return 'off (mods.stonehearth.shperf_event_menu_music = 0; default 1, or an event name to preview)'
+      return 'off (mods.stonehearth.stonehearth_expanded_event_menu_music = 0; default 1, or an event name to preview)'
    end
    local sound = stonehearth and stonehearth.sound
    if type(sound) ~= 'table' or type(sound.recommend_music) ~= 'function' then
@@ -192,7 +192,7 @@ function stonehearth_expanded_ace_client.event_menu_music()
    if not info then
       return 'no music for ' .. e.name .. ' in the sound constants (' .. e.music_key .. ')'
    end
-   sound:recommend_music('shperf_event_menu_music', 'title_screen', 'music', info)
+   sound:recommend_music('stonehearth_expanded_event_menu_music', 'title_screen', 'music', info)
    local tracks = type(info.track) == 'table' and table.concat(info.track, ', ') or tostring(info.track)
    local why = whose == 'ACE' and ' (switched on by ACE)' or whose and ' (switched on by an add-on)' or ' (preview)'
    log(string.format('event_menu_music: applied; %s%s -> title screen plays %s%s', e.name, why, tracks, notes or ''))
@@ -206,13 +206,23 @@ stonehearth_expanded_ace_client._menu_music = menu_music
 local SOUND_FILE = 'ace_sound_service.lua'
 local DEFAULT_HOLD_S = 20
 
-local function same_span(fn, file, first, last)
+-- the function is defined in that file at lines first-last, or at one of the further line pairs (first2, last2, ...): a
+-- fix that works on more than one ACE version lists one pair per version (0.9.6.21b first, then 0.9.6.22)
+local function same_span(fn, file, first, last, ...)
    if type(fn) ~= 'function' or not debug or not debug.getinfo then
       return false
    end
    local info = debug.getinfo(fn, 'S')
-   return info ~= nil and type(info.source) == 'string' and info.source:find(file, 1, true) ~= nil
-         and info.linedefined == first and info.lastlinedefined == last
+   if info == nil or type(info.source) ~= 'string' or info.source:find(file, 1, true) == nil then
+      return false
+   end
+   local spans = { first, last, ... }
+   for i = 1, #spans - 1, 2 do
+      if info.linedefined == spans[i] and info.lastlinedefined == spans[i + 1] then
+         return true
+      end
+   end
+   return false
 end
 
 -- the hold time from the switch: 1 = the default (20 s), a number above 1 = seconds, anything else (0, a number below 1,
@@ -230,14 +240,15 @@ end
 stonehearth_expanded_ace_client._hold_seconds = hold_seconds
 
 function stonehearth_expanded_ace_client.combat_music_hold_ace()
-   local ok, mode = true, switch('shperf_combat_music_hold', 1, nil, function(n) return n >= 0 end)
+   local ok, mode = true, switch('stonehearth_expanded_combat_music_hold', 1, nil, function(n) return n >= 0 end)
    local hold_s = ok and hold_seconds(mode)
    if not hold_s then
-      return 'off (mods.stonehearth.shperf_combat_music_hold = 0; default 1, or the hold in seconds)'
+      return 'off (mods.stonehearth.stonehearth_expanded_combat_music_hold = 0; default 1, or the hold in seconds)'
    end
    local Sound = radiant.mods.require('stonehearth.services.client.sound.sound_service')
-   if type(Sound) ~= 'table' or not same_span(Sound.recommend_combat_music, SOUND_FILE, 70, 104) then
-      return 'Sound.recommend_combat_music is not the ACE 0.9.6.21b one (' .. SOUND_FILE .. ':70-104)'
+   -- ACE 0.9.6.21b: 70-104; 0.9.6.22: 70-108 (its fade timer gained a _combat_started check, kept below)
+   if type(Sound) ~= 'table' or not same_span(Sound.recommend_combat_music, SOUND_FILE, 70, 104, 70, 108) then
+      return 'Sound.recommend_combat_music is not the ACE 0.9.6.21b one or the 0.9.6.22 one (' .. SOUND_FILE .. ':70-104 / 70-108)'
    end
    local n = { held = 0, resumed = 0, faded = 0 }
    local function fighting(self)
@@ -249,10 +260,10 @@ function stonehearth_expanded_ace_client.combat_music_hold_ace()
       self._combat_started = false
       n.faded = n.faded + 1
       self:recommend_game_music('combat', 'music', combat.kill_combat_music)
-      local gen = (rawget(self, '_shperf_fade_gen') or 0) + 1
-      self._shperf_fade_gen = gen
+      local gen = (rawget(self, '_stonehearth_expanded_fade_gen') or 0) + 1
+      self._stonehearth_expanded_fade_gen = gen
       radiant.set_realtime_timer("Sound _on_threat_changed", combat.kill_combat_music.fade_in, function()
-            if self._shperf_fade_gen ~= gen then
+            if self._stonehearth_expanded_fade_gen ~= gen or self._combat_started then   -- (_combat_started: ACE 0.9.6.22's own check)
                return
             end
             self:recommend_game_music('combat', 'music',   nil)
@@ -261,12 +272,12 @@ function stonehearth_expanded_ace_client.combat_music_hold_ace()
          end)
    end
    local function hold(self)
-      if rawget(self, '_shperf_hold') then
+      if rawget(self, '_stonehearth_expanded_hold') then
          return
       end
       n.held = n.held + 1
-      self._shperf_hold = radiant.set_realtime_timer('shperf combat music hold', hold_s * 1000, function()
-            self._shperf_hold = nil
+      self._stonehearth_expanded_hold = radiant.set_realtime_timer('stonehearth_expanded combat music hold', hold_s * 1000, function()
+            self._stonehearth_expanded_hold = nil
             -- a fight that resumed meanwhile cancelled this timer (resume), so the fight is over: fade out even if a
             -- hostile that does not fight is in view now (ACE had faded out already at the low threat value)
             if self._combat_started and not fighting(self) then
@@ -275,17 +286,17 @@ function stonehearth_expanded_ace_client.combat_music_hold_ace()
          end)
    end
    local function resume(self)
-      local timer = rawget(self, '_shperf_hold')
+      local timer = rawget(self, '_stonehearth_expanded_hold')
       if timer then
          timer:destroy()
-         self._shperf_hold = nil
+         self._stonehearth_expanded_hold = nil
          n.resumed = n.resumed + 1
          if n.resumed <= 10 or n.resumed % 50 == 0 then
             log(string.format('combat_music_hold_ace: the fight resumed within %g s, the combat track keeps playing (%d times)',
                   hold_s, n.resumed))
          end
       end
-      self._shperf_fade_gen = (rawget(self, '_shperf_fade_gen') or 0) + 1   -- a fade-out still running keeps the music
+      self._stonehearth_expanded_fade_gen = (rawget(self, '_stonehearth_expanded_fade_gen') or 0) + 1   -- a fade-out still running keeps the music
    end
    Sound.recommend_combat_music = function(self, music)
       self._log:error('recommend_combat_music: %s; in_combat = %s, threat_level = %s, combat_started = %s',

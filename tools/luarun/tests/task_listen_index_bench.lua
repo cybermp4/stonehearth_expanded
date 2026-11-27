@@ -1,9 +1,9 @@
--- Offline cost bench for shperf_aifix task_listen_index (not a pass/fail test). Uses the engine emulation and setup of
+-- Offline cost bench for stonehearth_expanded_aifix task_listen_index (not a pass/fail test). Uses the engine emulation and setup of
 -- task_listen_index_test.lua (copied below) with the REAL stock task_action.lua / task.lua: one task, NW TaskActions all
 -- thinking, then CYCLES think stop + start cycles of one TaskAction at a time. Prints, for the stock code (with the
 -- emulated engine listeners) and for the fix, the Lua garbage per cycle (GC stopped, collectgarbage('count')) and the
 -- time per cycle (os.clock). NW = 1 is the case where the task's only thinking worker stops and starts.
--- Usage: luarun.exe <lua dll> task_listen_index_bench.lua <stock task_action.lua> <stock task.lua> <shperf_aifix_server.lua>
+-- Usage: luarun.exe <lua dll> task_listen_index_bench.lua <stock task_action.lua> <stock task.lua> <stonehearth_expanded_aifix_server.lua>
 --        [cycles=200000] [NW=50]
 local TA_PATH, TASK_PATH, MOD_PATH, CYCLES, NW = arg[1], arg[2], arg[3], tonumber(arg[4] or '200000'), tonumber(arg[5] or '50')
 local function read(p)
@@ -118,7 +118,7 @@ local function run_world(patched, seed)
       W.errors[#W.errors + 1] = 'dispatch: ' .. norm(err)
       return err
    end
-   radiant.util = { get_global_config = function(k, d) if k == 'mods.shperf_aifix.task_listen_index' then return true end return d end }  -- opt-in since 2026-11-20
+   radiant.util = { get_global_config = function(k, d) if k == 'mods.stonehearth_expanded_aifix.task_listen_index' then return true end return d end }  -- opt-in since 2026-11-20
    local ids = 0
    local stonehearth = {
       ai = { get_next_object_id = function() ids = ids + 1; return ids end,
@@ -134,8 +134,8 @@ local function run_world(patched, seed)
       return nil
    end }
    if patched then
-      _G.shperf_aifix = nil
-      assert(loadstring(MOD_SRC, '@shperf_aifix_server.lua'))()
+      _G.stonehearth_expanded_aifix = nil
+      assert(loadstring(MOD_SRC, '@stonehearth_expanded_aifix_server.lua'))()
       dispatch(radiant, 'radiant:required_loaded', {}, 0)
       local ok = false
       for _, l in ipairs(W.modlog) do if l:find('task_listen_index: applied', 1, true) then ok = true end end

@@ -39,3 +39,20 @@
 
 Same range as the binary port (stock: ~100 ms avg, 256 ms max). 0 asserts, 0 NaN events, no crash. 50-100 ms pauses: 57
 (vs 24 / 53) - a slightly heavier tail, within what two port runs already differ by; watch it on the 200-hearthling save.
+
+## Hook loader + /Brepro (2026-11-26, branch lua-hookload)
+- `src\lradiant_hookload.c`: DllMain starts a thread that loads `<game>d\stonehearth_expanded\stonehearth_expanded.dll` (guards: the game exe
+  next to the DLL, no ` --type=`, SHEXP_NO_HOOK / hook_off, the file exists, no hook loaded yet). Exports unchanged (131).
+- Difftest after the change: 3,313 lines, **0 differences** for build\ and build_nopf\ (lua_difftest.exe is not the game exe,
+  so the loader stays idle there).
+- `/Brepro` + fresh PDBs: two builds of the same sources give the same DLL (SHA-256 cd1eaaa3341a0568...).
+
+### In game (dev copy, game slot 11:10-11:32, plain CreateProcess, no injector; logs moved to runs\)
+- The hook in `x64\stonehearth_expanded\` loaded by the Lua DLL in every start; Classic UI: the CEF renderer subprocess had no hook;
+  `SHEXP_NO_HOOK=1`: no hook anywhere (crash reporter -> modules 14.0 s: the engine hashed everything itself); the dev
+  injector with the new DLL and no `x64\stonehearth_expanded` hook still works (hook from native\build, mh_early 154 ms).
+- First runs (20261126_111035 .. 111843): mh_early hooks 92-171 ms after process start, but behind the pipeline / UI
+  patches: the first folder hash came only 9-13 ms after them. The hook now installs the mod hash hooks first.
+- After that (20261126_113039 / 113111 / 113143: 2 Modern, 1 Classic): hooks in 85-127 ms after process start, ~70 ms
+  before the engine's "Initializing crash reporter" line and ~90 ms before the first folder hash; 0 misses, 0 REFUSED,
+  init complete ~6 s, the UI up in ~30 s, crash reporter -> modules 0.33-0.35 s.

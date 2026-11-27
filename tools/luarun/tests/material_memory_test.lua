@@ -1,5 +1,5 @@
 -- material_memory_test.lua - offline test of the AOC V-1220 memory fixes (2026-11-23, docs\material_memory.md):
---   F2 material.lua shperf_material_list_share: one material_subsets_list per subset table, handed to every object of
+--   F2 material.lua stonehearth_expanded_material_list_share: one material_subsets_list per subset table, handed to every object of
 --      that tag set (stock: a new radiant.keys() array per object);
 --   F1 stonehearth_expanded_ace PATCH 77 catalog_lazy_materials: ACE's catalog material id -> uris map built per id on its
 --      first lookup instead of for every subset of every entry at load.
@@ -8,7 +8,8 @@
 -- entry: alias, iconic uri or -, array / string, tags in file order).
 --  A  F2: in modes 0 / 1 / 2 every object's list equals radiant.keys(its subset table) id for id, in order; objects of one
 --     tag set share one list in 1 / 2 and not in 0; verify finds 0 mismatches; the census line counts what was made
---  B  F1 applied by default on the real ACE file; off with 0; stands down on a moved initialize or an existing service
+--  B  F1 (in the manifest-override shim; the mod file leaves the catalog alone) applied by default on the real ACE file;
+--     off with 0; stands down on a moved initialize (ACE's class returned unchanged)
 --  C  F1 vs ACE's own initialize on the same feed: every other field equal; for EVERY id of ACE's map the lazy lookup
 --     gives the same uris in the same pairs() order (and the same table on a second lookup); ids no entry has, nil and NaN
 --     give nil without error; the memory after initialize (collectgarbage count) for both
@@ -16,23 +17,23 @@
 --  E  the stock (no-ACE) catalog_service patched in our baked stonehearth.smod, modes 1 / 0 / 2, against the original
 --     stock file on the same feed: the same tables, every id the same uris in the same order, census line, no mismatch
 -- Usage: luarun.exe <lua dll> material_memory_test.lua <material.lua> <ACE catalog_service.lua> <stonehearth_expanded_ace_server.lua>
---        <entries tsv> <stock catalog_service.lua> <patched stock catalog_service.lua> [mutation]
+--        <catalog_service_shim.lua> <entries tsv> <stock catalog_service.lua> <patched stock catalog_service.lua> [mutation]
 --   mutation = noiconic  F1 drops the iconic uri: must FAIL;  reverse  F1 builds in reverse entry order: must FAIL
 --   mutation = misstable F1 answers {} for an id no entry has: must FAIL;  onelist  F2 hands one list to every object: must FAIL
 --   mutation = stocknoiconic  the stock patch drops the iconic uri: must FAIL
-local MAT_PATH, CS_PATH, MOD_PATH, ENTRIES_PATH, STOCK_CS_PATH, PATCHED_CS_PATH, MUTATION = arg[1], arg[2], arg[3], arg[4], arg[5], arg[6], arg[7]
+local MAT_PATH, CS_PATH, MOD_PATH, SHIM_PATH, ENTRIES_PATH, STOCK_CS_PATH, PATCHED_CS_PATH, MUTATION = arg[1], arg[2], arg[3], arg[4], arg[5], arg[6], arg[7], arg[8]
 local function read(p) local f = assert(io.open(p, 'rb')); local s = f:read('*a'); f:close(); return (s:gsub('\r', '')) end
-local MAT_SRC, MOD_SRC, PCS_SRC = read(MAT_PATH), read(MOD_PATH), read(PATCHED_CS_PATH)
+local MAT_SRC, MOD_SRC, SHIM_SRC, PCS_SRC = read(MAT_PATH), read(MOD_PATH), read(SHIM_PATH), read(PATCHED_CS_PATH)
 local function mutate(which, from, to)
-   local src = which == 'mat' and MAT_SRC or which == 'pcs' and PCS_SRC or MOD_SRC
+   local src = which == 'mat' and MAT_SRC or which == 'pcs' and PCS_SRC or which == 'shim' and SHIM_SRC or MOD_SRC
    local s, e = src:find(from, 1, true)
    assert(s, 'mutation did not apply: ' .. from)
    src = src:sub(1, s - 1) .. to .. src:sub(e + 1)
-   if which == 'mat' then MAT_SRC = src elseif which == 'pcs' then PCS_SRC = src else MOD_SRC = src end
+   if which == 'mat' then MAT_SRC = src elseif which == 'pcs' then PCS_SRC = src elseif which == 'shim' then SHIM_SRC = src else MOD_SRC = src end
 end
-if MUTATION == 'noiconic' then mutate('mod', '               if iconic then\n                  entry[iconic] = true\n               end\n', '')
-elseif MUTATION == 'reverse' then mutate('mod', '         for i = 1, count do\n            if rawget(rawget(rec_material[i]', '         for i = count, 1, -1 do\n            if rawget(rawget(rec_material[i]')
-elseif MUTATION == 'misstable' then mutate('mod', '               misses[material_id] = true\n               n.missing = n.missing + 1\n', '               misses[material_id] = true\n               n.missing = n.missing + 1\n               entry = {}\n')
+if MUTATION == 'noiconic' then mutate('shim', '               if iconic then\n                  entry[iconic] = true\n               end\n', '')
+elseif MUTATION == 'reverse' then mutate('shim', '         for i = 1, count do\n            if rawget(rawget(rec_material[i]', '         for i = count, 1, -1 do\n            if rawget(rawget(rec_material[i]')
+elseif MUTATION == 'misstable' then mutate('shim', '               misses[material_id] = true\n               n.missing = n.missing + 1\n', '               misses[material_id] = true\n               n.missing = n.missing + 1\n               entry = {}\n')
 elseif MUTATION == 'onelist' then mutate('mat', '   local list = LIST_CACHE[hash]\n', '   local list = LIST_CACHE[1]\n   hash = 1\n')
 elseif MUTATION == 'stocknoiconic' then mutate('pcs', '            if iconic then\n               entry[iconic] = true\n            end\n', '')
 elseif MUTATION then error('unknown mutation') end
@@ -115,20 +116,26 @@ local function world(config)
    _G.require = function(name) local m = REQ[name]; if m == nil then error('unexpected require ' .. tostring(name)) end return m end
    W.CS = assert(loadstring(read(CS_PATH), '@stonehearth_ace/services/server/catalog/catalog_service.lua'))()
    W.modules['stonehearth.services.server.catalog.catalog_service'] = W.CS
+   REQ['stonehearth_ace.services.server.catalog.catalog_service'] = W.CS   -- what the shim requires
    W.modules['stonehearth.lib.catalog.catalog_lib'] = W.catalog_lib
 end
 local function has(s) for _, l in ipairs(W.log) do if l:find(s, 1, true) then return true end end return false end
-local function apply_mod()   -- PATCH 77 applies when the mod file loads (the services are made before required_loaded)
+local function apply_mod()
+   -- the mod file itself leaves the catalog alone (the catalog is made before it loads) ...
    assert(loadstring(MOD_SRC, '@stonehearth_expanded_ace_server.lua'))()
-   expect(stonehearth_expanded_ace._fixes.catalog_lazy_materials == nil, 'PATCH 77 is not in the required_loaded list')
-   expect(has('catalog_lazy_materials: ' .. tostring(stonehearth_expanded_ace._catalog_lazy_materials_result) .. ' (at file load)'),
-          'the file-load result is logged')
-   return stonehearth_expanded_ace._catalog_lazy_materials_result
+   expect(stonehearth_expanded_ace._fixes.catalog_lazy_materials == nil and not has('catalog_lazy_materials'),
+          'the mod file does not touch the catalog')
+   -- ... and PATCH 77 applies in the shim, which the manifest override makes the catalog service module
+   local cls = assert(loadstring(SHIM_SRC, '@stonehearth_expanded_ace/services/server/catalog/catalog_service_shim.lua'))()
+   expect(cls == W.CS, 'the shim returns the ACE class')
+   local result = rawget(W.CS, '_stonehearth_expanded_catalog_lazy_result')
+   expect(has('catalog_lazy_materials: ' .. tostring(result)), 'the shim logs its result')
+   return result
 end
 
 -- A: F2 -------------------------------------------------------------------------------------------------------------
 for _, mode in ipairs({ 0, 1, 2 }) do
-   world({ ['mods.stonehearth.shperf_material_list_share'] = mode })
+   world({ ['mods.stonehearth.stonehearth_expanded_material_list_share'] = mode })
    local by_hash, objs = {}, {}
    for i, e in ipairs(ENTRIES) do
       local m = W.Material(e.materials)
@@ -148,7 +155,7 @@ for _, mode in ipairs({ 0, 1, 2 }) do
    end
    local empty = W.Material('')
    expect(type(empty.material_subsets_list) == 'table' and #empty.material_subsets_list == 0, 'A an empty material keeps an empty list')
-   local line = W.Material._shperf_census_line()
+   local line = W.Material._stonehearth_expanded_census_line()
    expect(line:find('tag sets', 1, true) ~= nil and line:find('[list sharing mode ' .. mode .. ']', 1, true) ~= nil, 'A census line: ' .. line)
    expect(not has('MISMATCH'), 'A mode ' .. mode .. ': no mismatch logged')
    if mode == 2 then expect(line:find('verify: ' .. #ENTRIES .. ' objects compared, 0 mismatches', 1, true) ~= nil, 'A verify counted every object: ' .. line) end
@@ -159,15 +166,15 @@ end
 -- B: F1 stand-downs -------------------------------------------------------------------------------------------------
 world({})
 expect(apply_mod() == 'applied', 'B applied by default on the real ACE file')
-world({ ['mods.stonehearth.shperf_catalog_lazy_materials'] = 0 })
+world({ ['mods.stonehearth.stonehearth_expanded_catalog_lazy_materials'] = 0 })
 expect(apply_mod():find('off', 1, true) ~= nil, 'B off with 0')
 world({})
 local moved = W.CS.initialize
 W.CS.initialize = function(...) return moved(...) end
 expect(apply_mod():find('not the ACE', 1, true) ~= nil, 'B stands down on a moved initialize')
 world({})
-stonehearth.catalog = {}
-expect(apply_mod():find('made before', 1, true) ~= nil, 'B stands down when the service exists already')
+local before_init = W.CS.initialize
+expect(apply_mod() == 'applied' and W.CS.initialize ~= before_init, 'B the shim replaces initialize')
 
 -- C: F1 against ACE's own map ---------------------------------------------------------------------------------------
 local function ordered(t) local r = {}; for k in pairs(t) do r[#r + 1] = k end return table.concat(r, '\1') end
@@ -219,8 +226,8 @@ print(string.format('  ACE map: %d ids, %d uri entries; Lua memory right after i
       ref_ids, ref_uris, ref_kb / 1024, lazy_kb / 1024, checked))
 
 -- D: verify mode -----------------------------------------------------------------------------------------------------
-world({ ['mods.stonehearth.shperf_catalog_lazy_materials'] = 2 })
-expect(apply_mod() == 'applied', 'D applied in verify mode')
+world({ ['mods.stonehearth.stonehearth_expanded_catalog_lazy_materials'] = 2 })
+expect((apply_mod() or ''):find('^applied') ~= nil, 'D applied in verify mode')
 local v = W.CS(); v:initialize()
 local vmap = v:get_materials_to_matching_uris()
 local n_ids = 0
@@ -231,7 +238,7 @@ for id, e in pairs(ref_map) do
    if n_ids >= 5000 then break end
 end
 expect(vmap[12345] == nil or ref_map[12345] ~= nil, 'D verify: a missing id is nil')
-local c = stonehearth_expanded_ace._catalog_lazy_materials
+local c = rawget(W.CS, '_stonehearth_expanded_catalog_lazy_stats')
 expect(c.checked >= n_ids and c.bad == 0, 'D verify: ' .. tostring(c.checked) .. ' lookups compared, ' .. tostring(c.bad) .. ' mismatches')
 expect(rawget(vmap, next(ref_map)) == nil, 'D verify stores nothing in the map (every lookup is compared)')
 
@@ -245,7 +252,7 @@ local SREF = load_stock(read(STOCK_CS_PATH), 'stonehearth/services/server/catalo
 SREF:initialize()
 local sref_map = SREF:get_materials_to_matching_uris()
 for _, mode in ipairs({ 1, 0, 2 }) do
-   world({ ['mods.stonehearth.shperf_catalog_lazy_materials'] = mode })
+   world({ ['mods.stonehearth.stonehearth_expanded_catalog_lazy_materials'] = mode })
    local sp = load_stock(PCS_SRC, 'stonehearth/services/server/catalog/catalog_service.lua')()
    sp:initialize()
    local smap = sp:get_materials_to_matching_uris()
@@ -266,11 +273,11 @@ for _, mode in ipairs({ 1, 0, 2 }) do
    expect(smap[12345] == nil or sref_map[12345] ~= nil, 'E mode ' .. mode .. ': a missing id is nil')
    local okn2 = pcall(function() return smap[nil], smap[0/0] end)
    expect(okn2, 'E mode ' .. mode .. ': nil / NaN keys read without an error')
-   expect(has('shperf_catalog_lazy_materials: mode ' .. mode .. ';'), 'E mode ' .. mode .. ': census line')
+   expect(has('stonehearth_expanded_catalog_lazy_materials: mode ' .. mode .. ';'), 'E mode ' .. mode .. ': census line')
    expect(not has('VERIFY mismatch'), 'E mode ' .. mode .. ': no verify mismatch')
    if mode == 0 then expect(getmetatable(smap) == nil, 'E mode 0: the stock plain table') end
    if mode == 2 then expect(has('verify: the stock map has'), 'E mode 2: the census counts the stock map') end
-   for _, l in ipairs(W.log) do if l:find('shperf_catalog_lazy_materials: mode', 1, true) then print('  ' .. l) end end
+   for _, l in ipairs(W.log) do if l:find('stonehearth_expanded_catalog_lazy_materials: mode', 1, true) then print('  ' .. l) end end
 end
 
 print(string.format('material_memory_test: %s (%d failures)%s', fails == 0 and 'PASS' or 'FAIL', fails, MUTATION and (' [mutation ' .. MUTATION .. ']') or ''))

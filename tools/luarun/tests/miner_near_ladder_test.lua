@@ -8,7 +8,7 @@
 --     patched function makes the same calls and returns the same values as ACE's; with the worker far from the
 --     ladder, ACE's run aborts the dig and the patched one walks on to the next block (or returns nil, nil as ACE does
 --     when there is no path / block)
---  C. moved, or stock BuildLadderAdjacent:run not in force: not applied; under shperf_bugfix's ladder guard: applied
+--  C. moved, or stock BuildLadderAdjacent:run not in force: not applied; under stonehearth_expanded_bugfix's ladder guard: applied
 --  D. the once-per-minute counter line
 -- Usage: luarun.exe <lua dll> miner_near_ladder_test.lua <ACE ace_dig_adjacent_action.lua> <stonehearth_expanded_ace_server.lua>
 --        <stock build_ladder_adjacent_action.lua>
@@ -37,12 +37,13 @@ local function world(opts)
    opts = opts or {}
    W = { log = {}, listen = {}, calls = {}, config = opts.config or {}, now = 0 }
    _G.stonehearth_expanded_ace = nil
-   _G.shperf_bugfix = opts.bugfix
+   _G.stonehearth_expanded_bugfix = opts.bugfix
    _G.class = class
-   _G._radiant = { om = { Entity = 'Entity' }, csg = { Point3 = P } }
+   _G._radiant = { om = { Entity = 'Entity' }, csg = { Point3 = P }, math = { get_default_rng = function() return {} end } }   -- (math: ACE 0.9.6.22's file-level rng)
    _G.require = function(p)
       if p == 'stonehearth.lib.build_util' or p == 'stonehearth_ace.lib.item_quality.item_quality_lib' then return {} end
       if p == 'services.server.build.ladder_builder' then return {} end
+      if p == 'stonehearth.lib.game_master.game_master_lib' then return {} end   -- (ACE 0.9.6.22 requires it)
       error('unexpected require ' .. tostring(p))
    end
    _G.stonehearth = { mining = { get_block_to_mine = function(_, loc, zone) return W.case.blocks[tostring(loc)], 'region@' .. tostring(loc) end } }
@@ -134,12 +135,12 @@ end
 world()
 expect(has('miner_near_ladder: applied'), 'A: applied by default')
 expect(W.DA._move_to_next_available_block ~= W.ace_move, 'A: default -> patched')
-world({ config = { ['mods.stonehearth.shperf_miner_near_ladder'] = 0 } })
+world({ config = { ['mods.stonehearth.stonehearth_expanded_miner_near_ladder'] = 0 } })
 expect(has('miner_near_ladder: NOT applied (off'), 'A: 0 -> off')
 expect(W.DA._move_to_next_available_block == W.ace_move, 'A: untouched')
 
 -- B
-world({ config = { ['mods.stonehearth.shperf_miner_near_ladder'] = 1 } })
+world({ config = { ['mods.stonehearth.stonehearth_expanded_miner_near_ladder'] = 1 } })
 expect(has('miner_near_ladder: applied'), 'B: applied')
 local seed = 4711
 local function rnd(k) seed = (seed * 16807) % 2147483647; return seed % k + 1 end
@@ -174,7 +175,7 @@ for _, l in ipairs(W.log) do if l:find('miner_near_ladder: a miner out of blocks
 expect(lines_before == 1, 'D: one line while the clock stood still (' .. lines_before .. ')')
 
 -- C
-local ON = { ['mods.stonehearth.shperf_miner_near_ladder'] = 1 }
+local ON = { ['mods.stonehearth.stonehearth_expanded_miner_near_ladder'] = 1 }
 world({ config = ON, src = '\n' .. ACE_SRC })
 expect(has('miner_near_ladder: NOT applied (_move_to_next_available_block is not the ACE 0.9.6.21b one'), 'C: moved')
 expect(W.DA._move_to_next_available_block == W.ace_move, 'C: untouched')
@@ -182,13 +183,13 @@ expect(W.DA._move_to_next_available_block == W.ace_move, 'C: untouched')
 world({ config = ON, build_run = function(stock) return function(...) return stock(...) end end })
 expect(has('miner_near_ladder: NOT applied (BuildLadderAdjacent:run in force is not the stock one'), 'C: build run replaced -> not applied')
 expect(W.DA._move_to_next_available_block == W.ace_move, 'C: untouched (build run replaced)')
--- under shperf_bugfix's ladder guard (the guard calls stock's run): applied
+-- under stonehearth_expanded_bugfix's ladder guard (the guard calls stock's run): applied
 local bf = { _ladder_guarded = {} }
 world({ config = ON, bugfix = bf, build_run = function(stock)
    local guard = function(...) return stock(...) end
    bf._ladder_guarded[guard] = stock
    return guard
 end })
-expect(has('miner_near_ladder: applied'), 'C: under shperf_bugfix\'s guard -> applied')
+expect(has('miner_near_ladder: applied'), 'C: under stonehearth_expanded_bugfix\'s guard -> applied')
 
 print(string.format('PASS (%d cases as ACE, %d far-ladder digs kept that ACE aborted)', same, rescued))

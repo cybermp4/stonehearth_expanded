@@ -1,0 +1,35 @@
+SHEXPDIFF 1
+base 6D096599C78918AB07B395DB735374046A4F4C1B864D1378E3B6F6110D344D01 195
+result 4A8F1C8627FB395434D2FFAF0DEEFD6E69FA44130D460690303E3123E08DAD62 224
+@ 0 0 20
+// Stonehearth Expanded dispatch_abandon_keep (AOC list V-547, our words; on by default, the user 2026-11-26): the Abandon button of a
+// dispatch quest whose data has no abandon_out_edge (stock amberstone geomancy, recipe sharing and titan weapon quests)
+// deleted the quest for good, and its arc never went on. Such a quest's dialog now has no Abandon button
+// (_shexpAbandonShown below); the server keeps the quest if an abandon request comes anyway (stonehearth_expanded_bugfix
+// dispatch_abandon_keep). Quests with an abandon edge are unchanged. ACE replaces this file with its own copy:
+// stonehearth_expanded_ace fixes that one (PATCH 107). The switch mods.stonehearth.stonehearth_expanded_dispatch_abandon_keep (the
+// server part reads the same key) is read once at load by the rule of all our mods (off = false / 0 / "0" / "false" /
+// "off", on = true / 1 / "1" / "true" / "on", unset = on, anything else = on with a console line).
+var shexpDispatchAbandonKeep = { on: true };
+(function (key) {
+   radiant.call('radiant:get_config', key).done(function (o) {
+      var v = o ? o[key] : undefined, s = typeof v === 'string' ? v.replace(/^\s+|\s+$/g, '').toLowerCase() : v;
+      if (s === false || s === 0 || s === '0' || s === 'false' || s === 'off') { shexpDispatchAbandonKeep.on = false; return; }
+      if (!(v === undefined || v === null || s === true || s === 1 || s === '1' || s === 'true' || s === 'on')) {
+         console.log('Stonehearth Expanded: setting ' + key + ' = ' + String(v) + ' is not a switch value (off: false / 0 / "0" / ' +
+               '"false" / "off"; on: true / 1 / "1" / "true" / "on"); its default (on) is used');
+      }
+   });
+})('mods.stonehearth.stonehearth_expanded_dispatch_abandon_keep');
+
+@ 67 0 1
+      self._shexpAbandonShown();   // [stonehearth_expanded] dispatch_abandon_keep
+@ 68 0 8
+
+   // [stonehearth_expanded] dispatch_abandon_keep: no Abandon button for a quest whose data has no abandon edge (see the top of the file)
+   _shexpAbandonShown: function () {
+      var self = this;
+      if (!self.$ || !self.$() || !self.get('model.data')) { return; }
+      var hide = shexpDispatchAbandonKeep.on && !self.get('model.data.abandon_out_edge');
+      self.$('#abandonButton').toggle(!hide);
+   }.observes('model.data'),

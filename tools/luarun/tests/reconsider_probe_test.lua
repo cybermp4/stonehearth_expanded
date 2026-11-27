@@ -1,10 +1,10 @@
--- Offline test for shperf_aifix reconsider_probe (diagnostic, logging only; shared note filter_cache_cb_plan.md).
+-- Offline test for stonehearth_expanded_aifix reconsider_probe (diagnostic, logging only; shared note filter_cache_cb_plan.md).
 --  A. off by default: nothing wrapped
 --  B. on: wrapped at the first game loop after game_loaded (on the service instance); the original runs first with the
 --     same arguments and its return values pass through; a tick with >= 200 reconsiders logs one wave line with the top
 --     reasons (digits folded); the minute line counts reasons and entity kinds and carries the game clock
 --  C. a counting error (an entity whose get_component raises) is caught: the caller sees the original's result
--- Usage: luarun.exe <lua dll> reconsider_probe_test.lua <shperf_aifix_server.lua>
+-- Usage: luarun.exe <lua dll> reconsider_probe_test.lua <stonehearth_expanded_aifix_server.lua>
 local MOD_PATH = arg[1]
 local function read(p) local f = assert(io.open(p, 'rb')); local s = f:read('*a'); f:close(); return (s:gsub('\r', '')) end
 local MOD_SRC = read(MOD_PATH)
@@ -25,7 +25,7 @@ local function setup(cfg)
    function svc:reconsider_entity(entity, reason, parent) W.calls[#W.calls + 1] = { entity, reason, parent }; return 'r1', 'r2' end
    _G.radiant = {
       log = { write_ = function(_, _, m) W.log[#W.log + 1] = m end, create_logger = function() return setmetatable({}, { __index = function() return function() end end }) end },
-      util = { get_global_config = function(k, d) local v = cfg[k:gsub('^mods%.shperf_aifix%.', '')]; if v == nil then return d end return v end },
+      util = { get_global_config = function(k, d) local v = cfg[k:gsub('^mods%.stonehearth_expanded_aifix%.', '')]; if v == nil then return d end return v end },
       events = { listen = function(obj, ev, a, b) if ev == 'radiant:required_loaded' then W.required_loaded = function() b(a) end end end,
                  listen_once = function(obj, ev, fn) if ev == 'radiant:game_loaded' then W.gl[#W.gl + 1] = fn end end },
       on_game_loop_once = function(_, fn) W.lo[#W.lo + 1] = fn end,
@@ -34,8 +34,8 @@ local function setup(cfg)
       mods = { require = function(n) error('not stubbed ' .. n) end, load_script = function(p) error('not stubbed ' .. p) end },
    }
    _G.stonehearth = { ai = svc, calendar = { get_time_and_date = function() return { day = 3, hour = 6, minute = 5 } end } }
-   _G.shperf_aifix = nil
-   assert(loadstring(MOD_SRC, '@stonehearth/shperf/aifix_server.lua'))()
+   _G.stonehearth_expanded_aifix = nil
+   assert(loadstring(MOD_SRC, '@stonehearth/stonehearth_expanded/aifix_server.lua'))()
    W.required_loaded()
    return svc
 end
@@ -47,7 +47,7 @@ local function has(s) for _, l in ipairs(W.log) do if l:find(s, 1, true) then re
 do
    local svc = setup({})
    local stock = svc.reconsider_entity
-   expect(has('reconsider_probe: NOT applied (off (diagnostic, opt-in: mods.shperf_aifix.reconsider_probe = true))'), 'A: off by default')
+   expect(has('reconsider_probe: NOT applied (off (diagnostic, opt-in: mods.stonehearth_expanded_aifix.reconsider_probe = true))'), 'A: off by default')
    W.game_loaded(); W.loop_once()
    expect(svc.reconsider_entity == stock, 'A: nothing wrapped')
 end

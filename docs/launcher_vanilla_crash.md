@@ -160,7 +160,7 @@ Overnight, Discord closed, the old save under Play Vanilla (Continue Anyway), (a
 
 | control | set-up | crashed |
 |---|---|---|
-| (a) | pure stock: no Workshop folder, no shperf_* keys | 1 of 5 ((a) 3, 00:40:50) |
+| (a) | pure stock: no Workshop folder, no stonehearth_expanded_* keys | 1 of 5 ((a) 3, 00:40:50) |
 | (b) | only the Workshop pop-up folder (the hardened script) | 1 of 5 ((b) 1, 00:33:24) |
 | (c) | as the test runs it | 1 of 2 (01:00:26, then the retry loaded) |
 

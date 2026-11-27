@@ -1,5 +1,5 @@
 -- Offline test for stonehearth_expanded_ace PATCH 69 water_merge_level (opt-in, experimental; AOC list V-1186, catalogue
--- G7; moved from shperf_bugfix 2026-11-22). Loads the real stock 1.1.0.949
+-- G7; moved from stonehearth_expanded_bugfix 2026-11-22). Loads the real stock 1.1.0.949
 -- stonehearth/services/server/hydrology/hydrology_service.lua (merge_water_bodies, _pre_merge_fixup, _order_entities and
 -- _merge_water_bodies_impl run as they are), its class built by ACE 0.9.6.21b's own class library (radiant/lib/
 -- unclasslib.lua, as in an ACE game), and stonehearth_expanded_ace (applied on ACE's required_loaded event), with fake water
@@ -14,14 +14,14 @@
 --     (merge_with gets true), one log line, and the next normal merge is not uneven
 --  C. bounded merges (allow_uneven_top_layers = true): no fixup, the same calls as stock
 --  D. off by default; off by setting; AOC; moved: not applied. Without ACE (the mod loaded, ACE's event never fired):
---     nothing changes. shperf_bugfix (optional 4th argument) no longer has the guard, also with its old key set
+--     nothing changes. stonehearth_expanded_bugfix (optional 4th argument) no longer has the guard, also with its old key set
 -- Usage: luarun.exe <lua dll> water_merge_level_test.lua <stock hydrology_service.lua> <ACE stonehearth_ace dir>
---        <stonehearth_expanded_ace_server.lua> [<shperf_bugfix_server.lua>]
+--        <stonehearth_expanded_ace_server.lua> [<stonehearth_expanded_bugfix_server.lua>]
 local STOCK_PATH, ACE_DIR, MOD_PATH, BUGFIX_PATH = arg[1], arg[2], arg[3], arg[4]
 local function read(p) local f = assert(io.open(p, 'rb')); local s = f:read('*a'); f:close(); return (s:gsub('\r', '')) end
 local STOCK_SRC, MOD_SRC = read(STOCK_PATH), read(MOD_PATH)
 local BUGFIX_SRC = BUGFIX_PATH and read(BUGFIX_PATH)
-local SWITCH = 'mods.stonehearth.shperf_water_merge_level'
+local SWITCH = 'mods.stonehearth.stonehearth_expanded_water_merge_level'
 debug.getupvalue, debug.setupvalue, debug.sethook, debug.getregistry, debug.setlocal = nil, nil, nil, nil, nil
 local STOCK_NAME = '@stonehearth/services/server/hydrology/hydrology_service.lua'
 
@@ -45,7 +45,7 @@ local function rec(...) local t = {} for i = 1, select('#', ...) do t[i] = tostr
 local function world(opts)
    opts = opts or {}
    W = { log = {}, listen = {}, calls = {}, config = opts.config or {} }
-   _G.shperf_bugfix, _G.stonehearth_expanded_ace = nil, nil
+   _G.stonehearth_expanded_bugfix, _G.stonehearth_expanded_ace = nil, nil
    _G.aoc = opts.aoc
    _G.class = class
    _G.HydrologyService = nil
@@ -73,7 +73,7 @@ local function world(opts)
    W.stock = { merge = W.HS.merge_water_bodies, fixup = W.HS._pre_merge_fixup, impl = W.HS._merge_water_bodies_impl }
    function W.HS:destroy_water_body(e) rec('destroy', e._name) end
    if opts.bugfix then
-      assert(loadstring(BUGFIX_SRC, '@stonehearth/shperf/bugfix_server.lua'))()
+      assert(loadstring(BUGFIX_SRC, '@stonehearth/stonehearth_expanded/bugfix_server.lua'))()
       for _, l in ipairs(W.listen) do if l.ev == 'radiant:required_loaded' then l.fn() end end
    else
       assert(loadstring(MOD_SRC, '@stonehearth_expanded_ace/stonehearth_expanded_ace_server.lua'))()
@@ -149,7 +149,7 @@ for round = 1, 2000 do
       merged = merged + 1
       expect(c1 == c2, 'A: round ' .. round .. ': same calls\n stock: ' .. c1 .. '\n ours:  ' .. c2)
       expect(snap1 == snap2, 'A: same levels')
-      expect(rawget(W.svc, '_shperf_merge_uneven') == nil, 'A: no uneven flag left')
+      expect(rawget(W.svc, '_stonehearth_expanded_merge_uneven') == nil, 'A: no uneven flag left')
    else
       asserted = asserted + 1
       expect(c2:find('merge_with %a+ %a+ true'), 'A: round ' .. round .. ': stock asserted, patched merged unevenly: ' .. c2)
@@ -202,9 +202,9 @@ expect(W.HS._pre_merge_fixup == W.stock.fixup and W.HS._merge_water_bodies_impl 
 world(ONW)
 expect(has(TAG .. 'applied') and has(TAG .. 'on (experimental'), 'D: switched on: applied')
 if BUGFIX_SRC then
-   world({ bugfix = true, config = { ['mods.shperf_bugfix.water_merge_level'] = true } })
+   world({ bugfix = true, config = { ['mods.stonehearth_expanded_bugfix.water_merge_level'] = true } })
    expect(W.HS._pre_merge_fixup == W.stock.fixup and W.HS._merge_water_bodies_impl == W.stock.impl and not has('water_merge_level'),
-         'D: shperf_bugfix no longer has the guard, also with its old key set')
+         'D: stonehearth_expanded_bugfix no longer has the guard, also with its old key set')
 end
 
 print(string.format('PASS (%d stock merges identical, %d stock asserts merged unevenly)', merged, asserted))

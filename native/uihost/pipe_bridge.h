@@ -43,9 +43,9 @@ class PipeBridge : public Backend, public FrameSink {
                           const CefAcceleratedPaintInfo& info) override;
   void OnPopupShow(bool show) override;
   void EnableGpu() { gpu_mode_ = true; }  // --gpu (before the browser is created)
-  // RAM (MB, private) of this host and its child processes, for /shperf/status (set by main).
+  // RAM (MB, private) of this host and its child processes, for /stonehearth_expanded/status (set by main).
   std::function<double()> host_ram_mb;
-  // CPU time (100 ns units, kernel + user) of this host and its child processes, for /shperf/status (set by main).
+  // CPU time (100 ns units, kernel + user) of this host and its child processes, for /stonehearth_expanded/status (set by main).
   std::function<uint64_t()> host_cpu_100ns;
   void OnPopupSize(const CefRect& rect) override;
   void OnCursor(CefCursorHandle cursor, cef_cursor_type_t type, const CefCursorInfo* info) override;
@@ -55,7 +55,7 @@ class PipeBridge : public Backend, public FrameSink {
 
  private:
   void ReaderLoop();
-  std::string StatusJson();  // /shperf/status (any thread)
+  std::string StatusJson();  // /stonehearth_expanded/status (any thread)
   void Dispatch(uint16_t type, const std::string& payload);  // reader thread
   void CloseBrowserSoon();                                   // any thread
   bool MapShm(const std::wstring& name, int w, int h);       // UI thread after Connect
@@ -64,8 +64,8 @@ class PipeBridge : public Backend, public FrameSink {
 
   uiproto::PipeChannel chan_;
   HANDLE parent_ = nullptr;
-  HANDLE game_query_ = nullptr;  // the game process, opened for its CPU time (/shperf/status)
-  std::mutex cpu_mu_;            // last CPU sample of /shperf/status: wall clock, game, host (100 ns units)
+  HANDLE game_query_ = nullptr;  // the game process, opened for its CPU time (/stonehearth_expanded/status)
+  std::mutex cpu_mu_;            // last CPU sample of /stonehearth_expanded/status: wall clock, game, host (100 ns units)
   uint64_t cpu_wall_ = 0, cpu_game_ = 0, cpu_host_ = 0;
   std::thread reader_, watcher_;
   std::atomic<bool> stopping_{false};
@@ -73,6 +73,19 @@ class PipeBridge : public Backend, public FrameSink {
   // UI-thread state
   CefRefPtr<CefBrowser> browser_;
   std::string pending_url_;
+  // The page the game asked for last (kNavigate) until it has loaded, and how often it was asked again (beta 2 feedback
+  // U2: a navigation sent while the one before was still loading was lost - the loading screen never came).
+  std::string wanted_url_;
+  int wanted_retries_ = 0;
+  uint32_t wanted_gen_ = 0;  // +1 per kNavigate: a delayed check made for an older navigation does nothing
+  bool LoadWantedAgain(const std::string& loaded_url);  // UI thread; true = the wanted page was asked for again
+  int test_drop_navigate_ = 0;  // --test-drop-navigate=N (bridge_test --navtest): the Nth kNavigate's LoadURL is skipped
+  int navigates_ = 0;
+
+ public:
+  void SetTestDropNavigate(int n) { test_drop_navigate_ = n; }
+
+ private:
   bool zoom_fit_ = false;
   Win32InputTranslator input_;
   HANDLE shm_map_ = nullptr;

@@ -2,14 +2,14 @@
 
 Branch `server-phases` (worktree `C:\Dev\StonehearthPerf-phys`). Roadmap section 4, entry "2026-11-18 (user: other parts
 of the engine worth decompiling)". Code: `native\hook\server_phases.h` (+ `sensor_dedup_core.h`), small wiring edits in
-`native\hook\shperf_hook.cpp` (feature switches, a phase marker in `hk_phase`, two lines in the native sampler, include /
+`native\hook\stonehearth_expanded.cpp` (feature switches, a phase marker in `hk_phase`, two lines in the native sampler, include /
 install / per-minute log). Offline test `native\test\sensor_dedup_test.cpp`. Report tool `tools\phase_stacks_report.ps1`.
 
 **State:** analysis from the decompile + the existing profiles; fixes built and offline-tested. **On by default since
 2026-11-18** (user OK after the final combined runs, main 89a765e): hook `sensor_dedup=1`, `sensor_tile_skip=1`,
-`lua_noarg=1`, `pcall_reuse=1`, and `grid_trace` (shperf_tracefix, also baked into stonehearth.smod as
-`stonehearth/shperf/tracefix_server.lua`). Each can still be switched off (`=0`, or
-`"mods.shperf_tracefix.grid_trace": false`). Diagnostics (`phase_diag`, `phase_prof`) stay off.
+`lua_noarg=1`, `pcall_reuse=1`, and `grid_trace` (stonehearth_expanded_tracefix, also baked into stonehearth.smod as
+`stonehearth/stonehearth_expanded/tracefix_server.lua`). Each can still be switched off (`=0`, or
+`"mods.stonehearth_expanded_tracefix.grid_trace": false`). Diagnostics (`phase_diag`, `phase_prof`) stay off.
 
 ## In short
 
@@ -235,8 +235,8 @@ otherwise.
    `filtered_trace.lua:7`. Resolve the real subscriber (wrapper upvalue `self` -> `_changed_cb` -> source line) and
    count block changes vs no-ops (the filter's `last_location` upvalue is replaced only when the block changed). This
    sizes 2 and 3.
-2. **`grid_trace` (Lua, same decisions, fewer allocations = GC-timing class; built: `mods\shperf_tracefix`, on by
-   default since 2026-11-18, off with `mods.shperf_tracefix.grid_trace = false`):** a replacement
+2. **`grid_trace` (Lua, same decisions, fewer allocations = GC-timing class; built: `mods\stonehearth_expanded_tracefix`, on by
+   default since 2026-11-18, off with `mods.stonehearth_expanded_tracefix.grid_trace = false`):** a replacement
    `trace_grid_location` with the same object API (`on_changed`, `on_destroyed`, `push_object_state`, `destroy`) whose
    engine-called function takes **no parameters** (so `lua_noarg` drops the Transform copy + userdata) and builds no
    table / `unpack`. Same filter, same nil handling (nil vs Point3 compares false without `__eq`), `last_location` still
@@ -251,8 +251,8 @@ otherwise.
    `find_target_observer`); the census ranks them too.
 
 **Built (2026-11-18):**
-- `mods\shperf_tracefix\shperf_tracefix_server.lua`, fix `grid_trace` (on unless `"mods.shperf_tracefix.grid_trace":
-  false`; the same file ships baked into stonehearth.smod as `stonehearth/shperf/tracefix_server.lua`, and an "already
+- `mods\stonehearth_expanded_tracefix\stonehearth_expanded_tracefix_server.lua`, fix `grid_trace` (on unless `"mods.stonehearth_expanded_tracefix.grid_trace":
+  false`; the same file ships baked into stonehearth.smod as `stonehearth/stonehearth_expanded/tracefix_server.lua`, and an "already
   loaded" guard makes the second copy do nothing; stands down if AOC is installed. **In-game finding 2026-11-18:** the
   first version looked the class up with `debug.getupvalue`, which the game's Lua sandbox removes
   (`radiant/lib/check_sandbox.lua`), so it stood down with "FilteredTrace is not the stock one" in every final combined
@@ -338,9 +338,9 @@ the 0 ms / other sleeps -> `lua_callbacks.tsv` rows `ai_thread`.
    `lua_noarg=1, pcall_reuse=1` (watch hook.log `pcall_reuse` / `lua_noarg` lines: no "LAYOUT MISMATCH", no stale-ref
    storm), lua_traces ms per tick and t/s vs the sensor-fix run.
 5. grid_trace (section 2.2; on by default since 2026-11-18, with `lua_noarg=1`, whose point here is that the wrapper
-   then gets no Transform). stonehearth.log must show `shperf_tracefix: grid_trace: applied at load (before the
+   then gets no Transform). stonehearth.log must show `stonehearth_expanded_tracefix: grid_trace: applied at load (before the
    stonehearth services)` and `... patched code is running`; with `phase_diag=1` the grid rows read `[via grid_trace]`, none
-   `[via filtered_trace]` (the census recognises both the dev mod file and the baked `stonehearth/shperf/
+   `[via filtered_trace]` (the census recognises both the dev mod file and the baked `stonehearth/stonehearth_expanded/
    tracefix_server.lua` by the tail `tracefix_server.lua`). No separate verify run: the offline tests cover the
    decisions; the diag run shows it active. Their `block_changes` column sizes the native pre-filter (2.2, item 3).
 

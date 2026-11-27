@@ -5,7 +5,7 @@ Written 2026-11-21. This was read-only work: no game launch, no build, nothing c
 The compiled engine has no comments, but the Lua, JS and HTML ship as plain source. This sweep reads the developers' own comments and looks for bugs they knew about but never fixed. The model for a real find is the hunger bug: `stonehearth/services/server/calendar/calendar_service.lua:390-397` calls the repeat-duration code "busted" and leaves it "broken" for now. That turned out to be the calorie timer running 1.386x too often. It is already fixed as stonehearth_expanded_ace PATCH 24.
 
 **Sources**
-- Stock: the ORIGINAL `C:\Dev\Stonehearth\shperf_smods\original\stonehearth.smod` and `radiant.smod`, not our patched ones.
+- Stock: the ORIGINAL `C:\Dev\Stonehearth\stonehearth_expanded_smods\original\stonehearth.smod` and `radiant.smod`, not our patched ones.
 - Expansions: `C:\Dev\Stonehearth\mods\northern_alliance.smod` and `rayyas_children.smod`.
 - ACE: `C:\Dev\Stonehearth\mods\stonehearth_ace` (unpacked).
   - The game loads the Workshop copy (item 1577375188, `stonehearth_ace.smod`), so the ACE hits and every "ACE:" field of the findings were checked against that copy.
@@ -14,7 +14,7 @@ The compiled engine has no comments, but the Lua, JS and HTML ship as plain sour
 - Overlap with our work was checked against:
   - `docs\aoc_vanilla_bugs.md` (rows below as `AOC Xn`) and the AOC-fix session's plan (`docs\aoc_fix_plan.md`, still uncommitted in worktree `StonehearthPerf-aocfix`);
   - `docs\stock_bug_guards.md`;
-  - `mods\shperf_*`, `mods\stonehearth_expanded_ace`;
+  - `mods\stonehearth_expanded_*`, `mods\stonehearth_expanded_ace`;
   - `patches\smod`, `patches\smod_new`, `patches\*.txt`.
 
 **Method**
@@ -50,7 +50,7 @@ How sure each row is:
 
 | # | finding | where | kind | notice | ACE | ours / AOC list | fix |
 |---|---|---|---|---|---|---|---|
-| 1 | Soldier stands idle after its attack-recovery timer fires early | `ai/actions/combat/wait_for_global_attack_cooldown_action.lua:26-33` | bug | 3 | unchanged | built, on by default: shperf_bugfix `cooldown_stall` (play test) | S, done |
+| 1 | Soldier stands idle after its attack-recovery timer fires early | `ai/actions/combat/wait_for_global_attack_cooldown_action.lua:26-33` | bug | 3 | unchanged | built, on by default: stonehearth_expanded_bugfix `cooldown_stall` (play test) | S, done |
 | 2 | Soldier keeps a fled, out-of-sight enemy as primary target forever | `ai/observers/find_target_observer.lua:444-453` | bug | 3 | overrides file, bug kept | built, on by default since 2026-11-22: `stale_target_drop` / expanded_ace PATCH 23 (play test) | S, done |
 | 3 | Base commands lose their saved state on load (titan-summon button enabled again) | `components/commands/commands_component.lua:20-44` | bug | 2 | unchanged | AOC H4 (V-661), not fixed; plan: "pending check" | S |
 | 4 | Soldier "Move" onto a downed hearthling never rescues (client `has_buff` always false) | `radiant/modules/client_entities.lua:302-319` | bug | 2 | unchanged | **new** | S |
@@ -89,7 +89,7 @@ All paths are in-game paths: `stonehearth/...` without the `stonehearth/stonehea
 - comment: "this is a bug, or some other effect/spell increased our attack recovery time"
 - code does: the combat timer can fire while `global_attack_recovery` has not quite ended (rounding). The code then only logs an error. It sets no think output and does not re-arm, so the attack chain stays unready until something else restarts the unit's thinking. One archer was seen standing for 78.6 s.
 - kind: player-visible bug. Notice 3: soldiers freeze mid-fight, and the error line is in every combat log.
-- ACE: unchanged. Ours: shperf_bugfix `cooldown_stall` (on by default gameplay switch, `docs\stock_bug_guards.md`), waiting on the play test.
+- ACE: unchanged. Ours: stonehearth_expanded_bugfix `cooldown_stall` (on by default gameplay switch, `docs\stock_bug_guards.md`), waiting on the play test.
 - fix: S, already built. Turn it on after the play test.
 
 ### 2. Fled enemy kept as primary target with no time limit
@@ -126,7 +126,7 @@ All paths are in-game paths: `stonehearth/...` without the `stonehearth/stonehea
     load it is issued again and its effect runs again (:91-106). The soldier's party orders are not given back.
   - The same happens when the hearthling is rescued by someone else, recovers or dies. The town's own rescue request
     (`_toggle_rescue`) uses the same effect but is cleared when the hearthling is put in bed.
-  - Fix: shperf_bugfix `rescue_order_done` (on by default, on in the play test with `client_has_buff`).
+  - Fix: stonehearth_expanded_bugfix `rescue_order_done` (on by default, on in the play test with `client_has_buff`).
     - A finished rescue order ends like a finished move order: marker, order and task record are cleared, then stock's
       check gives the party orders back.
     - An open order whose hearthling is no longer down is cancelled with stock's `_cancel_order_on_entity`. This runs on
@@ -171,7 +171,7 @@ All paths are in-game paths: `stonehearth/...` without the `stonehearth/stonehea
   - Correction 2 (2026-11-21, in game): wolf riders have the same fallback. `wolf_rider_abilities.json` doesn't inject it, but every monster does: `mixins/monster/monster.json` (the wolf raider `goblins/goblin_wolf` and the goblins mix it in) lists `depart_visible_area` and `depart_visible_area_in_place`. ACE's monster mixinto only adds damage attributes. tools\dev_comment_game_test on the 200 save: a walled-in thief and a walled-in wolf rider, both removed by the base game 86,466 game s after they started to depart (with the fix: 86,400).
   - So the gap is the same for every raider: the in-place timer starts over whenever the action restarts. That happens when the depart action gets ready and then fails, and after every load. So a raider that keeps flipping, or a game loaded more than once a game day, never reaches it.
 - kind: player-visible bug plus repeated failed path searches. Notice 2: thieves and wolf riders (the only units with this observer) left standing on the map after a raid, when walled in or across water, only in the restart cases above. A plain walled-in raider leaves after about 1 day in the base game. How often the restart cases happen is unverified.
-- ACE: its copy of depart_visible_area only adds a status text key, and it keeps the stock in-place action, so the bug is kept. Ours: shperf_bugfix raider_give_up (on by default, play-test row 35). It keeps one saved deadline per depart, so it covers the restart cases. For a plainly walled-in raider, it and the base-game fallback both come due at about 1 day, and whichever runs first removes it. The in-game test covers only that plain case; the load-restart case is untested in game. The animal despawn work (`docs\animal_despawn.md`) does not cover raiders. Related to AOC D1/D2, but not the same bug.
+- ACE: its copy of depart_visible_area only adds a status text key, and it keeps the stock in-place action, so the bug is kept. Ours: stonehearth_expanded_bugfix raider_give_up (on by default, play-test row 35). It keeps one saved deadline per depart, so it covers the restart cases. For a plainly walled-in raider, it and the base-game fallback both come due at about 1 day, and whichever runs first removes it. The in-game test covers only that plain case; the load-restart case is untested in game. The animal despawn work (`docs\animal_despawn.md`) does not cover raiders. Related to AOC D1/D2, but not the same bug.
 - fix: S. Honour `give_up_after`: a timer that plays the departure effect and destroys the raider in place.
 
 ### 8. Healer observer leaks all ally listeners (ipairs typo)
@@ -181,7 +181,7 @@ All paths are in-game paths: `stonehearth/...` without the `stonehearth/stonehea
   - `_initialize_running` also adds a `work_order:status_changed` listener that is never kept or destroyed.
   - After a cleric dies, is demoted or changes job, every health change of those allies still runs `_update_target_score` on the leftover observer. With the healer gone, line 600 throws "No matching overload ... distance_to". That error is in run 20261120_025341 (stack :279 -> :308 -> :360 -> :600); the link to a leftover observer is likely but not proven.
 - kind: rare script error plus a listener leak per healer death or demotion. Notice 2.
-- ACE: patches activate, `_get_target_score`, `_heal_target` and `_find_target` only, so the bug is kept. Ours: shperf_bugfix healer_observer_cleanup (on by default, play-test row 33). The "v2 backlog" in `stock_bug_guards.md` covers only the separate :595 nil `heal_score` race.
+- ACE: patches activate, `_get_target_score`, `_heal_target` and `_find_target` only, so the bug is kept. Ours: stonehearth_expanded_bugfix healer_observer_cleanup (on by default, play-test row 33). The "v2 backlog" in `stock_bug_guards.md` covers only the separate :595 nil `heal_score` race.
   - ACE's own `_medic_capabilities_changed_listener` is not a leak (checked 2026-11-21). ACE's activate (`ace_find_healable_target_observer.lua:5-10`) listens on `self._entity` before it calls the stock activate, and the stock activate is what sets `self._entity` (:37; nothing sets it earlier). So the sender is always nil.
   - The engine's events (`mods.radiant.use_cpp_events`, default on) return an empty handle (nil in Lua) for a nil sender and register nothing (`EventManager::listen_shared_fedd80`, 0x180fedd80). The listener never exists, so nothing leaks and nothing runs on a dead observer.
   - ACE's side bug: the observer never hears `stonehearth_ace:medic_capabilities_changed`. That has no effect, because the observer's scoring never reads the capabilities (`self._medic_capabilities` is set and never read). No fix.
@@ -207,7 +207,7 @@ All paths are in-game paths: `stonehearth/...` without the `stonehearth/stonehea
 - code does: the dependency pass never yields; the developer measured 300 ms for the basilica template. `NewChunkNode:start` creates, places and starts every chunk of a stage, plus its scaffolding requests, in one loop.
 - kind: performance (one-off freezes). Notice 2, on Build of a large building or template and when a big stage starts. Measured 2026-11-21 on the 100 save (`building_templates.md` "#11" Results): a 92-chunk + 90-scaffolding stage took 240 ms in one `NewChunkNode:start`, the worst build freeze, because each scaffolding cube re-updates every chunk of its structure (about S^2/2). The Cathedral's dependency pass took 114 ms (684 pieces). The plan rounds of a huge castle took up to 210 ms.
 - ACE: unchanged in the Workshop 0.9.6.21b the game loads. Its `ace_building_piece_dependencies_job.lua` is 17 lines and patches only `create` / `get_results`, so the dependency pass in game is the stock one. (Corrected 2026-11-21: the 335-line rewrite of `compute_dependencies`, still in one go with the same TODO at its line 68, is only in the parked Unstable build.) `NewChunkNode` is unchanged. Ours: measurement tooling, `building_templates.md` "#11" section.
-- fix: M1 first, which batches one stage's scaffolding updates (S-M, Lua; **built 2026-11-21** as shperf_buildfix `chunk_batch`, off by default; **re-timed in game 2026-11-21**: the 92 + 90 stage went from 240 to 116 ms, and the state was checked equal to stock after every start). Chunk spawning M (N chunks per tick) is parked: no hot spot is left, and it would change behaviour. The dependency pass L (yieldable state machine) waits. Yielding inside a planner round (Y) needs the round's state in `_sv`, like L.
+- fix: M1 first, which batches one stage's scaffolding updates (S-M, Lua; **built 2026-11-21** as stonehearth_expanded_buildfix `chunk_batch`, off by default; **re-timed in game 2026-11-21**: the 92 + 90 stage went from 240 to 116 ms, and the state was checked equal to stock after every start). Chunk spawning M (N chunks per tick) is parked: no hot spot is left, and it would change behaviour. The dependency pass L (yieldable state machine) waits. Yielding inside a planner round (Y) needs the round's state in `_sv`, like L.
 
 ### 12. Hearthling healed to full before lying down keeps resting
 - where: `stonehearth/ai/actions/health/run_rest_effect_action.lua:11-31`
@@ -228,7 +228,7 @@ All paths are in-game paths: `stonehearth/...` without the `stonehearth/stonehea
 - comment: "For unclear reasons sometimes after a while the restock director gets stuck."
 - code does: the target is marked covered (`_covered_items[id]`, :539) before its nearby search. The mark is cleared only when an errand completes or fails. If the search ends with no errand, the mark stays and the item is skipped until the next load: the target or storage left the world (:573-576), or the storage filled up (`reserve_space` nil, :548). There is also a second, unverified path like AOC C1: a search that finishes inside its constructor is stored as the active search (:541) and blocks all later errands (:470).
 - notice 2, stock games only. ACE replaces this file, and its copy has the same bug: AOC C2, fixed for ACE by expanded_ace PATCH 15 `restock_uncover` (built, on by default), and C1 by PATCH 14. Nothing for the stock file.
-- fix: S. Clear `_covered_items[target_item_id]` when the done callback makes no errand. Port PATCH 14/15 to stock as a shperf_bugfix guard.
+- fix: S. Clear `_covered_items[target_item_id]` when the done callback makes no errand. Port PATCH 14/15 to stock as a stonehearth_expanded_bugfix guard.
 
 ### 15. ACE pastures make animals sleepy at 00:00:01 (seen in passing)
 - where: ACE `monkey_patches/ace_shepherd_pasture_component.lua:75`
@@ -273,7 +273,7 @@ All paths are in-game paths: `stonehearth/...` without the `stonehearth/stonehea
 ## Suggested order for fixing
 
 1. **Turn on what is built** after the play test: rows 1-2 (`cooldown_stall`, `stale_target_drop` / PATCH 23).
-2. **New exact fixes, S, no gameplay decision:** 8 (healer ipairs), 21 (landmark listeners), 20 (temporary workbench), 17 (alternate forms, AOC C16, already planned). These go in shperf_bugfix (stock files) or stonehearth_expanded_ace (ACE files).
+2. **New exact fixes, S, no gameplay decision:** 8 (healer ipairs), 21 (landmark listeners), 20 (temporary workbench), 17 (alternate forms, AOC C16, already planned). These go in stonehearth_expanded_bugfix (stock files) or stonehearth_expanded_ace (ACE files).
 3. **New gameplay fixes, S, each needs a short play test:**
    - 4 (rescue via Move), 5 (gift-letter expiry: an ACE restore fix, plus stock), 6 (Jungle Day on load), 7 (raider give-up), 3 (base commands, AOC H4);
    - then 12, 18, 15, 13.

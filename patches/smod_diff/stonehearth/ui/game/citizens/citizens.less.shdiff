@@ -1,8 +1,8 @@
 SHEXPDIFF 1
 base F238FC97447253DF576B704F9D6458A095049A23CBBBF0E167171451610A7025 384
-result 76BE583E944EFB3423BC1AA0E56C1B39D8B676532A980A9CAA138534EEBB865A 389
+result B045DCC4285BE7C273BD39A43ECA5861F8025C294CB48BCCEEAB9D2E68FC312C 389
 @ 139 0 5
-         // SHPerf (play-test note 24): no horizontal scroll bar. overflow-y: scroll makes overflow-x auto, and with
+         // Stonehearth Expanded (play-test note 24): no horizontal scroll bar. overflow-y: scroll makes overflow-x auto, and with
          // Chromium 156's table layout (Modern interface engine) the fixed-layout table counts each cell's padding on
          // top of its width: with ACE's widths it is 1194 px in a 1189 px box, so a 16 px horizontal bar (and the white
          // corner) appeared under the list. Chrome 54 (Classic) did not show one. Hiding it shows the same columns.

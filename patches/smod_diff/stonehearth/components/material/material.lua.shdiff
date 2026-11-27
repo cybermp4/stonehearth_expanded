@@ -1,6 +1,6 @@
 SHEXPDIFF 1
 base F8A4EC21DF8E5AAF22B78E9F9C3CE29EC6F8709FD29D81EAB791B7EEFA0F846B 89
-result C395702C3773A286F54AAAA42EC01C37C45512308DB2E9CFBFD89E25C352BBCC 299
+result 0323AD02BF484D33805360546601EDFCECC2859B1555891F956609F8C58FFF94 299
 eol lf
 @ 7 0 2
 local _census = { sets = 0, subsets = 0, max_tags = 0, objects = 0, lists = 0, list_entries = 0, verified = 0, verify_bad = 0 }
@@ -12,10 +12,10 @@ local stock_generate_subsets = function(mat_parts)
    return material_subsets, num_subparts
 end
 
--- [shperf] fast material subsets (StonehearthPerf docs/load_time.md section 6, fix 3). Same keys, same insertion order,
+-- [stonehearth_expanded] fast material subsets (StonehearthPerf docs/load_time.md section 6, fix 3). Same keys, same insertion order,
 -- same count as the stock version above, with far less work (it was ~17 s of the server's save load with ACE).
 -- On by default since 2026-11-18 (user OK; in-game verify run: 2,500 tag lists, 0 mismatches). Switch in user_settings.json:
--- "mods" : { "stonehearth" : { "shperf_fast_material" : 0 } } = stock code, 2 = on + verify every tag list against the
+-- "mods" : { "stonehearth" : { "stonehearth_expanded_fast_material" : 0 } } = stock code, 2 = on + verify every tag list against the
 -- stock version and log any difference.
 --   * Subsets come in the stock order (power_set order = bit masks 1 .. 2^n-1, bit i = mat_parts[i]); the subset of mask
 --     m is the subset of m without its top bit plus that top tag appended, so every subset string is ONE concatenation.
@@ -67,7 +67,7 @@ local function fast_mode()
    if _fast_mode == nil then
       -- the switch rule of all our mods (pre-beta review 2026-11-22): off = false / 0 / "0" / "false" / "off", on = true /
       -- 1 / "1" / "true" / "on", 2 (or "2") = verify, unset = 1, anything else = 1 with one log line
-      local v = radiant.util.get_global_config('mods.stonehearth.shperf_fast_material', nil)
+      local v = radiant.util.get_global_config('mods.stonehearth.stonehearth_expanded_fast_material', nil)
       local s = type(v) == 'string' and v:lower():match('^%s*(.-)%s*$') or v
       if v == nil then
          _fast_mode = 1
@@ -79,10 +79,10 @@ local function fast_mode()
          _fast_mode = 2
       else
          _fast_mode = 1
-         radiant.log.write_('stonehearth', 0, '%s', 'setting mods.stonehearth.shperf_fast_material = ' .. tostring(v) ..
+         radiant.log.write_('stonehearth', 0, '%s', 'setting mods.stonehearth.stonehearth_expanded_fast_material = ' .. tostring(v) ..
                ' is not a switch value (off: false / 0 / "0" / "false" / "off"; on: true / 1 / "1" / "true" / "on"; 2 = verify); its default (1) is used')
       end
-      radiant.log.write_('stonehearth', 0, '%s', 'shperf_fast_material: mode ' .. _fast_mode .. (_fast_mode == 2 and ' (verify)' or ''))
+      radiant.log.write_('stonehearth', 0, '%s', 'stonehearth_expanded_fast_material: mode ' .. _fast_mode .. (_fast_mode == 2 and ' (verify)' or ''))
    end
    return _fast_mode
 end
@@ -104,11 +104,11 @@ local generate_subset_cache = function(hash, mat_parts)
          _verified = _verified + 1
          if not ok then
             _verify_bad = _verify_bad + 1
-            radiant.log.write_('stonehearth', 0, '%s', 'shperf_fast_material: MISMATCH for "' .. table.concat(mat_parts, ' ') .. '" (' ..
+            radiant.log.write_('stonehearth', 0, '%s', 'stonehearth_expanded_fast_material: MISMATCH for "' .. table.concat(mat_parts, ' ') .. '" (' ..
                                tostring(num_subparts) .. ' vs ' .. tostring(ref_n) .. ' subsets)')
          end
          if _verified % 500 == 0 then
-            radiant.log.write_('stonehearth', 0, '%s', 'shperf_fast_material: verified ' .. _verified .. ' tag lists, ' .. _verify_bad .. ' mismatches')
+            radiant.log.write_('stonehearth', 0, '%s', 'stonehearth_expanded_fast_material: verified ' .. _verified .. ' tag lists, ' .. _verify_bad .. ' mismatches')
          end
       end
    else
@@ -119,20 +119,20 @@ local generate_subset_cache = function(hash, mat_parts)
    _census.subsets = _census.subsets + num_subparts
    if #mat_parts > _census.max_tags then _census.max_tags = #mat_parts end
 @ 31 0 99
--- [shperf] shared subset lists (AOC V-1220 memory, docs\material_memory.md; exact, on by default). Stock gave every
+-- [stonehearth_expanded] shared subset lists (AOC V-1220 memory, docs\material_memory.md; exact, on by default). Stock gave every
 -- Material object its own material_subsets_list, radiant.keys(material_subsets): one array of all 2^n - 1 subset ids per
 -- object, and the catalog makes one object per entry (an entry's material_tags array is its own cache key), so the
 -- 16-tag hearth fodder list (65,535 ids) existed once per fodder entry. The list is a pure function of the shared subset
 -- table, which never changes after it is made, and every reader only reads it (#list, rawget(list, i): stock
 -- inventory.lua:1181 and restock_director.lua:804, ACE ace_inventory.lua:312 and restock_director.lua:1168). So one list
 -- per subset table is kept and handed to every object of that tag set: same ids, same order. Switch in user_settings.json:
--- "mods" : { "stonehearth" : { "shperf_material_list_share" : 0 } } = stock (a new list per object), 2 = shared + verify
+-- "mods" : { "stonehearth" : { "stonehearth_expanded_material_list_share" : 0 } } = stock (a new list per object), 2 = shared + verify
 -- (a stock list is made too and compared, every object; mismatches logged).
 local LIST_CACHE = {}
 local _list_mode
 local function list_mode()
    if _list_mode == nil then
-      local v = radiant.util.get_global_config('mods.stonehearth.shperf_material_list_share', nil)
+      local v = radiant.util.get_global_config('mods.stonehearth.stonehearth_expanded_material_list_share', nil)
       local s = type(v) == 'string' and v:lower():match('^%s*(.-)%s*$') or v
       if v == nil then
          _list_mode = 1
@@ -144,10 +144,10 @@ local function list_mode()
          _list_mode = 2
       else
          _list_mode = 1
-         radiant.log.write_('stonehearth', 0, '%s', 'setting mods.stonehearth.shperf_material_list_share = ' .. tostring(v) ..
+         radiant.log.write_('stonehearth', 0, '%s', 'setting mods.stonehearth.stonehearth_expanded_material_list_share = ' .. tostring(v) ..
                ' is not a switch value (off: false / 0 / "0" / "false" / "off"; on: true / 1 / "1" / "true" / "on"; 2 = verify); its default (1) is used')
       end
-      radiant.log.write_('stonehearth', 0, '%s', 'shperf_material_list_share: mode ' .. _list_mode .. (_list_mode == 2 and ' (verify)' or ''))
+      radiant.log.write_('stonehearth', 0, '%s', 'stonehearth_expanded_material_list_share: mode ' .. _list_mode .. (_list_mode == 2 and ' (verify)' or ''))
    end
    return _list_mode
 end
@@ -179,13 +179,13 @@ subsets_list = function(hash, material_subsets)
       _census.verified = _census.verified + 1
       if not ok then
          _census.verify_bad = _census.verify_bad + 1
-         radiant.log.write_('stonehearth', 0, '%s', 'shperf_material_list_share: MISMATCH (' .. #list .. ' vs ' .. #ref .. ' ids)')
+         radiant.log.write_('stonehearth', 0, '%s', 'stonehearth_expanded_material_list_share: MISMATCH (' .. #list .. ' vs ' .. #ref .. ' ids)')
       end
    end
    return list
 end
 
--- [shperf] census (one log line at game load, any mode): tag sets, subset ids, objects, lists, and an estimate of their
+-- [stonehearth_expanded] census (one log line at game load, any mode): tag sets, subset ids, objects, lists, and an estimate of their
 -- memory (Lua 5.1 x64: a hash node 40 B, an array slot 16 B, both in power-of-two parts; table headers 64 B).
 local function pow2(n)
    local s = 1
@@ -205,13 +205,13 @@ local function census_line()
          list_bytes = list_bytes + 64 + 16 * pow2(#list)
       end
    end
-   return string.format('shperf_material census: %d tag sets (largest %d tags), %d subset ids; %d Material objects with tags, '
+   return string.format('stonehearth_expanded_material census: %d tag sets (largest %d tags), %d subset ids; %d Material objects with tags, '
          .. '%d subset lists made (%d ids) [list sharing mode %d]; estimated %.1f MB subset tables + %.1f MB lists%s',
          _census.sets, _census.max_tags, _census.subsets, _census.objects, _census.lists, _census.list_entries, mode,
          set_bytes / 1048576, list_bytes / 1048576,
          mode == 2 and string.format('; verify: %d objects compared, %d mismatches', _census.verified, _census.verify_bad) or '')
 end
-Material._shperf_census_line = census_line   -- (offline test)
+Material._stonehearth_expanded_census_line = census_line   -- (offline test)
 pcall(function()
    radiant.events.listen_once(radiant, 'radiant:game_loaded', function()
          radiant.log.write_('stonehearth', 0, '%s', census_line())

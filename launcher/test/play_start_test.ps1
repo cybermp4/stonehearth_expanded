@@ -18,15 +18,18 @@
 # window's icons (WM_GETICON big / small against stonehearth_expanded.ico, the class icon, the exe's icon) and takes a
 # picture of the taskbar; ONLY the game's own button is kept (found by matching our icon in it) as
 # <dir>\game_taskbar_button.png, and the taskbar picture itself is deleted at once (it shows the player's other programs).
+# -NoDiscord (the user's Discord stays open; beta 2 package test, coordinator 2026-11-23): discord=0 in
+# x64\stonehearth_expanded\features.user.ini before every start (the hook then runs no Discord code and never opens the pipe), the
+# Discord refusals skipped, and every start's hook.log checked for it (no "discord presence (" line).
 param([string] $Work = 'C:\Dev\shexp_clean', [int] $Runs = 10, [int] $ClassicRuns = 1, [int] $IdleSeconds = 30,
-      [Parameter(Mandatory)] [string] $ExpectSlot, [string] $IconShotDir = '')
+      [Parameter(Mandatory)] [string] $ExpectSlot, [string] $IconShotDir = '', [switch] $NoDiscord)
 $ErrorActionPreference = 'Stop'
 $Repo = (Resolve-Path "$PSScriptRoot\..\..").Path
 . "$PSScriptRoot\dev_local.ps1"; $Note = SlotNotePath
 $Work = [IO.Path]::GetFullPath($Work).TrimEnd('\')
-$G = "$Work\Stonehearth"; $D = "$Work\download\StonehearthExpanded"; $Exe = "$D\StonehearthExpanded.exe"; $Inst = "$G\shperf\StonehearthExpanded.exe"
+$G = "$Work\Stonehearth"; $D = "$Work\download\StonehearthExpanded"; $Exe = "$D\StonehearthExpanded.exe"; $Inst = "$G\stonehearth_expanded\StonehearthExpanded.exe"
 $DevCli = "$Repo\launcher\build\StonehearthExpanded.exe"
-$UserIni = "$G\x64\shperf\features.user.ini"
+$UserIni = "$G\x64\stonehearth_expanded\features.user.ini"
 $Run = "$Work\runs\$(Get-Date -Format yyyyMMdd_HHmmss)_play"; [void][IO.Directory]::CreateDirectory($Run)
 $script:fails = 0
 function Log([string] $m) { $l = "{0:HH:mm:ss}  {1}" -f (Get-Date), $m; $l; Add-Content -LiteralPath "$Run\result.txt" -Value $l -Encoding utf8 }
@@ -43,9 +46,9 @@ function OurListeners {
 }
 # this start's hook.log (the hook names the game's pid in its first line)
 function HookLogOf([datetime] $since, [int] $gamePid) {
-    foreach ($d in @(Get-ChildItem "$G\shperf\logs" -Directory -ErrorAction SilentlyContinue | Sort-Object Name -Descending)) {
+    foreach ($d in @(Get-ChildItem "$G\stonehearth_expanded\logs" -Directory -ErrorAction SilentlyContinue | Sort-Object Name -Descending)) {
         $f = "$($d.FullName)\hook.log"
-        if ((Test-Path $f) -and (Get-Item $f).LastWriteTime -ge $since -and (Select-String -Path $f -Pattern "shperf_hook loaded into pid $gamePid\b" -Quiet)) { return $f }
+        if ((Test-Path $f) -and (Get-Item $f).LastWriteTime -ge $since -and (Select-String -Path $f -Pattern "stonehearth_expanded loaded into pid $gamePid\b" -Quiet)) { return $f }
     }
     return $null
 }
@@ -127,14 +130,15 @@ foreach ($p in $Work, $G, $D) {
     $r = & $DevCli --cli check $p 2>&1 | Out-String; if ($LASTEXITCODE -ne 0) { throw "the launcher's guard refuses $p ($($r.Trim()))" }
 }
 $env:SHEXP_PROTECT = ($DevProtect -join ';')   # the release launcher of the zip has no dev guard: this refuses the live library
-if (Get-Process Discord -ErrorAction SilentlyContinue) { throw 'Discord is running: the hook would talk to the real Discord (never in a test)' }
+if (-not $NoDiscord -and (Get-Process Discord -ErrorAction SilentlyContinue)) { throw 'Discord is running: the hook would talk to the real Discord (never in a test; -NoDiscord keeps it off instead)' }
 if (-not (Get-Process steam -ErrorAction SilentlyContinue)) { throw 'Steam is not running (the game needs it; this test does not start the user''s Steam)' }
 if (-not (Test-Path -LiteralPath "$G\x64\Stonehearth.exe")) { throw "no clean copy at $G (run clean_install_test -Steps prepare,download -FromZip first)" }
-if (Test-Path -LiteralPath "$G\shperf") { throw "$G is already installed (shperf\ exists): run prepare again" }
+if (Test-Path -LiteralPath "$G\stonehearth_expanded") { throw "$G is already installed (stonehearth_expanded\ exists): run prepare again" }
 if (-not (Test-Path -LiteralPath $Exe)) { throw "no unpacked release zip at $D" }
 if (GameProc) { throw 'a game from the clean copy is running' }
 Log "== PLAY start test: $Runs x Modern (ShUiHost), $ClassicRuns x Classic (ui_host=0); each to the title screen, $IdleSeconds s idle, no crash, nothing on 1338 / 1339"
 Log "launcher: $((& $Exe --version 2>&1 | Out-String).Trim()); test script: $(git -C $Repo log --oneline -1)"
+if ($NoDiscord) { Log "Discord-safe run (-NoDiscord): discord=0 in features.user.ini before every start, checked in every hook.log; Discord running: $([bool](Get-Process Discord -ErrorAction SilentlyContinue))" }
 
 # ---- install (no save backup: nothing in Documents)
 $stockHash = Sha "$G\x64\Stonehearth.exe"
@@ -156,8 +160,9 @@ try {
     foreach ($ui in $plan) {
         $i++
         if ((SlotText) -ne $ExpectSlot) { throw "the slot changed during the test (it says: $(SlotText))" }
-        if (Get-Process Discord -ErrorAction SilentlyContinue) { throw 'Discord started during the test: stopped (the hook would talk to it)' }
-        if ($ui -eq 'Classic') { Set-Content -LiteralPath $UserIni -Value 'ui_host=0' -Encoding ascii } elseif (Test-Path -LiteralPath $UserIni) { Remove-Item -LiteralPath $UserIni }
+        if (-not $NoDiscord -and (Get-Process Discord -ErrorAction SilentlyContinue)) { throw 'Discord started during the test: stopped (the hook would talk to it)' }
+        $userLines = @(); if ($NoDiscord) { $userLines += 'discord=0' }; if ($ui -eq 'Classic') { $userLines += 'ui_host=0' }
+        if ($userLines.Count) { Set-Content -LiteralPath $UserIni -Value $userLines -Encoding ascii } elseif (Test-Path -LiteralPath $UserIni) { Remove-Item -LiteralPath $UserIni }
         $name = "$i $ui"; $t0 = Get-Date; $bad = New-Object Collections.Generic.List[string]
         $o = & $Inst --cli play --game $G 2>&1 | ForEach-Object { "$_" }; $c = $LASTEXITCODE
         $readySec = [int]((Get-Date) - $t0).TotalSeconds
@@ -166,6 +171,7 @@ try {
         if ($c -ne 0) { $bad.Add("PLAY did not reach Ready (exit ${c}: $last)") }
         $hl = if ($gp) { HookLogOf $t0 $gp.Id } else { $null }
         $modern = $hl -and (Select-String -LiteralPath $hl -Pattern 'ui_host: ON' -Quiet)
+        if ($NoDiscord -and $hl -and (Select-String -LiteralPath $hl -Pattern 'discord presence \(' -Quiet)) { $bad.Add('the hook started its Discord code (discord=0 not read): Discord-safe run broken') }
         if ($c -eq 0) {
             if (-not $hl) { $bad.Add('no hook.log of this start') }
             elseif ($ui -eq 'Modern' -and -not $modern) { $bad.Add('Classic, not Modern (no "ui_host: ON" in hook.log)') }
@@ -214,7 +220,7 @@ try {
     if (Test-Path -LiteralPath $UserIni) { Remove-Item -LiteralPath $UserIni }
     $o = & $Exe --cli uninstall --game $G 2>&1 | ForEach-Object { "$_" }; $c = $LASTEXITCODE
     $o | Select-Object -Last 3 | ForEach-Object { Log "  launcher --cli uninstall: $_" }
-    Check ($c -eq 0 -and -not (Test-Path -LiteralPath "$G\shperf")) "--cli uninstall (exit $c)"
+    Check ($c -eq 0 -and -not (Test-Path -LiteralPath "$G\stonehearth_expanded")) "--cli uninstall (exit $c)"
     Check ((Sha "$G\x64\Stonehearth.exe") -eq $stockHash) 'x64\Stonehearth.exe is stock'
     Check (-not (Test-Path -LiteralPath "$G\x64\Stonehearth_Expanded.exe")) 'the uninstall removed the lower-memory copy'
     Check (-not (Test-Path -LiteralPath (Join-Path ([Environment]::GetFolderPath('MyDocuments')) 'Stonehearth Expanded'))) 'nothing written to Documents'

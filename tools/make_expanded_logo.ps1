@@ -1,13 +1,13 @@
 # Usage: powershell -File tools\make_expanded_logo.ps1  -> <Work>\expanded.png (+ preview under the real logo); then embed it
-# as base64 at the end of patches\smod\stonehearth\ui\root\js\app.js (App._shperfExpandedPng).
+# as base64 at the end of patches\smod\stonehearth\ui\root\js\app.js (App._shexpExpandedPng).
 # Render "EXPANDED" in the game's Grobold font with the Stonehearth logo's palette (orange/yellow fill, dark outline).
-param([string]$Work = "$env:TEMP\shperf_logo", [string]$Text = 'EXPANDED', [int]$Size = 64)
+param([string]$Work = "$env:TEMP\stonehearth_expanded_logo", [string]$Text = 'EXPANDED', [int]$Size = 64)
 New-Item -ItemType Directory -Force $Work | Out-Null; $Out = "$Work\expanded.png"; $Preview = "$Work\expanded_preview.png"
 Add-Type -AssemblyName System.Drawing
 Add-Type -AssemblyName System.IO.Compression.FileSystem
 $ttf = "$Work\GROBOLD.ttf"
 if (-not (Test-Path $ttf)) {
-    $z = [IO.Compression.ZipFile]::OpenRead('C:\Dev\Stonehearth\shperf_smods\original\stonehearth.smod')
+    $z = [IO.Compression.ZipFile]::OpenRead('C:\Dev\Stonehearth\stonehearth_expanded_smods\original\stonehearth.smod')
     try { [IO.Compression.ZipFileExtensions]::ExtractToFile($z.GetEntry('stonehearth/ui/root/css/fonts/grobold/GROBOLD.ttf'), $ttf, $true) } finally { $z.Dispose() }
 }
 $pfc = New-Object System.Drawing.Text.PrivateFontCollection
@@ -50,7 +50,7 @@ $g.Dispose()
 $bmp.Save($Out, [System.Drawing.Imaging.ImageFormat]::Png)
 # preview on a mid-tone background, under the real logo, for a visual check
 $logoPng = "$Work\stonehearth_logo.png"
-if (-not (Test-Path $logoPng)) { $z = [IO.Compression.ZipFile]::OpenRead('C:\Dev\Stonehearth\shperf_smods\original\stonehearth.smod'); try { [IO.Compression.ZipFileExtensions]::ExtractToFile($z.GetEntry('stonehearth/ui/shell/title/images/stonehearth_logo.png'), $logoPng, $true) } finally { $z.Dispose() } }
+if (-not (Test-Path $logoPng)) { $z = [IO.Compression.ZipFile]::OpenRead('C:\Dev\Stonehearth\stonehearth_expanded_smods\original\stonehearth.smod'); try { [IO.Compression.ZipFileExtensions]::ExtractToFile($z.GetEntry('stonehearth/ui/shell/title/images/stonehearth_logo.png'), $logoPng, $true) } finally { $z.Dispose() } }
 $logo = New-Object System.Drawing.Bitmap $logoPng
 $pv = New-Object System.Drawing.Bitmap ([Math]::Max($logo.Width, $w) + 40), ($logo.Height + $h + 20)
 $pg = [System.Drawing.Graphics]::FromImage($pv)

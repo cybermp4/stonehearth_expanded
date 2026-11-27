@@ -1,4 +1,4 @@
--- Offline test for fabricate_failsafe_wait (stonehearth_expanded_ace PATCH 52; opt-in mods.stonehearth.shperf_fabricate_failsafe_wait
+-- Offline test for fabricate_failsafe_wait (stonehearth_expanded_ace PATCH 52; opt-in mods.stonehearth.stonehearth_expanded_fabricate_failsafe_wait
 -- = 1, or the number of extra 5 s waits 2-11). Loads the REAL Workshop ACE 0.9.6.21b ai/actions/fabrication/
 -- fabricate_chunk_action.lua (patched by our PATCH 4, which holds the failsafe) and the REAL stock (stonehearth.smod
 -- 1.1.0.949) components/pathfinder/pathfinder_component.lua + astar_search.lua: the builder's path searches are real
@@ -74,7 +74,7 @@ _G.radiant = {
    events = { listen = function(obj, ev, a, b) if obj == radiant then W.listen[ev] = function() (b or a)(a) end end; return { destroy = noop } end,
               trigger_async = noop, trigger_lease_released = noop },
    util = { get_config = function(_, d) return d end,
-            get_global_config = function(k, d) if k == 'mods.stonehearth.shperf_fabricate_failsafe_wait' then return W.switch end; return d end },
+            get_global_config = function(k, d) if k == 'mods.stonehearth.stonehearth_expanded_fabricate_failsafe_wait' then return W.switch end; return d end },
    on_game_loop_once = noop,
    get_realtime = function() return W.now end,
    set_realtime_timer = function(name, ms, fn)
@@ -167,7 +167,7 @@ do
    B.fire()
    expect(B.rejects() == 1 and #B.failsafes() == 1, 'A: off rejects at the first fire')
    expect(W.calls[#W.calls - 1] == 'clear_think_output' and W.calls[#W.calls] == 'reject:fail safe timeout hit', 'A: clear then reject, as ACE')
-   expect(B.self._shperf_think_output_set == false, 'A: think output flag cleared')
+   expect(B.self._stonehearth_expanded_think_output_set == false, 'A: think output flag cleared')
    expect(B.failsafes()[1].ms == 5000, 'A: 5000 ms')
    expect(has('fabricate_failsafe_wait: NOT applied (off'), 'A: off line')
 end

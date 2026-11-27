@@ -1,7 +1,7 @@
 // SaveBackup.cs - the player's saves (<game>\saved_games) copied into a verified zip OUTSIDE the game folder, so the
 // backups survive Uninstall (user request 2026-11-22: "a backup option in the launcher, and making sure it auto backups
 // before installing"; docs\launcher_design.md section 19). The game files themselves are already safe: install.json +
-// shperf\backup put every one back byte for byte.
+// stonehearth_expanded\backup put every one back byte for byte.
 //   Documents\Stonehearth Expanded\Save backups\auto_<yyyyMMdd_HHmmss>.zip    before every Install (the last 3 are kept)
 //   Documents\Stonehearth Expanded\Save backups\saves_<yyyyMMdd_HHmmss>.zip   "Back up now" / --cli backup-saves (kept)
 // Rules: saved_games\ is only ever READ (opened for reading, shared, never moved, written or deleted); free space is

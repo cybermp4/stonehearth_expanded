@@ -2,8 +2,8 @@
 # from the one source of the pop-up (user's Workshop plan, coordinator 2026-11-22): the Workshop item is ONLY the
 # "Stonehearth Expanded needs its launcher" pop-up and the menu link; no fixes ship on the Workshop (a Workshop copy next
 # to a launcher install would clash).
-#  - ui\stonehearth_expanded_check.js = patches\smod_new\stonehearth\ui\shperf\launcher_check.js inside a stand-down:
-#    when the launcher's patched app.js is loaded (App._shperfBakedUi) the launcher's own, newer copy (baked into
+#  - ui\stonehearth_expanded_check.js = patches\smod_new\stonehearth\ui\stonehearth_expanded\launcher_check.js inside a stand-down:
+#    when the launcher's patched app.js is loaded (App._shexpBakedUi) the launcher's own, newer copy (baked into
 #    stonehearth.smod) does everything (pop-ups B / C, the ready signal, the link) and this one does nothing. Its file
 #    name differs from launcher_check.js on purpose: app.js skips its baked copy when a mod lists a file of the SAME name.
 #  - manifest.json: namespace stonehearth_expanded (the folder name), info.version 3 (the manifest format), the script.
@@ -14,17 +14,17 @@
 param([switch] $Check)
 $ErrorActionPreference = 'Stop'
 $Repo = (Resolve-Path "$PSScriptRoot\..\..").Path
-$Src = "$Repo\patches\smod_new\stonehearth\ui\shperf\launcher_check.js"
+$Src = "$Repo\patches\smod_new\stonehearth\ui\stonehearth_expanded\launcher_check.js"
 $Out = "$Repo\packaging\workshop\stonehearth_expanded"
 $utf8 = New-Object Text.UTF8Encoding($false)
 $js = [IO.File]::ReadAllText($Src).Replace("`r`n", "`n")
 $want = [ordered]@{}
 $want['ui\stonehearth_expanded_check.js'] = @"
 // Stonehearth Expanded - Steam Workshop item: only the "needs its launcher" pop-up and the main-menu link.
-// MADE by launcher\tools\make_workshop_item.ps1 from patches\smod_new\stonehearth\ui\shperf\launcher_check.js: do not edit
-// here. With the launcher installed (its patched app.js sets App._shperfBakedUi) this copy does nothing: the launcher's
+// MADE by launcher\tools\make_workshop_item.ps1 from patches\smod_new\stonehearth\ui\stonehearth_expanded\launcher_check.js: do not edit
+// here. With the launcher installed (its patched app.js sets App._shexpBakedUi) this copy does nothing: the launcher's
 // own copy, baked into stonehearth.smod, handles the pop-ups, the ready signal and the link.
-if (!(window.App && window.App._shperfBakedUi)) {
+if (!(window.App && window.App._shexpBakedUi)) {
 $js}
 
 "@
@@ -57,7 +57,7 @@ To upload (the user, when ready):
 3. Title: Stonehearth Expanded. Description: workshop_description.txt (Steam BBCode). A preview image is not made
    here: choose one (no Radiant artwork unless that is fine for you).
 4. For an update: run make_workshop_item.ps1 again (it copies the current pop-up script), then upload again.
-   The Nexus link goes into LINKS in patches\smod_new\stonehearth\ui\shperf\launcher_check.js (one place).
+   The Nexus link goes into LINKS in patches\smod_new\stonehearth\ui\stonehearth_expanded\launcher_check.js (one place).
 
 '@
 $want['..\workshop_description.txt'] = @'

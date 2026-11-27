@@ -41,11 +41,32 @@ about 3.2x real time).
 
 | key | default | meaning |
 |---|---|---|
-| `mods.shperf_bugfix.speed_cap` | `false` | `true` turns the cap on |
-| `mods.shperf_bugfix.speed_cap_4x_off_above` | `80` | above this many hearthlings, 4x is off |
-| `mods.shperf_bugfix.speed_cap_2x_off_above` | `100` | above this many, 2x is off too (1x only) |
+| `mods.stonehearth_expanded_bugfix.speed_cap` | `true` (since 2026-11-22) | `false` turns the cap off; read live (no restart) |
+| `mods.stonehearth_expanded_bugfix.speed_cap_4x_off_above` | `80` | above this many hearthlings, 4x is off |
+| `mods.stonehearth_expanded_bugfix.speed_cap_2x_off_above` | `100` | above this many, 2x is off too (1x only) |
 
-On by default since 2026-11-22 (user; off: `mods.shperf_bugfix.speed_cap = false`). Play test: in the default set of
+**In game (beta 3, user decision 2026-11-26):** Settings, System tab, "Stonehearth Expanded" block: **Speed limit by town
+size**, On / Off.
+- It saves the cap's own switch `mods.stonehearth_expanded_bugfix.speed_cap` (`true` / `false`) with `radiant:set_config`. The
+  engine's `ScriptHost::get_config` / `set_config` share one process-wide config, so the server sees the new value at its
+  next read, with no restart.
+- The cap is installed whatever the switch says at load, and every count reads it. A count runs at every speed request
+  (pause and dialog resume included) and every 1 s while the game runs. The Settings window is opened from the paused
+  game menu, so closing that menu (the dialog resume) applies the change at once.
+- Off: no cap; the widget field is removed, so the speed buttons are stock again. With the switch off from the load, the
+  game behaves exactly like stock (offline test A).
+- On again: capped at the next count. If the game runs faster than the town allows, it steps down once, with the notice
+  (the widget counts step-downs from 0 again after the field was gone).
+- Row note: "Turning this off is not recommended for large towns: ...". Texts go through `T()`
+  (`settings.speed_cap.*` in `stonehearth_expanded_en.json`).
+- The label was shortened from the suggested "Speed limit for large towns", which was 229 px in the 215 px label column
+  (settings harness). "Speed limit by town size" is 204 px.
+- Multiplayer: the host's setting counts, because the speed is the server's.
+- In game: still to check, in the slot queue. `tools\speed_cap_game_test.ps1` step 4b does what the option does, saving
+  the switch with `radiant:set_config`. Off: 4x passes, the widget field is gone and the buttons are stock. On again:
+  4x is capped and greyed.
+
+On by default since 2026-11-22 (user; off: `mods.stonehearth_expanded_bugfix.speed_cap = false`). Play test: in the default set of
 `tools\playtest.ps1` (row 17 in `docs\playtest.md`); on the 200 save it leaves only 1x, so the 4x rows need a launch
 with `-NoSpeedCap`. Benchmarks: `bench_run -Speed` above 1 turns the cap off for the run (`-KeepSpeedCap` keeps it), so
 the speed asked for is the speed measured; `-Playtest` passes `-NoSpeedCap` to its dry run. Other game scripts that ask
@@ -54,8 +75,8 @@ on a town above 80 they run capped.
 
 ## How it works
 
-**Server** (`mods\shperf_bugfix\shperf_bugfix_server.lua`, guard `speed_cap`; baked as
-`stonehearth/shperf/bugfix_server.lua`). Speed requests from anywhere go through the game speed service: the widget,
+**Server** (`mods\stonehearth_expanded_bugfix\stonehearth_expanded_bugfix_server.lua`, guard `speed_cap`; baked as
+`stonehearth/stonehearth_expanded/bugfix_server.lua`). Speed requests from anywhere go through the game speed service: the widget,
 hotkeys, the pause toggle, dialog resume (`remove_pause_request`), and the debugtools console (`set_game_speed_command`).
 So the cap is enforced there.
 
@@ -93,19 +114,24 @@ So the cap is enforced there.
   so a later unpause or dialog resume comes back at the cap. While paused it only lowers the requested speed. While a
   save is still loading (engine paused, `curr_speed` only shown), it lowers both quietly.
 - **Data for the widget.** The service's datastore carries
-  `_sv.shperf_speed_cap = { population, max_speed (absent = no cap), no_4x_above, no_2x_above, count_mode ('all' /
+  `_sv.stonehearth_expanded_speed_cap = { population, max_speed (absent = no cap), no_4x_above, no_2x_above, count_mode ('all' /
   'host'), towns, stepdowns, last_from, last_to, last_population, last_limit }`. With the switch off, AOC installed, or a stand-down, the field is removed (a
   save made with the switch on keeps it otherwise), so the widget is stock.
 
 **Widget** (`patches\smod\stonehearth\ui\game\widgets\game_speed\game_speed.js/.html/.less`, full copies of the stock
-files plus our part, marked `[shperf]`; ACE does not override the widget). The buttons get a bound `shperfCapped` class:
-35 % opacity, grayscale, default cursor. Their click handlers return early while capped, and the hotkeys click the button,
+files plus our part, marked `[stonehearth_expanded]`; ACE does not override the widget). The buttons get a bound `shexpCapped` class:
+35 % opacity, grayscale, Stonehearth's arrow cursor (`.arrowCursor`, like the stock disabled buttons; until beta 3 a
+plain `cursor: default`, which showed the Windows arrow: beta 3 list U5, see ui_host.md). Their click handlers return early while capped, and the hotkeys click the button,
 so they do nothing either. While capped, the tooltip is replaced by ours (the stock title plus the reason), and the stock
 tooltip comes back when the cap lifts. The notice shows only for step-downs made while the widget is up, not for older
 ones after a UI reload.
 
-**Logs** (`stonehearth.log`, prefix `shperf_bugfix: speed_cap:`):
-- `switched on (4x off above 80, 2x off above 100 hearthlings); installs at the first game loop`, then `applied`;
+**Logs** (`stonehearth.log`, prefix `stonehearth_expanded_bugfix: speed_cap:`):
+- `switched on (4x off above 80, 2x off above 100 hearthlings); installs at the first game loop; the switch is read
+  live`, then `applied`. With the switch off at load: `off in the settings now (mods.stonehearth_expanded_bugfix.speed_cap = false);
+  installs at the first game loop anyway (...)` and later `installed, off in the settings (...; read live)`;
+- `switched off in the settings (mods.stonehearth_expanded_bugfix.speed_cap): no cap` / `switched on in the settings
+  (mods.stonehearth_expanded_bugfix.speed_cap): capped again` (once per change during the game);
 - `counting all player towns together (k): N hearthlings` / `counting the host's town (player_1): N hearthlings`
   (at the start and whenever what is counted changes);
 - `on (stock service | ACE's patch of the service; ...; counting ...; town now N, top speed Nx | any)`;
@@ -144,18 +170,42 @@ and drives them through the real call handler as the UI does:
   - A non-host request without anarchy is still ignored (stock).
 - I: custom thresholds; population errors give no cap (3 log lines at most); stand-downs (AOC, moved stock function,
   `is_anarchy_enabled` not stock, pre-patched instance, bad thresholds); ACE mixed in before our `required_loaded`.
+- J (beta 3, the switch read live; stock and ACE 0.9.6.22):
+  - On to off in a capped game: 4x passes at the next request, the widget field is removed, and a town grown to 250
+    gets no step-down.
+  - Off to on while running at 4x: one step-down to 1x with fresh widget data, once.
+  - Switched while dialog-paused: the resume applies it either way (off: back at the requested 1x, no speed-up; on: 4x
+    comes back capped at 1x).
+  - Off at load: a 4x save loads at 4x as stock, and switching on later steps it down.
+  - A pause request after switching on publishes the cap, so the buttons follow while paused.
+  - One log line per change.
 
 Mutation check: each of these fails the test: wrong boundary (`>=`), no clamp, no step-down, no quiet lower on load, no
 request lower while paused, largest town instead of sum, the option inverted, always the sum, the sum in host mode, the
-host fixed to player_1, and a mode change not published.
+host fixed to player_1, a mode change not published, the switch ignored, no recount on a pause request, and the field
+kept while off.
 
-Command (stock files from `shperf_smods\original\stonehearth.smod`, the ACE file from the workshop smod):
-`luarun.exe <lua dll> speed_cap_test.lua <game_speed_service.lua> <game_speed_call_handler.lua> <ace_game_speed_service.lua> mods\shperf_bugfix\shperf_bugfix_server.lua`
+Settings (`tools\settings_harness`, ACE 0.9.6.22, viewport 1400x1100: all three of nothing saved / `?cap=0` /
+`?cap=1` ALL OK, 2026-11-26). The checks:
+- the row comes right after "Multiplayer compression", with On / Off;
+- the note warns against turning it off in large towns;
+- the tooltips give the limits, "applies at once" and the host's setting, with no restart text;
+- the row starts as saved (nothing saved = On), and picking the other option shows no restart note;
+- OK saves `mods.stonehearth_expanded_bugfix.speed_cap` as a boolean, both ways;
+- the label fits its column;
+- the System rows read Discord status / Multiplayer compression / Speed limit by town size / Join through Discord.
+
+At the pane's default 1024x768 the "buttons on top" check fails on main as well: the harness needs a viewport about
+1000 px high.
+
+Command (stock files from `stonehearth_expanded_smods\original\stonehearth.smod`, the ACE file from the workshop smod):
+`luarun.exe <lua dll> speed_cap_test.lua <game_speed_service.lua> <game_speed_call_handler.lua> <ace_game_speed_service.lua> mods\stonehearth_expanded_bugfix\stonehearth_expanded_bugfix_server.lua`
 
 Widget (`tools\luarun\tests\speed_cap_widget_test.html`): open it in a browser. It loads the patched `game_speed.js`
-with stubbed Ember / jQuery / tooltipster and runs 31 checks: stock without the field, capped buttons and tooltips at 90
+with stubbed Ember / jQuery / tooltipster and runs 35 checks: stock without the field, capped buttons and tooltips at 90
 and 101, clicks ignored while capped, pause toggle, notice texts (one town, all towns together, the host's town), no
-repeat notice, re-enable, field removed, cleanup. PASS in Chromium (browser pane, 2026-11-21).
+repeat notice, re-enable, field removed (stock tooltips back), the switch on again at 4x (the notice shows), no notice
+for old step-downs after a UI reload, and cleanup. PASS in Chromium (browser pane, 2026-11-26).
 
 **In game: PASS** (2026-11-21, `tools\speed_cap_game_test.ps1`, 200 save 1794936607895, ACE, Modern UI engine). Two runs,
 each with 0 failed checks. The log said `speed_cap: on (ACE's patch of the service; ...)`. There were no NOT applied /

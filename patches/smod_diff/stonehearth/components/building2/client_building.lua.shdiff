@@ -1,9 +1,9 @@
 SHEXPDIFF 1
 base 4001A26FE42EE1D6930EAC4269C5C6843DA71C2AB09E8D8C568F0EF80109F04B 368
-result AEAE74D9AEA84763678989F85AE9140A9ECFCDD795662600CFEB6C9CE9B4BE26 379
+result B2A0209756479DB239DB021922A9EDF56E6330A9B59F704474CE1FEA3162845E 379
 @ 96 0 9
 
-   -- SHPerf (Stonehearth Expanded; AOC list V-469, catalogue B10 in docs\aoc_vanilla_bugs.md, our words): a building
+   -- Stonehearth Expanded (Stonehearth Expanded; AOC list V-469, catalogue B10 in docs\aoc_vanilla_bugs.md, our words): a building
    -- removed while the client was still waiting for the terrain (during a load) kept this listener, and at terrain
    -- ready it placed the active-building entity that destroy had already destroyed and cleared (a script error at the
    -- end of loading). The listener now goes with the building.
@@ -12,6 +12,6 @@ result AEAE74D9AEA84763678989F85AE9140A9ECFCDD795662600CFEB6C9CE9B4BE26 379
       self._terrain_listener = nil
    end
 @ 101 1 3
-         if self._building_active_entity then        -- SHPerf (V-469): nothing to place once destroyed
+         if self._building_active_entity then        -- Stonehearth Expanded (V-469): nothing to place once destroyed
             radiant.terrain.place_entity_at_exact_location(self._building_active_entity, Point3.zero)
          end

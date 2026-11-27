@@ -1,12 +1,12 @@
--- Offline test for shperf_buildfix ladder_keep (docs\builders_idle.md, ladder item).
--- Loads the stock scaffolding.lua twice (stock / patched by shperf_buildfix_server.lua) with stand-in csg types and a
+-- Offline test for stonehearth_expanded_buildfix ladder_keep (docs\builders_idle.md, ladder item).
+-- Loads the stock scaffolding.lua twice (stock / patched by stonehearth_expanded_buildfix_server.lua) with stand-in csg types and a
 -- stand-in ladder service, then walks random scaffolding top shapes (one-block-deep row: runs of different heights,
 -- gaps / dips like the one in front of a window, and a random internal split of each run into cubes, as Region3's cube
 -- decomposition changes when blocks are added).
 --  A. no ladders yet: the fix requests exactly the ladders stock requests (same points, same order);
 --  B. after every change: each walkable section has exactly one ladder that reaches its top, no ladder serves nothing
 --     (both versions); counts the ladders each version drops (= torn down) and requests.
--- Usage: luarun.exe <lua dll> ladder_keep_test.lua <stock scaffolding.lua> <shperf_buildfix_server.lua> [seeds] [steps]
+-- Usage: luarun.exe <lua dll> ladder_keep_test.lua <stock scaffolding.lua> <stonehearth_expanded_buildfix_server.lua> [seeds] [steps]
 local SC_PATH, MOD_PATH = arg[1], arg[2]
 local SEEDS, STEPS = tonumber(arg[3] or '300'), tonumber(arg[4] or '200')
 local function read(p) local f = assert(io.open(p, 'rb')); local s = f:read('*a'); f:close(); return s end
@@ -53,7 +53,7 @@ local function setup(patched)
       log = { create_logger = function() local lg = {}; local f = function() return lg end; lg.info, lg.debug, lg.detail, lg.spam = f, f, f, f; return lg end,
               write_ = function(_, _, m) W.log[#W.log + 1] = m end },
       entities = { get_world_grid_location = function() return P3(0, 0, 0) end },
-      util = { get_global_config = function(k, d) if k == 'mods.shperf_buildfix.ladder_keep' then return true end; return d end },
+      util = { get_global_config = function(k, d) if k == 'mods.stonehearth_expanded_buildfix.ladder_keep' then return true end; return d end },
       events = { listen = function(o, ev, a, b) W.required_loaded = function() b(a) end end },
    }
    _G.stonehearth = { build = { request_ladder_to = function(self, owner, point, normal, opts)
@@ -70,8 +70,8 @@ local function setup(patched)
       return nil
    end }
    if patched then
-      _G.shperf_buildfix = nil
-      assert(loadstring(MSRC, '@shperf_buildfix_server.lua'))()
+      _G.stonehearth_expanded_buildfix = nil
+      assert(loadstring(MSRC, '@stonehearth_expanded_buildfix_server.lua'))()
       W.required_loaded()
       local ok = false
       for _, l in ipairs(W.log) do if l:find('ladder_keep: applied', 1, true) then ok = true end end

@@ -1,13 +1,13 @@
--- Offline test for shperf_bugfix combat_shuffle_level (D6 V-180), combat_keep_backpack (D6 V-839) and
+-- Offline test for stonehearth_expanded_bugfix combat_shuffle_level (D6 V-180), combat_keep_backpack (D6 V-839) and
 -- panic_second_threat (D7 V-1057); all on by default. Loads the real stock 1.1.0.949 files under their real names (and ACE's
--- mixins of the shuffle and idle-drop actions, as the game has them under ACE), then shperf_bugfix:
+-- mixins of the shuffle and idle-drop actions, as the game has them under ACE), then stonehearth_expanded_bugfix:
 --  A. shuffle: a spot 2+ blocks up or down is not used, the next direction is tried; level / 1-block spots unchanged
 --  B. backpack: with a live primary target the drop action only drops the carried item and the idle drop does not offer
 --     itself for a backpack alone; without a target (or carrying) stock's calls
 --  C. panic: a newer valid threat stays at the end of a flight; same threat, gone threat or no remembered flight: cleared
 --  D. on by default; set false: none applied; spans moved: not applied
 -- Usage: luarun.exe <lua dll> combat_panic_fixes_test.lua <stock stonehearth dir> <ACE stonehearth_ace dir>
---        <shperf_bugfix_server.lua> [mutation]
+--        <stonehearth_expanded_bugfix_server.lua> [mutation]
 --   mutation = height2   allow 2 blocks: must FAIL;  keepall   keep any threat (also the same one): must FAIL
 local K, A, MOD_PATH, MUTATION = arg[1], arg[2], arg[3], arg[4]
 local function read(p) local f = assert(io.open(p, 'rb')); local s = f:read('*a'); f:close(); return (s:gsub('\r', '')) end
@@ -49,7 +49,7 @@ local function rec(s) W.calls[#W.calls + 1] = s end
 local function world(opts)
    opts = opts or {}
    W = { log = {}, listen = {}, calls = {}, config = opts.config or {}, classes = {} }
-   _G.shperf_bugfix, _G.aoc = nil, opts.aoc
+   _G.stonehearth_expanded_bugfix, _G.aoc = nil, opts.aoc
    _G._radiant = { om = { Entity = 'Entity' }, csg = { Point3 = vec, Cube3 = function(a, b) return { a, b } end },
                    math = { get_default_rng = function() return { get_int = function(_, lo, hi) return lo end } end } }
    _G.radiant = {
@@ -90,16 +90,16 @@ local function world(opts)
    W.SP = load('stop', 'stonehearth.ai.actions.combat.stop_panicking_action')
    W.stock = { calc = W.CIS._calculate_destination, run = W.DBC.run, think = W.DCI.start_thinking,
                set = W.PW._set_panicking, stop = W.SP.run }
-   assert(loadstring(MOD_SRC, '@stonehearth/shperf/bugfix_server.lua'))()
+   assert(loadstring(MOD_SRC, '@stonehearth/stonehearth_expanded/bugfix_server.lua'))()
    for _, l in ipairs(W.listen) do if l.ev == 'radiant:required_loaded' then l.fn() end end
 end
 local function has(s) for _, l in ipairs(W.log) do if l:find(s, 1, true) then return true end end return false end
 local fails = 0
 local function expect(c, m) if not c then fails = fails + 1; print('FAIL: ' .. m) end end
-local ON = { ['mods.shperf_bugfix.combat_shuffle_level'] = true, ['mods.shperf_bugfix.combat_keep_backpack'] = true,
-             ['mods.shperf_bugfix.panic_second_threat'] = true }
-local OFF = { ['mods.shperf_bugfix.combat_shuffle_level'] = false, ['mods.shperf_bugfix.combat_keep_backpack'] = false,
-              ['mods.shperf_bugfix.panic_second_threat'] = false }
+local ON = { ['mods.stonehearth_expanded_bugfix.combat_shuffle_level'] = true, ['mods.stonehearth_expanded_bugfix.combat_keep_backpack'] = true,
+             ['mods.stonehearth_expanded_bugfix.panic_second_threat'] = true }
+local OFF = { ['mods.stonehearth_expanded_bugfix.combat_shuffle_level'] = false, ['mods.stonehearth_expanded_bugfix.combat_keep_backpack'] = false,
+              ['mods.stonehearth_expanded_bugfix.panic_second_threat'] = false }
 
 local function fighter(y, target, items)
    local e = { _name = 'soldier', _target = target, _items = items or 0 }
@@ -197,9 +197,9 @@ world({ config = {} })
 expect(has('combat_shuffle_level: applied') and has('combat_keep_backpack: applied') and has('panic_second_threat: applied')
        and W.CIS._calculate_destination ~= W.stock.calc and W.DBC.run ~= W.stock.run and W.SP.run ~= W.stock.stop, 'D: applied by default')
 world({ config = OFF })
-expect(has('combat_shuffle_level: NOT applied (off (mods.shperf_bugfix.combat_shuffle_level = false; default true)')
-       and has('combat_keep_backpack: NOT applied (off (mods.shperf_bugfix.combat_keep_backpack = false; default true)')
-       and has('panic_second_threat: NOT applied (off (mods.shperf_bugfix.panic_second_threat = false; default true)'), 'D: off when set false')
+expect(has('combat_shuffle_level: NOT applied (off (mods.stonehearth_expanded_bugfix.combat_shuffle_level = false; default true)')
+       and has('combat_keep_backpack: NOT applied (off (mods.stonehearth_expanded_bugfix.combat_keep_backpack = false; default true)')
+       and has('panic_second_threat: NOT applied (off (mods.stonehearth_expanded_bugfix.panic_second_threat = false; default true)'), 'D: off when set false')
 world({ config = ON, src = { stop = '\n' .. SRC.stop, idle = '\n' .. SRC.idle, shuffle = '\n' .. SRC.shuffle } })
 expect(has('combat_shuffle_level: NOT applied (CombatIdleShuffle is not the stock one') and has('combat_keep_backpack: NOT applied (the backpack')
        and has('panic_second_threat: NOT applied (the panic actions'), 'D: moved spans stand down')

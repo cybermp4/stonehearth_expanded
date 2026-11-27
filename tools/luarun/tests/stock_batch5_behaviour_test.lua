@@ -1,8 +1,8 @@
--- Offline test for shperf_bugfix party_attack_hostile_only (on by default, GAMEPLAY; user decision 2026-11-23; the rule of
+-- Offline test for stonehearth_expanded_bugfix party_attack_hostile_only (on by default, GAMEPLAY; user decision 2026-11-23; the rule of
 -- ACE upstream commit 05448f85, MIT). Loads the REAL stock combat_server_commands_service.lua and combat_commands_lib.lua
 -- (the order really runs: _issue_party_event, the members' tasks, the marker), for the ACE runs the REAL ACE 0.9.6.21b
 -- ace_combat_server_commands_service.lua mixed in (before and after our required_loaded handler), and the REAL
--- shperf_bugfix_server.lua. A party of two soldiers (player_1) is ordered to attack:
+-- stonehearth_expanded_bugfix_server.lua. A party of two soldiers (player_1) is ordered to attack:
 --  A. switch off = stock: its own soldier, a friendly unit (player_2), a tree, furniture, a neutral critter, a hostile tent
 --     (no health) and the party itself all get the order (each member gets an attack task on it)
 --  B. default: those are refused (no task, no order saved, no marker); a hostile goblin with health gets exactly stock's
@@ -14,7 +14,7 @@
 --  E. ACE shipping its own version (a function from ACE's monkey patch file): patched before us -> NOT applied (span);
 --     patched after us -> the first game loop logs that ours is replaced; a moved stock file -> NOT applied; AOC; off
 -- Usage: luarun.exe <lua dll> stock_batch5_behaviour_test.lua <stock stonehearth dir> <ACE stonehearth_ace dir>
---        <shperf_bugfix_server.lua> [mutation]
+--        <stonehearth_expanded_bugfix_server.lua> [mutation]
 --   mutations (each must FAIL): any_target (the hostile check removed), unkillable (the health check removed),
 --   valid_late (the validity check removed: the component reads hit a destroyed target), late_check (the first-game-loop
 --   check does not notice a replacement)
@@ -70,7 +70,7 @@ local HOSTILE = { ['player_1|goblins'] = true, ['goblins|player_1'] = true }
 local function world(opts)
    opts = opts or {}
    W = { log = {}, cfg = opts.config or {}, next_id = 100, by_id = {}, tasks = {}, effects = {}, loops = {}, listeners = {} }
-   _G.shperf_bugfix, _G.aoc, _G.stonehearth_ace = nil, opts.aoc, opts.ace and {} or nil
+   _G.stonehearth_expanded_bugfix, _G.aoc, _G.stonehearth_ace = nil, opts.aoc, opts.ace and {} or nil
    _G.class = class
    _G._radiant = { csg = { Point3 = function(x, y, z) return { x = x, y = y, z = z } end }, om = { Entity = Entity } }
    _G.radiant = {
@@ -121,7 +121,7 @@ local function world(opts)
    end
    if opts.ace == 'before' then mix(ACE_SRC, 'ace_combat_server_commands_service.lua') end
    if opts.future_ace == 'before' then mix(opts.future_src, 'ace_combat_server_commands_service.lua') end
-   assert(loadstring(MOD_SRC, '@stonehearth/shperf/bugfix_server.lua'))()
+   assert(loadstring(MOD_SRC, '@stonehearth/stonehearth_expanded/bugfix_server.lua'))()
    for _, l in ipairs(W.listeners) do
       if l.obj == radiant and l.ev == 'radiant:required_loaded' then if l.b then l.b(l.a) else l.a() end end
    end
@@ -178,15 +178,34 @@ local function order(target_name, opts)
    for _ in pairs(W.service._sv.party_commands) do saved = saved + 1 end
    local marker = W.service._sv.party_markers[W.party:get_id()]
    return { ok = ok, err = tostring(err), tasks = table.concat(tasks, ', '), saved = saved, marker = marker and marker.event_type or 'none',
-            effects = #W.effects, n = rawget(shperf_bugfix, '_party_attack_hostile_only') }
+            effects = #W.effects, n = rawget(stonehearth_expanded_bugfix, '_party_attack_hostile_only') }
 end
-local OFF = { ['mods.shperf_bugfix.party_attack_hostile_only'] = false }
+local OFF = { ['mods.stonehearth_expanded_bugfix.party_attack_hostile_only'] = false }
 local REFUSED = { 'own_unit', 'friendly_unit', 'tree', 'furniture', 'critter', 'hostile_tent', 'party_itself' }
 local function issued(r) return r.ok and r.saved == 2 and r.marker == 'stonehearth:party_unit_attack_entity' and r.tasks:find('stonehearth:combat:attack_after_cooldown_ignoring_threats', 1, true) ~= nil end
 local function nothing(r) return r.ok and r.tasks == '' and r.saved == 0 and r.marker == 'none' and r.effects == 0 end
 
+-- ACE 0.9.6.22 ships the same rule itself (its own party_attack_target_entity: hostile and with health)
+local ACE_OWNS = ACE_SRC:find('function AceCombatServerCommandsService:party_attack_target_entity', 1, true) ~= nil
 for _, ace in ipairs({ false, 'before', 'after' }) do
-   local tag = ace and (' (ACE 0.9.6.21b mixed in ' .. ace .. ')') or ''
+   local tag = ace and (' (ACE ' .. (ACE_OWNS and '0.9.6.22' or '0.9.6.21b') .. ' mixed in ' .. ace .. ')') or ''
+   if ace and ACE_OWNS then
+      -- ours stands down (ACE patched before us) or is replaced (after us); ACE's own version refuses the same orders
+      for _, name in ipairs(REFUSED) do
+         for _, cfg in ipairs({ OFF, {} }) do
+            local r = order(name, { config = cfg, ace = ace })
+            expect(nothing(r), 'B' .. tag .. ': ACE refuses the order on the ' .. name .. ' itself: ' .. r.tasks .. ' / ' .. r.marker .. ' ' .. r.err)
+         end
+      end
+      expect(issued(order('hostile_goblin', { ace = ace })), 'B' .. tag .. ': a hostile goblin with health is attacked')
+      world({ ace = ace })
+      if ace == 'before' then
+         expect(has('party_attack_hostile_only: NOT applied (CombatServerCommandsService:party_attack_target_entity is not the stock one'),
+                'D' .. tag .. ': ours stands down (span)')
+      else
+         expect(has('party_attack_hostile_only: replaced after it was applied'), 'D' .. tag .. ': ours is replaced by ACE\'s, logged')
+      end
+   else
    -- A / B
    for _, name in ipairs(REFUSED) do
       local s = order(name, { config = OFF, ace = ace })
@@ -210,7 +229,7 @@ for _, ace in ipairs({ false, 'before', 'after' }) do
    local sok, _, slive = destroyed_target(OFF)
    local fok, ferr, flive = destroyed_target({})
    expect(sok and slive == 2, 'C' .. tag .. ' stock: the members are sent after a destroyed target (' .. slive .. ' tasks)')
-   expect(fok and flive == 0 and shperf_bugfix._party_attack_hostile_only.gone == 1, 'C' .. tag .. ': a destroyed target is refused without an error: ' .. ferr)
+   expect(fok and flive == 0 and stonehearth_expanded_bugfix._party_attack_hostile_only.gone == 1, 'C' .. tag .. ': a destroyed target is refused without an error: ' .. ferr)
    local function destroyed_party(cfg)
       world({ config = cfg, ace = ace })
       local g = TARGETS.hostile_goblin()
@@ -229,6 +248,7 @@ for _, ace in ipairs({ false, 'before', 'after' }) do
    end
    world({ ace = ace })
    expect(has('party_attack_hostile_only: applied') and not has('replaced after it was applied'), 'D' .. tag .. ': applied (ACE 0.9.6.21b does not override it)')
+   end
 end
 order('own_unit', {})
 expect(has('party_attack_hostile_only: a party attack order on test:own_soldier (player_1) refused: not hostile to the party') and
@@ -251,8 +271,8 @@ expect(has('party_attack_hostile_only: NOT applied (CombatServerCommandsService:
 world({ aoc = {} })
 expect(has('party_attack_hostile_only: NOT applied (AOC is installed)'), 'E: AOC: not applied')
 world({ config = OFF })
-expect(has('party_attack_hostile_only: NOT applied (off (mods.shperf_bugfix.party_attack_hostile_only = false; default true)'), 'E: off when set false')
-world({ config = { ['mods.shperf_bugfix.party_attack_hostile_only'] = 'off' } })
+expect(has('party_attack_hostile_only: NOT applied (off (mods.stonehearth_expanded_bugfix.party_attack_hostile_only = false; default true)'), 'E: off when set false')
+world({ config = { ['mods.stonehearth_expanded_bugfix.party_attack_hostile_only'] = 'off' } })
 expect(has('party_attack_hostile_only: NOT applied (off'), 'E: off when set "off"')
 
 if fails > 0 then print('FAIL: ' .. fails .. (MUTATION and (' (mutation ' .. MUTATION .. ')') or '')) else print('PASS' .. (MUTATION and (' (mutation ' .. MUTATION .. ')') or '')) end

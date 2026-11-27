@@ -1,10 +1,10 @@
--- Offline test for shperf_aifix task_wait_wake (catalogue E1 + E2; written from the stock files only, no AOC code).
+-- Offline test for stonehearth_expanded_aifix task_wait_wake (catalogue E1 + E2; written from the stock files only, no AOC code).
 -- Loads the REAL stock task_action.lua and task.lua under their real file names and runs fixed scenarios in three
 -- worlds: stock (no mod), wake (task_wait_wake on its own copy of _start_stop_thinking) and index (task_listen_index
 -- carrying task_wait_wake). Engine emulation as in task_listen_index_test: listeners keyed by id, snapshot at dispatch,
 -- trigger_async queued until update(), on_game_loop_once = once on radiant:gameloop. A unit follows the engine's order:
 -- start_thinking, (ready), start, then stop_thinking right after start.
--- Usage: luarun.exe <lua dll> task_wait_wake_test.lua <stock task_action.lua> <stock task.lua> <shperf_aifix_server.lua>
+-- Usage: luarun.exe <lua dll> task_wait_wake_test.lua <stock task_action.lua> <stock task.lua> <stonehearth_expanded_aifix_server.lua>
 --        [mutation]
 --   mutation = noclear  the turned-away action keeps its ready output: must FAIL
 --   mutation = nokeep   the listeners are dropped at a turn-away as in stock: must FAIL
@@ -105,8 +105,8 @@ local function world(kind)
                    write_ = function(_, _, f, ...) W.modlog[#W.modlog + 1] = string.format(f, ...) end }
    radiant.create_datastore = function() return { modify = function(self, f) f({}) end, destroy = function() end } end
    radiant.default_xpcall_handler = function(err) W.errors[#W.errors + 1] = tostring(err); return err end
-   local CONF = { ['mods.shperf_aifix.task_wait_wake'] = kind ~= 'stock' or nil,
-                  ['mods.shperf_aifix.task_listen_index'] = kind == 'index' or nil }
+   local CONF = { ['mods.stonehearth_expanded_aifix.task_wait_wake'] = kind ~= 'stock' or nil,
+                  ['mods.stonehearth_expanded_aifix.task_listen_index'] = kind == 'index' or nil }
    radiant.util = { get_global_config = function(k, d) local v = CONF[k]; if v == nil then return d end return v end }
    radiant.get_realtime = function() return 0 end
    local ids = 0
@@ -122,8 +122,8 @@ local function world(kind)
       if name == 'stonehearth.services.server.tasks.task_action' then return TaskAction end
    end }
    if kind ~= 'stock' then
-      _G.shperf_aifix = nil
-      assert(loadstring(MOD_SRC, '@shperf_aifix_server.lua'))()
+      _G.stonehearth_expanded_aifix = nil
+      assert(loadstring(MOD_SRC, '@stonehearth_expanded_aifix_server.lua'))()
       dispatch(radiant, 'radiant:required_loaded', {}, 0)
       local want = kind == 'index' and "task_wait_wake: on (in task_listen_index's copy" or 'task_wait_wake: applied'
       local ok = false

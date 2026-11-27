@@ -1,7 +1,7 @@
 # ShUiHost: out-of-process UI host on CEF 156 (roadmap §6, architecture B)
 
 Plan: `cef_upgrade_plan.md`. Engine-side reverse engineering (phase 0): `ui_host_engine_side.md`.
-Code: `native/uihost/` (own files only; nothing in `native/hook/shperf_hook.cpp` yet).
+Code: `native/uihost/` (own files only; nothing in `native/hook/stonehearth_expanded.cpp` yet).
 
 ## What it is
 `ShUiHost.exe` is a normal CEF 156.0.30 (Chromium 156.0.8078.96) application with one windowless (OSR)
@@ -88,7 +88,7 @@ For comparison, Chrome 54's renderer in the running game was ~1.2 GB working set
 
 ## Phase 2 (game integration): what it needs
 Engine side is in `ui_host_engine_side.md` (vtable, factory, `Request`, `HttpDeferred` recipe, paint/input/cursor).
-1. **Game side** (new files `native\hook\ui_remote.{h,cpp}` + a small registration in `shperf_hook.cpp`; feature
+1. **Game side** (new files `native\hook\ui_remote.{h,cpp}` + a small registration in `stonehearth_expanded.cpp`; feature
    `ui_host=1`, default off): detour the factory 0x180290550 (sole caller 0x180215f16). If Windows ≥ 10 and
    `ShUiHost.exe` is present, start it and handshake (≤ 5 s); otherwise call the original factory = Chrome 54 path
    unchanged (automatic fallback).
@@ -118,7 +118,7 @@ the new UI for the memory comparison, with the base-game column (≈ 40 min). To
 | Game-side link | `native/uihost/ui_host_link.h` | engine-independent: creates pipe + frame section, starts `ShUiHost.exe` in a kill-on-close job, waits for it to connect (10 s), reader thread (requests, cursor, ready), `ConsumeFrame`, `HasContentAt`, resize = new section |
 | Engine adapter | `native/hook/ui_remote.h` | `RemoteBrowser` with IBrowser's 11-slot vtable; `patch_call` on the factory call 0x180215f16; per request: engine `HttpDeferred` built like `GetResourceHandler`, our `std::function` impls for Done/Fail, our `shared_ptr` control block (fails the request if the deferred dies unresolved), engine request fn called on the link thread |
 | Host bridge | `native/uihost/pipe_bridge.*` | `--pipe/--shm/--size/--parent-pid` mode: Backend = pipe, FrameSink = shared memory (popups composited), cursor → IDC id, zoom-to-fit with the engine's formula, input translated with the game's key state |
-| Hook switch | `shperf_hook.cpp` (3 lines) | `ui_host=1` in features.ini; host exe = env `SHPERF_UIHOST` or `<hook dir>\uihost\ShUiHost.exe` |
+| Hook switch | `stonehearth_expanded.cpp` (3 lines) | `ui_host=1` in features.ini; host exe = env `SHEXP_UIHOST` or `<hook dir>\uihost\ShUiHost.exe` |
 | Tests | `native/uihost/test/bridge_test.cpp`, `tools/uihost_game_test.ps1` | fake game on the same link code (test page: XHR POST, text input, `<select>` popup, alpha hole); in-game launch + DevTools check + screenshot + memory |
 
 Engine timing check: the hook loads ~8 s before the client creates its browser (hook run folder 08:53:41,
@@ -192,18 +192,18 @@ VRAM: ShUiHost logs its own process VRAM in every `[mem]` line, the game logs it
   private) **and about +300 MB VRAM** (UI ~260-330 MB, game +50-80 MB for its local copy/interop).
 - **CPU: no measurable gain** (host ~0.26 cores in both modes; game per-second CPU the same within noise, coarse
   whole-run numbers, not a benchmark). UI frames are sent only when the page changes (fewer than 2,000 in 4 min).
-- **Fallback works**: run 4 logged `GPU mode OFF: forced by SHPERF_GPU_TEST_FAIL -> restarting the UI host with
+- **Fallback works**: run 4 logged `GPU mode OFF: forced by SHEXP_GPU_TEST_FAIL -> restarting the UI host with
   software frames`, new host after 1563 ms, page reloaded.
 - Verdict: keep `ui_gpu_raster` **off by default**; the Settings entry shows the measured cost and says CPU is the
   better choice for most players. Not checked: a visual in-game screenshot (the game window was not in front; the
   copy path is the one verified pixel-exact in `bridge_test --gpu`) and click-through on transparent areas in GPU
   mode (alpha mask, verified only in bridge_test) - both need a short play test.
 
-Fallback test: `SHPERF_GPU_TEST_FAIL=<n>` (or `tools\uihost_game_test.ps1 -Gpu -GpuFailAfter <n>`) makes the game
+Fallback test: `SHEXP_GPU_TEST_FAIL=<n>` (or `tools\uihost_game_test.ps1 -Gpu -GpuFailAfter <n>`) makes the game
 declare GPU mode failed after n GPU frames; hook.log must show `GPU mode OFF ... -> restarting` and software frames
 afterwards.
 
-## Settings page: memory bars + options in the Graphics tab (`mods/shperf_settings`, user request 2026-11-18)
+## Settings page: memory bars + options in the Graphics tab (`mods/stonehearth_expanded_settings`, user request 2026-11-18)
 First built as a separate "Performance" tab (console-game style: bars, list, description panel); the user then
 asked for it to live in the **Graphics tab** with the two bars always visible while scrolling. Now:
 - **Pinned header** right under the tab title: **Video memory** and **RAM** bars (game + interface segments,
@@ -215,26 +215,26 @@ asked for it to live in the **Graphics tab** with the two bars always visible wh
   own tooltips (tooltipster) on names and choices for the full text, "Takes effect after restarting the game."
   when something changed. Settings that need another one (`requires`) are greyed out with the reason.
 - Registry, so later features (e.g. GPU animation) add one entry each:
-  `SHPerfSettings.register({key, label, text, restart, def, requires, options: [{value, label, ram, vram, measured, text}]})`.
+  `ShExpSettings.register({key, label, text, restart, def, requires, options: [{value, label, ram, vram, measured, text}]})`.
 
-- Saved with `radiant:set_config('shperf.<key>')` on OK/Apply → `user_settings.json` `"shperf": {...}`; the hook
+- Saved with `radiant:set_config('stonehearth_expanded_options.<key>')` on OK/Apply → `user_settings.json` `"stonehearth_expanded_options": {...}`; the hook
   reads that section at start (`ui_remote.h` `ApplyUserSettings`, overrides features.ini). Benchmarks and the
-  test script set `SHPERF_NO_USER_SETTINGS=1` so a player's choice never changes a measured run.
-- Numbers come from `/shperf/status`, answered by ShUiHost itself (`PipeBridge::StatusJson`: DXGI
+  test script set `SHEXP_NO_USER_SETTINGS=1` so a player's choice never changes a measured run.
+- Numbers come from `/stonehearth_expanded/status`, answered by ShUiHost itself (`PipeBridge::StatusJson`: DXGI
   per-process VRAM of host + game, budget, adapter name, integrated flag; private RAM of both). With the Classic
   engine (Chrome 54) there is no such endpoint and the bars say "shown with the Modern interface engine".
-- Standalone preview: the harness answers `/shperf/status` from `mock_calls.json` → `shperf_status` (sample
+- Standalone preview: the harness answers `/stonehearth_expanded/status` from `mock_calls.json` → `stonehearth_expanded_status` (sample
   data, labelled "preview data").
 - **Shipped in the package** (user decision 2026-11-18: show the new graphics and UI settings by default, every
-  option itself off): baked into `stonehearth.smod` as `stonehearth/ui/shperf/shperf_settings.js` + `.less`
-  (`patches\smod_add.txt`), loaded by the patched `app.js` (`_shperfBakedUi`, after the manifests' files).
-  `mods\shperf_settings` stays the single source. A deployed dev copy is loaded instead of the baked one (same
-  file name in a manifest), and a second copy that runs anyway does nothing (`SHPerfSettings.loaded`).
-- Shown only while the hook runs: App.shperfHookActive / the hook's `/stonehearth/ui/shperf_hook_only/ping`, or
-  ShUiHost's `/shperf/status`. The patched package started without the hook keeps the stock Graphics tab.
-- Next to the graphics options (`app.js` `_shperfGfx`, "Expanded graphics" box, gfx=1): that box is appended a
+  option itself off): baked into `stonehearth.smod` as `stonehearth/ui/stonehearth_expanded/stonehearth_expanded_settings.js` + `.less`
+  (`patches\smod_add.txt`), loaded by the patched `app.js` (`_shexpBakedUi`, after the manifests' files).
+  `mods\stonehearth_expanded_settings` stays the single source. A deployed dev copy is loaded instead of the baked one (same
+  file name in a manifest), and a second copy that runs anyway does nothing (`ShExpSettings.loaded`).
+- Shown only while the hook runs: App.shexpHookActive / the hook's `/stonehearth/ui/stonehearth_expanded_hook/ping`, or
+  ShUiHost's `/stonehearth_expanded/status`. The patched package started without the hook keeps the stock Graphics tab.
+- Next to the graphics options (`app.js` `_shexpGfx`, "Expanded graphics" box, gfx=1): that box is appended a
   moment later (after a config read); a MutationObserver keeps "Interface" the last block, the tab's own `:after`
-  (90 px) keeps it above OK/Cancel and replaces their `.shperfGfxSpacer`. Their "Graphics memory used by the game"
+  (90 px) keeps it above OK/Cancel and replaces their `.shexpGfxSpacer`. Their "Graphics memory used by the game"
   line is dropped in favour of the Video memory bar (graphics chat).
 - Harness checks (2026-11-18, baked package built into a scratch game folder, ACE + the dev copy's mods; hook
   answers mocked by a scratch mod's `overrides`): script + stylesheet loaded once; with the dev mod deployed only
@@ -246,20 +246,20 @@ User: "None of the options seem to change the bars at the top", "include the CPU
 descriptions dont need to list the mb change if we can just display it", a "Game requires restart to apply changes"
 pop-up like the mods screen's duplicate-mods one, bars "similar to the loading screen bar just different border",
 and "I want all the settings to be calculated for the bar up top". Branch `settings-bars` (off main d50b148):
-- **Memory model of the whole tab** (`shperf_settings.js` `memoryOf` / `pending`): the change is
+- **Memory model of the whole tab** (`stonehearth_expanded_settings.js` `memoryOf` / `pending`): the change is
   `memoryOf(chosen) - memoryOf(baseline)` over one configuration, so options that interact (render scale shrinks
   the deferred renderer's targets) add up correctly. Inputs:
   - the game's own options (stock and ACE `settings.js` both have `getGraphicsConfig()`; baseline = `oldConfig`
     when the window opened, then what OK saved: the window is only hidden and reused),
-  - the graphics chat's options (`app.js` `_shperfGfxBuild` now sets `view._shperfGfxValues()`: saved values and
+  - the graphics chat's options (`app.js` `_shexpGfxBuild` now sets `view._shexpGfxValues()`: saved values and
     the sliders' values, with their labels and choice texts),
   - ours (baseline = what runs now, from the hook's status code: a choice saved with OK keeps showing as a change,
     "after a restart", until the game restarts; a fallback counts as the saved choice).
 - **Costs**: render targets from the pipelines, per pixel of the window (`devicePixelRatio` x CSS size):
   deferred ("high quality") renderer 132 bytes/pixel (`forward_postprocess.pipeline.xml` `<Setup>`: GBuffers 4 x
   RGBA32F + depth, Final / Emissive / RGBA8_DepthAlias_Temp RGBA32F, Water RGBA8 + depth, Temp + BlendWeights
-  RGBA8), scaled by render scale²; `gfx.h` adds ShperfAA (RGBA8) below 100 %, ShperfGI (RGBA16F at half the 3D
-  resolution), ShperfFwd (RGBA8 + depth) for the fallback renderer below 100 %. At 2560x1440 the deferred targets
+  RGBA8), scaled by render scale²; `gfx.h` adds ShExpAA (RGBA8) below 100 %, ShExpGI (RGBA16F at half the 3D
+  resolution), ShExpFwd (RGBA8 + depth) for the fallback renderer below 100 %. At 2560x1440 the deferred targets
   are ~465 MB. These three (renderer, render scale, GI) stay **estimates**. Ours stay measured.
 - **Measured in game** (`tools\settings_cost_measure.ps1`, 2026-11-20, 200 save paused, 2560x1440, RTX 5070 Ti;
   runs `ui_settings_costs_200_20261120_172640` and `ui_settings_shadow_200_20261120_173650`): every option
@@ -285,7 +285,7 @@ and "I want all the settings to be calculated for the bar up top". Branch `setti
 - **Bars**: "2.5 / 8.0 GB (≈+465 MB)" (≈ = partly estimated); hover a bar for the list of changes, each with its
   amount and "measured / estimate / not measured yet / after a restart"; "N changes" line under the legend. A
   change that frees memory is hatched green over the end of the used part.
-- **CPU bar** ("Processor"): share of the whole processor, game and interface, from ShUiHost's `/shperf/status`
+- **CPU bar** ("Processor"): share of the whole processor, game and interface, from ShUiHost's `/stonehearth_expanded/status`
   `cpu` (`PipeBridge::StatusJson`: `GetProcessTimes` of the game and of the host + its child processes since the
   previous request ≥ 0.5 s before; null on the first, the page asks again after 1 s once). An older ShUiHost
   without `cpu` → "needs a newer interface host". No pending CPU change (no data per option).
@@ -293,7 +293,7 @@ and "I want all the settings to be calculated for the bar up top". Branch `setti
 - **Restart dialog** after OK: the game's own `App.StonehearthConfirmView` ("Restart required", "Game requires
   restart to apply changes:" + the options) on `App.gameView` in game, `App.shellView` on the title screen, for
   what this OK changed that applies at the next start (ours, the game's "force 32-bit" box). The game's graphics
-  options and ours in `_shperfGfx` apply at once (the hook reloads the pipeline).
+  options and ours in `_shexpGfx` apply at once (the hook reloads the pipeline).
 - **Style**: the loading screen's meter image (`progressbar/meter_stretch.png`) as the fill, game blue, interface
   and change gold (`hue-rotate`, escaped for less 1.3.3), red over budget, on a dark track with a plain dark
   border instead of the gold frame.
@@ -319,7 +319,7 @@ of what you would save ... green color striped if going down, orange as it is no
   segments now have a 6 px minimum: orange hatched after the used part for more memory, green hatched over the end
   of the used part for memory freed (anchored at its end); the value text shows the change in the same colour, and
   the legend has "more" / "freed".
-- GI removed from the cost model (note 18); a missing `gi_quality` in `_shperfGfxValues()` is fine.
+- GI removed from the cost model (note 18); a missing `gi_quality` in `_shexpGfxValues()` is fine.
 - Harness (ACE and stock settings screens): hover lists open and list the changes; render scale 75 % → green 6 px,
   "(≈−76 MB)" green; shadows saved at 5 → off: "(−320 MB)" video memory and "(−380 MB)" RAM in green; off → 5:
   orange; max lights 100 → 40: "±0 MB (not measured yet)"; GI key removed from the accessor: no error.
@@ -328,7 +328,7 @@ of what you would save ... green color striped if going down, orange as it is no
 ### A cost for every option (user 2026-11-21: "the bars didn't move"; play-test note 2)
 Only shadows off ↔ Ultra (measured), render scale and the fallback renderer (render-buffer formula) moved the bars;
 every other option was "not measured yet" and added nothing. Now every option on the tab has a cost and a reason in
-the hover list (`shperf_settings.js` TABLE / FORMULA / NO_MEMORY), from the decompile and the pipeline:
+the hover list (`stonehearth_expanded_settings.js` TABLE / FORMULA / NO_MEMORY), from the decompile and the pipeline:
 - Shadow detail: the sun's cascade buffer is a depth buffer 2^(level+8) square (512 … 8192: 1 / 4 / 16 / 64 / 256
   MiB; EngineConfig::setOption case 7 reallocates it), each lamp that casts shadows its own map 2^max(level+3, 6)
   square (LightNode 0x128C5C0). Ultra measured +320 MB video memory / +380 MB RAM (256 MiB cascade + ~64 MB of that
@@ -346,20 +346,20 @@ the hover list (`shperf_settings.js` TABLE / FORMULA / NO_MEMORY), from the deco
 ## Packaging decision for UI fixes (user, 2026-11-18)
 UI fixes must ship in the same package as the hook DLL and the Lua build, not as an extra download. Later the
 same day the user chose to **bake base-game JS fixes into the game's own `radiant.smod` / `stonehearth.smod`**
-(`tools\smod_patch.ps1`, fixed files under `patches\smod\`; originals in `<game>\shperf_smods\original`, bench_run
-`-Vanilla` swaps them back). ACE fixes stay the separate ACE mod (`stonehearth_expanded_ace`, formerly `shperf_acefix`; play-test note 23). Fixes specific to Chromium 156 live in
+(`tools\smod_patch.ps1`, fixed files under `patches\smod\`; originals in `<game>\stonehearth_expanded_smods\original`, bench_run
+`-Vanilla` swaps them back). ACE fixes stay the separate ACE mod (`stonehearth_expanded_ace`, formerly `stonehearth_expanded_acefix`; play-test note 23). Fixes specific to Chromium 156 live in
 the host (the cursor-edge shim above).
 
 ## Fallback warnings (user request 2026-11-18: "give warnings if the UI reverts back to the original at any time")
 Every fallback used to go to hook.log only. Now the hook keeps a status (`ui_remote.h` `UiStatus`) and answers
-`GET /stonehearth/ui/shperf_hook_only/uistatus` through the UI request dispatcher (`brand.h`; works in both engines,
+`GET /stonehearth/ui/stonehearth_expanded_hook/uistatus` through the UI request dispatcher (`brand.h`; works in both engines,
 also when ShUiHost never started; installed whenever ui_host was requested). brand.h answers only short strings, so
 it is a code: `u<engine><reason>r<restarts>g<gpu><gpu reason>`, e.g. `um0r0g-0` = Modern, nothing happened.
 
 | event | code | what the player sees |
 |---|---|---|
 | Windows older than 10 | `uc1...w0` | no warning box (Modern cannot run there): Settings shows Modern greyed out, "needs Windows 10 or 11" |
-| ShUiHost.exe missing | `uc2...` | same, "ShUiHost.exe is missing (the uihost folder next to shperf_hook.dll)" |
+| ShUiHost.exe missing | `uc2...` | same, "ShUiHost.exe is missing (the uihost folder next to stonehearth_expanded.dll)" |
 | browser factory not hooked | `uc3...` | same, "the browser start-up of this game build could not be taken over" |
 | host did not connect in 10 s, or Chromium not up with its first page 20 s later | `uc4...` | same, "the Modern interface did not start in time" (tried again next start) |
 | host stopped while starting (before the connect, or before Chromium was up) | `uc7...` | Classic this session, "... The next starts use Classic too. To try it again, choose Modern under Settings > Graphics > Interface engine." **Remembered** |
@@ -384,12 +384,12 @@ blocked page process) left the game with a 3D view and no menus at every start, 
   "exited" in 94 ms; a normal host with DevTools off: "ok"), `--killtest`, `--popuptest`, `--gaveuptest` (the page
   process killed 4 times -> kGaveUp); all PASS 2026-11-22, plus `--linktest`, `--auto`, `--gpu --auto` unchanged.
 - Failures that would repeat are written to `ui_host_failed.txt` in the hook's log folder (player install
-  `<game>\shperf\logs`, dev `C:\Dev\StonehearthPerf\runs`): the host stops before the connect (e.g. libcef.dll
+  `<game>\stonehearth_expanded\logs`, dev `C:\Dev\StonehearthPerf\runs`): the host stops before the connect (e.g. libcef.dll
   missing) or before Chromium is up (7), the page process gives up before a real page loaded (8), 3 restarts used (5).
   The next starts keep Chrome 54 (`uc6...f<code>`) without trying ShUiHost. Timeouts are not remembered.
 - Back to Modern: the Settings page shows the engine as Classic while the failure is remembered; picking Modern calls
-  `GET /stonehearth/ui/shperf_hook_only/uiretry` (brand.h -> `RetryModern`), which deletes the file. Deleting the file
-  by hand works too. Benchmarks (`SHPERF_NO_USER_SETTINGS=1`) neither read nor write it.
+  `GET /stonehearth/ui/stonehearth_expanded_hook/uiretry` (brand.h -> `RetryModern`), which deletes the file. Deleting the file
+  by hand works too. Benchmarks (`SHEXP_NO_USER_SETTINGS=1`) neither read nor write it.
 - Dev note: a game test that kills ShUiHost 4 times in one session (or makes it fail to start) writes the file in
   `C:\Dev\StonehearthPerf\runs`; delete it, or the next dev runs use Chrome 54 (hook.log says so).
 
@@ -427,11 +427,11 @@ blocked page process) left the game with a 3D view and no menus at every start, 
 - **VRAM readout** (10): `vram.h` keeps the DXGI factory and adapters (rebuilt only when `IsCurrent()` says the adapter
   list changed) instead of making a factory every 5 s on the client thread.
 
-- `app.js` `_shperfUiStatus` (baked): the game's own tip box (`App.StonehearthTipPopup`, the black box the build tools
+- `app.js` `_shexpUiStatus` (baked): the game's own tip box (`App.StonehearthTipPopup`, the black box the build tools
   use; user request), shown 4 s after the title menu / game UI is up, in the screen that is showing (title: shell
   view, game: game view, replacing the current tip like `showTip`), 20 s, once per status per session
-  (sessionStorage), console line `shperf: interface warning (<code>): ...`. The text is put in after rendering, not
-  through `i18n.t`. `App.shperfUiStatusText(code)` gives the same sentences to the Settings page (orange line in the
+  (sessionStorage), console line `stonehearth_expanded: interface warning (<code>): ...`. The text is put in after rendering, not
+  through `i18n.t`. `App.shexpUiStatusText(code)` gives the same sentences to the Settings page (orange line in the
   Interface block).
 - Windows version (`w0` / `w1`, answered always, also with ui_host off): before Windows 10 the Settings page shows
   Modern greyed out ("Modern needs Windows 10 or 11"), Classic selected, Interface rendering greyed; a saved Modern
@@ -441,7 +441,7 @@ blocked page process) left the game with a 3D view and no menus at every start, 
   the option "untested on Linux", add the Chromium switches Wine usually needs.
 - Harness check (status file mocked through a scratch mod's override): `uc4r0g-0` banner; same code after a reload
   not repeated; `um0r2gs2` two lines; `um0r0g-0` nothing; Settings line for `uc1r0g-0`. Not yet checked in game
-  (`-GpuFailAfter`, `-KillHostAt`, and `SHPERF_UIHOST` pointing at a missing exe produce the real codes).
+  (`-GpuFailAfter`, `-KillHostAt`, and `SHEXP_UIHOST` pointing at a missing exe produce the real codes).
 - Follow-up: after 3 crashes the hook gives up and the session has no interface. Switching to the Classic engine there
   (create the engine's own browser mid-session and forward the IBrowser calls to it) would leave the player a UI and a
   warning; needs in-game testing with `-KillHostAt`.
@@ -488,9 +488,139 @@ blocked page process) left the game with a 3D view and no menus at every start, 
   centred (base.less `.borderImageBackground`), i.e. its flat centre colour: Ascendancy #55413A, Northern Alliance
   #3B4455, Rayya's Children #625E51. The header had a fixed brown colour, and the code that copied the nearest
   `background-color` found none (windows have only the texture). Now the header uses the same image the same way
-  (shperf_settings.less), so it follows any kingdom or mod that overrides that file; the bar track is a translucent
+  (stonehearth_expanded_settings.less), so it follows any kingdom or mod that overrides that file; the bar track is a translucent
   dark instead of brown. Harness with test mods carrying NA's and RC's texture overrides: header and window have the
   same image, size and position in all three; screenshots match.
+
+- **Crafter window, "Craft Requirements Unmet" panel** (beta 2 feedback U1, screenshot 2026-11-24 12:14: the Queue
+  Order Anyway button with pieces of its image tiled to its left and right). ACE's (and the stock)
+  `show_team_workshop.less` give `.queueAnyway` and the order list's delete button
+  (`#orderListContainer .orderListRow .rowDeleteButton a`) `background: url(...)` plus `background-repeat-x: no-repeat`.
+  Chrome 54 knew the WebKit longhands `background-repeat-x` / `-y`; Chromium dropped them (Chromium 156:
+  `CSS.supports('background-repeat-x', 'no-repeat')` is false), so the shorthand's default `repeat` tiled the image.
+  `tools\css_compat_scan.ps1` (every property name in the page's compiled stylesheet against the page's own browser;
+  in game with ACE + the user's Workshop mods: 805,992 chars, 227 property names) finds 24 unknown names: these 2
+  `background-repeat-x` rules are the only ones Chrome 54 knew; the rest are -moz- / -o- / -ms- prefixes and typos
+  (`diplay`, `font-color`, `font-face`, `font-width`, `spacing`, `align`, `user-input`) that Chrome 54 ignored too.
+  Fix, baked (`app.js` `_shexpModernCss`, run on the compiled stylesheet in `_loadCsss` before it is added to the
+  page): only where the browser lacks the longhands, every rule that sets `background-repeat-x` / `-y` gets the
+  standard `background-repeat: <x> <y>` at its end, the other axis taken from the rule's own `background-repeat` or
+  `background` shorthand (else `repeat`). Chrome 54 keeps its CSS unchanged. Works for any mod's stylesheet, as all
+  are compiled together. Offline test `tools\luarun\tests\modern_css_test.html` (loads the function by its markers):
+  8 rule shapes incl. both ACE rules, a data URL with `;`, a later shorthand, `@media`; the computed style matches a
+  reference element; Chrome 54 faked (unchanged); PASS. In game (dev copy, 200 save, `tools\crafter_unmet_game_test.ps1`,
+  2026-11-26): the computed `background-repeat` of Queue Order Anyway is `repeat-y` in Classic (Chrome 54, from its
+  longhands) and `repeat-y` in Modern with the shim - the same. The crafter window in its normal ("met") state looks the
+  same in both engines. The unmet panel (`-U1Only`, the dev copy rebaked with this fix; the baked shim logs "2 rule(s)
+  ... got the standard background-repeat" at each page load) is now the same in both engines: one Queue Order Anyway
+  button (410 x 57) with nothing tiled beside it. The wrapped requirement text of the player's screenshot ("Requires a
+  placed Carpenter Workbench" on two lines, the second at the window's bottom edge) is ACE's own layout, not ours: the
+  text needs 364.9 px on one line in its fixed 340 px box (15 px AutourOneRegular) in Chrome 54 and in Chromium 156
+  alike, so both wrap it the same way (340 x 36). (Test note: there is one crafter window per crafter job, all
+  `id="craftingWindow"`, and jQuery's `#id` gives only the first; the test takes the shown one by attribute.)
+- **CSS Chrome 54 ignored that Chromium 156 applies** (beta 2 feedback D1, 2026-11-26). The other direction of the same
+  change: a mod author tuned a window in Chrome 54, where some newer CSS silently did nothing; Chromium 156 applies it.
+  `tools\css_compat_scan.ps1 -Values` asks the page's own browser `CSS.supports(property, value)` for every distinct
+  declaration of the compiled stylesheet (in game: 2,877 with ACE + the user's Workshop mods), `-Compare` lists what
+  only one engine rejects (offline test `tools\luarun\tests\css_values_scan_test.html`). Result, dev copy:
+  - dropped by Chromium 156: `background-repeat-x: no-repeat` (the U1 rules above, now shimmed) and
+    `cursor: image-set(url() 32x)` (`.disabled`, `#cropPalette .list tr.disabled`: a cursor; Chromium wants the `1x`
+    form or a plain `url()`, which is listed next to it, so the plain cursor applies);
+  - applied only by Chromium 156: `display: inline-grid` (Workshop mod Pet Expansion, `.petsManager .petsList` and
+    `.petsManager #petDetails`: no CSS grid before Chrome 57), `position: sticky` (our own Settings header, made for
+    it), `gap: 15px` (`.bulletinDialog .perk`), `cursor: url()` without a fallback (same two rules as above),
+    `text-decoration-style / -color / -line` and `hyphens` (`.resetAllCss`, `#perfmon input[type='checkbox']`: resets
+    to the default, no visible change).
+  Pet Expansion (D1) in game: the window works in both engines, but in Modern the grids take effect - the details box
+  is shorter, its buttons sit higher and the list columns are wider than in Classic. For its author: remove
+  `display: inline-grid` from those two rules (or set `display: block`) to get the Chrome 54 layout in both engines.
+  Paste-ready note for the Pet Expansion author (Discord; style of our ACE notes):
+
+~~~text
+Hi! We're **Stonehearth Expanded**, a performance and bug-fix project for Stonehearth (private beta). One of its options runs the game's interface in a current Chromium (156) instead of the game's built-in Chrome 54, and Pet Expansion's Pet Overview is laid out differently there.
+
+**Pet Overview: `display: inline-grid` now takes effect**
+`ui/game/pets/pets.less:31` (`.petsManager #petDetails`) and `:134` (`.petsManager .petsList`)
+Chrome 54 has no CSS grid (it came in Chrome 57), so in the game's own browser these two lines do nothing and the window was laid out without them. A current browser applies them: the pet details box gets shorter, its buttons move up and the list's columns get wider.
+Fix: remove the two lines. The window then looks the same in both browsers, the way you laid it out.
+```diff
+@@ pets.less:31 (#petDetails) @@
+-      display: inline-grid;
+@@ pets.less:134 (.petsList) @@
+-      display: inline-grid;
+```
+We checked it in game: with those two lines removed, the window's boxes and column headings sit exactly where the game's own browser puts them.
+Checked with Pet Expansion from the Workshop (item 3730494182, version of Nov 6) and ACE 0.9.6.21b.
+~~~
+
+  Citizen Equipment Manager (D2): its overview window looks the same in both engines. The user remembered an error
+  (from before beta 1, maybe gone); the 11-25 log has none. In game (Modern, `-D2D3`, page errors collected): overview
+  from its start-menu path with every tab, Choose Equipment (the citizen window, next / previous), Preferences (the
+  shared styles window), the unit frame's equipment command (via doCommand) and the character sheet's button all open
+  and draw normally; no page error. Its .js uses nothing that differs between Chrome 54 and 156 (plain ES5, none of the
+  removed APIs), and Chromium 156 rejects none of its CSS declarations. Nothing found. ACE's task manager meter (D3,
+  "workload bar"): a 106 x 12 px bar at the bottom right (1642, 1056 at 1920 x 1080), inside the start menu's row,
+  right of the terrain-vision buttons; clicked, its details panel opens above it at the right edge, over the chat
+  button. Same in both engines (ACE's own layout). The user (2026-11-26): "Yes, move it" -> PATCH 103
+  `task_manager_details_clear` in `mods\stonehearth_expanded_ace\ui\expanded_ace_ui.js` (switch
+  `mods.stonehearth.stonehearth_expanded_task_manager_details_clear`, on by default; stands down if ACE's `didInsertElement` of
+  App.StonehearthTaskManagerView changes): when the panel opens, and while it is open when the window size changes,
+  it is moved up just enough to end 8 px above every shown chat button / game speed control it would cover; its right
+  edge and size stay ACE's, and with nothing under it it stays at ACE's place. Offline test
+  `tools\luarun\tests\ace_ui_fixes_test.html?case=task_manager_details_clear` (ACE's real view, its panel CSS, the
+  stock chat button / speed control places; 1920 x 1080, reopen, 1366 x 768, a taller chat button, no chat button;
+  stand-down; 4 mutations caught): PASS. The harness gives such a case a laid-out frame (`layout: true`).
+  In game (2026-11-26, main 79810d5's build, the dev copy's stonehearth_expanded_ace updated, 200 save,
+  `tools\crafter_unmet_game_test.ps1 -D3Only` / `-D2D3`): in both engines the panel ends 8 px above the chat button
+  (panel 1334,620 576 x 350; chat button 1861,978 52 x 62; speed controls 1756,1044 160 x 36 at 1920 x 1080), covers
+  neither, `bottom` 65px -> 110px, status "applied".
+  The user's real complaint ("clipping into another menu", screenshot 2026-11-23 15:32; coordinator's U4) is stacking:
+  an "Accepted a Trade" dialog with the panel's category labels on top of it while the panel's background and charts
+  were under it. ACE's `task_manager.less` gives `.name` / `.value` of each category row `z-index: 1`; they are flex
+  items, so the z-index applies without `position`, and the panel (`position: absolute`, `z-index: auto`) forms no
+  stacking context, so the labels stack against the whole page, above every window or dialog without a z-index. The
+  same PATCH 103 now also gives the panel `z-index: 0` (a `<style id="shexpTaskManagerClearZ">`): one stacking
+  context, all of it drawn where its background is, under the windows opened after it. Offline (same test case, ACE's
+  category rows and their z-index rules, a later dialog over the panel): stock = all 4 labels on top of the dialog,
+  fixed = the dialog on top of all 4; the mutation without the rule is caught.
+  In game (2026-11-26 14:54-14:59, main's native build of 12:50 (79810d5) + this fix, ACE 0.9.6.21b fingerprint unchanged before and
+  after, `-D3Z`): the panel open, then the Citizens window over it; what is on top at the first 6 labels: with the fix
+  the Citizens window at all 6, with the rule switched off (ACE as shipped) the label at all 6 - in Classic (Chrome 54)
+  exactly as in Modern, so it is ACE's own bug in both engines, and the fix works in both.
+- **Top-right button tray over the Citizens window's title bar** (U3 screenshot 2026-11-25 18:03): the stock
+  `debugtools` mod's debug dock (Radiant's own `mods\debugtools.smod`: `div.debugDock`, icons such as
+  `/debugtools/ui/perfmon/images/icon.png`, item dropper, object browser, trace monitor, plus icons other mods add, e.g.
+  creative_mode's). The dock (`position: absolute`) and the game's windows (`position: absolute`) both have
+  `z-index: auto`, so the one later in the page is drawn on top, and the dock's container comes after the windows'.
+  Same hits in Classic and Modern (`-D3Z` tray probe), so it is how the stock debug tools always drew, not ours.
+- **Speed buttons showed the Windows cursor** (beta 3 list U5, user: "the play button and 3x speed is not using the
+  proper stonehearth cursor"). Ours, in both engines, and not the Modern cursor shim: our speed cap greys out the 2x and
+  4x buttons above 100 / 80 hearthlings (`shexpCapped`, docs\speed_cap.md) and gave them `cursor: default`, the
+  browser's (= Windows) arrow. It wins over the stock hand: base.less `.control { .handCursor !important; }`, but the
+  game's less 1.3.3 drops a mixin call's `!important`, and `#gameSpeed #ffButton.shexpCapped` is more specific than
+  `#gameSpeed #controls div`. In game (`ace22_ui_game_test.ps1` R59, 200 save, main a9713cb): pause / play
+  `url(Finalhand.cur), default` (Modern: the shim's `image-set(url(Finalhand.cur) 32x), default`), the capped 2x / 4x
+  `default` in both engines. (The user's "play button" is most likely the 2x button, ▶▶; the 4x button's id is
+  `speedThreeButton`. The real play button has the Stonehearth hand in both engines.) Fix: the capped buttons use
+  Stonehearth's own arrow (`.arrowCursor`), like the stock disabled buttons (gui.less `.button.disabled`); the same for
+  our Settings page's bars and change list (`stonehearth_expanded_settings.less`, also `cursor: default`). The shim's form is valid
+  there: Chromium 156 keeps `image-set(url() 32x), default` and drops only a cursor without a fallback keyword (as Chrome
+  54 does). No other keyword cursor in our files; stock `citizens.less` keeps its own `cursor: pointer`.
+  Offline: `tools\luarun\tests\speed_cursor_test.html` compiles our game_speed.less / stonehearth_expanded_settings.less with the
+  game's less-1.3.3.js and base.less's cursor mixins, as Classic (compiled CSS) and Modern (after the host's
+  `kCursorShim`): pause / play = hand, capped 2x / 4x and the Settings bars = Stonehearth arrow, `.control` has no
+  `!important`; the old `cursor: default` (mutation) is caught in both engines.
+  In game (main 474f89a / 4574451, 200 save; `tools\cursor_hover_check.ps1` moves the mouse over 7 points of each speed
+  button, the dock and the Citizens window and names the cursor Windows shows by its image + hotspot, since the engine
+  copies every cursor it gets): R59 capped 2x / 4x = arrow.cur in both engines. Classic: pause / play = Stonehearth hand
+  (Stonehearth arrow over their transparent pixels, which pass through to the world as in the stock game), capped 2x / 4x
+  = Stonehearth arrow. Modern, the same with real mouse input (SendInput), plus the Citizens window (button = hand, panel
+  = arrow) and the dock at three heights = Stonehearth cursors: no edge fallback. Two test notes: (1) moves made only
+  with SetCursorPos before any real mouse input never reached the Modern UI (the 17:44 run: the Windows arrow at every UI
+  point, no custom cursor built); after one SendInput move they do, so the tool uses SendInput. A player always moves a
+  real mouse. (2) The first UI point of a session can show the Windows arrow for one move while Chromium loads the
+  `.cur` through the host (built at that moment, "custom cursor 32x32 ... ok" in hook.log); the next move shows the
+  Stonehearth cursor.
 
 ## Links clicked "to open elsewhere" restarted the UI (play test 2026-11-22, row 48; fixed in the host)
 - User: "when saving a template and pressing middle mouse or moving, it restarted the UI", and later "my UI is
@@ -516,12 +646,118 @@ blocked page process) left the game with a 3D view and no menus at every start, 
 - Offline test: `bridge_test.exe --linktest` (plain, middle, Ctrl and Shift click on an Ember-like `<a href="#">`
   button). PASS = the page loaded once and the page saw all 4 clicks; exit code 0 / 2.
 
+## Continue: black screen, no loading screen, UI only after F5 (beta 2 feedback U2 / M4; fixed in the host)
+- User (beta 2, 2026-11-25): "No loading screen when hitting continue save from main menu (blackscreen) and UI does not
+  auto load up until f5 is pressed"; the same when a multiplayer host switched saves (the guest).
+- The engine's load path navigates the UI twice in quick succession: `empty.html` (screen torn down), then
+  `loading.html` (the loading screen) once the load starts, and after the load `index.html`. The user's logs (11-25,
+  ShUiHost + hook): the game sent `navigate empty.html` at 17:41:59.721, its client thread then got busy (resource
+  reload) and answered that page only ~1.3 s later; it sent `navigate loading.html` at 17:42:01.066, and 11 ms later
+  `load end empty.html` came. `loading.html` then had no load end and no load error at all: the navigation vanished, and
+  the page stayed on the empty (black) page until `index.html` 35 s later. Normally the newer navigation aborts the
+  older one (`load error -3 ERR_ABORTED for empty.html`, then `load end loading.html` - the dev copy's runs); here the
+  older page's answer landed in the same instant. Chrome 54 inside the engine never showed it (Classic).
+- Fix (`pipe_bridge.cpp`, branch beta3-ui): the bridge remembers the last URL the game asked for (`wanted_url_`).
+  When a main-frame load ends on a different page (fragment ignored; `about:blank` ignored) it checks every 0.3 s
+  while the browser still counts as loading (at the other page's load end `IsLoading()` is still true even when the
+  wanted navigation was lost), and once nothing is loading and the wanted page has not loaded, loads it again (at most
+  twice per navigation), logging `[bridge] <url> loaded, but the game asked for <wanted> last: loading that again (n)`.
+  A newer navigation or the wanted page's own load end ends the checks. Each finished main-frame load also asks for
+  full repaints at 0, 500 and 2000 ms (the frame the game shows is ShUiHost's last paint; a page that painted nothing
+  new after its load would leave the previous frame up).
+- Offline test: `bridge_test.exe --navtest` (empty.html answered 1.3 s late like the busy game; round 1 with the
+  loading.html navigation dropped in the host by the test switch `--test-drop-navigate=3`, round 2 with loading.html
+  sent right after empty.html's answer). PASS = loading.html is the last page loaded after each round; the host log
+  shows the retry 0.3 s after empty.html's load end. (The first version, which only checked at the load end, never
+  retried: `IsLoading()` was still true there.)
+- In game (`tools\continue_game_test.ps1`, dev copy, main menu -> Continue -> the dev copy's "Apply Mod Changes"):
+  real frames (`gfx_diag` frame shots) show the title, the loading screen at 62 and 78 s and the game UI at 100 s.
+  The "UI only after F5" half did not reproduce here (no F5 is logged in the user's 11-23 multiplayer session either);
+  the repaints cover the case where the page loaded but the game kept showing an old frame.
+- U3 (same feedback, "after pressing f5 the citizen overview was broken (blank)", screenshot 2026-11-25 18:03): checked
+  that the events kept from a poll the reload cancelled (`host_client.cpp` KeepEvents, `kept 226 bytes` at the F5)
+  cannot reach the new page's calls: call ids come from the engine's counters (trace ids `DAT_182400fe8`, deferred
+  ids), which keep counting across a page reload, and `radiant/js/radiant/object.js` drops events whose call id it
+  never issued - the same as Classic, whose per-browser queue survives the reload and hands the old page's events to
+  the new page's first poll. The dev copy (ACE + the user's Workshop mods, Citizen Equipment Manager included) showed
+  all 405 rows after `location.reload()`; the user's log has no script error when the window was opened (18:02-18:03).
+  Not reproduced; the only errors after that F5 were `_updateProcessingMeterShown is not defined` in the Workshop
+  mods autoharvest_mod and hunter (`ui/game/start_menu/start_menu.js:13`), not ours.
+
+## Our ACE UI fixes against ACE 0.9.6.22 (Steam update 2026-11-26 15:01)
+Offline (`tools\luarun\tests\ace_ui_fixes_test.html` with `/ace/` = the 0.9.6.22 extract: the real fingerprint check
+of each fix plus its stock / fixed / stand-down / mutation checks), all 18 fixes of
+`mods\stonehearth_expanded_ace\ui\expanded_ace_ui.js`:
+- 16 apply unchanged, every check passing (the bug still in ACE's code): PATCH 57-64, 72, 78, 86-89, 102, 103.
+- PATCH 56 `component_panel_traces`: ACE rewrote `_destroyTraces` / `_onEntitySelected` and fixed the "global self"
+  half (the view's tracer ends at each selection); each update of the selected entity still traced its component-info
+  object once more (6 traces after 5 updates, kept until the selection changes). The fix now has two variants
+  (`variants` in the fix list: the first whose fingerprints match is installed, `ShExpAceUi.variant` says which):
+  0.9.6.21b = both halves as before; 0.9.6.22 = only the trace-once half, its `_destroyTraces` wrapping ACE's own.
+  Test case `component_panel_traces` (on 0.9.6.22): PASS (stock: pile-up still there, what ACE fixed stays fixed;
+  fixed: the 0.9.6.22 variant; stand-down; 5 mutations caught); `component_panel_traces_21b` keeps the 0.9.6.21b one.
+- Test layout since the user's decision (beta 3 targets ACE 0.9.6.22): `ace_ui_fixes_test.html` serves `/ace/` = the
+  0.9.6.22 extract and `/ace21b/` = the 0.9.6.21b extract. Cases whose ACE file differs between the
+  two have a 21b twin (`component_panel_traces_21b`, `is_material_guard_21b`); on 0.9.6.22 `is_material_guard` is a
+  `standsDown` case (the fix must stand down, ACE's own code must handle the items). For every other case the run
+  compares its ACE files with the 21b ones and counts them as covered when they are the same (a differing file
+  without a 21b case fails the suite).
+- PATCH 85 `is_material_guard`: ACE 0.9.6.22 added the same guard (`catalogData && catalogData.materials && ...` in
+  `_scrollSellPalette`); its stock code no longer throws. The fix stands down there on its own and stays for 0.9.6.21b.
+- Unchanged ACE files for PATCH 87 / 103 (task_manager.js / .less); `show_team_workshop.less` still uses
+  `background-repeat-x` (the U1 shim still needed).
+- Loss 1 of the AOC chat's audit (`docs\ace_0.9.6.22_audit.md`): ACE 0.9.6.22 overrides `radiant/js/radiant/trace.js`
+  in its manifest with its own copy (stock + each node's new child traces registered in the RadiantTrace's map), so our
+  baked radiant.smod trace.js - the fix of the nested-trace UI leak (Discord item 64) - is not loaded in its games.
+  ACE's registration ends those traces only when the whole RadiantTrace ends; replaced children's own children stay
+  alive and keep receiving updates, and a late update of a destroyed node expands new children nobody ends.
+  PATCH 105 `trace_nested_cascade` (stonehearth_expanded_ace, switch `mods.stonehearth.stonehearth_expanded_trace_nested_cascade`, on)
+  puts both parts back as a run-time wrap, no Radiant code copied: `RadiantTrace.prototype._expand_uri` /
+  `_expand_object` and the node traces `radiant.trace` makes inside `_expand_uri` (marked with their RadiantTrace; a
+  node's children = the nodes of the same RadiantTrace made while its own `_expand_object` runs, so a view calling
+  `traceUri` inside a notification makes no child). A node's destroy ends its children and leaves its parent's list; an
+  update of a destroyed node is ignored. Installed when the file loads (the long-lived traces start before the game has
+  loaded; the framework's new `early` fixes) and undone if the switch says off. Variants by `_expand_uri`'s fingerprint:
+  ACE 0.9.6.22's (2164/75e7da2c) and the stock one (1957/84f25fd8) get the wrap; our baked one (2673/9c7b6fdc) needs
+  nothing. Chosen over a manifest override of the same path: that would ship Radiant's trace.js (or load ACE's file
+  synchronously from ours during page start-up). Offline (`ace_ui_fixes_test.html`, cases `trace_nested_cascade` /
+  `_22` / `_baked`: a root whose child is swapped 4 times, each child naming a grandchild; a late update to a destroyed
+  child node; everything ended): stock and ACE 0.9.6.22 show the leak (grandchildren of replaced children alive, the
+  late update expands a new child), the fix ends them (6 children ended with their parents, 1 late update ignored),
+  stand-down, 5 mutations caught; on our baked trace.js the fix does nothing and all is right either way.
+- In-game check list for when the game slot reopens: the Citizens window with ACE 0.9.6.22's new column widths
+  (`citizens.less`: a stat column 117 px + padding, activity 200 px, new margins) - Modern and Classic, single-player and
+  multiplayer saves, with our baked `overflow-x: hidden` (no stray horizontal bar, nothing cut off at the right); the
+  PATCH 56 0.9.6.22 variant in game (select an entity with a component-info object, let it update, select another); and
+  PATCH 105 with ACE 0.9.6.22 (status "applied" with the 0.9.6.22 variant; the page's trace / listener count over a few
+  minutes of play stays flat instead of climbing - the audit's earlier measure was 4,349 -> 48,496 listeners in 2 min).
+- Classic fingerprints (AOC chat, 2026-11-26: PATCH 78 `cost_list_hidden` stood down in Classic with "ACE changed", each
+  of its four prints one character longer than ACE's file): Chrome 54's V8 gives an unnamed function's text back as
+  "function (" + its parameters even when the file says "function(". `U.srcPrint` stays the print of the text as read;
+  `U.srcPrintAlt` is the print of the same text with a leading "function (" turned into "function(" (null when the text
+  does not start that way), and a fix whose functions match in either form applies. The expected prints in the fix list
+  stay those of ACE's files, so nothing changes in Modern. Offline case `classic_prints` (`ace_ui_fixes_test.html`):
+  every case's ACE files loaded with `Function.prototype.toString` patched the Chrome 54 way; all fixes "applied" except
+  PATCH 85 (stands down on 0.9.6.22, as in Modern); without the alt check (mutation) PATCH 57 and others stand down.
+  The emulated prints equal the real ones: in game (Classic, main 7066feb, before this fix) `String(function() {})`
+  gave "function () {}" and `function(a,b) {}` gave "function (a,b) {}" (Modern: as written); 12 fixes stood down with
+  prints exactly one longer (PATCH 57 `init` 489/d4ce79f1, the same as the offline mutation run).
+- In game 2026-11-26 (ACE 0.9.6.22 unchanged before / after, 200 save, `tools\ace22_ui_game_test.ps1`, main 7066feb):
+  PATCH 105 and PATCH 56 "applied" with their 0.9.6.22 variants in both engines; PATCH 85 stands down. Page traces
+  stay flat with PATCH 105: Modern 572 / 588 / 553 traced addresses at 160 / 220 / 280 s after launch (614 / 630 / 587
+  trace objects), Classic 576 / 588 / 586; child traces ended with their parents ~150 a minute (Modern) / ~40
+  (Classic), no late update.
+  Citizens window with ACE 0.9.6.22's widths, both engines: list 1176 px wide with nothing past it (scroll width the
+  same), `overflow-x: hidden`, headers 60 / 182 / 37 ... / 220 / 124 / 37 ...; frames look right. Not shown yet: the
+  PATCH 56 trace-once half in game (the citizen picked had no component-info object; ACE adds one for titles) - the
+  script now picks a citizen that has one (R56-R58).
+
 ## Title logo: "STONEHEARTH / EXPANDED" banner (user 2026-11-21)
 The user found the game's unused `ui/shell/title/images/stonehearth_logo_beta.png` (the wordmark over a dark banner
 plate reading "BETA") and asked for it with "EXPANDED" on the banner, the letters white to `#97ffdc`. `app.js`
-`App._shperfBannerLogo` builds it at run time from the player's own file (canvas: "BETA" painted over with the plate's
+`App._shexpBannerLogo` builds it at run time from the player's own file (canvas: "BETA" painted over with the plate's
 colour per row, "EXPANDED" drawn in the game's Grobold with the same 38 px cap height, white -> #97ffdc and the 3 px
-steel-blue drop of the original), so no Radiant art is in our package; `_shperfBrand` shows it instead of the stock
+steel-blue drop of the original), so no Radiant art is in our package; `_shexpBrand` shows it instead of the stock
 logo, only while our hook is loaded (as before). It is 64 px taller than the stock logo and the menu starts 26 px under
 the stock one, so it moves up to 16 px from the top and, if needed, shrinks just enough to end 8 px above the menu
 (the menu never moves). If it cannot be built, the older "EXPANDED" word under the stock logo is shown.

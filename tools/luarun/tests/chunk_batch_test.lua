@@ -1,7 +1,7 @@
--- Offline test for shperf_buildfix chunk_batch (on by default since 2026-11-22; #11 in docs\building_templates.md).
+-- Offline test for stonehearth_expanded_buildfix chunk_batch (on by default since 2026-11-22; #11 in docs\building_templates.md).
 -- Runs the REAL stock 1.1.0.949 files (plan/chunk.lua, plan/nodes/new_chunk_node.lua, scaffolding/scaffolding.lua,
 -- scaffolding/scaffolding_set.lua, scaffolding/scaffolding_region.lua) on stand-in csg types (voxel sets, clamped to a
--- world box) and stand-in entities / events, once stock and once with shperf_buildfix_server.lua's chunk_batch applied,
+-- world box) and stand-in entities / events, once stock and once with stonehearth_expanded_buildfix_server.lua's chunk_batch applied,
 -- on the same generated cases.
 -- Cases: houses on uneven ground, 1-2 storeys, every wall split into pieces (window gaps: a low piece under the window
 -- and a high one over it), each piece with a scaffolding slab in front projected down to the ground (as plan_job.lua
@@ -23,7 +23,7 @@
 --  F. a window layout under all 6 spawn orders (used by D: where WHEN a volume-shaped chunk is updated matters)
 --  G. one stage the size of the 100 save's 92 + 90 one: equal, and the update count
 --  H. an error inside NewChunkNode:start: the same error, its traceback logged, the state still equal, the batch ended
--- Usage: luarun.exe <lua dll> chunk_batch_test.lua <stock building2 dir> <shperf_buildfix_server.lua> [cases]
+-- Usage: luarun.exe <lua dll> chunk_batch_test.lua <stock building2 dir> <stonehearth_expanded_buildfix_server.lua> [cases]
 local DIR, MOD_PATH = arg[1], arg[2]
 local CASES = tonumber(arg[3] or '40')
 local function read(p) local f = assert(io.open(p, 'rb'), p); local s = f:read('*a'); f:close(); return (s:gsub('\r', '')) end
@@ -490,7 +490,7 @@ local function setup_globals()
    }
 end
 
--- load the stock classes (fresh per run: the fix replaces class functions) and, if asked, shperf_buildfix
+-- load the stock classes (fresh per run: the fix replaces class functions) and, if asked, stonehearth_expanded_buildfix
 local function load_world(opts)
    W = { next_id = 0, ents = {}, placed = {}, listeners = {}, queue = {}, qhead = 1, fired = {}, log = {}, labels = {},
          updates = 0, in_window = false, mods = {} }
@@ -530,10 +530,10 @@ local function load_world(opts)
    W.stock_update = loaded.sc._update_clip_mask
    CONFIG = opts.config or {}
    if opts.mod_src then
-      _G.shperf_buildfix = nil
-      assert(loadstring(opts.mod_src, '@shperf_buildfix_server.lua'))()
+      _G.stonehearth_expanded_buildfix = nil
+      assert(loadstring(opts.mod_src, '@stonehearth_expanded_buildfix_server.lua'))()
       local ls = W.listeners[radiant] and W.listeners[radiant]['radiant:required_loaded']
-      assert(ls and ls[1], 'shperf_buildfix did not listen for required_loaded')
+      assert(ls and ls[1], 'stonehearth_expanded_buildfix did not listen for required_loaded')
       ls[1].fn(ls[1].self_)
    end
    -- count chunk updates made inside NewChunkNode:start (installed after the fix, so its span guards see stock)
@@ -814,13 +814,13 @@ local function compare(mod_src, cases, quiet, gen)
       local c = (gen or gen_case)(seed)
       local L1 = load_world({})
       local s1 = run_case(c, L1)
-      local L2 = load_world({ mod_src = mod_src, config = { ['mods.shperf_buildfix.chunk_batch'] = true, ['mods.shperf_buildfix.builder_cap'] = false } })
+      local L2 = load_world({ mod_src = mod_src, config = { ['mods.stonehearth_expanded_buildfix.chunk_batch'] = true, ['mods.stonehearth_expanded_buildfix.builder_cap'] = false } })
       if seed == 1 and not quiet then
          check(applied_line():find('chunk_batch: applied', 1, true) ~= nil, 'A: chunk_batch not applied: ' .. applied_line())
          check(L2.ncn.start ~= W.stock_start and L2.sc._update_clip_mask ~= W.stock_update, 'A: functions not replaced')
       end
       local s2 = run_case(c, L2)
-      local stats = shperf_buildfix._chunk_batch_stats
+      local stats = stonehearth_expanded_buildfix._chunk_batch_stats
       for k in pairs(tot) do tot[k] = tot[k] + stats[k] end
       for i = 1, #s1 do
          for _, ph in ipairs({ 'a', 'b' }) do
@@ -860,9 +860,9 @@ end
 
 -- A. switched off / on by default ---------------------------------------------------------------------------------------
 do
-   local L = load_world({ mod_src = MOD_SRC, config = { ['mods.shperf_buildfix.chunk_batch'] = false } })
+   local L = load_world({ mod_src = MOD_SRC, config = { ['mods.stonehearth_expanded_buildfix.chunk_batch'] = false } })
    check(L.ncn.start == W.stock_start and L.sc._update_clip_mask == W.stock_update, 'A: replaced although off')
-   check(applied_line():find('NOT applied (off (mods.shperf_buildfix.chunk_batch = false; default true)', 1, true) ~= nil, 'A: off line: ' .. applied_line())
+   check(applied_line():find('NOT applied (off (mods.stonehearth_expanded_buildfix.chunk_batch = false; default true)', 1, true) ~= nil, 'A: off line: ' .. applied_line())
    print('A switched off: ' .. applied_line())
    L = load_world({ mod_src = MOD_SRC })
    check(applied_line():find('chunk_batch: applied', 1, true) ~= nil and L.ncn.start ~= W.stock_start and L.sc._update_clip_mask ~= W.stock_update,
@@ -967,7 +967,7 @@ end
 -- later stages are batched as usual (the batch ended)
 do
    local function run_inj(mod_src)
-      local L = load_world(mod_src and { mod_src = mod_src, config = { ['mods.shperf_buildfix.chunk_batch'] = true, ['mods.shperf_buildfix.builder_cap'] = false } } or {})
+      local L = load_world(mod_src and { mod_src = mod_src, config = { ['mods.stonehearth_expanded_buildfix.chunk_batch'] = true, ['mods.stonehearth_expanded_buildfix.builder_cap'] = false } } or {})
       local stock_add, calls = L.ss.add_region, 0
       L.ss.add_region = function(...)
          calls = calls + 1
@@ -980,7 +980,7 @@ do
    end
    local s1, e1 = run_inj(nil)
    local s2, e2, log2 = run_inj(MOD_SRC)
-   local stats = shperf_buildfix._chunk_batch_stats
+   local stats = stonehearth_expanded_buildfix._chunk_batch_stats
    check(e1[1] ~= 'ok' and e1[1]:find('injected at add_region 5', 1, true) ~= nil, 'H: the error was not raised in stage 1 (stock): ' .. tostring(e1[1]))
    check(e2[1] == e1[1], 'H: batched raised ' .. tostring(e2[1]) .. ', stock ' .. tostring(e1[1]))
    local logged = false
@@ -1003,7 +1003,7 @@ end
 
 -- E. moved span ----------------------------------------------------------------------------------------------------------
 do
-   local L = load_world({ mod_src = MOD_SRC, config = { ['mods.shperf_buildfix.chunk_batch'] = true, ['mods.shperf_buildfix.builder_cap'] = false }, ncn_src = '\n' .. SRC.ncn })
+   local L = load_world({ mod_src = MOD_SRC, config = { ['mods.stonehearth_expanded_buildfix.chunk_batch'] = true, ['mods.stonehearth_expanded_buildfix.builder_cap'] = false }, ncn_src = '\n' .. SRC.ncn })
    check(L.ncn.start == W.stock_start, 'E: replaced although the span moved')
    check(applied_line():find('new_chunk_node.lua:start span differs', 1, true) ~= nil, 'E: line: ' .. applied_line())
    print('E moved span: ' .. applied_line())

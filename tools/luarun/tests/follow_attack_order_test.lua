@@ -219,8 +219,8 @@ end
 -- PATCH 23 stale_target_drop_ace and PATCH 68 swimming_target_skip (on by default since 2026-11-22) wrap the same
 -- observer's target score / sensor handler: off here except in B8 (PATCH 23 with this one), so A is ACE's observer
 -- and B1-B7 / B9 this patch alone, as before
-local ON = { ['mods.stonehearth.shperf_follow_attack_order'] = 1,
-             ['mods.stonehearth.shperf_stale_target_drop_ace'] = 0, ['mods.stonehearth.shperf_swimming_target_skip'] = 0 }
+local ON = { ['mods.stonehearth.stonehearth_expanded_follow_attack_order'] = 1,
+             ['mods.stonehearth.stonehearth_expanded_stale_target_drop_ace'] = 0, ['mods.stonehearth.stonehearth_expanded_swimming_target_skip'] = 0 }
 
 -- A: on by default; off with 0
 do
@@ -230,9 +230,9 @@ do
    expect(has('follow_attack_order: applied') and Fd._find_target ~= fd and Cd._issue_move_event ~= id, 'A: applied by default')
    local F0, C0 = load_observer(ACE_SRC, '@stonehearth_ace/ai/observers/find_target_observer.lua'), load_cscs()
    local f0, i0 = F0._find_target, C0._issue_move_event
-   apply(F0, C0, { ['mods.stonehearth.shperf_follow_attack_order'] = 0,
-                   ['mods.stonehearth.shperf_stale_target_drop_ace'] = 0, ['mods.stonehearth.shperf_swimming_target_skip'] = 0 })
-   expect(has('follow_attack_order: NOT applied (off (mods.stonehearth.shperf_follow_attack_order = 0; default 1))')
+   apply(F0, C0, { ['mods.stonehearth.stonehearth_expanded_follow_attack_order'] = 0,
+                   ['mods.stonehearth.stonehearth_expanded_stale_target_drop_ace'] = 0, ['mods.stonehearth.stonehearth_expanded_swimming_target_skip'] = 0 })
+   expect(has('follow_attack_order: NOT applied (off (mods.stonehearth.stonehearth_expanded_follow_attack_order = 0; default 1))')
           and F0._find_target == f0 and C0._issue_move_event == i0, 'A: off with 0, nothing wrapped')
    local svc = service(C0)
    local w = world(F0)
@@ -290,8 +290,8 @@ do -- 7
 end
 do -- 8: with PATCH 23
    local F2, C2 = load_observer(ACE_SRC, '@stonehearth_ace/ai/observers/find_target_observer.lua'), load_cscs()
-   apply(F2, C2, { ['mods.stonehearth.shperf_follow_attack_order'] = 1, ['mods.stonehearth.shperf_stale_target_drop_ace'] = 1,
-                   ['mods.stonehearth.shperf_swimming_target_skip'] = 0 })
+   apply(F2, C2, { ['mods.stonehearth.stonehearth_expanded_follow_attack_order'] = 1, ['mods.stonehearth.stonehearth_expanded_stale_target_drop_ace'] = 1,
+                   ['mods.stonehearth.stonehearth_expanded_swimming_target_skip'] = 0 })
    expect(has('stale_target_drop_ace: applied') and has('follow_attack_order: applied'), 'B8: both applied')
    local svc = service(C2)
    local w = world(F2)

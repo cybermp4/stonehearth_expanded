@@ -1,0 +1,42 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8"><title>css values scan test</title>
+<!-- Offline test of tools\css_compat_scan.ps1 -Values (beta 3 U1 / D1): its page script is taken from the .ps1 (the
+     here-string after "if ($Values)") and run on the stylesheet below in this (current Chromium) browser.
+     Served by the offline test server: /repo/ = the worktree. PASS = every expectation holds. -->
+<style id="sample">
+.petsList { margin-top: 3%; display: inline-grid; width: 65%; }
+#craftingWindow #orderOptionsLocked .queueAnyway { background: url(data:image/png;base64,AAA;BBB) ; background-repeat-x: no-repeat; background-position-x: 50%; }
+/* a comment */ .a { color: #fff !important; diplay: block; font-color: red; -moz-transform: none; }
+@media (max-width: 100px) { .b { display: grid; gap: 4px; } }
+@font-face { font-family: x; src: url(a.ttf); }
+.c { color: #fff; }
+</style></head>
+<body><pre id="out">running</pre>
+<script>
+window.$ = function (sel) { return { each: function (f) { Array.prototype.forEach.call(document.querySelectorAll(sel), function (e, i) { f.call(e, i, e); }); } }; };
+var out = document.getElementById('out'), lines = [], fails = 0;
+function check(name, ok, info) { lines.push((ok ? 'ok   ' : 'FAIL ') + name + (info ? '  (' + info + ')' : '')); if (!ok) { fails++; } }
+fetch('/repo/tools/css_compat_scan.ps1').then(function (r) { return r.text(); }).then(function (ps) {
+  ps = ps.replace(/\r\n/g, '\n');   // here-strings end with '@ at the start of a line (the script itself has '@' in it)
+  var at = ps.indexOf('if ($Values)'), a = ps.indexOf("@'", at), b = ps.indexOf("\n'@", a + 2);
+  var c0 = ps.indexOf("@'", ps.indexOf('$common = ')), common = ps.substring(c0 + 2, ps.indexOf("\n'@", c0));
+  var js = ps.substring(a + 2, b).replace('COMMON', common);
+  var res = eval(js);
+  check('result line', /^CSSVALS \{/.test(res), res.substring(0, 40));
+  var r = JSON.parse(res.substring(8)), bad = {};
+  r.unsupported.forEach(function (u) { bad[u.d] = u; });
+  var has = function (d) { return Object.prototype.hasOwnProperty.call(bad, d); };
+  check('background-repeat-x rejected (dropped by Chromium)', has('background-repeat-x: no-repeat'));
+  check('display: inline-grid accepted (Chrome 57+)', !has('display: inline-grid'));
+  check('gap inside @media read and accepted', !has('gap: 4px'));
+  check('typo diplay rejected', has('diplay: block'));
+  check('font-color rejected', has('font-color: red'));
+  check('-moz-transform rejected', has('-moz-transform: none'));
+  check('!important stripped (color: #fff counted twice, accepted)', !has('color: #fff'));
+  check('data URL with ; kept whole', !Object.keys(bad).some(function (k) { return /BBB|base64/.test(k); }));
+  check('@font-face descriptors skipped', !has('src: url(x)') && !has('font-family: x'));
+  check('selector of the queueAnyway rule kept', (bad['background-repeat-x: no-repeat'] || { sel: [] }).sel[0] === '#craftingWindow #orderOptionsLocked .queueAnyway');
+  lines.unshift((fails ? 'FAIL' : 'PASS') + ': ' + r.pairs + ' declarations, ' + r.unsupported.length + ' unsupported in ' + r.browser);
+  out.textContent = lines.join('\n') + '\n\nunsupported: ' + JSON.stringify(r.unsupported);
+}).catch(function (e) { out.textContent = 'FAIL: ' + e; });
+</script></body></html>

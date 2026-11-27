@@ -2,7 +2,7 @@
 
 Report: "sometimes if changing a hearthling's 'Working for' it might convert the items' ownership when restocking".
 Base game vs ACE unknown. Researched offline against stock 1.1.0.949 and Workshop ACE 0.9.6.21b; fix
-`shperf_bugfix lent_worker_items` (on by default, off: `mods.shperf_bugfix.lent_worker_items = false`). No game run yet.
+`stonehearth_expanded_bugfix lent_worker_items` (on by default, off: `mods.stonehearth_expanded_bugfix.lent_worker_items = false`). No game run yet.
 
 ## 1. What "Working for" is
 - **Stock**, not ACE: the citizen command "Change Working For" (locale `working_for`). It sets
@@ -57,7 +57,7 @@ Base game vs ACE unknown. Researched offline against stock 1.1.0.949 and Worksho
 
 None of these is a gift by design. Stock clearly means a lent hearthling not to carry one town's items into the other (the backpack comment above). The defaults just predate "Working for".
 
-## 4. Fix: `shperf_bugfix lent_worker_items` (stock part, applies in ACE games too)
+## 4. Fix: `stonehearth_expanded_bugfix lent_worker_items` (stock part, applies in ACE games too)
 - **`put_carrying_in_backpack.run`** (span 38-55): an item that already has an owner with an inventory keeps that owner when it goes into the backpack. Unowned items go where stock puts them. For a hearthling working for its own town this is identical: its carried items are its town's, or were re-owned at pickup.
 - **`radiant.entities.pickup_item`** (span 944-984, wrapped): a pickup without an owner uses the town the hearthling works for. That is identical for every hearthling that works for its own town.
 - Stands down with AOC, or if either function is not stock. One log line per kind, then every 100th.

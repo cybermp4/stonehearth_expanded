@@ -1,5 +1,5 @@
 -- Offline test for gift_letter_expired_repair (opt-in; decision 16, the follow-up of dev-comment #5): the stock part in
--- shperf_bugfix and the ACE part, stonehearth_expanded_ace PATCH 71, one key mods.shperf_bugfix.gift_letter_expired_repair
+-- stonehearth_expanded_bugfix and the ACE part, stonehearth_expanded_ace PATCH 71, one key mods.stonehearth_expanded_bugfix.gift_letter_expired_repair
 -- for both. Loads the REAL stock (stonehearth.smod 1.1.0.949) services/server/bulletin_board/bulletin.lua,
 -- bulletin_board_service.lua and game_master/controllers/encounters/donation_dialog_encounter.lua and, for ACE games, the
 -- REAL Workshop ACE 0.9.6.21b monkey_patches/ace_bulletin.lua, ace_donation_dialog_encounter.lua and its class library
@@ -29,7 +29,7 @@
 --     the repair moves it on once (PATCH 39 off and on)
 --  A5 ACE's bulletin file shifted: the ACE part not applied; on by default (the ACE part); set to false: both parts off
 -- Usage: luarun.exe <lua dll> gift_letter_expired_repair_test.lua <extracted stonehearth.smod root> <Workshop ACE stonehearth_ace dir>
---        <shperf_bugfix_server.lua> <stonehearth_expanded_ace_server.lua>
+--        <stonehearth_expanded_bugfix_server.lua> <stonehearth_expanded_ace_server.lua>
 --        <The Hunter's hunter/monkey_patches/hunter_donation_dialog_encounter.lua> [mutation]
 --   mutation = stock_no_repair   the stock part never runs the next step: must FAIL
 --   mutation = no_board_check    the stock part does not check that the letter is off the board: must FAIL
@@ -66,7 +66,7 @@ elseif MUTATION == 'no_board_check' then
 elseif MUTATION == 'no_recheck' then
    BUGFIX_SRC = mutate(BUGFIX_SRC, 'if okx and b == s%.b then', 'if true then', MUTATION)
 elseif MUTATION == 'no_defer' then
-   BUGFIX_SRC = mutate(BUGFIX_SRC, "radiant%.on_game_loop_once%('shperf gift_letter_expired_repair', function%(%)",
+   BUGFIX_SRC = mutate(BUGFIX_SRC, "radiant%.on_game_loop_once%('stonehearth_expanded gift_letter_expired_repair', function%(%)",
                        "(function(_, f) f() end)('now', function()", MUTATION)
 elseif MUTATION == 'ace_no_repair' then
    ACEMOD_SRC = mutate(ACEMOD_SRC, REPAIR_CALL, 'local ok, err = true, nil', MUTATION)
@@ -142,7 +142,7 @@ local function session(opts)
    W = { log = {}, cfg = opts.cfg or {}, listeners = {}, radiant_listeners = {}, async = {}, loop = {}, next = 0, next_by = {},
          fail = opts.fail or {} }
    if not opts.defaults then   -- both keys are on by default: a session that does not name one has it off, as this test was written
-      for _, k in ipairs({ 'mods.shperf_bugfix.gift_letter_expired_repair', 'mods.shperf_bugfix.gift_letter_expiry' }) do
+      for _, k in ipairs({ 'mods.stonehearth_expanded_bugfix.gift_letter_expired_repair', 'mods.stonehearth_expanded_bugfix.gift_letter_expiry' }) do
          if W.cfg[k] == nil then W.cfg[k] = false end
       end
    end
@@ -150,7 +150,7 @@ local function session(opts)
    _G.Bulletin, _G.BulletinBoardService = nil, nil
    _G.aoc = opts.aoc and {} or nil
    _G.stonehearth_ace = opts.ace and {} or nil
-   _G.shperf_bugfix, _G.stonehearth_expanded_ace = nil, nil
+   _G.stonehearth_expanded_bugfix, _G.stonehearth_expanded_ace = nil, nil
    _G._radiant = { math = { get_default_rng = function() return { get_int = function(_, a) return a end } end }, csg = { Point3 = {} } }
    _G.radiant = {
       class = plain_class,
@@ -219,7 +219,7 @@ local function session(opts)
    local function hunter_patch()                         -- as The Hunter's hunter_server.lua (radiant.mixin)
       for k, v in pairs(assert(loadstring(SRC.hunter_dde, '@' .. HUNTER_DDE_FILE))()) do if type(v) == 'function' then W.DDE[k] = v end end
    end
-   assert(loadstring(BUGFIX_SRC, '@stonehearth/shperf/bugfix_server.lua'))()
+   assert(loadstring(BUGFIX_SRC, '@stonehearth/stonehearth_expanded/bugfix_server.lua'))()
    if opts.ace then ace_patch() end
    fire_radiant('radiant:required_loaded')
    if opts.ace then
@@ -286,14 +286,14 @@ end
 local function on_board(e) local b = e._sv.bulletin return b ~= nil and stonehearth.bulletin_board:get_bulletin(b:get_id()) == b end
 local function live_listeners() local n = 0 for _, l in ipairs(W.listeners) do if l.alive then n = n + 1 end end return n end
 
-local REPAIR = 'mods.shperf_bugfix.gift_letter_expired_repair'
-local EXPIRY = 'mods.shperf_bugfix.gift_letter_expiry'
+local REPAIR = 'mods.stonehearth_expanded_bugfix.gift_letter_expired_repair'
+local EXPIRY = 'mods.stonehearth_expanded_bugfix.gift_letter_expiry'
 
 -- G7 / A5: switches ------------------------------------------------------------------------------------------------------
 new_game(); session({ defaults = true })
 expect(has('gift_letter_expired_repair: applied'), 'G7: applied by default')
 new_game(); session()
-expect(has('gift_letter_expired_repair: NOT applied (off (mods.shperf_bugfix.gift_letter_expired_repair = false; default true))'), 'G7: off when set to false')
+expect(has('gift_letter_expired_repair: NOT applied (off (mods.stonehearth_expanded_bugfix.gift_letter_expired_repair = false; default true))'), 'G7: off when set to false')
 new_game(); session({ cfg = { [REPAIR] = true }, aoc = true })
 expect(has('gift_letter_expired_repair: NOT applied (AOC is installed)'), 'G7: AOC')
 new_game(); session({ cfg = { [REPAIR] = true }, dde_prefix = '\n' })

@@ -36,7 +36,7 @@ For `radiant` and `stonehearth` only, from the launcher's own records (nothing g
 - Older Expanded builds (coordinator: "same only if you can know it exactly, else warn"): `KnownOurs` is exactly that
   list, kept by the launcher (`Manager.cs NoteOurs`) across updates on this install. A save from an Expanded build that
   was never installed here (another PC, the dev copy's `smod_patch.ps1` builds) still warns.
-- Files: `<game>\shperf\install.json` (else `install.json.bak`), `<game>\shperf\payload\payload.json`. Missing or
+- Files: `<game>\stonehearth_expanded\install.json` (else `install.json.bak`), `<game>\stonehearth_expanded\payload\payload.json`. Missing or
   unreadable -> off (`hook.log`: `base_hash_same: no launcher install records ...`), so the dev copy keeps the stock
   behaviour.
 
@@ -49,16 +49,16 @@ For `radiant` and `stonehearth` only, from the launcher's own records (nothing g
   - Load gate: `patch_call` redirects only the `call` at `0x75F26A` (checked first: `0x75F24D` -> `0x1A4DC0`, `0x75F25E` ->
     `0x1EF110`, `0x75F26A` -> `0x1BEF60`, the 1.1.0.949 build) to `hk_gate_eq(loaded, saved)`: the engine's `==` first;
     only when that says unequal, the rule; true -> AL = 1. The gate's other checks run as before.
-  - Window: `brand.h` answers `GET /stonehearth/ui/shperf_hook_only/hashsame/<mod>/<saved>/<loaded>` with `1` / `0`
+  - Window: `brand.h` answers `GET /stonehearth/ui/stonehearth_expanded_hook/hashsame/<mod>/<saved>/<loaded>` with `1` / `0`
     (same rule plus the mod name must match the rule). The longest request is ~180 characters (dispatcher limit 256).
   - `hook.log`: `base_hash_same: ON - radiant: installed build 9EDB18FB, same as stock 629C445B + N earlier build(s); ...`,
     then once per decision `base_hash_same: load gate: stonehearth hash 38b4726b in the save = your stock archive -> same
     mod (...)` (or `= an earlier Expanded build installed here`; `window:` for the window's questions).
 - `patches\smod\stonehearth\ui\shell\load_match_mods\load_match_mods.js` (working copy) +
   `patches\smod_diff\...\load_match_mods.js.shdiff` (what ships; `tools\make_smod_diffs.ps1`, all 22 diffs current):
-  before building the list, `_shperfBaseHashCheck` asks the hook about each radiant / stonehearth pair whose hashes
+  before building the list, `_shexpBaseHashCheck` asks the hook about each radiant / stonehearth pair whose hashes
   differ (64 hex characters on both sides), waits for every answer (a failed request = "not the same"), then the stock
-  code runs with `hashMismatched = ... && !_shperfSameHash(...)`. Without the hook (Play stock, Play Vanilla, the
+  code runs with `hashMismatched = ... && !_shexpSameHash(...)`. Without the hook (Play stock, Play Vanilla, the
   base game) the requests fail and the window is stock. ACE does not override this file.
 
 ## 4. What players see

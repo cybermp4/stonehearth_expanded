@@ -1,4 +1,4 @@
-# bench_run.ps1 - one reproducible benchmark run on the DEV copy (C:\Dev\Stonehearth) with the shperf hook:
+# bench_run.ps1 - one reproducible benchmark run on the DEV copy (C:\Dev\Stonehearth) with the stonehearth_expanded hook:
 #   write features.ini -> launch via injector (auto-loads the save set in user_settings "game.load_game") ->
 #   wait for the server to finish loading and the UI to come up -> unpause via the UI (DevTools Runtime.evaluate,
 #   radiant.call('stonehearth:set_player_game_speed', n)) -> settle -> measure a fixed window -> close the game ->
@@ -16,14 +16,14 @@ param(
     [long] $AffinityMask = 0, [int] $Port = 1338, [int] $UiNodesReady = 5000,
     [switch] $ReportOnly, [string] $ReportDir = '', [double] $From = -1, [int] $Asserts = 0,  # -ReportOnly: recompute a finished run
     [string] $SaveId = '',                    # auto-load this saved_games id for this run (restored afterwards)
-    [switch] $Vanilla,                        # BASE GAME: original lua dll, mods\shperf_uifix parked, every fix off (hook = stopwatch)
+    [switch] $Vanilla,                        # BASE GAME: original lua dll, mods\stonehearth_expanded_uifix parked, every fix off (hook = stopwatch)
     [string] $LuaDll = '',                    # use this lua-5.1.5.dll for the run (e.g. native\lua51\build_gen\...), restored after
     [switch] $NoAceFix,                       # park mods\stonehearth_expanded_ace (runtime ACE fixes) for this run (also implied by -Vanilla)
-    [switch] $NoAiFix,                        # park mods\shperf_aifix (runtime AI fixes) for this run (also implied by -Vanilla)
+    [switch] $NoAiFix,                        # park mods\stonehearth_expanded_aifix (runtime AI fixes) for this run (also implied by -Vanilla)
     [string] $ResultsFile = '',               # append the row here instead of runs\bench_results.tsv (load-time runs)
-    [string] $StonehearthMods = '',           # "key=value,..." in user_settings mods.stonehearth for this run (e.g. shperf_fast_material=1; values: numbers or true / false)
-    [string] $AiFixMods = '',                 # same for mods.shperf_aifix (e.g. path_tostring_cut=true)
-    [switch] $KeepSpeedCap,                   # with -Speed above 1: keep shperf_bugfix speed_cap on (on by default since 2026-11-22; it caps
+    [string] $StonehearthMods = '',           # "key=value,..." in user_settings mods.stonehearth for this run (e.g. stonehearth_expanded_fast_material=1; values: numbers or true / false)
+    [string] $AiFixMods = '',                 # same for mods.stonehearth_expanded_aifix (e.g. path_tostring_cut=true)
+    [switch] $KeepSpeedCap,                   # with -Speed above 1: keep stonehearth_expanded_bugfix speed_cap on (on by default since 2026-11-22; it caps
                                               # the 100 / 200 saves at 2x / 1x). Without it a run above 1x turns the cap off for the run,
                                               # so the speed asked for is the speed measured.
     [switch] $Playtest,                       # main with EVERY fix on: tools\playtest.ps1 -DryRun's features (main's committed features.ini
@@ -47,7 +47,7 @@ $ErrorActionPreference = 'Stop'
 $Game     = 'C:\Dev\Stonehearth\x64\Stonehearth.exe'
 $GameLog  = 'C:\Dev\Stonehearth\stonehearth.log'
 $Features = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..\native\features.ini'))   # this checkout's (worktrees too)
-$Injector = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..\native\build\shperf_inject.exe'))
+$Injector = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..\native\build\stonehearth_expanded_inject.exe'))
 $Runs     = 'C:\Dev\StonehearthPerf\runs'
 $Results  = $(if ($ResultsFile) { $ResultsFile } else { Join-Path $Runs 'bench_results.tsv' })
 
@@ -58,10 +58,10 @@ $Settings  = 'C:\Dev\Stonehearth\user_settings.json'
 $LuaLive   = 'C:\Dev\Stonehearth\x64\lua-5.1.5.dll'
 $LuaOrig   = 'C:\Dev\Stonehearth\x64\lua-5.1.5.original.dll'
 $LuaParked = 'C:\Dev\Stonehearth\x64\lua-5.1.5.ours.parked.dll'
-$UiMod     = 'C:\Dev\Stonehearth\mods\shperf_uifix'
+$UiMod     = 'C:\Dev\Stonehearth\mods\stonehearth_expanded_uifix'
 $AceMod    = 'C:\Dev\Stonehearth\mods\stonehearth_expanded_ace'
-$AiMod     = 'C:\Dev\Stonehearth\mods\shperf_aifix'
-$TraceMod  = 'C:\Dev\Stonehearth\mods\shperf_tracefix'   # opt-in Lua trace fixes (grid_trace); parked by -Vanilla
+$AiMod     = 'C:\Dev\Stonehearth\mods\stonehearth_expanded_aifix'
+$TraceMod  = 'C:\Dev\Stonehearth\mods\stonehearth_expanded_tracefix'   # opt-in Lua trace fixes (grid_trace); parked by -Vanilla
 $ParkDir   = Join-Path $Runs '_parked'
 $SmodPatch = Join-Path $PSScriptRoot 'smod_patch.ps1'   # bakes the UI fixes into radiant/stonehearth .smod
 $SmodFlag  = Join-Path $ParkDir 'smods_were_patched'
@@ -91,7 +91,7 @@ function Restore-Parked {   # undo a -Vanilla swap / a -SegmentHeap exe (also re
     }
     if (Test-Path $LuaParked) { Copy-Item $LuaParked $LuaLive -Force; Remove-Item $LuaParked -Force; Log 'restored our lua-5.1.5.dll' }
     if (Test-Path $SmodFlag) { & $SmodPatch -Apply | Out-Null; Remove-Item $SmodFlag -Force; Log 're-applied the patched smods' }
-    foreach ($mod in @(@($UiMod, 'shperf_uifix'), @($AceMod, 'stonehearth_expanded_ace'), @($AiMod, 'shperf_aifix'), @($TraceMod, 'shperf_tracefix'))) {
+    foreach ($mod in @(@($UiMod, 'stonehearth_expanded_uifix'), @($AceMod, 'stonehearth_expanded_ace'), @($AiMod, 'stonehearth_expanded_aifix'), @($TraceMod, 'stonehearth_expanded_tracefix'))) {
         $pm = Join-Path $ParkDir $mod[1]
         if (Test-Path $pm) {
             if (Test-Path $mod[0]) { throw "both $($mod[0]) and its parked copy $pm exist - resolve by hand" }
@@ -192,18 +192,39 @@ function Wait-Newer($dir, [double]$elapsed, [int]$timeoutS = 30) {   # next summ
     return $s
 }
 
-# ---- the heap the game process really got: the hook's first mem_heaps.tsv sample. The segment heap shows as ONE heap on a
-#      round (0x...000000) address; the stock exe's NT heaps as 9 heaps (seen on every run of 2026-11-21 / 22).
+# ---- the heap the game process really got.
+#      1. The hook's own line (hooks from 2026-11-26): hook.log "process heap <addr>: segment|NT heap (signature ...)", read
+#         from the heap header (0xDDEEDDEE / 0xFFEEFFEE at +0x10; native\test\heap_kind_test.cpp checks both on this PC).
+#      2. Older hooks: the heap addresses of the first mem_heaps.tsv sample. Segment heaps sit on 1 MB+ boundaries (the
+#         process heap, heap 0, on 16 MB ones), NT heaps on 64 KB ones (runs 2026-11-22..26). The other heaps vote (most of
+#         them 1 MB-aligned = segment); heap 0 alone decides only when it is the only one listed - an NT process heap can
+#         land on a 16 MB boundary by chance (run 20261123_025537, stock exe: heap 0 0x...04000000, its eight others not).
+#      NOT the number of heaps in that sample: mem_sample stops listing heaps when one HeapSummary takes > 50 ms, so a
+#      segment-heap run showed ONE heap only when its first summary was slow (64-68 ms) and all nine when it was fast
+#      (33-49 ms): that was the EXE_HEAP_MISMATCH(exe=segment,heap=nt) of runs 20261123_092024 / 095912 and
+#      20261126_113704, all with a segment heap.
 function Get-HeapSeen([string]$dir) {
-    $p = Join-Path $dir 'mem_heaps.tsv'
-    if (-not $dir -or -not (Test-Path $p)) { return '' }
+    if (-not $dir) { return '' }
+    $readShared = { param($f) $fs = [IO.File]::Open($f, 'Open', 'Read', 'ReadWrite'); $sr = New-Object IO.StreamReader($fs); $t = $sr.ReadToEnd(); $sr.Close(); $t }
     try {
-        $fs = [IO.File]::Open($p, 'Open', 'Read', 'ReadWrite'); $sr = New-Object IO.StreamReader($fs); $text = $sr.ReadToEnd(); $sr.Close()
-        $rows = @($text -split "`r?`n" | Select-Object -Skip 1 | Where-Object { $_ } | ForEach-Object { , ($_ -split "`t") })
+        $hl = Join-Path $dir 'hook.log'
+        if (Test-Path $hl) {
+            $m = [regex]::Match((& $readShared $hl), 'process heap [0-9A-Fa-f]+: (segment|NT|unknown) heap')
+            if ($m.Success) { return $(if ($m.Groups[1].Value -eq 'NT') { 'nt' } else { $m.Groups[1].Value }) }
+        }
+        $p = Join-Path $dir 'mem_heaps.tsv'
+        if (-not (Test-Path $p)) { return '' }
+        $rows = @((& $readShared $p) -split "`r?`n" | Select-Object -Skip 1 | Where-Object { $_ } | ForEach-Object { , ($_ -split "`t") })
         if (-not $rows.Count) { return '' }
-        $first = @($rows | Where-Object { $_[0] -eq $rows[0][0] })   # every heap of the first sample (same t_s)
-        if ($first.Count -eq 1 -and $first[0][2] -match '000000$') { return 'segment' }
-        if ($first.Count -gt 1) { return 'nt' }
+        $h0 = $null; $others = 0; $othersMb = 0
+        foreach ($r in $rows) {
+            if ($r[0] -ne $rows[0][0]) { break }                   # the first sample only
+            if ($r[1] -eq '0') { $h0 = $r } else { $others++; if ($r[2] -match '00000$') { $othersMb++ } }   # 1 MB-aligned
+        }
+        if ($others -ge 2) { return $(if ($othersMb * 2 -gt $others) { 'segment' } else { 'nt' }) }
+        if (-not $h0) { return '' }
+        if ($h0[2] -match '000000$') { return 'segment' }         # 16 MB-aligned
+        if ($h0[2] -match '0000$') { return 'nt' }                # 64 KB-aligned only
         return 'unknown'
     } catch { return '' }
 }
@@ -308,7 +329,7 @@ $feat = [ordered]@{ alias = 0; sampler = 1; update = 1; phases = 1; sleep = 1; j
            # combined-build switches, default since 2026-11-18 (user OK after runs 20261118_123634 / 131447; same as features.ini)
            job_deadline_guard = 1; job_budget_trim_ms = 8; sensor_dedup = 1; sensor_tile_skip = 1; sensor_nochange = 1; sensor_incr = 1; ai_rp = 1; tpl_hdr = 1
            tpl_modpage = 1; lua_noarg = 1; pcall_reuse = 1; ui_host = 1
-           # graphics settings shown by default, every option off (user 2026-11-18); SHPERF_NO_USER_SETTINGS keeps saved choices out
+           # graphics settings shown by default, every option off (user 2026-11-18); SHEXP_NO_USER_SETTINGS keeps saved choices out
            gfx = 1
            # exact fixes defaulted 2026-11-19 (user rule: tested good -> default): clock wrap (clockfix_100, 20261119_083457),
            # terrain recolor once (A11, graphics chat run 20261119_095845: terrain pixel-identical)
@@ -387,14 +408,14 @@ if ($Playtest) {   # the dry run's user_settings for this run (Lua play-test swi
     Log 'user_settings for this run: playtest.ps1 -DryRun output (Lua play-test switches; file restored after the run)'
 }
 # "key=value,..." -> user_settings mods.<mod> for this run (Lua/UI switches); whole file restored after.
-# -StonehearthMods: mods.stonehearth (our baked fixes, ACE PATCH switches); -AiFixMods: mods.shperf_aifix.
+# -StonehearthMods: mods.stonehearth (our baked fixes, ACE PATCH switches); -AiFixMods: mods.stonehearth_expanded_aifix.
 $modSets = New-Object System.Collections.ArrayList   # (a plain array of one pair would be unrolled by foreach)
 if ($StonehearthMods) { [void]$modSets.Add(@('stonehearth', $StonehearthMods, '-StonehearthMods')) }
-if ($AiFixMods) { [void]$modSets.Add(@('shperf_aifix', $AiFixMods, '-AiFixMods')) }
-# speed_cap (shperf_bugfix, on by default since 2026-11-22) clamps the speed by town size: a run above 1x turns it off for
+if ($AiFixMods) { [void]$modSets.Add(@('stonehearth_expanded_aifix', $AiFixMods, '-AiFixMods')) }
+# speed_cap (stonehearth_expanded_bugfix, on by default since 2026-11-22) clamps the speed by town size: a run above 1x turns it off for
 # the run (-KeepSpeedCap keeps it; -Vanilla has no cap; -Playtest passes -NoSpeedCap to its dry run instead)
 $speedCapOff = $Speed -gt 1 -and -not $KeepSpeedCap -and -not $Vanilla
-if ($speedCapOff -and -not $Playtest) { [void]$modSets.Add(@('shperf_bugfix', 'speed_cap=false', 'speed cap off (-Speed above 1)')) }
+if ($speedCapOff -and -not $Playtest) { [void]$modSets.Add(@('stonehearth_expanded_bugfix', 'speed_cap=false', 'speed cap off (-Speed above 1)')) }
 if ($modSets.Count) {
     if (-not $settingsBackup) {   # (-Playtest made the backup already)
         $settingsBackup = Join-Path $Runs '_parked\user_settings.before_stonehearth_mods.json'
@@ -439,24 +460,24 @@ if ($LuaDll) {
 try {   # a failure while swapping must not leave the dev copy half-vanilla (2026-11-19: original Lua dll left live)
 if ($Vanilla) {
     if ((Get-FileHash $LuaLive).Hash -ne (Get-FileHash $LuaOrig).Hash) { Copy-Item $LuaLive $LuaParked -Force; Copy-Item $LuaOrig $LuaLive -Force }
-    if (Test-Path $UiMod) { New-Item -ItemType Directory -Force $ParkDir | Out-Null; Move-Item $UiMod (Join-Path $ParkDir 'shperf_uifix') }
+    if (Test-Path $UiMod) { New-Item -ItemType Directory -Force $ParkDir | Out-Null; Move-Item $UiMod (Join-Path $ParkDir 'stonehearth_expanded_uifix') }
     # UI fixes baked into radiant.smod/stonehearth.smod (tools\smod_patch.ps1): put the original archives back
     if ((& $SmodPatch -Status) -match 'active variant: patched') {
         New-Item -ItemType Directory -Force $ParkDir | Out-Null
         & $SmodPatch -Restore | Out-Null; New-Item -ItemType File -Force $SmodFlag | Out-Null
     }
-    Log 'BASE GAME: original lua-5.1.5.dll + original smods, mods\stonehearth_expanded_ace (and a leftover shperf_uifix, if any) parked, every fix off (hook = stopwatch only)'
+    Log 'BASE GAME: original lua-5.1.5.dll + original smods, mods\stonehearth_expanded_ace (and a leftover stonehearth_expanded_uifix, if any) parked, every fix off (hook = stopwatch only)'
 }
 if (($Vanilla -or $NoAceFix) -and (Test-Path $AceMod)) {
     New-Item -ItemType Directory -Force $ParkDir | Out-Null; Move-Item $AceMod (Join-Path $ParkDir 'stonehearth_expanded_ace')
     if ($NoAceFix) { Log 'mods\stonehearth_expanded_ace parked for this run' }
 }
 if (($Vanilla -or $NoAiFix) -and (Test-Path $AiMod)) {
-    New-Item -ItemType Directory -Force $ParkDir | Out-Null; Move-Item $AiMod (Join-Path $ParkDir 'shperf_aifix')
-    Log 'mods\shperf_aifix parked for this run'
+    New-Item -ItemType Directory -Force $ParkDir | Out-Null; Move-Item $AiMod (Join-Path $ParkDir 'stonehearth_expanded_aifix')
+    Log 'mods\stonehearth_expanded_aifix parked for this run'
 }
 if ($Vanilla -and (Test-Path $TraceMod)) {
-    New-Item -ItemType Directory -Force $ParkDir | Out-Null; Move-Item $TraceMod (Join-Path $ParkDir 'shperf_tracefix')
+    New-Item -ItemType Directory -Force $ParkDir | Out-Null; Move-Item $TraceMod (Join-Path $ParkDir 'stonehearth_expanded_tracefix')
 }
 if ($SegmentHeap) {   # last step of the preparation: a failure above or here restores everything (catch -> Restore-Parked)
     $k = & $SegHeap -Kind
@@ -481,8 +502,8 @@ Log "exe: $exeType"
 }
 
 $launch = Get-Date
-$env:SHPERF_FEATURES = $Features   # the hook reads this file (inherited by the injector and the game)
-$env:SHPERF_NO_USER_SETTINGS = '1'   # in-game Settings choices (shperf.*) never change a benchmark
+$env:SHEXP_FEATURES = $Features   # the hook reads this file (inherited by the injector and the game)
+$env:SHEXP_NO_USER_SETTINGS = '1'   # in-game Settings choices (stonehearth_expanded_options.*) never change a benchmark
 $note = ''; $runDir = $null; $s0 = $null; $s1 = $null; $proc = $null
 try {
     # inside the try (2026-11-21): a failed launch (e.g. the injector quarantined) still runs the finally, which undoes the swap
@@ -528,9 +549,9 @@ try {
         Invoke-Cdp 'Console.enable' @{} 4 | Out-Null
         $script:CdpEvents | Set-Content (Join-Path $runDir "ui_stuck_console_$attempt.jsonl") -Encoding utf8
         # the one startup reply seen missing so far: stonehearth.job get_all_job_data -> ask again and record the outcome
-        Invoke-Eval "window.__shperfJob = 'pending'; radiant.call_obj('stonehearth.job', 'get_all_job_data').done(function(r){ window.__shperfJob = 'done: ' + JSON.stringify(r).length + ' chars, jobs=' + (r && r.job_data && r.job_data.jobs ? Object.keys(r.job_data.jobs).length : 'none'); }).fail(function(e){ window.__shperfJob = 'FAIL: ' + JSON.stringify(e).substring(0, 2000); }); 'sent'" | Out-Null
+        Invoke-Eval "window.__shexpJob = 'pending'; radiant.call_obj('stonehearth.job', 'get_all_job_data').done(function(r){ window.__shexpJob = 'done: ' + JSON.stringify(r).length + ' chars, jobs=' + (r && r.job_data && r.job_data.jobs ? Object.keys(r.job_data.jobs).length : 'none'); }).fail(function(e){ window.__shexpJob = 'FAIL: ' + JSON.stringify(e).substring(0, 2000); }); 'sent'" | Out-Null
         Start-Sleep 8
-        $jobRes = Invoke-Eval 'window.__shperfJob'
+        $jobRes = Invoke-Eval 'window.__shexpJob'
         Log "  get_all_job_data re-request -> $jobRes"
         $jobRes | Set-Content (Join-Path $runDir "ui_stuck_jobdata_$attempt.txt") -Encoding utf8
         if ($attempt -eq 1) { Log 'reloading the UI page once'; Invoke-Cdp 'Page.reload' @{ ignoreCache = $false } | Out-Null; $note = 'UI_RELOADED' }
@@ -540,7 +561,7 @@ try {
         $note = "UI_STUCK(nodes=$nodes)_CONTINUED"
         Log 'UI still stuck - continuing the benchmark without the game UI'
     } else { Log "UI ready ($nodes DOM nodes)$(if ($note) { ' after ' + $note })" }
-    $rel = Invoke-Eval "(function(){ try { var v = window.localStorage.getItem('shperf_loading_release'); window.localStorage.removeItem('shperf_loading_release'); return v || 'none'; } catch (e) { return 'error ' + e; } })()"
+    $rel = Invoke-Eval "(function(){ try { var v = window.localStorage.getItem('stonehearth_expanded_loading_release'); window.localStorage.removeItem('stonehearth_expanded_loading_release'); return v || 'none'; } catch (e) { return 'error ' + e; } })()"
     if ($rel -and $rel -ne 'none') { Log "loading screen release: $rel"; $rel | Set-Content (Join-Path $runDir 'loading_release.json') -Encoding utf8 }
     if ($AffinityMask) {
         Get-CimInstance Win32_Process -Filter "ParentProcessId=$($proc.Id)" | ForEach-Object {

@@ -1,6 +1,6 @@
--- Offline test for shperf_bugfix ingredient_no_conversation (stock games; error path only; AOC list V-1148, catalogue E16).
+-- Offline test for stonehearth_expanded_bugfix ingredient_no_conversation (stock games; error path only; AOC list V-1148, catalogue E16).
 -- Loads the real stock 1.1.0.949 ai/actions/collect_ingredient.lua (its compound action factory, with a fake ai builder)
--- and shperf_bugfix, then:
+-- and stonehearth_expanded_bugfix, then:
 --  A. crafters with a conversation component (talking or not, at the root or mounted): the same events and calls as
 --     stock, in the same order
 --  B. a crafter without one: stock raises; patched acts as "not talking" (at the root: both events +
@@ -9,7 +9,7 @@
 --     itself (the stock span check fails), ACE's function untouched
 --  D. off / AOC: not applied
 -- Usage: luarun.exe <lua dll> ingredient_no_conversation_stock_test.lua <stock collect_ingredient.lua>
---        <ACE collect_ingredient.lua> <shperf_bugfix_server.lua>
+--        <ACE collect_ingredient.lua> <stonehearth_expanded_bugfix_server.lua>
 local STOCK_PATH, ACE_PATH, MOD_PATH = arg[1], arg[2], arg[3]
 local function read(p) local f = assert(io.open(p, 'rb')); local s = f:read('*a'); f:close(); return (s:gsub('\r', '')) end
 local STOCK_SRC, ACE_SRC, MOD_SRC = read(STOCK_PATH), read(ACE_PATH), read(MOD_PATH)
@@ -23,7 +23,7 @@ local ROOT = { _name = 'root' }
 local function world(opts)
    opts = opts or {}
    W = { log = {}, listen = {}, calls = {}, config = opts.config or {}, parents = {} }
-   _G.shperf_bugfix = nil
+   _G.stonehearth_expanded_bugfix = nil
    _G.aoc = opts.aoc
    _G.class = class
    local builder = setmetatable({}, { __index = function() return function(self) return self end end })
@@ -51,7 +51,7 @@ local function world(opts)
    W.factory = assert(loadstring(opts.ace and ACE_SRC or STOCK_SRC, name))()
    W.CI = W.factory._base_action
    W.orig = W.CI._stop_searching
-   assert(loadstring(MOD_SRC, '@stonehearth/shperf/bugfix_server.lua'))()
+   assert(loadstring(MOD_SRC, '@stonehearth/stonehearth_expanded/bugfix_server.lua'))()
    for _, l in ipairs(W.listen) do if l.ev == 'radiant:required_loaded' then l.fn() end end
 end
 local function has(s) for _, l in ipairs(W.log) do if l:find(s, 1, true) then return true end end return false end
@@ -99,7 +99,7 @@ expect(has('ingredient_no_conversation: NOT applied (CollectIngredient is not th
 expect(W.CI._stop_searching == W.orig, 'C: ACE\'s function untouched')
 
 -- D
-world({ config = { ['mods.shperf_bugfix.ingredient_no_conversation'] = false } })
+world({ config = { ['mods.stonehearth_expanded_bugfix.ingredient_no_conversation'] = false } })
 expect(W.CI._stop_searching == W.orig and has('ingredient_no_conversation: NOT applied (off'), 'D: off')
 world({ aoc = {} })
 expect(W.CI._stop_searching == W.orig and has('ingredient_no_conversation: NOT applied (AOC'), 'D: AOC')

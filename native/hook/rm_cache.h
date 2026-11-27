@@ -1,5 +1,5 @@
 // rm_cache.h - server-thread cache of the resource manager's two path lookups (features.ini rm_cache). Included by
-// shperf_hook.cpp after install_hook(). Off unless rm_cache = 1 | 2. Design, exactness and runs: docs\resource_cache.md.
+// stonehearth_expanded.cpp after install_hook(). Off unless rm_cache = 1 | 2. Design, exactness and runs: docs\resource_cache.md.
 //
 // The engine (stonehearthd.dll TDS 0x5C33BC76) already memoizes both lookups in the ResourceManager's "canonicals" map
 // (rm+0x590, sparse hash std::string key -> std::string), under the process-wide recursive mutex rm+0x450 that the

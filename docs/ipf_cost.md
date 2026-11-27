@@ -48,7 +48,7 @@ directly.
 
 ## Second pass: run 20261118_222539 (prof_200: 200 save, 15 min, native_prof=3, 18.97 t/s)
 Hook job timers of the same run, per tick: A* 15.66 ms, ItemFinder 2.78, SpatialCacheFiller 0.92, ItemPathFinder 0.41.
-**These timers are exclusive** (shperf_hook.cpp "job Work() hooks (exclusive time per job type)": a job's nested job
+**These timers are exclusive** (stonehearth_expanded.cpp "job Work() hooks (exclusive time per job type)": a job's nested job
 calls are subtracted from it). Profile (% of server-thread samples; 1 % ~ 0.53 ms per tick here):
 | what | profile incl | ~ms per tick | note |
 |---|---|---|---|

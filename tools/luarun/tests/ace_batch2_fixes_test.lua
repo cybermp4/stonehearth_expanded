@@ -35,14 +35,22 @@ local function mutate(from, to)
    MOD_SRC = MOD_SRC:sub(1, s - 1) .. to .. MOD_SRC:sub(e + 1)
 end
 if MUTATION == 'rating' then mutate("                  if not stonehearth.ai:can_acquire_ai_lease(item, entity, owner_player_id) then\n                     reserved = reserved + 1\n                     return\n                  end\n", '')
-elseif MUTATION == 'realign' then mutate('         self._best_item, self._best_rating = item, rating\n         self._shperf_rating = rating', '         self._shperf_rating = rating')
+elseif MUTATION == 'realign' then mutate('         self._best_item, self._best_rating = item, rating\n         self._stonehearth_expanded_rating = rating', '         self._stonehearth_expanded_rating = rating')
 elseif MUTATION == 'space' then mutate('               else\n                  room_again(self, key)\n', '')
 elseif MUTATION == 'destroyspan' then mutate("(rawget(WSC, '__user_destroy') or WSC.destroy)", 'WSC.destroy')
+elseif MUTATION == 'nostanddown' then mutate("   if v and (compare_versions(v, '0.9.6.22') or -1) >= 0 then\n", "   if false then\n")
+elseif MUTATION == 'alwaysstanddown' then mutate("   if v and (compare_versions(v, '0.9.6.22') or -1) >= 0 then\n", "   if v then\n")
 elseif MUTATION then error('unknown mutation') end
 debug.getupvalue, debug.setupvalue, debug.sethook, debug.getregistry, debug.setlocal = nil, nil, nil, nil, nil
 
 local fails = 0
 local function expect(c, m) if not c then fails = fails + 1; print('FAIL: ' .. m) end end
+-- ACE's own version (stonehearth_ace/version.json of the extract), served to the mod by radiant.resources.load_json:
+-- the double fixes 45 / 47 stand down on 0.9.6.22 (ACE fixed them itself); NO_VERSION = true serves none (unreadable)
+local ACE_VERSION = read(A .. '/version.json'):match('"version"%s*:%s*"([^"]+)"')
+assert(ACE_VERSION, 'no version in ' .. A .. '/version.json')
+local ACE22 = ACE_VERSION == '0.9.6.22'
+local NO_VERSION = false
 -- ACE's class library, loaded once from the Workshop file under its real name; the globals it sets are put back
 local function ace_class_lib(ace_dir)
    local names = { 'class', 'typeof', 'classof', 'implements', 'is_a', 'shared' }
@@ -96,7 +104,7 @@ local function ent(name, extra)
 end
 local function world(on, ace_cls)
    W = { log = {}, listen = {}, modules = {}, made = {}, loops = {}, events = {}, timers = {}, now = 0, calls = {}, lease_free = {},
-         config = {} }
+         config = {}, json = { ['stonehearth_ace/version.json'] = (not NO_VERSION) and { version = ACE_VERSION } or nil } }
    _G.stonehearth_expanded_ace, _G.aoc = nil, nil
    _G.class = class
    _G._radiant = { om = { Entity = 'Entity' }, sim = { Path = 'Path', topology = { are_connected = function() return true end } },
@@ -257,7 +265,7 @@ local function world(on, ace_cls)
       for _, name in ipairs({ 'storage_rating_free', 'storage_lease_wake', 'restock_wake_on_space', 'restock_watchdog_spread',
                               'best_item_consistent', 'drink_sated_at_max', 'consumable_use_once', 'field_growth_refresh',
                               'cistern_roof_recheck', 'graze_needs_feed', 'rabbit_chop_length' }) do
-         W.config['mods.stonehearth.shperf_' .. name] = on and 1 or 0
+         W.config['mods.stonehearth.stonehearth_expanded_' .. name] = on and 1 or 0
       end
    end
    assert(loadstring(MOD_SRC, '@stonehearth_expanded_ace_server.lua'))()
@@ -283,18 +291,30 @@ local function fire_due(until_t)
    W.now = until_t
 end
 
+-- (45 / 47 are double fixes on ACE 0.9.6.22: there they stand down with one line naming ACE's version)
+local DOUBLE22 = { drink_sated_at_max = true, field_growth_refresh = true }
+local function applied_or_stood_down(name, what)
+   if ACE22 and DOUBLE22[name] then
+      expect(has(name .. ': NOT applied (stands down: ACE 0.9.6.22 fixed it (ACE version 0.9.6.22))'),
+             name .. ' stands down ' .. what .. ' on ACE 0.9.6.22: ' .. table.concat(W.log, ' / '))
+   else
+      expect(has(name .. ': applied'), name .. ' applied ' .. what .. ': ' .. table.concat(W.log, ' / '))
+   end
+end
 world(true)
 for _, name in ipairs({ 'storage_rating_free', 'storage_lease_wake', 'restock_wake_on_space', 'restock_watchdog_spread',
                         'best_item_consistent', 'drink_sated_at_max', 'consumable_use_once', 'field_growth_refresh',
                         'cistern_roof_recheck', 'graze_needs_feed', 'rabbit_chop_length' }) do
-   expect(has(name .. ': applied'), name .. ' applied on the Workshop ACE files: ' .. table.concat(W.log, ' / '))
+   applied_or_stood_down(name, 'on the Workshop ACE files')
 end
 world('default')
 for _, name in ipairs({ 'storage_rating_free', 'storage_lease_wake', 'restock_wake_on_space', 'restock_watchdog_spread',
                         'best_item_consistent', 'drink_sated_at_max', 'consumable_use_once', 'field_growth_refresh',
                         'cistern_roof_recheck', 'graze_needs_feed', 'rabbit_chop_length' }) do
-   expect(has(name .. ': applied'), name .. ' applied by default: ' .. table.concat(W.log, ' / '))
+   applied_or_stood_down(name, 'by default')
 end
+world(false)   -- off stays off on both versions (the switch is read first)
+expect(has('drink_sated_at_max: NOT applied (off') and has('field_growth_refresh: NOT applied (off'), '45 / 47 off with 0 on every version')
 world(false)
 expect(has('storage_rating_free: NOT applied (off'), 'off with 0')
 
@@ -449,7 +469,19 @@ local function thirst(on, v)
                             _expendable_resources_component = { get_value = function() return v end } }, { __index = W.C })
    return c:get_drink_satiety_state()
 end
-expect(thirst(false, 100) == 2 and thirst(true, 100) == 1, 'PATCH 45: a full drink level: ACE neutral, ours sated')
+local function ace_own(fn, file) local i = type(fn) == 'function' and debug.getinfo(fn, 'S'); return i and i.source:find(file, 1, true) ~= nil end
+if thirst(false, 100) == 1 then   -- ACE 0.9.6.22 fixed it itself (>= the sated level): ours stands down there
+   expect(ACE22, 'PATCH 45: ACE is sated at a full level itself only in 0.9.6.22 (extract ' .. ACE_VERSION .. ')')
+   local sated = thirst(true, 100)
+   expect(sated == 1 and has('drink_sated_at_max: NOT applied (stands down: ACE 0.9.6.22 fixed it (ACE version 0.9.6.22))')
+          and ace_own(W.C.get_drink_satiety_state, 'ace_consumption_component'), 'PATCH 45: ACE 0.9.6.22: ours stands down, ACE\'s own answer: sated')
+   NO_VERSION = true   -- ACE's version not readable: ours applies as before (a double fix, the same answer)
+   expect(thirst(true, 100) == 1 and has('drink_sated_at_max: applied'), 'PATCH 45: ACE 0.9.6.22, version unreadable: ours applies, sated')
+   NO_VERSION = false
+else
+   expect(not ACE22, 'PATCH 45: ACE 0.9.6.22 is sated at a full level itself')
+   expect(thirst(false, 100) == 2 and thirst(true, 100) == 1 and has('drink_sated_at_max: applied'), 'PATCH 45: a full drink level: ACE neutral, ours sated')
+end
 for _, v in ipairs({ 5, 30, 50, 99 }) do expect(thirst(false, v) == thirst(true, v), 'PATCH 45: level ' .. v .. ' as ACE') end
 
 -- 46 ----------------------------------------------------------------------------------------------------------------------
@@ -481,8 +513,24 @@ local function field(on, what)
    elseif what == 'both' then f._weather_frozen = true; f._biome_humidity = 1; f:_update_climate() end
    return table.concat(W.calls, ', ')
 end
-expect(field(false, 'flood') == '' and field(true, 'flood') == 'growth 2 false', 'PATCH 47: flood: ACE no refresh, ours once: ' .. field(true, 'flood'))
-expect(field(false, 'frost') == '' and field(true, 'frost') == 'growth false 3', 'PATCH 47: frost: ACE no refresh, ours once: ' .. field(true, 'frost'))
+for _, what in ipairs({ 'flood', 'frost' }) do
+   local want = what == 'flood' and 'growth 2 false' or 'growth false 3'
+   local ace = field(false, what)
+   if ace ~= '' then   -- ACE 0.9.6.22 refreshes the growth factors itself: ours stands down there
+      expect(ACE22, 'PATCH 47: ACE refreshes itself only in 0.9.6.22 (extract ' .. ACE_VERSION .. ')')
+      local mine = field(true, what)
+      expect(ace == want and mine == want and has('field_growth_refresh: NOT applied (stands down: ACE 0.9.6.22 fixed it'),
+             'PATCH 47: ' .. what .. ': ACE 0.9.6.22 refreshes once itself, ours stands down: ' .. ace .. ' / ' .. mine)
+      NO_VERSION = true   -- ACE's version not readable: ours applies as before, a second refresh with the same values
+      local double = field(true, what)
+      expect(double == want .. ', ' .. want and has('field_growth_refresh: applied'),
+             'PATCH 47: ' .. what .. ': version unreadable: ours applies, a second refresh, same values: ' .. double)
+      NO_VERSION = false
+   else
+      expect(not ACE22, 'PATCH 47: ACE 0.9.6.22 refreshes itself')
+      expect(field(true, what) == want and has('field_growth_refresh: applied'), 'PATCH 47: ' .. what .. ': ACE no refresh, ours once: ' .. field(true, what))
+   end
+end
 expect(field(false, 'both') == 'growth false 3' and field(true, 'both') == 'growth false 3', 'PATCH 47: frost + humidity: one refresh both')
 
 -- 48 ----------------------------------------------------------------------------------------------------------------------
@@ -592,5 +640,20 @@ local function chop(on)
 end
 expect(chop(false) == 'chop_block_2=true chop_block_3=true chop_block_1=true chop_typed=true human=true', 'PATCH 51: ACE keeps every track')
 expect(chop(true) == 'chop_block_2=false chop_block_3=false chop_block_1=true chop_typed=true human=true', 'PATCH 51: only the two rabbit effects lose sound2: ' .. chop(true))
+
+-- the shared ACE version compare (stonehearth_expanded_ace_server.lua, used by the 0.9.6.22 stand-downs) -----------------
+do
+   world(true)
+   local cmp = stonehearth_expanded_ace._compare_versions
+   expect(type(cmp) == 'function', 'version compare exposed')
+   if type(cmp) == 'function' then
+      for _, c in ipairs({ { '0.9.6.21b', '0.9.6.22', -1 }, { '0.9.6.22', '0.9.6.22', 0 }, { '0.9.6.23', '0.9.6.22', 1 },
+                           { '0.9.7', '0.9.6.22', 1 }, { '0.9.6.21', '0.9.6.21b', -1 }, { '0.9.6.22a', '0.9.6.22', 1 },
+                           { '1.0', '0.9.6.22', 1 }, { '0.9.6', '0.9.6.22', -1 }, { 'beta', '0.9.6.22', nil }, { '', '0.9.6.22', nil },
+                           { '0.9..6', '0.9.6.22', nil } }) do
+         expect(cmp(c[1], c[2]) == c[3], 'compare ' .. c[1] .. ' / ' .. c[2] .. ' = ' .. tostring(c[3]) .. ' (got ' .. tostring(cmp(c[1], c[2])) .. ')')
+      end
+   end
+end
 
 if fails > 0 then print('FAIL: ' .. fails .. (MUTATION and (' (mutation ' .. MUTATION .. ')') or '')) else print('PASS' .. (MUTATION and (' (mutation ' .. MUTATION .. ')') or '')) end

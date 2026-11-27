@@ -3,7 +3,7 @@
 // mods with FileBackend + PreviewWindow, no game needed.
 //
 //   ShUiHost.exe [--game-dir=<the Stonehearth folder>] [--mods=radiant,stonehearth,...]
-//                (--game-dir default: three folders above this exe, the installed <game>\x64\shperf\uihost\ layout;
+//                (--game-dir default: three folders above this exe, the installed <game>\x64\stonehearth_expanded\uihost\ layout;
 //                 no machine's path is compiled in: the release package's personal scan refuses one)
 //                [--hidden] [--mod-dirs=dir1;dir2] [--mock=mock_calls.json] [--url=...]
 //                [--size=1600x900] [--devtools-port=1339] [--frame-rate=30]
@@ -109,7 +109,7 @@ MemSample SampleMemory() {
   return m;
 }
 
-// CPU time (kernel + user, 100 ns units) of this process and every child, for /shperf/status.
+// CPU time (kernel + user, 100 ns units) of this process and every child, for /stonehearth_expanded/status.
 uint64_t SampleCpu() {
   const DWORD self = GetCurrentProcessId();
   std::vector<DWORD> pids = {self};
@@ -294,6 +294,8 @@ int APIENTRY wWinMain(HINSTANCE instance, HINSTANCE, LPWSTR, int) {
   PreviewWindow preview;
   if (bridge) {
     if (gpu) bridge->EnableGpu();
+    // bridge_test --navtest: skip the Nth navigation's LoadURL, as Chromium lost one in a player's log (beta 2 U2)
+    if (cl->HasSwitch("test-drop-navigate")) bridge->SetTestDropNavigate(_wtoi(opt("test-drop-navigate", L"0").c_str()));
     bridge->host_ram_mb = [] { return SampleMemory().private_mb; };
     bridge->host_cpu_100ns = [] { return SampleCpu(); };
     bridge->Start();
@@ -301,7 +303,7 @@ int APIENTRY wWinMain(HINSTANCE instance, HINSTANCE, LPWSTR, int) {
     sink = bridge.get();
   } else {
     FileBackend::Options fo;
-    // default: the installed layout <game>\x64\shperf\uihost\ShUiHost.exe -> <game> (dev runs pass --game-dir)
+    // default: the installed layout <game>\x64\stonehearth_expanded\uihost\ShUiHost.exe -> <game> (dev runs pass --game-dir)
     wchar_t game_def[MAX_PATH] = L"";
     if (!GetFullPathNameW((exe_dir + L"\\..\\..\\..").c_str(), MAX_PATH, game_def, nullptr)) game_def[0] = 0;
     fo.game_dir = opt("game-dir", game_def);

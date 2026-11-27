@@ -1,12 +1,12 @@
--- Offline test for the opt-in speed_scaled_waits (stonehearth_expanded_ace PATCH 8; switch mods.stonehearth.shperf_speed_scaled_waits
+-- Offline test for the opt-in speed_scaled_waits (stonehearth_expanded_ace PATCH 8; switch mods.stonehearth.stonehearth_expanded_speed_scaled_waits
 -- = 1): ACE's real-time 2.5 s builder retry is divided by the game speed above 1x; the 5 s failsafe and the 0.75 s permit
 -- hold stay in real time (v2, 2026-11-19, after probe4x_waits_200: scaling those cut A* path searches).
 --  A. ACE fabricate chunk (real workshop file, patched by stonehearth_expanded_ace PATCH 4): failsafe 5000 ms after a found chunk
 --     at every speed / switch; retry 2500 ms after the finder is exhausted; switch off (any speed), or on at speed 0 / 1:
 --     2500; on at 2x / 4x: 1250 / 625
---  B. stock chunk_permits.lua with shperf_buildfix permit_reap: the per-spot hold 750 ms, switch on or off, any speed
+--  B. stock chunk_permits.lua with stonehearth_expanded_buildfix permit_reap: the per-spot hold 750 ms, switch on or off, any speed
 -- Usage: luarun.exe <lua dll> speed_scaled_waits_test.lua <stock chunk_permits.lua> <ACE fabricate_chunk_action.lua>
---        <stonehearth_expanded_ace_server.lua> <shperf_buildfix_server.lua>
+--        <stonehearth_expanded_ace_server.lua> <stonehearth_expanded_buildfix_server.lua>
 local PERMITS_PATH, FAB_PATH, ACEFIX_PATH, BUILDFIX_PATH = arg[1], arg[2], arg[3], arg[4]
 local function read(p) local f = assert(io.open(p, 'rb')); local s = f:read('*a'); f:close(); return (s:gsub('\r', '')) end
 local PSRC, FSRC, ASRC, BSRC = read(PERMITS_PATH), read(FAB_PATH), read(ACEFIX_PATH), read(BUILDFIX_PATH)
@@ -28,11 +28,11 @@ _G.radiant = {
    events = { listen = function(obj, ev, a, b) if obj == radiant then W.listen[ev] = function() (b or a)(a) end end end,
               trigger_async = function() end, trigger_lease_released = function() end },
    util = { get_global_config = function(k, d)
-      if k == 'mods.stonehearth.shperf_speed_scaled_waits' then return W.switch end
-      if k == 'mods.shperf_buildfix.trapped_ladder' then return false end
+      if k == 'mods.stonehearth.stonehearth_expanded_speed_scaled_waits' then return W.switch end
+      if k == 'mods.stonehearth_expanded_buildfix.trapped_ladder' then return false end
       -- builder_cap / chunk_batch (on by default) need chunk.lua / new_chunk_node.lua, not stubbed here: their error lines
       -- would name this file (speed_scaled_waits_test.lua) and match B's "no speed_scaled_waits line" check
-      if k == 'mods.shperf_buildfix.builder_cap' or k == 'mods.shperf_buildfix.chunk_batch' then return false end
+      if k == 'mods.stonehearth_expanded_buildfix.builder_cap' or k == 'mods.stonehearth_expanded_buildfix.chunk_batch' then return false end
       return d end },
    on_game_loop_once = function() end,
    set_realtime_timer = function(name, ms, fn) W.timers[#W.timers + 1] = { name = name, ms = ms }; return { destroy = function() end } end,
@@ -84,12 +84,12 @@ end
 expect(has('speed_scaled_waits: patched code is running (speed 4: 2500 ms -> 625 ms)'), 'A: running line at 4x')
 print('A ok (failsafe / retry: off 5000/2500, on 1x 5000/2500, paused 5000/2500, 2x 5000/1250, 4x 5000/625)')
 
--- B: permit hold through shperf_buildfix permit_reap
+-- B: permit hold through stonehearth_expanded_buildfix permit_reap
 local function reap_ms(switch, speed)
    W.switch, W.speed, W.log = switch, speed, {}
    CP = assert(loadstring(PSRC, '@stonehearth/components/building2/plan/chunk_permits.lua'))()
-   _G.shperf_buildfix = nil
-   assert(loadstring(BSRC, '@shperf_buildfix/shperf_buildfix_server.lua'))()
+   _G.stonehearth_expanded_buildfix = nil
+   assert(loadstring(BSRC, '@stonehearth_expanded_buildfix/stonehearth_expanded_buildfix_server.lua'))()
    W.listen['radiant:required_loaded']()
    expect(has('permit_reap: applied'), 'B: permit_reap applied')
    local p = CP({ get_id = function() return 9 end })

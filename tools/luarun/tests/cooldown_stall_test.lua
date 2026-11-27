@@ -1,6 +1,6 @@
--- Offline test for shperf_bugfix cooldown_stall (on by default; our catalogue B4; written from the stock file only).
+-- Offline test for stonehearth_expanded_bugfix cooldown_stall (on by default; our catalogue B4; written from the stock file only).
 -- Loads the REAL stock wait_for_global_attack_cooldown_action.lua (stonehearth.smod 1.1.0.949) twice: once as stock, once
--- patched by shperf_bugfix_server.lua with mods.shperf_bugfix.cooldown_stall = true. Fake combat service (set_timer records
+-- patched by stonehearth_expanded_bugfix_server.lua with mods.stonehearth_expanded_bugfix.cooldown_stall = true. Fake combat service (set_timer records
 -- timers), combat state (cooldown end time) and game clock (radiant.gamestate.now).
 --  A. 2,000 random waits whose timer fires on time or late: stock and patched make the same set_timer calls (reason,
 --     duration), set the think output the same way, no extra timers, no log lines
@@ -10,7 +10,7 @@
 --  C. the cooldown is extended while waiting: patched waits for the new end
 --  D. stop_thinking after a re-arm destroys the re-armed timer (nothing fires later)
 --  E. on by default; set false / AOC installed / moved stock function: not applied, stock untouched
--- Usage: luarun.exe <lua dll> cooldown_stall_test.lua <stock wait_for_global_attack_cooldown_action.lua> <shperf_bugfix_server.lua>
+-- Usage: luarun.exe <lua dll> cooldown_stall_test.lua <stock wait_for_global_attack_cooldown_action.lua> <stonehearth_expanded_bugfix_server.lua>
 local ACT_PATH, MOD_PATH = arg[1], arg[2]
 local function read(p) local f = assert(io.open(p, 'rb')); local s = f:read('*a'); f:close(); return (s:gsub('\r', '')) end
 local ACT_SRC, MOD_SRC = read(ACT_PATH), read(MOD_PATH)
@@ -25,7 +25,7 @@ _G.radiant = {
    log = { create_logger = function() return { error = function() W.stock_errors = W.stock_errors + 1 end } end,
            write_ = function(_, _, m) W.log[#W.log + 1] = m end },
    gamestate = { now = function() return W.now end },
-   util = { get_global_config = function(k, d) if k == 'mods.shperf_bugfix.cooldown_stall' and W.switch ~= nil then return W.switch end return d end },
+   util = { get_global_config = function(k, d) if k == 'mods.stonehearth_expanded_bugfix.cooldown_stall' and W.switch ~= nil then return W.switch end return d end },
    events = { listen = function(obj, ev, a, b) if obj == radiant and ev == 'radiant:required_loaded' then W.required_loaded = function() b(a) end end end },
 }
 local STATE = {
@@ -46,10 +46,10 @@ local function apply(cls, opts)
    opts = opts or {}
    W.log, W.switch = {}, opts.switch
    _G.aoc = opts.aoc and {} or nil
-   _G.shperf_bugfix = nil
+   _G.stonehearth_expanded_bugfix = nil
    radiant.mods = { load_script = function(p) if p:find('wait_for_global_attack_cooldown_action', 1, true) then return cls end error('not stubbed ' .. p) end,
                     require = function() return nil end }
-   assert(loadstring(MOD_SRC, '@stonehearth/shperf/bugfix_server.lua'))()
+   assert(loadstring(MOD_SRC, '@stonehearth/stonehearth_expanded/bugfix_server.lua'))()
    W.required_loaded()
    _G.aoc = nil
 end
@@ -138,7 +138,7 @@ expect(has('cooldown_stall: applied') and D0.start_thinking ~= d0_start, 'E: app
 expect(select(2, run(D0, 1000, 1500, { -50, 0 })) == 1, 'E: default = patched (waits the rest)')
 local Off = load_action()
 apply(Off, { switch = false })
-expect(has('cooldown_stall: NOT applied (off (mods.shperf_bugfix.cooldown_stall = false; default true))') and Off.start_thinking ~= nil, 'E: off when set false')
+expect(has('cooldown_stall: NOT applied (off (mods.stonehearth_expanded_bugfix.cooldown_stall = false; default true))') and Off.start_thinking ~= nil, 'E: off when set false')
 expect(select(2, run(Off, 1000, 1500, { -50 })) == 0, 'E: off = stock (stalls)')
 local A2 = load_action()
 apply(A2, { switch = true, aoc = true })

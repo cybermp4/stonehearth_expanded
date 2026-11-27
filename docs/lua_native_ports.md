@@ -7,7 +7,7 @@ offline test `native\test\lua_native_test.cpp`; switches in `native\features.ini
 ## 1. Where the Lua time goes (existing runs, main build)
 
 Runs: segval_100 `runs\20261120_133506`, segval_200 `runs\20261120_131834` (1x, 15 min), seg4x_200
-`runs\20261120_135138` (4x, 40 min; it also had the `shperf_hcprobe` diagnostic deployed, 3.4 % of its Lua).
+`runs\20261120_135138` (4x, 40 min; it also had the `stonehearth_expanded_hcprobe` diagnostic deployed, 3.4 % of its Lua).
 Lua update: 9.6 ms/tick (100 save), 15.1 (200 save), 24.9 (200 save at 4x).
 
 Caveats that decide what a port can win:
@@ -28,7 +28,7 @@ Caveats that decide what a port can win:
 | `_start_stop_thinking` (task_action.lua:54) | 0.59 | 0.93 | Engine listener churn (AI chat, Fix 3 in `ai_cost.md`), not bytecode. |
 | `find_reachable_entity_type` (item_finder.lua:11) | 0.43 | 0.57 | Line 17 builds the search key from 5 `tostring` calls, one per call. The rest is item-search set-up through the engine. |
 | `get_remaining_resource_cost` (stonehearth_expanded_ace) | 0.38 | 0.09 | Our ACE mod; building-templates chat. |
-| time tracker `set_now` / `set_timer` / queue | 0.52 | 1.0 | Per fired timer: 4 luabind calls and a new closure. `set_now` is span-checked by shperf_bugfix `clock_repair` (see 2b). |
+| time tracker `set_now` / `set_timer` / queue | 0.52 | 1.0 | Per fired timer: 4 luabind calls and a new closure. `set_now` is span-checked by stonehearth_expanded_bugfix `clock_repair` (see 2b). |
 | ACE restock_director (`consider_errand` ...) | ~0.6 | ~0.5 | Line 147 (lease check) for every errand on every restock think. Many of its functions are span-checked / patched by stonehearth_expanded_ace. |
 | radiant `entities.lua` helpers | 0.58 (file) | 1.17 (file) | One `get_component` + one engine getter each; luabind cost (luabind-dispatch chat). |
 | `pet_lib.get_friends_nearby` | 0.12 | 0.37 | Every citizen of every friendly player, ~6 luabind calls each. |

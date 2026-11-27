@@ -22,7 +22,7 @@ public class AppContext_ {
             SteamCommand = rest.ToList();
         if (gameArg != null) Game = Fs.Full(gameArg);
         else if (SteamCommand != null) Game = Fs.Full(Path.GetDirectoryName(Fs.Full(SteamCommand[0])));
-        else if (string.Equals(Path.GetFileName(ExeDir), "shperf", StringComparison.OrdinalIgnoreCase) && File.Exists(Path.Combine(ExeDir, "..", "x64", "Stonehearth.exe")))
+        else if (string.Equals(Path.GetFileName(ExeDir), "stonehearth_expanded", StringComparison.OrdinalIgnoreCase) && File.Exists(Path.Combine(ExeDir, "..", "x64", "Stonehearth.exe")))
             Game = Fs.Full(Path.Combine(ExeDir, ".."));
         else {
             // a Steam file we cannot read (Steam writing it, a broken libraryfolders.vdf) must not end the launcher before its
@@ -36,7 +36,7 @@ public class AppContext_ {
             Game = null;
         }
         if (Game != null) {
-            string sh = Path.Combine(Game, "shperf");
+            string sh = Path.Combine(Game, "stonehearth_expanded");
             if (Directory.Exists(sh)) Log.SetFile(Path.Combine(sh, "launcher.log"));
         }
         if (Elevation.Elevated()) Log.W("elevated (run as administrator): only Install, Repair and Uninstall (security review M2)");
@@ -44,25 +44,8 @@ public class AppContext_ {
     // the release folder's payload (next to the exe), if this exe is not the installed copy
     public string ReleasePayload() {
         string p = Path.Combine(ExeDir, "payload");
-        return File.Exists(Path.Combine(p, "payload.json")) && !string.Equals(Path.GetFileName(ExeDir), "shperf", StringComparison.OrdinalIgnoreCase) ? p : null;
+        return File.Exists(Path.Combine(p, "payload.json")) && !string.Equals(Path.GetFileName(ExeDir), "stonehearth_expanded", StringComparison.OrdinalIgnoreCase) ? p : null;
     }
-    // Dev builds always use their own starter, and only a dev one (a release or stale starter in a test folder would run
-    // without the dev build's protected folders). Release builds prefer the installed copy.
-    public string StarterExe(Manager m) {
-        if (Fs.DevGuard) {
-            string own = Path.Combine(ExeDir, "shexp_start.exe");
-            string v = "";
-            try {
-                var p = Process.Start(new ProcessStartInfo(own, "--version") { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true });
-                v = p.StandardOutput.ReadToEnd().Trim(); p.WaitForExit(5000);
-            } catch { }
-            if (!v.EndsWith(" dev")) throw new GuardException("dev build: " + own + " is not a dev starter ('" + v + "')");
-            return own;
-        }
-        string installed = Path.Combine(m.Sh, "shexp_start.exe");
-        return File.Exists(installed) ? installed : Path.Combine(ExeDir, "shexp_start.exe");
-    }
-
     // Play Stonehearth Expanded: quick check / repair, then start with the hook and follow it to the menu
     // discordStart: when the window's "Starting the game" card began (Unix s), handed to the game as SHEXP_DISCORD_START
     // so the hook's same card and its menu card keep the timer (0 = none)
@@ -71,14 +54,14 @@ public class AppContext_ {
         m.Progress = progress;
         string note = m.PrepareStart("expanded");
         if (note != null) progress(note);
-        // Smart App Control enforcing (PrepareStart made every file stock): the game starts without the hook
-        var g = new GameStarter { Game = m.Game, StarterExe = StarterExe(m), Inject = !m.StartUnmodded, StartSteam = m.S.StartSteam, AutoClose = m.S.AutoClose, On = on };
+        // Smart App Control enforcing (PrepareStart made every file stock, the stock Lua DLL among them): no hook this time
+        var g = new GameStarter { Game = m.Game, ExpectHook = !m.StartUnmodded, StartSteam = m.S.StartSteam, AutoClose = m.S.AutoClose, On = on };
         // the lower-memory copy when the segment heap is wanted (PrepareStart made or checked it), else the stock original;
-        // the starter checks the exe it starts against exactly that hash (user 2026-11-23)
+        // the start checks the exe against exactly that hash (user 2026-11-23)
         bool copy = !m.StartUnmodded && m.UseExeCopy() && m.ExeCopyOk();
         g.Exe = copy ? Product.ExeCopyName : "Stonehearth.exe";
         g.ExeHashes.Add(copy ? m.J.ExeCopySha : Known.Files[0].StockSha);
-        Log.W("start: " + g.Exe + (copy ? " (the lower-memory copy)" : " (the original)") + (g.Inject ? ", with the hook" : ", without the hook"));
+        Log.W("start: " + g.Exe + (copy ? " (the lower-memory copy)" : " (the original)") + (g.ExpectHook ? ", with the hook" : ", without the hook"));
         if (gameArgs != null) g.GameArgs.AddRange(gameArgs);
         if (discordStart > 0) g.Env["SHEXP_DISCORD_START"] = discordStart.ToString();
         var outcome = g.Run();
@@ -100,13 +83,13 @@ public class AppContext_ {
             string root = Fs.Full(SteamCommand[0]);
             if (!string.Equals(root, Path.Combine(m.Game, "Stonehearth.exe"), StringComparison.OrdinalIgnoreCase) || Fs.Protected(Path.GetDirectoryName(root)))
                 throw new StopException("Steam's command is not this game folder's Stonehearth.exe: " + root);
-            var psi = new ProcessStartInfo(SteamCommand[0], string.Join(" ", SteamCommand.Skip(1).Select(GameStarter.Q))) { UseShellExecute = false, WorkingDirectory = Path.GetDirectoryName(SteamCommand[0]) };
-            if (sslFix) psi.EnvironmentVariables["OPENSSL_ia32cap"] = ":~0x20000000";
-            Process.Start(psi);
+            // (no handle of ours is inherited: GameStarter.StartNoInherit)
+            var env = GameStarter.EnvironmentWith(sslFix ? new Dictionary<string, string> { ["OPENSSL_ia32cap"] = ":~0x20000000" } : new Dictionary<string, string>());
+            using (GameStarter.StartNoInherit(root, string.Join(" ", SteamCommand.Skip(1).Select(GameStarter.Q)), Path.GetDirectoryName(root), env)) { }
             progress("The unmodded game is starting.");
             return StartOutcome.Ready;
         }
-        var g = new GameStarter { Game = m.Game, StarterExe = StarterExe(m), Inject = false, StartSteam = m.S.StartSteam, On = on ?? (e => progress(e.Text)) };
+        var g = new GameStarter { Game = m.Game, ExpectHook = false, StartSteam = m.S.StartSteam, On = on ?? (e => progress(e.Text)) };
         g.ExeHashes.Add(Known.Files[0].StockSha);
         if (sslFix) g.Env["OPENSSL_ia32cap"] = ":~0x20000000";
         var stockOutcome = g.Run();
@@ -125,16 +108,48 @@ public class AppContext_ {
         return lo != null && lo.IndexOf("StonehearthExpanded.exe", StringComparison.OrdinalIgnoreCase) >= 0;
     }
 
-    public static string ShortcutPath() { return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory), "Stonehearth Expanded.lnk"); }
+    public static string ShortcutPath() {
+#if !SHEXP_RELEASE
+        // dev builds: SHEXP_TEST_DESKTOP_DIR stands in for the desktop (gui_test: the Settings button, never the real desktop)
+        string t = Environment.GetEnvironmentVariable("SHEXP_TEST_DESKTOP_DIR");
+        if (!string.IsNullOrEmpty(t)) return Path.Combine(Fs.Full(t), "Stonehearth Expanded.lnk");
+#endif
+        return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory), "Stonehearth Expanded.lnk");
+    }
+    // a folder the per-user setup installed the launcher into (Inno Setup, docs\launcher_design.md section 35): its
+    // uninstaller is next to the exe
+    public static bool SetupFolder(string dir) {
+        return !string.IsNullOrEmpty(dir) && File.Exists(Path.Combine(dir, "unins000.exe")) && File.Exists(Path.Combine(dir, "unins000.dat"));
+    }
+    // the launcher our desktop shortcut starts: the setup's copy when this launcher runs from a setup folder (the copy the
+    // next setup updates; it has the release payload, so it shows UPDATE), else the installed copy in the game folder
+    public static string ShortcutTarget(Manager m) {
+        string self = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "StonehearthExpanded.exe");
+        return SetupFolder(Path.GetDirectoryName(self)) && File.Exists(self) ? Fs.Full(self) : Path.Combine(m.Sh, "StonehearthExpanded.exe");
+    }
+    // our desktop shortcut is there (its target: this install's launcher, or a setup's copy)? Settings' Desktop shortcut row (L6)
+    public static bool HasOurShortcut(Manager m) {
+        string lnk = ShortcutPath();
+        if (!File.Exists(lnk)) return false;
+        try {
+            dynamic sh = Activator.CreateInstance(Type.GetTypeFromProgID("WScript.Shell"));
+            string target = sh.CreateShortcut(lnk).TargetPath;
+            if (target == null) return false;
+            string full = Fs.Full(target);
+            return string.Equals(full, Path.Combine(m.Sh, "StonehearthExpanded.exe"), StringComparison.OrdinalIgnoreCase) ||
+                   (string.Equals(Path.GetFileName(full), "StonehearthExpanded.exe", StringComparison.OrdinalIgnoreCase) && SetupFolder(Path.GetDirectoryName(full)));
+        } catch { return false; }
+    }
     public static void CreateShortcut(Manager m) {
         string lnk = ShortcutPath();
         Fs.CheckUserFile(lnk);   // a desktop redirected to a network share is allowed (review item 12)
         Type t = Type.GetTypeFromProgID("WScript.Shell");
         dynamic sh = Activator.CreateInstance(t);
         dynamic s = sh.CreateShortcut(lnk);
-        s.TargetPath = Path.Combine(m.Sh, "StonehearthExpanded.exe");
-        s.WorkingDirectory = m.Sh;
-        s.IconLocation = Path.Combine(m.Sh, "StonehearthExpanded.exe") + ",0";   // Stonehearth Expanded's own icon (user, beta 2)
+        string target = ShortcutTarget(m);   // (the setup's copy when started from one: the same shortcut the setup makes)
+        s.TargetPath = target;
+        s.WorkingDirectory = Path.GetDirectoryName(target);
+        s.IconLocation = target + ",0";   // Stonehearth Expanded's own icon (user, beta 2)
         s.Description = "Start Stonehearth with Stonehearth Expanded";
         s.Save();
     }
@@ -158,27 +173,44 @@ public class AppContext_ {
         string lnk = ShortcutPath();
         if (!File.Exists(lnk)) return;
         try {
+            if (ShortcutPointsInto(m.Sh) || ShortcutPointsInto(m.OldSh)) Fs.DeleteUserFile(lnk);   // (beta 1's folder name too)
+        } catch { }
+    }
+    // the desktop shortcut starts something in `dir`
+    public static bool ShortcutPointsInto(string dir) {
+        string lnk = ShortcutPath();
+        if (!File.Exists(lnk)) return false;
+        try {
             dynamic sh = Activator.CreateInstance(Type.GetTypeFromProgID("WScript.Shell"));
             string target = sh.CreateShortcut(lnk).TargetPath;
-            if (target != null && target.StartsWith(m.Sh, StringComparison.OrdinalIgnoreCase)) Fs.DeleteUserFile(lnk);
-        } catch { }
+            return target != null && target.StartsWith(dir.TrimEnd('\\') + "\\", StringComparison.OrdinalIgnoreCase);
+        } catch { return false; }
     }
 
     // After uninstall the installed launcher cannot delete its own folder: a temp copy waits for us to exit and does it.
-    public static void ScheduleSelfRemoval(string shDir, bool keepLogs) {
+    // Returns null when that is arranged, else a sentence for the player. Not as administrator (beta 3 security re-check):
+    // the copy would run elevated from TEMP, a folder every program of the player can write to, so a DLL or program
+    // planted there would run as administrator; the folder stays and the player deletes it.
+    public static string ScheduleSelfRemoval(string shDir, bool keepLogs) {
+        if (Elevation.Elevated()) {
+            Log.W("self removal: not as administrator (the clean-up copy would run elevated from TEMP); " + shDir + " stays");
+            return "The launcher ran as administrator, so it does not remove its own folder (that would run a copy of it from " +
+                   "your TEMP folder as administrator). After closing it, delete this folder yourself:\n" + shDir;
+        }
         string tmp = Path.Combine(Path.GetTempPath(), "shexp_cleanup_" + Process.GetCurrentProcess().Id + ".exe");
         Fs.Copy(Process.GetCurrentProcess().MainModule.FileName, tmp);   // through the guard: refused if TEMP resolves into a protected folder
-        // its own working folder: inherited, it would be shperf\ when the window was started from the desktop shortcut,
-        // and Windows does not delete a folder that is some process's current directory (review item 6: shperf\ stayed)
+        // its own working folder: inherited, it would be stonehearth_expanded\ when the window was started from the desktop shortcut,
+        // and Windows does not delete a folder that is some process's current directory (review item 6: stonehearth_expanded\ stayed)
         Process.Start(new ProcessStartInfo(tmp, "--cleanup " + GameStarter.Q(shDir) + " " + Process.GetCurrentProcess().Id + (keepLogs ? " keep-logs" : "")) { UseShellExecute = false, CreateNoWindow = true, WorkingDirectory = Path.GetTempPath() });
+        return null;
     }
-    // --cleanup <dir> <pid> [keep-logs]: only ever touches a folder named "shperf" next to an x64\Stonehearth.exe that has
+    // --cleanup <dir> <pid> [keep-logs]: only ever touches a folder named "stonehearth_expanded" next to an x64\Stonehearth.exe that has
     // no install.json any more (i.e. after a finished uninstall); keep-logs leaves logs\ and launcher.log
     public static int Cleanup(string dir, int pid, bool keepLogs) {
-        try { Environment.CurrentDirectory = Path.GetTempPath(); } catch { }   // never hold shperf\ as our current folder (item 6)
+        try { Environment.CurrentDirectory = Path.GetTempPath(); } catch { }   // never hold stonehearth_expanded\ as our current folder (item 6)
         try { Process.GetProcessById(pid).WaitForExit(); } catch { }   // the "Uninstalled" window may stay open a long time
         dir = Fs.Full(dir);
-        if (!string.Equals(Path.GetFileName(dir), "shperf", StringComparison.OrdinalIgnoreCase)) return 2;
+        if (!string.Equals(Path.GetFileName(dir), "stonehearth_expanded", StringComparison.OrdinalIgnoreCase)) return 2;
         if (!File.Exists(Path.Combine(dir, "..", "x64", "Stonehearth.exe")) || File.Exists(Path.Combine(dir, "install.json"))) return 2;
         int rc = 1;
         for (int i = 0; i < 120; i++) {
@@ -202,7 +234,9 @@ public class AppContext_ {
             // always quoted: GameStarter.Q quotes only paths with spaces, and an unquoted '&' (C:\Users\Tom&Jerry\...) splits
             // the cmd line (review item 7). Inside quotes cmd still expands %...%: such a path is left to the next sweep
             if (self.IndexOf('%') >= 0 || self.IndexOf('"') >= 0) return;
-            Process.Start(new ProcessStartInfo("cmd.exe", "/c ping -n 3 127.0.0.1 >nul & del /f /q \"" + self + "\"") { UseShellExecute = false, CreateNoWindow = true, WorkingDirectory = Path.GetTempPath() });
+            // cmd by its full path, and System32 as its working folder: cmd looks for "ping" in the working folder first,
+            // and this copy's own folder is TEMP (security re-check)
+            Process.Start(new ProcessStartInfo(SysExe.Cmd, "/c ping -n 3 127.0.0.1 >nul & del /f /q \"" + self + "\"") { UseShellExecute = false, CreateNoWindow = true, WorkingDirectory = Environment.SystemDirectory });
         } catch { }
     }
     // a copy left by an earlier uninstall (whose delayed delete did not run): removed at the next launcher start

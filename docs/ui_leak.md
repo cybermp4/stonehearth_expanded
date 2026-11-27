@@ -33,4 +33,4 @@ CORRECTION (same day): the game window closing 17 s after the renderer death ("w
 
 => The orphan-trace explosion is the cause of the "spawn many hearthlings -> UI freezes -> UI process dies of out-of-memory" failure; the fix removes it.
 Still open: renderer private memory keeps rising after the spawn (~35 MB/min, 1.4 -> 1.7 GB in 8 min) and the retained JS profile is still ~200 MB (jQuery Callbacks 62 MB, parseJSON 28 MB, still mostly under `_expand_uri` progress -> `_expand_object_properties`). Unknown yet whether that is live UI state or a second, slower leak -> session 3 measures JS heap after forced GC over time.
-Delivery: `mods\shperf_uifix` (dev override mod, deployed in the dev copy); for ACE/AOC: `patches\radiant_trace_leak_fix.txt`.
+Delivery: `mods\stonehearth_expanded_uifix` (dev override mod, deployed in the dev copy); for ACE/AOC: `patches\radiant_trace_leak_fix.txt`.

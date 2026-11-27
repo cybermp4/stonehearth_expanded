@@ -128,13 +128,16 @@ EXPORTS
     luaopen_package
     luaopen_string
     luaopen_table
-    ; [perf] extra (not in the game's dll): atomic() pause statistics for the shperf hook (src\lradiant_stats.c)
+    ; [perf] extra (not in the game's dll): atomic() pause statistics for the stonehearth_expanded hook (src\lradiant_stats.c)
     radiant_gcstats
     ; [perf] extra: object lifetime probe (RADIANT_LUA_GCLIFE builds; NULL otherwise)
     radiant_gclife
-    ; [perf] extra: gen-mode entry permission, called by the shperf hook once the game runs (lradiant_stats.c)
+    ; [perf] extra: gen-mode entry permission, called by the stonehearth_expanded hook once the game runs (lradiant_stats.c)
     radiant_gc_allowgen
-    ; [perf] extra: save_gc_lazy, set by the shperf hook around the save's full GC (lgc.c luaC_fullgc)
+    ; [perf] extra: save_gc_lazy, set by the stonehearth_expanded hook around the save's full GC (lgc.c luaC_fullgc)
     radiant_fullgc_lazy
-    ; [perf] extra: fast_ref, set by the shperf hook at start (lapi.c luaA_ref / luaA_unref behind luaL_ref / luaL_unref)
+    ; [perf] extra: fast_ref, set by the stonehearth_expanded hook at start (lapi.c luaA_ref / luaA_unref behind luaL_ref / luaL_unref)
     radiant_fastref
+    ; [perf] extra: the hash gate - the hook registers its two mod-hash detours through it (src\lradiant_hookload.c)
+    radiant_hookgate
+    radiant_hookgate_stats

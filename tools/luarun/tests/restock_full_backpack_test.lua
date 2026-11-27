@@ -23,7 +23,7 @@ _G.stonehearth = { ai = { NIL = { NIL = 'nil' }, ARGS = PH,
 _G.radiant = {
    class = class,
    log = { create_logger = function() return nolog end, write_ = function(_, _, m) W.log[#W.log + 1] = m end },
-   util = { get_global_config = function(k, d) if k == 'mods.stonehearth.shperf_restock_full_backpack' and W.fix ~= nil then return W.fix end return d end },
+   util = { get_global_config = function(k, d) if k == 'mods.stonehearth.stonehearth_expanded_restock_full_backpack' and W.fix ~= nil then return W.fix end return d end },
    events = { listen = function(obj, ev, a, b) if obj == radiant and ev == 'stonehearth_ace:server:required_loaded' then W.required_loaded = function() (b or a)(a) end end
                  return { destroy = function() end } end },
 }
@@ -63,7 +63,7 @@ expect(has('restock_full_backpack: applied') and has('restock_full_backpack: fix
 local Off = load_pib()
 local off_fn = Off.start_thinking
 apply(Off, 0)
-expect(has('restock_full_backpack: NOT applied (off (mods.stonehearth.shperf_restock_full_backpack = 0; default 1))') and Off.start_thinking == off_fn,
+expect(has('restock_full_backpack: NOT applied (off (mods.stonehearth.stonehearth_expanded_restock_full_backpack = 0; default 1))') and Off.start_thinking == off_fn,
       'A: off with 0: nothing installed (no wrapper for others to see)')
 for _, state in ipairs({ 'none', 'room', 'full' }) do
    for _, r in ipairs({ true, false, 'absent' }) do

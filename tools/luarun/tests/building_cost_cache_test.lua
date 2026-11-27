@@ -1,4 +1,4 @@
--- Offline test for stonehearth_expanded_ace building_cost_cache (PATCH 6, switch mods.stonehearth.shperf_building_cost_cache).
+-- Offline test for stonehearth_expanded_ace building_cost_cache (PATCH 6, switch mods.stonehearth.stonehearth_expanded_building_cost_cache).
 -- Loads the real ACE 0.9.6.21b monkey_patches/ace_building.lua (workshop 1577375188), mixes it into a fake stock Building
 -- (stock _calculate_remaining_resource_cost reproduced from building.lua:267-281), then:
 --  A. switch 0 / unset: not applied, functions untouched
@@ -46,10 +46,10 @@ local function world(mode, ace_src)
       class = class,
       log = { create_logger = function() return nolog end, write_ = function(_, _, m) W.log[#W.log + 1] = m end },
       util = { get_global_config = function(k, d)
-                  if k == 'mods.stonehearth.shperf_building_cost_cache' and mode ~= nil then return mode end
+                  if k == 'mods.stonehearth.stonehearth_expanded_building_cost_cache' and mode ~= nil then return mode end
                   -- PATCH 36 building_leftovers (on by default since 2026-11-22) wraps Building:_on_plan_complete; off
                   -- here so the "untouched" checks see PATCH 6 alone (building_leftovers_test covers the two together)
-                  if k == 'mods.stonehearth.shperf_building_leftovers' then return 0 end
+                  if k == 'mods.stonehearth.stonehearth_expanded_building_leftovers' then return 0 end
                   return d
                end,
                is_number = function(v) return type(v) == 'number' end },
@@ -191,7 +191,7 @@ expect(has('building_cost_cache: applied'), 'A: on by default (since 2026-11-19)
 expect(not has('verify mode on'), 'A: default is not verify mode')
 expect(W.B.get_remaining_resource_cost ~= W.ace_get, 'A: patched by default')
 world(0)
-expect(has('building_cost_cache: NOT applied (switched off (mods.stonehearth.shperf_building_cost_cache = 0; 1 on, 2 verify))'), 'A: off with 0')
+expect(has('building_cost_cache: NOT applied (switched off (mods.stonehearth.stonehearth_expanded_building_cost_cache = 0; 1 on, 2 verify))'), 'A: off with 0')
 for k, v in pairs(W.orig) do expect(W.B[k] == v, 'A: untouched with 0 ' .. k) end
 world(false)
 expect(has('building_cost_cache: NOT applied (switched off'), 'A: off with false')

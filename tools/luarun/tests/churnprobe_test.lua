@@ -1,4 +1,4 @@
--- Offline test for mods\shperf_churnprobe (dev diagnostic, docs\ai_churn.md).
+-- Offline test for mods\stonehearth_expanded_churnprobe (dev diagnostic, docs\ai_churn.md).
 -- Two worlds play the same random sequence of engine-like calls on Lua action instances: A without the probe, B with
 -- the probe loaded on top of the REAL stock AIComponent:_get_key_and_constructor_for_action (ai_component.lua 404-426,
 -- real line numbers). Checked after every call:
@@ -9,7 +9,7 @@
 -- At the end the probe's 'act' report lines (triggered through its game-loop callback) must equal an independent
 -- model computed from the call log: st / sp / sst / start / run counts, the exact real time of each kind (the method
 -- bodies advance a fake microsecond clock by known amounts), wasted sessions, rethinks, wasted_us, wasted_gms.
--- Usage: luarun.exe <lua dll> churnprobe_test.lua <stock ai_component.lua> <shperf_churnprobe_server.lua> [seeds] [ops] [mutation]
+-- Usage: luarun.exe <lua dll> churnprobe_test.lua <stock ai_component.lua> <stonehearth_expanded_churnprobe_server.lua> [seeds] [ops] [mutation]
 --   mutation: drop_returns | no_rethink | double_count (the test must FAIL with any of them)
 local AIC_PATH, MOD_PATH = arg[1], arg[2]
 local SEEDS, OPS, MUT = tonumber(arg[3] or '200'), tonumber(arg[4] or '3000'), arg[5]
@@ -90,10 +90,10 @@ local function world(probe, seed)
       gamestate = { now = function() return W.game end },
    }
    _G._host = { get_realtime_us = function() return W.clock end }
-   _G.shperf_churnprobe = nil
+   _G.stonehearth_expanded_churnprobe = nil
    assert(loadstring(AIC_CHUNK, '@stonehearth/components/ai/ai_component.lua'))(AIC)
    if probe then
-      assert(loadstring(MSRC, '@shperf_churnprobe/shperf_churnprobe_server.lua'))()
+      assert(loadstring(MSRC, '@stonehearth_expanded_churnprobe/stonehearth_expanded_churnprobe_server.lua'))()
       if listeners['radiant:required_loaded'] then listeners['radiant:required_loaded']() end
    end
    for _, fn in ipairs(loops) do fn() end      -- first game loop: the probe starts its 60 s report timer

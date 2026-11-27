@@ -1,4 +1,4 @@
--- Offline test for level_cap_on_big_xp (user bug report 2026-11-22, docs\level_cap_bug.md): shperf_bugfix's stock part on
+-- Offline test for level_cap_on_big_xp (user bug report 2026-11-22, docs\level_cap_bug.md): stonehearth_expanded_bugfix's stock part on
 -- the real stock job_component.lua + base_job.lua, and stonehearth_expanded_ace PATCH 73 on the real Workshop ACE 0.9.6.21b
 -- ace_job_component.lua (mixed into the stock component, as ACE does) + ACE's jobs/base_job.lua (ACE overrides the stock
 -- file). Each file is loaded under its real name, so the span checks see the real code. The XP equation and numbers are the
@@ -13,7 +13,7 @@
 --   stand-down    the stock part does not apply under ACE, PATCH 73 does not apply on stock code
 -- ACE runs twice: classes from a plain class() and from ACE's own class library (in game ACE builds every class with it).
 -- Usage: luarun.exe <lua dll> level_cap_test.lua <stock stonehearth dir> <ACE stonehearth_ace dir>
---        <shperf_bugfix_server.lua> <stonehearth_expanded_ace_server.lua> [mutation]
+--        <stonehearth_expanded_bugfix_server.lua> <stonehearth_expanded_ace_server.lua> [mutation]
 --   mutation = nocap   the level-up guard never skips (both mods): must FAIL
 --   mutation = norepair  PATCH 74 never repairs: must FAIL;  atcap  PATCH 74 also touches units exactly at the cap: must FAIL
 local K, A, BF_PATH, EA_PATH, MUTATION = arg[1], arg[2], arg[3], arg[4], arg[5]
@@ -61,10 +61,10 @@ end
 local CONSTANTS = { attribute_effects = { CURIOSITY_EXPERIENCE_MULTIPLER = 0 } }
 local W
 
--- one world: 'stock' (shperf_bugfix on stock code) or 'ace' (PATCH 73 on ACE code); on = true / false (switch) / nil (default)
+-- one world: 'stock' (stonehearth_expanded_bugfix on stock code) or 'ace' (PATCH 73 on ACE code); on = true / false (switch) / nil (default)
 local function world(kind, on, cls, repair)
    W = { log = {}, listen = {}, config = {}, modules = {}, bulletins = 0, thoughts = 0 }
-   _G.shperf_bugfix, _G.stonehearth_expanded_ace, _G.aoc = nil, nil, nil
+   _G.stonehearth_expanded_bugfix, _G.stonehearth_expanded_ace, _G.aoc = nil, nil, nil
    _G.stonehearth_ace = (kind == 'ace') and {} or nil                 -- ACE's server global (its init script sets it)
    _G.class = cls or plain_class
    _G._radiant = { math = { get_default_rng = function() return { get_int = function(_, a) return a end } end },
@@ -134,11 +134,11 @@ local function world(kind, on, cls, repair)
    W.JC, W.BaseJob = JC, BaseJob
    W.modules['stonehearth.components.job.job_component'] = JC
    if on ~= nil then
-      W.config['mods.shperf_bugfix.level_cap_on_big_xp'] = on
-      W.config['mods.stonehearth.shperf_level_cap_on_big_xp'] = on and 1 or 0
+      W.config['mods.stonehearth_expanded_bugfix.level_cap_on_big_xp'] = on
+      W.config['mods.stonehearth.stonehearth_expanded_level_cap_on_big_xp'] = on and 1 or 0
    end
    if repair ~= nil then
-      W.config['mods.stonehearth.shperf_level_cap_repair'] = repair
+      W.config['mods.stonehearth.stonehearth_expanded_level_cap_repair'] = repair
    end
    if kind == 'ace' then
       assert(loadstring(EA_SRC, '@stonehearth_expanded_ace_server.lua'))()
@@ -147,8 +147,8 @@ local function world(kind, on, cls, repair)
          W.log[#W.log + 1] = 'EA ' .. name .. ': ' .. ((not ok and ('ERROR ' .. tostring(why))) or (why and ('NOT applied (' .. why .. ')')) or 'applied')
       end
    end
-   assert(loadstring(BF_SRC, '@stonehearth/shperf/bugfix_server.lua'))()
-   local ok, why = pcall(shperf_bugfix._fixes.level_cap_on_big_xp)
+   assert(loadstring(BF_SRC, '@stonehearth/stonehearth_expanded/bugfix_server.lua'))()
+   local ok, why = pcall(stonehearth_expanded_bugfix._fixes.level_cap_on_big_xp)
    W.log[#W.log + 1] = 'BF level_cap_on_big_xp: ' .. ((not ok and ('ERROR ' .. tostring(why))) or (why and ('NOT applied (' .. why .. ')')) or 'applied')
 end
 local function has(s) for _, l in ipairs(W.log) do if l:find(s, 1, true) then return true end end return false end
@@ -196,7 +196,7 @@ local function cases(label, kind, cls)
    world(kind, nil, cls)
    local tag = kind == 'ace' and 'EA' or 'BF'
    expect(has(tag .. ' level_cap_on_big_xp: applied'), label .. ': applied by default (' .. table.concat(W.log, ' | ') .. ')')
-   local n = kind == 'ace' and stonehearth_expanded_ace._level_cap_on_big_xp or shperf_bugfix._level_cap_on_big_xp
+   local n = kind == 'ace' and stonehearth_expanded_ace._level_cap_on_big_xp or stonehearth_expanded_bugfix._level_cap_on_big_xp
    c = unit(5, 20, 0, kind == 'ace' and 4 or 1)
    local before_bulletins = W.bulletins
    c:add_exp(kind == 'ace' and 1050 or 4200)

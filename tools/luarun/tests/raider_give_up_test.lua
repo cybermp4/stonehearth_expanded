@@ -1,6 +1,6 @@
--- Offline test for shperf_bugfix raider_give_up (on by default, gameplay; dev-comment bug #7). Loads the REAL stock
+-- Offline test for stonehearth_expanded_bugfix raider_give_up (on by default, gameplay; dev-comment bug #7). Loads the REAL stock
 -- raid_timeout_observer.lua, the REAL Workshop ACE depart_visible_area_action.lua (its give_up_after default; ACE replaces
--- the stock action) and the REAL shperf_bugfix_server.lua. Fake calendar (game seconds, timers), AI task group,
+-- the stock action) and the REAL stonehearth_expanded_bugfix_server.lua. Fake calendar (game seconds, timers), AI task group,
 -- effects, terrain and entities.
 --  A. on by default; set false: not applied; a raider whose depart task cannot finish stays forever (the bug)
 --  B. on: the give-up timer is armed when the depart task is created (1 d = 86400 game s, from the ACE action's default);
@@ -11,7 +11,7 @@
 --     saved deadline instead of starting a new day
 --  D. stand-downs: a moved observer file and AOC -> not applied
 -- Usage: luarun.exe <lua dll> raider_give_up_test.lua <stock raid_timeout_observer.lua>
---        <ACE depart_visible_area_action.lua> <shperf_bugfix_server.lua>
+--        <ACE depart_visible_area_action.lua> <stonehearth_expanded_bugfix_server.lua>
 local RTO_PATH, DVA_PATH, MOD_PATH = arg[1], arg[2], arg[3]
 local function read(p) local f = assert(io.open(p, 'rb')); local s = f:read('*a'); f:close(); return (s:gsub('\r', '')) end
 local RTO_SRC, DVA_SRC, MOD_SRC = read(RTO_PATH), read(DVA_PATH), read(MOD_PATH)
@@ -83,10 +83,10 @@ local DVA = assert(loadstring(DVA_SRC, '@stonehearth_ace/ai/actions/depart_visib
 local function apply(RTO, cfg, aoc)
    W.log, W.cfg = {}, cfg or {}
    _G.aoc = aoc and {} or nil
-   _G.shperf_bugfix = nil
+   _G.stonehearth_expanded_bugfix = nil
    radiant.mods = { load_script = function(p) if p == 'stonehearth/ai/actions/depart_visible_area_action.lua' then return DVA end error('not stubbed ' .. p) end,
                     require = function(p) if p == 'stonehearth.ai.observers.raid_timeout_observer' then return RTO end return nil end }
-   assert(loadstring(MOD_SRC, '@stonehearth/shperf/bugfix_server.lua'))()
+   assert(loadstring(MOD_SRC, '@stonehearth/stonehearth_expanded/bugfix_server.lua'))()
    W.required_loaded()
    _G.aoc = nil
 end
@@ -115,8 +115,8 @@ do
    expect(has('raider_give_up: applied') and Rd._create_depart_task ~= cd, 'A: applied by default')
    local R0 = load_rto()
    local c0, d0 = R0._create_depart_task, R0._destroy_task
-   apply(R0, { ['mods.shperf_bugfix.raider_give_up'] = false })
-   expect(has('raider_give_up: NOT applied (off (mods.shperf_bugfix.raider_give_up = false; default true))') and R0._create_depart_task == c0 and R0._destroy_task == d0, 'A: off when set false')
+   apply(R0, { ['mods.stonehearth_expanded_bugfix.raider_give_up'] = false })
+   expect(has('raider_give_up: NOT applied (off (mods.stonehearth_expanded_bugfix.raider_give_up = false; default true))') and R0._create_depart_task == c0 and R0._destroy_task == d0, 'A: off when set false')
    local r = raider(R0)
    r.obs:_on_timer_expire()                                             -- the raid timer ran out: depart
    expect(#r.tasks == 1 and r.tasks[1].name == 'stonehearth:depart_visible_area' and r.obs._sv.departing, 'A: stock depart task')
@@ -127,12 +127,12 @@ print('A ok')
 
 -- B / C: on
 local R = load_rto()
-apply(R, { ['mods.shperf_bugfix.raider_give_up'] = true })
+apply(R, { ['mods.stonehearth_expanded_bugfix.raider_give_up'] = true })
 expect(has('raider_give_up: applied') and has('raider_give_up: on (a departing raider still here after 1d is removed'), 'B: applied (1d from the ACE action)')
 do -- B
    local r = raider(R)
    r.obs:_on_timer_expire()
-   expect(#r.tasks == 1 and r.obs._sv.departing and r.obs._sv.shperf_give_up_at == W.t + 86400, 'B: depart task as stock, deadline saved')
+   expect(#r.tasks == 1 and r.obs._sv.departing and r.obs._sv.stonehearth_expanded_give_up_at == W.t + 86400, 'B: depart task as stock, deadline saved')
    advance(86400 - 10)
    expect(not removed(r.e), 'B: nothing before the deadline')
    W.log = {}
@@ -177,17 +177,33 @@ do -- C3: a load continues the saved deadline
    advance(20)
    expect(removed(sv.entity), 'C3: removed at the original deadline (not a new day after the load)')
 end
+do -- C4: a raider saved by beta 1 (its deadline under the old name, the rename 2026-11-23) keeps that deadline
+   local r = raider(R)
+   r.obs:_on_timer_expire()
+   local sv = r.obs._sv
+   sv.shperf_give_up_at, sv.stonehearth_expanded_give_up_at = sv.stonehearth_expanded_give_up_at, nil   -- old-name-ok
+   advance(50000)
+   for _, tm in ipairs(W.timers) do tm.alive = false end
+   local loaded = raider(R, nil, sv)
+   loaded.e = sv.entity
+   loaded.obs:post_activate()
+   expect(sv.shperf_give_up_at == nil and sv.stonehearth_expanded_give_up_at ~= nil, 'C4: the beta 1 deadline moved to the new name')   -- old-name-ok
+   advance(86400 - 50000 - 10)
+   expect(not removed(sv.entity), 'C4: not before the beta 1 deadline')
+   advance(20)
+   expect(removed(sv.entity), 'C4: removed at the beta 1 deadline')
+end
 print('C ok')
 
 -- D: stand-downs
 do
    local Rm = load_rto('\n' .. RTO_SRC)
    local cm = Rm._create_depart_task
-   apply(Rm, { ['mods.shperf_bugfix.raider_give_up'] = true })
+   apply(Rm, { ['mods.stonehearth_expanded_bugfix.raider_give_up'] = true })
    expect(has('raider_give_up: NOT applied (RaidTimeoutObserver is not the stock one') and Rm._create_depart_task == cm, 'D: moved -> not applied')
    local Ra = load_rto()
    local ca = Ra._create_depart_task
-   apply(Ra, { ['mods.shperf_bugfix.raider_give_up'] = true }, true)
+   apply(Ra, { ['mods.stonehearth_expanded_bugfix.raider_give_up'] = true }, true)
    expect(has('raider_give_up: NOT applied (AOC is installed)') and Ra._create_depart_task == ca, 'D: AOC -> not applied')
 end
 print('D ok')

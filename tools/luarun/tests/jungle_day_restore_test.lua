@@ -1,7 +1,7 @@
--- Offline test for shperf_bugfix jungle_day_restore (on by default; dev-comment #6; written from the stock files only). Runs the
+-- Offline test for stonehearth_expanded_bugfix jungle_day_restore (on by default; dev-comment #6; written from the stock files only). Runs the
 -- REAL stock components/buffs/buff.lua (create and restore paths: initialize / create / activate / post_activate, and
 -- restore / activate / post_activate) with the REAL data/buffs/deity_town_bonus/jungle_day/jungle_day_buff.lua as its
--- script, once as stock and once patched by shperf_bugfix_server.lua. A fake weather service holds the current weather
+-- script, once as stock and once patched by stonehearth_expanded_bugfix_server.lua. A fake weather service holds the current weather
 -- state's _sv (saved across a "load", as the engine saves it).
 --  A. a Jungle Day added: stock and patched both divide the growth multiplier once (1 -> 1/3), one growth-rate event
 --  B. three save / loads during that day: stock divides again on each (1/9, 1/27, 1/81: the bug); patched keeps 1/3 and
@@ -10,7 +10,7 @@
 --  D. the next day: a new weather state (x1 from its JSON) and a new Jungle Day: 1/3 again, and a load of that keeps 1/3;
 --     a weather JSON without the field (nil) counts as 1, as in stock
 --  E. on by default; set false / AOC / a moved stock function: not applied, stock untouched
--- Usage: luarun.exe <lua dll> jungle_day_restore_test.lua <extracted stonehearth.smod root> <shperf_bugfix_server.lua> [mutation]
+-- Usage: luarun.exe <lua dll> jungle_day_restore_test.lua <extracted stonehearth.smod root> <stonehearth_expanded_bugfix_server.lua> [mutation]
 --   mutation = always_divide   the patched function divides on a restore too (the fix broken): must FAIL
 local ROOT, MOD_PATH, MUTATION = arg[1], arg[2], arg[3]
 local function read(p) local f = assert(io.open(p, 'rb')); local s = f:read('*a'); f:close(); return (s:gsub('\r', '')) end
@@ -52,7 +52,7 @@ _G.radiant = {
    log = { create_logger = function() return setmetatable({}, { __index = function() return noop end }) end,
            write_ = function(_, _, m) W.log[#W.log + 1] = m end, write = noop },
    util = { get_global_config = function(k, d)
-         local v = W.cfg[(k:gsub('^mods%.shperf_bugfix%.', ''))]
+         local v = W.cfg[(k:gsub('^mods%.stonehearth_expanded_bugfix%.', ''))]
          if v == nil then return d end
          return v
       end },
@@ -85,8 +85,8 @@ local function apply(opts)
    CLASSES.J = load_jungle(opts.moved and '\n')
    local stock_fn = CLASSES.J.on_buff_added
    _G.aoc = opts.aoc and {} or nil
-   _G.shperf_bugfix = nil
-   assert(loadstring(MOD_SRC, '@stonehearth/shperf/bugfix_server.lua'))()
+   _G.stonehearth_expanded_bugfix = nil
+   assert(loadstring(MOD_SRC, '@stonehearth/stonehearth_expanded/bugfix_server.lua'))()
    W.required_loaded()
    _G.aoc = nil
    return CLASSES.J, stock_fn
@@ -135,7 +135,7 @@ end
 local J, stock_fn = apply({ cfg = {} })
 expect(has('jungle_day_restore: applied') and J.on_buff_added ~= stock_fn, 'E: applied by default')
 J, stock_fn = apply({ cfg = { jungle_day_restore = false } })
-expect(has('jungle_day_restore: NOT applied (off (mods.shperf_bugfix.jungle_day_restore = false; default true))') and J.on_buff_added == stock_fn, 'E: off when set false')
+expect(has('jungle_day_restore: NOT applied (off (mods.stonehearth_expanded_bugfix.jungle_day_restore = false; default true))') and J.on_buff_added == stock_fn, 'E: off when set false')
 J, stock_fn = apply({ aoc = true })
 expect(has('jungle_day_restore: NOT applied (AOC is installed)') and J.on_buff_added == stock_fn, 'E: AOC')
 J, stock_fn = apply({ moved = true })

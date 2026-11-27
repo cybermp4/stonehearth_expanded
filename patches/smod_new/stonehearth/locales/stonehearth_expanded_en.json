@@ -63,7 +63,7 @@
          "title": "Stonehearth Expanded needs its launcher"
       },
       "b": {
-         "text": "Stonehearth Expanded is installed but not running this time, so the speed and memory fixes are off. If you pressed Play in Steam, start the game with the \"Stonehearth Expanded\" shortcut instead, or make Steam's Play button use it (launcher, Settings). If you started it with the launcher, the launcher window says what went wrong.",
+         "text": "Stonehearth Expanded is installed but not running this time, so the speed and memory fixes are off. Most often Steam's \"Verify integrity of game files\" put the game's original files back: start the \"Stonehearth Expanded\" launcher and press PLAY (or Settings, Repair), and Steam's Play button works with it again. If it keeps happening, your antivirus or Windows Smart App Control may be blocking it; the launcher says which.",
          "title": "Stonehearth Expanded is not running"
       },
       "c": {
@@ -73,8 +73,14 @@
       "continue": "Continue",
       "dont_show_again": "Don't show again",
       "get": "Get Stonehearth Expanded",
+      "link_not_running": "Stonehearth Expanded is installed but not running",
       "link_version": "Stonehearth Expanded __version__",
       "search": "Search for \"Stonehearth Expanded\" on Nexus Mods or GitHub."
+   },
+   "mp_host_left": {
+      "ok": "OK",
+      "text": "You are back in the main menu because the multiplayer game ended: the host left it, removed you, or the connection to the host was lost.",
+      "title": "Multiplayer game ended"
    },
    "settings": {
       "after_restart": "after a restart",
@@ -142,6 +148,15 @@
          "title": "Restart required"
       },
       "restart_note": "Takes effect after restarting the game.",
+      "speed_cap": {
+         "label": "Speed limit by town size",
+         "note": "Turning this off is not recommended for large towns: at high speeds their hearthlings fall behind on finding paths, so work stalls and soldiers reach fights one at a time.",
+         "off": "Off",
+         "off_text": "Every speed at any town size. Not recommended for large towns.",
+         "on": "On",
+         "on_text": "Recommended. Large towns only get the speeds their hearthlings can keep up with.",
+         "text": "Above 80 hearthlings 4x speed is off, above 100 only 1x. Applies at once, no restart. In multiplayer the host's setting counts."
+      },
       "system_heading": "Stonehearth Expanded",
       "tip": {
          "after_ok": "After OK:",
@@ -209,7 +224,7 @@
       "retry": "To try it again, choose Modern under Settings > Graphics > Interface engine.",
       "warning_title": "Interface warning",
       "why": {
-         "host_missing": "ShUiHost.exe is missing (the uihost folder next to shperf_hook.dll)",
+         "host_missing": "ShUiHost.exe is missing (the uihost folder next to stonehearth_expanded.dll)",
          "not_hooked": "the browser start-up of this game build could not be taken over",
          "page_process": "the Modern interface's page process kept crashing while starting",
          "stopped_starting": "the Modern interface stopped while starting (a file of it may be missing or blocked by an antivirus)",

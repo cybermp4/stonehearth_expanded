@@ -37,14 +37,18 @@ if /i "%~1"=="pgo" set LINKX=/LTCG /USEPROFILE:PGD=lua-5.1.5.pgd
 if not exist "%~dp0%OUTD%" mkdir "%~dp0%OUTD%"
 pushd "%~dp0%OUTD%"
 if /i "%~1"=="pgo" goto :link
-del /q *.obj 2>nul
-cl /nologo /c /TP /EHs /O2 /MT %GL% /DNDEBUG /DRADIANT_LUA /DRADIANT_LUA_GCSTATS /DRADIANT_LUA_REGCARDS %PF% /D_CRT_SECURE_NO_WARNINGS /W3 /Zi /Fd:lua51.pdb ^
+del /q *.obj lua51.pdb 2>nul
+rem lradiant_hookload.c: DllMain starts the hook (<game>\x64\stonehearth_expanded\stonehearth_expanded.dll) from inside the game - no injection
+rem (docs\distribution_architecture.md 4.1). /Brepro (compiler + linker): the same sources give the same bytes - with
+rem fresh PDBs (an old one is updated in place, its age goes up and the PDB GUID / timestamps in the DLL change).
+cl /nologo /c /TP /EHs /O2 /MT /Brepro %GL% /DNDEBUG /DRADIANT_LUA /DRADIANT_LUA_GCSTATS /DRADIANT_LUA_REGCARDS %PF% /D_CRT_SECURE_NO_WARNINGS /W3 /Zi /Fd:lua51.pdb ^
   "%S%\lapi.c" "%S%\lcode.c" "%S%\ldebug.c" "%S%\ldo.c" "%S%\ldump.c" "%S%\lfunc.c" "%S%\lgc.c" "%S%\llex.c" ^
   "%S%\lmem.c" "%S%\lobject.c" "%S%\lopcodes.c" "%S%\lparser.c" "%S%\lstate.c" "%S%\lstring.c" "%S%\ltable.c" ^
   "%S%\ltm.c" "%S%\lundump.c" "%S%\lvm.c" "%S%\lzio.c" "%S%\lcoco.c" "%S%\lauxlib.c" "%S%\lbaselib.c" ^
   "%S%\ldblib.c" "%S%\liolib.c" "%S%\lmathlib.c" "%S%\loslib.c" "%S%\ltablib.c" "%S%\lstrlib.c" "%S%\loadlib.c" ^
-  "%S%\linit.c" "%S%\lradiant_stats.c" || (popd & exit /b 1)
+  "%S%\linit.c" "%S%\lradiant_stats.c" "%S%\lradiant_hookload.c" || (popd & exit /b 1)
 :link
-link /nologo /DLL /DEF:"%~dp0lua51.def" /OUT:lua-5.1.5.dll /DEBUG /PDBALTPATH:%%_PDB%% /PDB:lua-5.1.5.pdb /MAP:lua-5.1.5.map /OPT:REF /OPT:ICF /DYNAMICBASE /HIGHENTROPYVA /NXCOMPAT %LINKX% *.obj kernel32.lib || (popd & exit /b 1)
+del /q lua-5.1.5.pdb 2>nul
+link /nologo /DLL /DEF:"%~dp0lua51.def" /OUT:lua-5.1.5.dll /DEBUG /PDBALTPATH:%%_PDB%% /PDB:lua-5.1.5.pdb /MAP:lua-5.1.5.map /OPT:REF /OPT:ICF /DYNAMICBASE /HIGHENTROPYVA /NXCOMPAT /Brepro %LINKX% *.obj kernel32.lib || (popd & exit /b 1)
 popd
 echo LUA BUILD OK (%OUTD%)

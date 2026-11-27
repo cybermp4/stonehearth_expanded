@@ -1,11 +1,11 @@
--- Offline test for shperf_buildfix permit_reap (docs\builders_idle.md, cause A).
--- Loads the stock chunk_permits.lua twice (stock / patched by shperf_buildfix_server.lua) under a fake real-time clock.
+-- Offline test for stonehearth_expanded_buildfix permit_reap (docs\builders_idle.md, cause A).
+-- Loads the stock chunk_permits.lua twice (stock / patched by stonehearth_expanded_buildfix_server.lua) under a fake real-time clock.
 --  1. example: two builders step off 0.5 s apart -> stock keeps the first spot blocked until 0.75 s after the SECOND
 --     release; the fix frees it 0.75 s after its own.
 --  2. random sequences (acquire / release / revoke / can_acquire / time) on the fixed version: every stepped-off spot is
 --     freed exactly 0.75 s after its last release unless its builder took it back or it was revoked; no errors.
 --  3. random sequences where at most one spot is stepped-off at a time: stock and fixed give identical event logs.
--- Usage: luarun.exe <lua dll> permit_reap_test.lua <stock chunk_permits.lua> <shperf_buildfix_server.lua> [seeds] [steps]
+-- Usage: luarun.exe <lua dll> permit_reap_test.lua <stock chunk_permits.lua> <stonehearth_expanded_buildfix_server.lua> [seeds] [steps]
 local PERMITS_PATH, MOD_PATH = arg[1], arg[2]
 local SEEDS, STEPS = tonumber(arg[3] or '300'), tonumber(arg[4] or '400')
 local function read(p) local f = assert(io.open(p, 'rb')); local s = f:read('*a'); f:close(); return s end
@@ -46,8 +46,8 @@ local function world(patched)
    local CP = assert(loadstring(PSRC, '@stonehearth/components/building2/plan/chunk_permits.lua'))()
    radiant.mods = { require = function() return CP end }
    if patched then
-      _G.shperf_buildfix = nil
-      assert(loadstring(MSRC, '@shperf_buildfix_server.lua'))()
+      _G.stonehearth_expanded_buildfix = nil
+      assert(loadstring(MSRC, '@stonehearth_expanded_buildfix_server.lua'))()
       W.required_loaded()
       local ok = false
       for _, l in ipairs(W.log) do if l:find('permit_reap: applied', 1, true) then ok = true end end

@@ -1,7 +1,7 @@
-# ACE memory growth and error paths fixed in shperf_acefix (2026-11-19)
+# ACE memory growth and error paths fixed in stonehearth_expanded_acefix (2026-11-19)
 
 User (via the memory chat): "Let's get on the memory leaks, and yes let's continue the ACE fixes." Earlier ACE items in the
-memory section were text notes for the AOC dev; under the user's rule they are now fixed in `shperf_acefix` (every ACE
+memory section were text notes for the AOC dev; under the user's rule they are now fixed in `stonehearth_expanded_acefix` (every ACE
 change in that one mod). Written from the ACE / stock files and our own logs only (AOC rule).
 
 ## State of the earlier ACE growth items
@@ -12,7 +12,7 @@ change in that one mod). Written from the ACE / stock files and our own logs onl
 | restock directors rebooted by ACE's watchdog, old ones never freed (docs\re_misc_growth.md 4a) | **PATCH 11 below** (on by default since 2026-11-20; frees only the idle ones, 2-4 of ~45 per 40 min on the 200 save) |
 | native spatial cache + fast-call FRC + filter entry per rebooted director (`tostring(self)` key) | open: immortal by design in ai_service.lua; sharing one key would change what the new director's item finder sees (not exact) |
 
-## PATCH 11 `restock_zombie_cleanup` (exact; on by default since its verify runs; switch `mods.stonehearth.shperf_restock_zombie_cleanup` = 0 off / 2 verify)
+## PATCH 11 `restock_zombie_cleanup` (exact; on by default since its verify runs; switch `mods.stonehearth.stonehearth_expanded_restock_zombie_cleanup` = 0 off / 2 verify)
 ACE's inventory watchdog (`ace_inventory.lua:169-189`, "Restock director stuck. Rebooting it...") reboots a director that
 has items in its queue and no success for 3 game hours. On the 200 save that is both directors about every 2 real
 minutes: 14 reboots in dayfinal_200's 15 min, 44 in hclong_200's 40 min, 65 in the 60-min run of 2026-11-18.
@@ -106,10 +106,10 @@ give ACE's items; with the undefined one ACE raises and the guard spawns the def
 
 ## Next
 - Native attribution run (memory chat, 2026-11-19 ~17:00, 30 min) names the remaining owners. It is worth running with
-  `shperf_restock_zombie_cleanup=2` (logging only) so the reboot census rides along.
+  `stonehearth_expanded_restock_zombie_cleanup=2` (logging only) so the reboot census rides along.
 - Then the catalogue's ACE behaviour items (docs\aoc_vanilla_bugs.md top 10), opt-in for the user's play test.
 
-## PATCH 14 `restock_sync_search` (catalogue C1; gameplay: restores ACE's intended behaviour; on by default (off: `mods.stonehearth.shperf_restock_sync_search = 0`))
+## PATCH 14 `restock_sync_search` (catalogue C1; gameplay: restores ACE's intended behaviour; on by default (off: `mods.stonehearth.stonehearth_expanded_restock_sync_search = 0`))
 A likely root of the reboot loop above. `_generate_next_errand` (PATCH 5's copy of ACE 743-857) stores the new
 NearbyItemSearch as the director's running search. When the restock target and its container are out of the world (a
 crate being carried, say), both of the search's item finders exhaust at once (`nearby_item_search.lua:21-27, 75-81`),
@@ -125,7 +125,7 @@ out-of-world target: off = the finished search stays stored and the next call re
 on = the field stays empty and the next call chooses again; an in-world target's running search is stored in both
 modes and not counted; without PATCH 5 not applied.
 
-## PATCH 15 `restock_uncover` (catalogue C2; gameplay: restores ACE's intended behaviour; on by default (off: `mods.stonehearth.shperf_restock_uncover = 0`))
+## PATCH 15 `restock_uncover` (catalogue C2; gameplay: restores ACE's intended behaviour; on by default (off: `mods.stonehearth.stonehearth_expanded_restock_uncover = 0`))
 `_generate_next_errand` marks the target item as covered by the coming errand before its nearby-item search
 (`restock_director.lua:804`). When the search ends without an errand (target or its storage out of the world, the
 destination storage gone, or no room left to reserve), the mark stays. `_eval_item_for_restocking` (line 700) rejects
@@ -137,7 +137,7 @@ Offline (`restock_sync_search_test.lua` D, real ACE files):
 - no room left: same;
 - errand made: unchanged, not counted.
 
-## PATCH 16 `restock_full_backpack` (catalogue C4; gameplay: restores ACE's intended behaviour; on by default (off: `mods.stonehearth.shperf_restock_full_backpack = 0`))
+## PATCH 16 `restock_full_backpack` (catalogue C4; gameplay: restores ACE's intended behaviour; on by default (off: `mods.stonehearth.stonehearth_expanded_restock_full_backpack = 0`))
 ACE's restock errand chain (`execute_restock_errand_action.lua`) runs drop_carrying_now -> drop_backpack_contents_on_ground
 -> pickup_item_into_backpack(main item, is_restocking = true) -> fill_backpack_from_items -> fill_storage_from_backpack.
 Every step thinks before any of them runs. `PickupItemIntoBackpack:start_thinking` (ACE's override,
@@ -165,7 +165,7 @@ Offline `tools\luarun\tests\restock_full_backpack_test.lua` (real ACE file):
     not exist in this build: MT A* chat, 2026-11-19 - no such binding, the string is not in stonehearthd.dll; the
     stock call sits only in a commented-out block. The engine keeps every cache (and its filler job) in a simulation
     map keyed by the filter key for the session. Freeing one would need a native hook, which is not planned. The MT chat's
-    `shperf_cacheprobe` counts caches per description and their idle time; a possible opt-in "dormant caches skip
+    `stonehearth_expanded_cacheprobe` counts caches per description and their idle time; a possible opt-in "dormant caches skip
     reconsiders" switch would follow from its numbers. CPU: the Lua sampler cannot see the fill jobs' filter calls
     (job phase). The hook's SpatialCacheFiller timer grows 1.7 -> 3.7 ms/tick at 4x as caches pile up. **PATCH 17**
     (below) makes rebooted directors share one cache per (player, inventory, type) instead.
@@ -173,17 +173,17 @@ Offline `tools\luarun\tests\restock_full_backpack_test.lua` (real ACE file):
 - **om::Effect +10.4 MB (0.48 MB/min, 28.1 MB live).** An om::Effect lives from EffectTracks:__init
   (`effect_list:add_effect`) to EffectTracks:_cleanup (stop(), or the end of a finite effect with cleanup on finish).
   So the growth is effects that loop or have cleanup switched off, started on long-lived entities and never stopped.
-  No log names them. Probe E1 (shperf_hcprobe) counts started / cleaned-up effects per effect path and logs every 300 s
+  No log names them. Probe E1 (stonehearth_expanded_hcprobe) counts started / cleaned-up effects per effect path and logs every 300 s
   the paths with the most live ones, with the Lua lines that started them (sampled): `hcprobe: effects live N (...) top:
   <path> live= started= {<source:line>xN}`.
 
-## PATCH 17 `restock_shared_cache` (timing change; on by default (off: `mods.stonehearth.shperf_restock_shared_cache = 0`))
+## PATCH 17 `restock_shared_cache` (timing change; on by default (off: `mods.stonehearth.stonehearth_expanded_restock_shared_cache = 0`))
 Each RestockDirector registers its restock predicate under `tostring(self)` (`restock_director.lua:59-60`), so every
 reboot makes a new immortal native spatial cache with its fill job, a new fast-call FRC and a filter entry. The engine
 has no way to destroy a cache (MT A* chat: no `destroy_spatial_cache`). The predicate (`_make_is_restockable_predicate`,
 1217-1320) closes over the player id, the inventory and allow_stored only, so every director of one (player,
 inventory, type) builds the same filter.
-With the switch on, a director takes the key `shperf_restock:<player>:<RESTOCK|INPUT_BIN>:<inventory>` when it first
+With the switch on, a director takes the key `stonehearth_expanded_restock:<player>:<RESTOCK|INPUT_BIN>:<inventory>` when it first
 starts, before ACE's `_ensure_started` creates the cache and the item filter finder. A rebooted director therefore
 reuses that cache, its FRC and its filter (`filter_from_key` returns the first function registered for a key).
 The MT A* chat checked the engine side: `ItemFilterFinder::Work` (0x17ED920) runs ring queries over what is in the
@@ -223,7 +223,7 @@ vs hclong4x_200 (141348, same setup without the shared cache):
   (`effect_tracks.lua:145-148`: total_duration = nil, no finish timer). So every heal leaves a permanent om::Effect on
   the healed hearthling. Fix next: stop that one effect after its tracks' end times.
 
-## PATCH 18 `harvest_filter_memo` (timing change; on by default (off: `mods.stonehearth.shperf_harvest_filter_memo = 0`))
+## PATCH 18 `harvest_filter_memo` (timing change; on by default (off: `mods.stonehearth.stonehearth_expanded_harvest_filter_memo = 0`))
 ACE's HarvestField (its override of stock `ai/actions/harvest_field_action.lua`, start_thinking 20-40) builds a new
 filter closure on every think of every farmer for its `find harvest layer` search. Stock used the memoized
 `stonehearth:uri_to_filter_fn`; ACE added a harvest-enabled check in a fresh closure. The item finder keys a native
@@ -235,7 +235,7 @@ filled cache at once instead of after a fresh fill: timing, hence opt-in.
 Offline `tools\luarun\tests\harvest_filter_memo_test.lua` (real ACE file): 3,000 random items give ACE's answers;
 one filter per owner (ACE: a new one per think); a moved function is not applied.
 
-## PATCH 19 `heal_effect_stop` (visual change; opt-in `mods.stonehearth.shperf_heal_effect_stop = 1`)
+## PATCH 19 `heal_effect_stop` (visual change; opt-in `mods.stonehearth.stonehearth_expanded_heal_effect_stop = 1`)
 ACE's two magic heals start the heal's target effect on the healed entity in their impact timer and never keep or stop
 it: HealRangedInSight (ACE's override of stock `combat/execute_heal_action.lua`, line 110) and
 HealEntityAdjacentWithMagic (`health/heal_entity_adjacent_with_magic_action.lua:51`). The stock target effect
@@ -340,7 +340,7 @@ filters, and heal_effect_stop is visual.
   plus their client particle systems (GL buffers 330 vs 276 MB, colony size confounded). It is not the GB item.
 - **harvest_filter_memo works:** rs4x's "find harvest layer" caches grew 43 -> 371 (about 8 a minute). rs4x3 has no
   such pile (one memo filter per player). All spatial caches: rs4x 433 -> 906, rs4x3 381 -> 514.
-- **Script errors:** the `_ref_counts` one (fixed since: shperf_bugfix `ai_destroyed_task_group`) and
+- **Script errors:** the `_ref_counts` one (fixed since: stonehearth_expanded_bugfix `ai_destroyed_task_group`) and
   `game_master_lib.lua:115: root node generate_random_raiding_party not found`. The second comes from a
   destroy_entity encounter starting the next encounter, whose arc names a node that is not there: campaign content.
   It is in 1 of 323 logs and not in our code.
@@ -384,11 +384,11 @@ What the files and runs show:
 So reachability is the least likely cause (an errand is only made when its item is connected to its storage). Priority
 starvation, possibly with a small hauler set, fits best, but the profile cannot count calls. PATCH 20 counts them.
 
-### PATCH 20 `restock_probe` (diagnostic, logging only; opt-in `mods.stonehearth.shperf_restock_probe = 1`)
+### PATCH 20 `restock_probe` (diagnostic, logging only; opt-in `mods.stonehearth.stonehearth_expanded_restock_probe = 1`)
 It wraps eight RestockDirector functions (spans checked) and passes ACE's arguments and results through unchanged.
 Every 5 min, per director and player (rebooted directors on their own `old` line), it logs one line
 `restock_probe: RESTOCK player_1, last 300 s: ...` with:
-- consider calls, with an errand / without; 1 in 8 calls without one (`mods.stonehearth.shperf_restock_probe_sample`)
+- consider calls, with an errand / without; 1 in 8 calls without one (`mods.stonehearth.stonehearth_expanded_restock_probe_sample`)
   is re-checked per errand: leased in thought / started by another hauler, unreachable for this hauler, open;
 - distinct takers;
 - starts ok / refused, and gave up in thought / after start / not held, each with the real time since the take
@@ -459,7 +459,7 @@ hours without one input-bin delivery is enough for a reboot.
 there rebuilds the same errands. Each reboot otherwise leaves a zombie that stays non-idle (0.3-0.6 MB) and costs an
 inventory reload. That is 15 reboots per 15 min at 1x here, and 240 per 40 min in rs4x3b at 4x.
 
-## PATCH 22 `restock_watchdog_quiet` (gameplay; on by default (off: `mods.stonehearth.shperf_restock_watchdog_quiet = 0`); play test)
+## PATCH 22 `restock_watchdog_quiet` (gameplay; on by default (off: `mods.stonehearth.stonehearth_expanded_restock_watchdog_quiet = 0`); play test)
 The candidate above, built (memory chat's go-ahead, 2026-11-20).
 
 ACE's watchdog (`ace_inventory.lua:169-189`) asks `director:has_items_in_queue()` and reboots when the answer is yes

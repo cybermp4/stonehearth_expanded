@@ -1,10 +1,10 @@
--- Offline test for mods\shperf_buildprobe v5 (path outcomes): the REAL stock find_path_to_reachable_entity.lua and
+-- Offline test for mods\stonehearth_expanded_buildprobe v5 (path outcomes): the REAL stock find_path_to_reachable_entity.lua and
 -- chunk_permits.lua, a stub pathfinder component (the probe wraps its find_path_to_entity) and stub builder actions.
 -- Each builder is offered a chunk and its path search ends one way; the minute line must count:
 --   solved 1 | exhausted: no standing spot 1, under 0.1 s 1, farther than 48 cells 1, other 1 | failsafe 1 |
 --   stopped 1 | piece gone 1 ; a path search by a non-builder is not counted. Debug lib stripped as in the game.
 -- Usage: luarun.exe <lua dll> buildprobe_path_test.lua <stock chunk_permits.lua> <stock find_path_to_reachable_entity.lua>
---        <shperf_buildprobe_server.lua>
+--        <stonehearth_expanded_buildprobe_server.lua>
 local CP_PATH, FPRE_PATH, PROBE_PATH = arg[1], arg[2], arg[3]
 local function read(p) local f = assert(io.open(p, 'rb')); local s = f:read('*a'); f:close(); return (s:gsub('\r', '')) end
 debug.getupvalue, debug.setupvalue, debug.sethook, debug.getregistry, debug.setlocal = nil, nil, nil, nil, nil
@@ -69,7 +69,7 @@ radiant.mods = {
       return nil
    end,
 }
-assert(loadstring(read(PROBE_PATH), '@shperf_buildprobe_server.lua'))()
+assert(loadstring(read(PROBE_PATH), '@stonehearth_expanded_buildprobe_server.lua'))()
 LISTEN['radiant:required_loaded']()
 for _, fn in ipairs(LOOP) do fn() end
 local installed

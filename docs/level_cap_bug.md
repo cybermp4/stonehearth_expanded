@@ -2,7 +2,7 @@
 
 User: "There's a bug related to leveling in my benchmark save. Some combat units of the disconnected player somehow managed
 to level passed 6". Branch `level-cap` (worktree `C:\Dev\StonehearthPerf-lvlcap`). Fix: `level_cap_on_big_xp`, on by
-default (shperf_bugfix stock part + stonehearth_expanded_ace PATCH 73). Repair of existing saves: not done, see section 6.
+default (stonehearth_expanded_bugfix stock part + stonehearth_expanded_ace PATCH 73). Repair of existing saves: not done, see section 6.
 
 ## 1. The units (offline census of copies of both benchmark saves)
 
@@ -39,15 +39,15 @@ second player `steam_1` (client 76561198202312436, not connected):
 
 ## 2. Our code is ruled out
 
-- The saves were written 2026-11-17 09:29 / 09:30; our server-side fix mods started that evening (shperf_acefix) and
-  batch 1-3 on 2026-11-20/21. The only mod of ours in the saves' mod list is `shperf_uifix` (UI only). Benchmark runs load
+- The saves were written 2026-11-17 09:29 / 09:30; our server-side fix mods started that evening (stonehearth_expanded_acefix) and
+  batch 1-3 on 2026-11-20/21. The only mod of ours in the saves' mod list is `stonehearth_expanded_uifix` (UI only). Benchmark runs load
   a copy and restore the save afterwards.
 - Nothing of ours writes XP or levels (git grep over `mods\` and `patches\smod` for add_exp, level_up, xp_to_next,
   curr_job_level, last_gained_lv, is_max_level, promote, xp_multiplier, distribute_exp, exp_reward, max_level):
   - stonehearth_expanded_ace PATCH 31 `reembark_missing_mod` only leaves unknown uris out of a re-embark spec (it does not
     change job_levels values);
-  - shperf_bugfix `combat_music_threat` reads job roles;
-  - the probes (shperf_hcprobe, shperf_musicprobe; off by default) read jobs;
+  - stonehearth_expanded_bugfix `combat_music_threat` reads job roles;
+  - the probes (stonehearth_expanded_hcprobe, stonehearth_expanded_musicprobe; off by default) read jobs;
   - the baked `radiant/js/radiant/object.js` only shows XP / max level.
 
 ## 3. The path that skips the cap
@@ -90,9 +90,9 @@ Any player whose units get a big enough single gain is hit the same way.
 
 ## 4. The fix: `level_cap_on_big_xp` (on by default)
 
-- ACE games: stonehearth_expanded_ace PATCH 73, off with `mods.stonehearth.shperf_level_cap_on_big_xp = 0`. Span checks:
+- ACE games: stonehearth_expanded_ace PATCH 73, off with `mods.stonehearth.stonehearth_expanded_level_cap_on_big_xp = 0`. Span checks:
   ACE add_exp 39-102 and level_up 162-249 of `ace_job_component.lua` (as mixed into JobComponent).
-- Stock games: shperf_bugfix `level_cap_on_big_xp`, off with `mods.shperf_bugfix.level_cap_on_big_xp = false`. Span checks:
+- Stock games: stonehearth_expanded_bugfix `level_cap_on_big_xp`, off with `mods.stonehearth_expanded_bugfix.level_cap_on_big_xp = false`. Span checks:
   stock add_exp 234-276, level_up 426-502; stands down under ACE ("not the stock ones").
 - What it does: for the length of one add_exp call the component gets its own `level_up` field (found before the class
   method), which calls the real level_up unless `self:can_level_up()` is false (job at max level, or `no_levels`). The
@@ -105,7 +105,7 @@ Any player whose units get a big enough single gain is hit the same way.
 
 ## 5. Offline test
 
-`tools\luarun\tests\level_cap_test.lua <stock dir> <ACE dir> <shperf_bugfix_server.lua> <stonehearth_expanded_ace_server.lua> [nocap]`
+`tools\luarun\tests\level_cap_test.lua <stock dir> <ACE dir> <stonehearth_expanded_bugfix_server.lua> <stonehearth_expanded_ace_server.lua> [nocap]`
 on the real stock job_component.lua + base_job.lua and the Workshop ACE ace_job_component.lua + jobs/base_job.lua (ACE
 also with its own class library). The save's knight numbers: level 5 at total 20, one gain of 4200 XP (ACE: 1050 x 4).
 - base code (switch off): level 8, total 23, 150 / 1450 - the save's state;
@@ -117,7 +117,7 @@ also with its own class library). The save's knight numbers: level 5 at total 20
 ## 6. Repair of units already past the cap: `level_cap_repair` (ACE PATCH 74, OFF by default)
 
 User YES 2026-11-22 (via the coordinator): built as its own opt-in switch, option A (XP kept). On with
-`mods.stonehearth.shperf_level_cap_repair = 1`; ACE games only (stonehearth_expanded_ace). Span checks: ACE
+`mods.stonehearth.stonehearth_expanded_level_cap_repair = 1`; ACE games only (stonehearth_expanded_ace). Span checks: ACE
 `AceJobComponent:activate` (ace_job_component.lua 8-13, wrapped only to note the components a load restores) and stock
 `_calculate_xp_to_next_lv` (job_component.lua 719-728). At `radiant:game_loaded`, on the next game loop, each noted
 component of a valid entity is checked once; components made after the load are never looked at. Exact for units at or

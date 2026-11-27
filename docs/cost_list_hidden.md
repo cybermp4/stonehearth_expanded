@@ -31,13 +31,13 @@ beta 2.
 
 | part | where | switch |
 |---|---|---|
-| stock file (no ACE) | `patches\smod\stonehearth\ui\game\modes\build_mode\building_designer_3\cost_list\cost_list.js` (ships as its `.shdiff`): `_shperfShown`, the check at the top of `_installTrace`, and in its progress callback `_shperfDropHidden` | none (baked UI fixes have none) |
-| ACE's copy | `mods\stonehearth_expanded_ace\ui\expanded_ace_ui.js`, fix `cost_list_hidden` | `mods.stonehearth.shperf_cost_list_hidden`, default on |
+| stock file (no ACE) | `patches\smod\stonehearth\ui\game\modes\build_mode\building_designer_3\cost_list\cost_list.js` (ships as its `.shdiff`): `_shexpShown`, the check at the top of `_installTrace`, and in its progress callback `_shexpDropHidden` | none (baked UI fixes have none) |
+| ACE's copy | `mods\stonehearth_expanded_ace\ui\expanded_ace_ui.js`, fix `cost_list_hidden` | `mods.stonehearth.stonehearth_expanded_cost_list_hidden`, default on |
 
 - The ACE part wraps `_installTrace` after `App.waitForGameLoad`. It checks the prints of `init`, `_installTrace`,
   `_destroyTrace` and `becameVisible`, and stands down if ACE changes any of them.
 - A hidden list that already follows the tracker when the fix installs lets go of it (the designer is made at load).
-- Its counts are in `ShperfAceUi.counts.cost_list_hidden`: "not traced while hidden", "not traced before the tracker",
+- Its counts are in `ShExpAceUi.counts.cost_list_hidden`: "not traced while hidden", "not traced before the tracker",
   "traced while shown", "trace of a hidden list ended", "trace of a closed list ended".
 
 ## Tests
@@ -105,10 +105,98 @@ save, Modern.
 - Close fix, built for beta 2 (user: "No, beta 2"): the list drops its trace from its own progress callback once it is
   no longer shown (the same `isVisible` walk), and `becameVisible` installs it again (section "The fix").
   - Offline: both suites PASS with the game's closing order.
-  - In game: not checked again (the user: the in-game recheck goes to beta 3).
+  - In game: checked in beta 3, below.
 
 An earlier check run stopped at a probe bug: the page script was built in a double-quoted PowerShell string, so
 `l.$()` became a PowerShell subexpression. Fixed.
+
+### In game with the close fix (beta 3, 2026-11-26)
+Setup: `cost_list_game_test.ps1 -Mode check -RepoRoot C:\Dev\StonehearthPerf` on main 36d97c9 (native\build of 12:50,
+`mods\stonehearth_expanded_ace` mirrored from main, smods rebaked: `smod_patch -Restore`, `-Build -Apply`, `-Check`
+passed), Workshop ACE, a copy of the 200 save at speed 1, `discord=0`. Output `runs\_cost_list_check\20261126_130536`.
+The check now runs two rounds of the game's own toggle (`stonehearth_building_designer_new`) and waits for the trace to
+end after each closing.
+
+**Modern (ShUiHost):** the fix works in every step.
+| step | list trace | server trace | timing | ACE counts after the step |
+|---|---|---|---|---|
+| load (build mode never opened) | no | no | | not traced while hidden 1 |
+| open 1 | yes (1 subscriber) | yes | item data 217 ms after opening | traced while shown 1 |
+| close 1 | ended | gone | 612 ms after closing, at the 1st tracker update | trace of a closed list ended 1 |
+| open 2 | yes (1 subscriber) | yes | item data 197 ms after opening | traced while shown 2 |
+| close 2 | ended | gone | 232 ms after closing, at the 1st tracker update | trace of a closed list ended 2 |
+- A minute closed after that: 0 tracker updates, no list or server trace, 18.2 MB page JSON (11-23: 83.0 MB with the
+  trace, 20.4 MB with it removed by hand). Renderer script / task time 41.1 / 70.2 ms per s.
+- That run's verdict was FAIL on a probe test, not on the fix: "on screen" (jQuery `:visible`) was false while the
+  designer was open. The list was shown by Ember's `isVisible` walk (the fix traced it) but laid out hidden inside the
+  open designer. The check now goes by the same `isVisible` walk as the fix (`shown`) and reports `onScreen` and the
+  outermost `display: none` element (`hiddenBy`) as information.
+
+**Modern again, with the fixed probe (main e8326f8, 14:32-14:40): PASS.** Dev copy as the material census left it
+(main's `stonehearth_expanded_ace` with the PATCH 77 shim). ACE Workshop smod unchanged (0.9.6.21b: 444188147
+bytes, 2026-04-02 18:02:22) before and after. Output `runs\_cost_list_check\20261126_133926`.
+- Load: no trace, ACE "not traced while hidden" 1. Opening: item data 261 / 211 ms. Closing: the trace ended
+  11 355 / 1 471 ms after closing, each at the 1st tracker update after it (the town's items changed less often in
+  that stretch). ACE: "traced while shown" 2, "trace of a closed list ended" 2.
+- A minute closed: 0 tracker updates, no list or server trace, 8.4 MB page JSON. Renderer 28.4 / 51.7 ms per s.
+- While the designer is open the list is shown by Ember but laid out hidden: `hiddenBy` = `div#costDetails`, the cost
+  details panel, closed until the player opens it. So the list follows the tracker whenever the designer is open, as
+  stock does on every opening. Not changed here (the fix is about the closed build mode).
+
+**Classic (Chrome 54): no result yet, two probe problems found.**
+1. 13:19 run: the probe hung on its first DevTools answer. Chrome 54 has no Performance domain, and its error answer
+   carries the id last (`{"error":{...},"id":N}`); the probe read only answers that start with the id. Fixed: either
+   place is read, the Performance domain is skipped when missing, the page target is picked as in `uihost_cdp.ps1`,
+   and Chrome 54's `wasThrown` is read.
+2. 14:19 run: the probe got past that (page found, "no Performance domain"), then stopped after the 30 s settle.
+   - The probe's WebSocket had a 20 s keep-alive. .NET sends it as an unsolicited pong frame, and Chrome 54's DevTools
+     server rejects ping and pong frames as frame errors and closes the connection.
+   - After that, Windows PowerShell gave `$null` for `.Result` of the failed receive instead of throwing. So the
+     receive loop spun at full CPU until the launcher stopped its job 5 minutes after the run.
+   - Fixed: no keep-alive frames for a Chromium below 60 (Chrome 54 has no "Browser" in `/json/version`). A receive is
+     waited with `.Wait()`, which throws, and a Close message is an error. Each request has an answer timeout
+     (`-AnswerWait`, 60 s). A connection that is no longer open is made again before the next request, never by sending
+     a request again (a toggle must run once).
+   - Offline: a mock DevTools server in both styles (Chrome 54: no "Browser", id last, connection dropped on a ping or
+     pong frame; current Chromium: answers pings). Answers read, a quiet 25 s survives, an unanswered request is an
+     error after 5.0 s, and the next request reconnects. With the earlier 20 s keep-alive, the Chrome-54-style server
+     dropped the connection at 20 s, as in game, and the probe now reports that at once instead of spinning.
+   - Still to do: a Classic rerun with these fixes.
+
+**Classic rerun (16:43-16:52, ACE 0.9.6.22 unchanged before and after, dev copy as it was): the probe works, the ACE fix
+does NOT apply in Classic.** Output `runs\_cost_list_check\20261126_162813`.
+- The probe ran every step (page found, "no Performance domain", DevTools connection never made again).
+- `ShExpAceUi.status.cost_list_hidden`: "NOT applied: ACE changed init 489/1170ad51 (expected 488/8ac6eba7),
+  _installTrace 715/... (714), _destroyTrace 260/... (259), becameVisible 46/... (45)". Every fingerprint is one character
+  longer than in Modern, where the same files apply (14:32 run). ACE's `cost_list.js` is the same in 0.9.6.21b and
+  0.9.6.22.
+- Likely cause (not yet proven in Chrome 54): the four functions are written `function() {`, and the V8 of Chrome 54
+  (before the Function.prototype.toString revision of Chrome 66) gives an unnamed function's text back as "function " +
+  its parameter list, so `function() {` reads `function () {`: one character more. PATCH 103, whose function is written
+  `function () {`, applies in Classic (beta3-ui in-game check). So in Classic every ACE UI fix whose fingerprinted
+  functions are written `function() {` would stand down; 67 of ACE's UI script files use that style.
+- Hence in Classic the stock behaviour shows: traced at load, the trace stays after closing, a closed minute 160 tracker
+  updates and 71 MB of page JSON. That is the bug, not a probe problem.
+- Fix (the UI fingerprint code, CEF / UI chat): fingerprint the text with "function(" and "function (" made the same at
+  its start; one Classic DevTools evaluation (`(function() {}).toString()`) confirms the cause first.
+  - Confirmed in game by the CEF / UI chat (Chrome 54: `String(function() {})` = "function () {}"; on main 7066feb 12 of
+    the 18 ACE UI fixes stood down in Classic, since beta 2). Fixed in beta3-ui e80087f (merged b9b9858):
+    `U.srcPrintAlt`.
+
+**Classic again with that fix (main b9b9858, 17:09-17:18): PASS.** Setup: main's `stonehearth_expanded_ace` mirrored into
+the dev copy, smods rebaked (`-Restore`, `-Build -Apply`, `-Check` passed). ACE 0.9.6.22 unchanged before and after.
+Output `runs\_cost_list_check\20261126_170937`.
+| step | list trace | server trace | timing | ACE counts after the step |
+|---|---|---|---|---|
+| load (build mode never opened) | no | no | | applied; not traced while hidden 1 |
+| open 1 | yes (1 subscriber) | yes | item data 506 ms after opening | traced while shown 1 |
+| close 1 | ended | gone | 290 ms after closing, at the 2nd tracker update | trace of a closed list ended 1 |
+| open 2 | yes (1 subscriber) | yes | item data 384 ms after opening | traced while shown 2 |
+| close 2 | ended | gone | 265 ms after closing, at the 1st tracker update | trace of a closed list ended 2 |
+- A minute closed: 0 tracker updates, no list or server trace, 15.6 MB page JSON (stock in Classic: 160 updates, 71 MB).
+- The DevTools connection was never made again (no keep-alive frames for Chrome 54).
+- So PATCH 78 is checked in game on both engines with ACE 0.9.6.22: Modern 14:32 (on 0.9.6.21b; ACE's `cost_list.js`
+  is the same in 0.9.6.22) and Classic now.
 
 ## Left as they are (open items, after beta 2)
 - The fixture list next to it (`fixture_list.js`, ACE's copy) traces the placeable-item tracker from its `init` in the

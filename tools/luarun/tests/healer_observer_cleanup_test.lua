@@ -1,6 +1,6 @@
--- Offline test for shperf_bugfix healer_observer_cleanup (on by default; exact; dev-comment bug #8).
+-- Offline test for stonehearth_expanded_bugfix healer_observer_cleanup (on by default; exact; dev-comment bug #8).
 -- Loads the REAL stock find_healable_target_observer.lua, alone and with the REAL Workshop ACE mixin
--- (ace_find_healable_target_observer.lua) mixed in as ACE does, plus the REAL shperf_bugfix_server.lua (heal_score_gone,
+-- (ace_find_healable_target_observer.lua) mixed in as ACE does, plus the REAL stonehearth_expanded_bugfix_server.lua (heal_score_gone,
 -- on by default, applies too). Fake world: a healer with sight sensor, healing target table, combat state, work order and
 -- task groups; three allies at half health with player-id traces and health / incapacitation listeners.
 --  A. on by default; set false: not applied; the stock leak reproduced: after destroy() every ally's player-id trace and health /
@@ -11,11 +11,15 @@
 --     a patient 0 (stock: throws); with a location every score is the same as stock's
 --  C. composes with heal_score_gone (both applied, heal_score_gone's _update_target_score kept); a moved stock file and
 --     AOC -> not applied
+-- With ACE 0.9.6.22's mixin (it brings its own _calculate_target_cost_benefit, which handles a healer without a
+-- location) the "stock+ACE" runs check the 'ace' variant: the trace / listener parts as above, ACE's scoring function
+-- left as it is (no throw there in stock+ACE either), and a moved ACE function -> not applied.
 -- Usage: luarun.exe <lua dll> healer_observer_cleanup_test.lua <stock find_healable_target_observer.lua>
---        <ACE ace_find_healable_target_observer.lua> <shperf_bugfix_server.lua>
+--        <ACE ace_find_healable_target_observer.lua> <stonehearth_expanded_bugfix_server.lua>
 local OBS_PATH, ACE_PATH, MOD_PATH = arg[1], arg[2], arg[3]
 local function read(p) local f = assert(io.open(p, 'rb')); local s = f:read('*a'); f:close(); return (s:gsub('\r', '')) end
 local OBS_SRC, ACE_SRC, MOD_SRC = read(OBS_PATH), read(ACE_PATH), read(MOD_PATH)
+local ACE_HAS_SCORE = ACE_SRC:find('function AceFindHealableTargetObserver:_calculate_target_cost_benefit', 1, true) ~= nil
 debug.getupvalue, debug.setupvalue, debug.sethook, debug.getregistry, debug.setlocal = nil, nil, nil, nil, nil
 
 local W = { log = {}, listeners = {}, traces = {}, queue = {} }
@@ -108,12 +112,12 @@ _G.stonehearth = {
    town = { get_town = function() return { create_task_for_group = function(_, g, n, args) local t = task(); t.args = args; return t end } end },
 }
 local real_require = require
-local function load_obs(with_ace, src)
+local function load_obs(with_ace, src, ace_src)
    local FHT
-   _G.require = function(p) if p == 'constants' then return constants end; if p == 'stonehearth.ai.observers.find_healable_target_observer' then return FHT end; return real_require(p) end
+   _G.require = function(p) if p == 'constants' or p == 'stonehearth.constants' then return constants end; if p == 'stonehearth.ai.observers.find_healable_target_observer' then return FHT end; return real_require(p) end
    FHT = assert(loadstring(src or OBS_SRC, '@stonehearth/ai/observers/find_healable_target_observer.lua'))()
    if with_ace then
-      local ACE = assert(loadstring(ACE_SRC, '@stonehearth_ace/monkey_patches/ace_find_healable_target_observer.lua'))()
+      local ACE = assert(loadstring(ace_src or ACE_SRC, '@stonehearth_ace/monkey_patches/ace_find_healable_target_observer.lua'))()
       for k, v in pairs(ACE) do if type(k) == 'string' and k:sub(1, 2) ~= '__' then FHT[k] = v end end
    end
    _G.require = real_require
@@ -122,10 +126,10 @@ end
 local function apply(FHT, cfg, aoc)
    W.log, W.cfg = {}, cfg or {}
    _G.aoc = aoc and {} or nil
-   _G.shperf_bugfix = nil
+   _G.stonehearth_expanded_bugfix = nil
    radiant.mods = { load_script = function(p) error('not stubbed ' .. tostring(p)) end,
                     require = function(p) if p == 'stonehearth.ai.observers.find_healable_target_observer' then return FHT end return nil end }
-   assert(loadstring(MOD_SRC, '@stonehearth/shperf/bugfix_server.lua'))()
+   assert(loadstring(MOD_SRC, '@stonehearth/stonehearth_expanded/bugfix_server.lua'))()
    W.required_loaded()
    _G.aoc = nil
 end
@@ -179,7 +183,8 @@ local function ally_listeners(w) return live(function(l) for _, a in ipairs(w.al
 local function work_order_listeners(w) return live(function(l) return l.obj == w.healer and l.ev == 'stonehearth:work_order:status_changed' end) end
 
 for _, with_ace in ipairs({ false, true }) do
-   local tag = with_ace and 'stock+ACE' or 'stock'
+   local ace_score = with_ace and ACE_HAS_SCORE                    -- ACE 0.9.6.22 brings its own scoring function
+   local tag = ace_score and 'stock+ACE 0.9.6.22' or with_ace and 'stock+ACE' or 'stock'
    -- A: off
    do
       local Fd = load_obs(with_ace)
@@ -188,8 +193,8 @@ for _, with_ace in ipairs({ false, true }) do
       expect(has('healer_observer_cleanup: applied') and Fd._remove_all_entities_traces ~= rd, tag .. ' A: applied by default')
       local F0 = load_obs(with_ace)
       local r0, i0, u0, c0 = F0._remove_all_entities_traces, F0._initialize_running, F0._unsubscribe_from_events, F0._calculate_target_cost_benefit
-      apply(F0, { ['mods.shperf_bugfix.healer_observer_cleanup'] = false })
-      expect(has('healer_observer_cleanup: NOT applied (off (mods.shperf_bugfix.healer_observer_cleanup = false; default true))')
+      apply(F0, { ['mods.stonehearth_expanded_bugfix.healer_observer_cleanup'] = false })
+      expect(has('healer_observer_cleanup: NOT applied (off (mods.stonehearth_expanded_bugfix.healer_observer_cleanup = false; default true))')
              and F0._remove_all_entities_traces == r0 and F0._initialize_running == i0 and F0._unsubscribe_from_events == u0
              and F0._calculate_target_cost_benefit == c0, tag .. ' A: off when set false')
       expect(has('heal_score_gone: applied'), tag .. ' A: heal_score_gone on by default')
@@ -201,15 +206,21 @@ for _, with_ace in ipairs({ false, true }) do
       w.healer.at = nil
       w.allies[1].health = 40
       local ok = pcall(emit, w.allies[1], 'stonehearth:expendable_resource_changed:health', { entity = w.allies[1] })
-      expect(not ok, tag .. ' A: an ally health change on the dead healer throws (the :600 error)')
+      if ace_score then   -- ACE 0.9.6.22's scoring function handles the missing location; the leak above stays
+         expect(ok, tag .. " A: ACE's own scoring function does not throw there")
+      else
+         expect(not ok, tag .. ' A: an ally health change on the dead healer throws (the :600 error)')
+      end
    end
    print(tag .. ' A ok')
 
    -- B: on
    local F = load_obs(with_ace)
    local Fs = load_obs(with_ace)                                    -- a stock copy for the same-scores check
-   apply(F, { ['mods.shperf_bugfix.healer_observer_cleanup'] = true })
+   apply(F, { ['mods.stonehearth_expanded_bugfix.healer_observer_cleanup'] = true })
    expect(has('healer_observer_cleanup: applied') and has('heal_score_gone: applied'), tag .. ' B: applied (with heal_score_gone)')
+   expect(stonehearth_expanded_bugfix._healer_observer_cleanup_variant == (ace_score and 'ace' or 'stock'), tag .. ' B: the '
+          .. (ace_score and 'ace' or 'stock') .. ' variant: ' .. tostring(stonehearth_expanded_bugfix._healer_observer_cleanup_variant))
    do
       local w = world(F)
       expect(ally_listeners(w) == 9 and live_traces() == 3 and work_order_listeners(w) == 1, tag .. ' B: same setup as stock')
@@ -234,8 +245,16 @@ for _, with_ace in ipairs({ false, true }) do
          local s2 = ws.obs:_calculate_target_cost_benefit(loc, ws.allies[2], hs)
          expect(s1 == s2, tag .. ' B: with a location the score is stock\'s: ' .. tostring(s1) .. ' vs ' .. tostring(s2))
       end
-      expect(w.obs:_calculate_target_cost_benefit(nil, a, 50) == 0, tag .. ' B: no location -> 0')
-      expect(not pcall(ws.obs._calculate_target_cost_benefit, ws.obs, nil, ws.allies[2], 50), tag .. ' B: (stock throws there)')
+      if ace_score then   -- ACE's own function, not wrapped: the same answer as stock+ACE, no throw
+         local src = debug.getinfo(F._calculate_target_cost_benefit, 'S').source
+         expect(src:find('ace_find_healable_target_observer', 1, true), tag .. " B: ACE's scoring function left as it is: " .. src)
+         local ok1, s1 = pcall(w.obs._calculate_target_cost_benefit, w.obs, nil, a, 50)
+         local ok2, s2 = pcall(ws.obs._calculate_target_cost_benefit, ws.obs, nil, ws.allies[2], 50)
+         expect(ok1 and ok2 and s1 == s2, tag .. ' B: no location: ACE\'s own answer: ' .. tostring(s1) .. ' vs ' .. tostring(s2))
+      else
+         expect(w.obs:_calculate_target_cost_benefit(nil, a, 50) == 0, tag .. ' B: no location -> 0')
+         expect(not pcall(ws.obs._calculate_target_cost_benefit, ws.obs, nil, ws.allies[2], 50), tag .. ' B: (stock throws there)')
+      end
       expect(w.obs:_calculate_target_cost_benefit(nil, nil, 50) == 0, tag .. ' B: no location, no target -> 0 (as stock)')
    end
    print(tag .. ' B ok')
@@ -244,16 +263,23 @@ for _, with_ace in ipairs({ false, true }) do
    do
       local Fc = load_obs(with_ace)
       local stock_uts = Fc._update_target_score
-      apply(Fc, { ['mods.shperf_bugfix.healer_observer_cleanup'] = true })
+      apply(Fc, { ['mods.stonehearth_expanded_bugfix.healer_observer_cleanup'] = true })
       expect(Fc._update_target_score ~= stock_uts and has('heal_score_gone: applied') and has('healer_observer_cleanup: applied'), tag .. ' C: both guards on the same observer')
       local Fm = load_obs(with_ace, '\n' .. OBS_SRC)
       local rm = Fm._remove_all_entities_traces
-      apply(Fm, { ['mods.shperf_bugfix.healer_observer_cleanup'] = true })
+      apply(Fm, { ['mods.stonehearth_expanded_bugfix.healer_observer_cleanup'] = true })
       expect(has('healer_observer_cleanup: NOT applied (FindHealableTargetObserver is not the stock one') and Fm._remove_all_entities_traces == rm, tag .. ' C: moved -> not applied')
       local Fa = load_obs(with_ace)
       local ra = Fa._remove_all_entities_traces
-      apply(Fa, { ['mods.shperf_bugfix.healer_observer_cleanup'] = true }, true)
+      apply(Fa, { ['mods.stonehearth_expanded_bugfix.healer_observer_cleanup'] = true }, true)
       expect(has('healer_observer_cleanup: NOT applied (AOC is installed)') and Fa._remove_all_entities_traces == ra, tag .. ' C: AOC -> not applied')
+      if ace_score then   -- ACE's scoring function moved: neither variant matches
+         local Fx = load_obs(true, nil, '\n' .. ACE_SRC)
+         local rx = Fx._remove_all_entities_traces
+         apply(Fx, { ['mods.stonehearth_expanded_bugfix.healer_observer_cleanup'] = true })
+         expect(has('healer_observer_cleanup: NOT applied (FindHealableTargetObserver is not the stock one') and Fx._remove_all_entities_traces == rx,
+                tag .. ' C: a moved ACE scoring function -> not applied')
+      end
    end
    print(tag .. ' C ok')
 end

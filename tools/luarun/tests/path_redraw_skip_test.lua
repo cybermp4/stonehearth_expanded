@@ -1,7 +1,7 @@
--- Offline test for shperf_bugfix_client path_redraw_skip (exact client work, on by default; docs\net_stream.md cut 4a).
+-- Offline test for stonehearth_expanded_bugfix_client path_redraw_skip (exact client work, on by default; docs\net_stream.md cut 4a).
 -- Loads the REAL stock renderers/pathfinder/pathfinder_renderer.lua twice, each in its own environment:
 --  - world S = stock;
---  - world F = with the REAL shperf_bugfix_client.lua loaded as the baked stonehearth/shperf/bugfix_client.lua.
+--  - world F = with the REAL stonehearth_expanded_bugfix_client.lua loaded as the baked stonehearth/stonehearth_expanded/bugfix_client.lua.
 -- It then drives both with the same random operations. Each seed runs with a plain class() and with ACE's own class
 -- library (<ACE dir>/radiant/lib/unclasslib.lua, which an ACE game uses for every class() class).
 -- A fake debug-shape node records its lines and what create_buffers last uploaded.
@@ -14,7 +14,7 @@
 --     - F's node has created its buffers whenever stock's has;
 --     - the errors are the same.
 --     Coverage: skipped redraws.
--- Usage: luarun.exe <lua dll> path_redraw_skip_test.lua <stock pathfinder_renderer.lua> <shperf_bugfix_client.lua>
+-- Usage: luarun.exe <lua dll> path_redraw_skip_test.lua <stock pathfinder_renderer.lua> <stonehearth_expanded_bugfix_client.lua>
 --        <ACE stonehearth_ace dir> [seeds] [ops] [mutation]
 --   mutation: no_empty_check | no_config_refresh | skip_first (the test must FAIL with any of them)
 local PR_PATH, CLIENT_PATH, ACE_DIR = arg[1], arg[2], arg[3]
@@ -27,9 +27,9 @@ local function edit(from, to)
    assert(s and not CLIENT_SRC:find(from, e + 1, true), 'mutation anchor not found once: ' .. from)
    CLIENT_SRC = CLIENT_SRC:sub(1, s - 1) .. to .. CLIENT_SRC:sub(e + 1)
 end
-if MUT == 'no_empty_check' then edit('and self._shperf_path_empty and self._path_node then', 'and self._path_node then')
+if MUT == 'no_empty_check' then edit('and self._stonehearth_expanded_path_empty and self._path_node then', 'and self._path_node then')
 elseif MUT == 'no_config_refresh' then edit("      show_hearthling = get('mods.stonehearth.show_hearthling_paths')     -- stock :15", '')
-elseif MUT == 'skip_first' then edit('and self._shperf_path_empty and self._path_node then', 'and self._shperf_path_empty ~= false and self._path_node then')
+elseif MUT == 'skip_first' then edit('and self._stonehearth_expanded_path_empty and self._path_node then', 'and self._stonehearth_expanded_path_empty ~= false and self._path_node then')
 elseif MUT then error('unknown mutation ' .. MUT) end
 
 -- ACE's class library, loaded once under its real name; the globals it sets are put back
@@ -123,11 +123,11 @@ local function new_world(fixed, ace, cfg, opts)
    W.PR = setfenv(assert(loadstring(src, '@stonehearth/renderers/pathfinder/pathfinder_renderer.lua')), env)()
    if fixed then
       env.aoc = opts.aoc and {} or nil
-      env.shperf_bugfix_client = nil
-      setfenv(assert(loadstring(CLIENT_SRC, '@stonehearth/shperf/bugfix_client.lua')), env)()
+      env.stonehearth_expanded_bugfix_client = nil
+      setfenv(assert(loadstring(CLIENT_SRC, '@stonehearth/stonehearth_expanded/bugfix_client.lua')), env)()
       for _, f in ipairs(W.required) do f() end
       env.aoc = nil
-      W.mod = env.shperf_bugfix_client
+      W.mod = env.stonehearth_expanded_bugfix_client
    end
    W.env = env
    return W
@@ -143,7 +143,7 @@ do
    F = new_world(true, true, {})
    expect(has(F, 'path_redraw_skip: applied'), 'A: on by default (ACE class library)', F)
    for _, off in ipairs({ false, 0, '0', 'false', 'off' }) do
-      F = new_world(true, false, { ['mods.shperf_bugfix.path_redraw_skip'] = off })
+      F = new_world(true, false, { ['mods.stonehearth_expanded_bugfix.path_redraw_skip'] = off })
       expect(has(F, 'path_redraw_skip: NOT applied (off'), 'A: off with ' .. tostring(off), F)
    end
    F = new_world(true, false, {}, { src = '\n' .. PR_SRC })

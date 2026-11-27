@@ -178,7 +178,7 @@ None of the big sources can be cut without changing what the game decides. Ranke
 
 ## 5. Built on request (2026-11-21): PATCH 52 `fabricate_failsafe_wait` (ACE, on by default, play-test row 38)
 User go relayed by the coordinator ("optimize the AI and the other bottlenecks as far as possible"). In
-`mods\stonehearth_expanded_ace` only, off by default: `mods.stonehearth.shperf_fabricate_failsafe_wait = 1` (3 extra waits)
+`mods\stonehearth_expanded_ace` only, off by default: `mods.stonehearth.stonehearth_expanded_fabricate_failsafe_wait = 1` (3 extra waits)
 or the number of extra 5 s waits (2-11). When ACE's 5 s fabricate-chunk failsafe fires while a path search that the
 builder started after finding the chunk is still running, the failsafe waits 5 s more, at most N times; otherwise (and
 after the last wait) it does exactly what ACE does (clear_think_output, reject). A chain stuck without a running search

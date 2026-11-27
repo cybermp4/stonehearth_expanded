@@ -1,5 +1,5 @@
--- Offline test for pasture_feed_spot (opt-in, error path; forum cross-check 2b #13): the stock part in shperf_bugfix and
--- the ACE part, stonehearth_expanded_ace PATCH 55 pasture_feed_spot_ace, one key mods.shperf_bugfix.pasture_feed_spot.
+-- Offline test for pasture_feed_spot (opt-in, error path; forum cross-check 2b #13): the stock part in stonehearth_expanded_bugfix and
+-- the ACE part, stonehearth_expanded_ace PATCH 55 pasture_feed_spot_ace, one key mods.stonehearth_expanded_bugfix.pasture_feed_spot.
 -- Loads the REAL stock (stonehearth.smod 1.1.0.949) ai/actions/feed_pasture_adjacent_action.lua and the REAL Workshop ACE
 -- 0.9.6.21b copy that overrides it (stonehearth_ace/ai/actions/feed_pasture_adjacent_action.lua), runs their run() as
 -- they are and as patched, and records every engine call. place_entity_at_exact_location throws on a nil location as the
@@ -12,7 +12,7 @@
 --  4 the pasture itself not in the world: patched keeps stock's spot; the wrong feed: abort, as stock
 --  5 on by default, off when set to false; in an ACE game the stock part stands down (the file is ACE's) and PATCH 55 applies; moved files
 -- Usage: luarun.exe <lua dll> pasture_feed_spot_test.lua <extracted stonehearth.smod root> <Workshop ACE stonehearth_ace dir>
---        <shperf_bugfix_server.lua> <stonehearth_expanded_ace_server.lua> [mutation]
+--        <stonehearth_expanded_bugfix_server.lua> <stonehearth_expanded_ace_server.lua> [mutation]
 --   mutation = stock_no_check   the stock part never moves the spot: must FAIL
 --   mutation = ace_no_check     PATCH 55 never moves the spot: must FAIL
 local ROOT, ACE_ROOT, BUGFIX_PATH, ACEMOD_PATH, MUTATION = arg[1], arg[2], arg[3], arg[4], arg[5]
@@ -100,8 +100,8 @@ local function build(opts)
          error('not stubbed load_script ' .. tostring(p))
       end,
    }
-   _G.aoc, _G.shperf_bugfix, _G.stonehearth_expanded_ace = nil, nil, nil
-   assert(loadstring(BUGFIX_SRC, '@stonehearth/shperf/bugfix_server.lua'))()
+   _G.aoc, _G.stonehearth_expanded_bugfix, _G.stonehearth_expanded_ace = nil, nil, nil
+   assert(loadstring(BUGFIX_SRC, '@stonehearth/stonehearth_expanded/bugfix_server.lua'))()
    for _, l in ipairs(W.rl) do if l.ev == 'radiant:required_loaded' then l.run() end end
    if opts.ace then
       W.rl = {}
@@ -135,10 +135,10 @@ for _, ace in ipairs({ false, true }) do
    local game = ace and 'ACE' or 'stock'
    build({ ace = ace })                                       -- on by default
    expect(W.F.run ~= W.stock_run, game .. ': applied by default')
-   build({ ace = ace, cfg = { ['mods.shperf_bugfix.pasture_feed_spot'] = false } })   -- off: the run as it is
+   build({ ace = ace, cfg = { ['mods.stonehearth_expanded_bugfix.pasture_feed_spot'] = false } })   -- off: the run as it is
    local S = W.F.run
    expect(S == W.stock_run, game .. ': off when set to false')
-   build({ ace = ace, cfg = { ['mods.shperf_bugfix.pasture_feed_spot'] = true } })
+   build({ ace = ace, cfg = { ['mods.stonehearth_expanded_bugfix.pasture_feed_spot'] = true } })
    local M = W.F.run
    expect(M ~= W.stock_run, game .. ': patched')
    if ace then
@@ -178,9 +178,9 @@ for _, ace in ipairs({ false, true }) do
 end
 print('stock + ACE ok')
 -- 5: moved files
-build({ cfg = { ['mods.shperf_bugfix.pasture_feed_spot'] = true }, prefix = '\n' })
+build({ cfg = { ['mods.stonehearth_expanded_bugfix.pasture_feed_spot'] = true }, prefix = '\n' })
 expect(has('pasture_feed_spot: NOT applied (FeedPastureAdjacent is not the stock one') and W.F.run == W.stock_run, '5: moved stock file')
-build({ ace = true, cfg = { ['mods.shperf_bugfix.pasture_feed_spot'] = true }, prefix = '\n' })
+build({ ace = true, cfg = { ['mods.stonehearth_expanded_bugfix.pasture_feed_spot'] = true }, prefix = '\n' })
 expect(has('pasture_feed_spot_ace: NOT applied (FeedPastureAdjacent is not ACE 0.9.6.21b') and W.F.run == W.stock_run, '5: moved ACE file')
 print('5 ok')
 print('PASS')

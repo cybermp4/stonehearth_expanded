@@ -1,5 +1,5 @@
--- Offline test for shperf_bugfix formation_speed_nan (on by default; forum cross-check). Loads the REAL stock
--- ai/actions/walk_in_formation_action.lua (stonehearth.smod 1.1.0.949) twice, as stock and patched by shperf_bugfix_server.lua,
+-- Offline test for stonehearth_expanded_bugfix formation_speed_nan (on by default; forum cross-check). Loads the REAL stock
+-- ai/actions/walk_in_formation_action.lua (stonehearth.smod 1.1.0.949) twice, as stock and patched by stonehearth_expanded_bugfix_server.lua,
 -- and drives stock's own start() trace callback: _get_intercept_speed -> math.min(speed, _max_patrol_speed) (:66) ->
 -- _set_walk_speed -> mover:set_speed, recording the speed the mover gets.
 --  A. 5,000 random leader / member positions and speeds (finite distances > 0): stock and patched give the mover the same
@@ -8,7 +8,7 @@
 --  C. both at their waypoints (0/0): stock gives the mover NaN (the bug); patched the patrol cap; log line 1st / 100th
 --  D. a NaN leader speed: stock NaN, patched the cap
 --  E. on by default; set false / AOC / a moved stock function: not applied
--- Usage: luarun.exe <lua dll> formation_speed_nan_test.lua <extracted stonehearth.smod root> <shperf_bugfix_server.lua> [mutation]
+-- Usage: luarun.exe <lua dll> formation_speed_nan_test.lua <extracted stonehearth.smod root> <stonehearth_expanded_bugfix_server.lua> [mutation]
 --   mutation = no_guard   the NaN check never fires: must FAIL
 local ROOT, MOD_PATH, MUTATION = arg[1], arg[2], arg[3]
 local function read(p) local f = assert(io.open(p, 'rb')); local s = f:read('*a'); f:close(); return (s:gsub('\r', '')) end
@@ -34,7 +34,7 @@ _G.radiant = {
    class = function() local c = {}; c.__index = c; return c end,
    log = { create_logger = function() return setmetatable({}, { __index = function() return noop end }) end,
            write_ = function(_, _, m) W.log[#W.log + 1] = m end },
-   util = { get_global_config = function(k, d) local v = W.cfg[(k:gsub('^mods%.shperf_bugfix%.', ''))]; if v == nil then return d end return v end },
+   util = { get_global_config = function(k, d) local v = W.cfg[(k:gsub('^mods%.stonehearth_expanded_bugfix%.', ''))]; if v == nil then return d end return v end },
    resources = { get_mod_list = function() return { 'radiant', 'stonehearth' } end, load_manifest = function(n) return { info = { namespace = n } } end },
    events = { listen = function(o, e, a, b) if e == 'radiant:required_loaded' then W.required_loaded = function() b(a) end end end },
    entities = {
@@ -66,8 +66,8 @@ local function apply(opts)
    local stock = fac._base_action._get_intercept_speed
    radiant.mods = { load_script = function(p) if p == FILE then return fac end error('not stubbed ' .. p) end, require = function() return nil end }
    _G.aoc = opts.aoc and {} or nil
-   _G.shperf_bugfix = nil
-   assert(loadstring(MOD_SRC, '@stonehearth/shperf/bugfix_server.lua'))()
+   _G.stonehearth_expanded_bugfix = nil
+   assert(loadstring(MOD_SRC, '@stonehearth/stonehearth_expanded/bugfix_server.lua'))()
    W.required_loaded()
    _G.aoc = nil
    return fac._base_action, stock
@@ -101,7 +101,7 @@ local CAP = 6
 local D0, d0_fn = apply({ cfg = {} })
 expect(has('formation_speed_nan: applied') and D0._get_intercept_speed ~= d0_fn, 'E: applied by default')
 local S, stock_fn = apply({ cfg = { formation_speed_nan = false } })
-expect(has('formation_speed_nan: NOT applied (off (mods.shperf_bugfix.formation_speed_nan = false; default true))') and S._get_intercept_speed == stock_fn, 'E: off when set false')
+expect(has('formation_speed_nan: NOT applied (off (mods.stonehearth_expanded_bugfix.formation_speed_nan = false; default true))') and S._get_intercept_speed == stock_fn, 'E: off when set false')
 local A2, f2 = apply({ aoc = true })
 expect(has('formation_speed_nan: NOT applied (AOC is installed)') and A2._get_intercept_speed == f2, 'E: AOC')
 local M2, f3 = apply({ moved = true })

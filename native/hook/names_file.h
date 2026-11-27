@@ -1,9 +1,9 @@
-// names_file.h - <game>\shperf\names.txt for the launcher's bug reports (docs\launcher_design.md, report feature 5: the
+// names_file.h - <game>\stonehearth_expanded\names.txt for the launcher's bug reports (docs\launcher_design.md, report feature 5: the
 // launcher removes these names from the report zip and the issue text; without the file its preview says hearthling
 // names are not removed). The town name and every hearthling's name, one per line, UTF-8 (no BOM), CRLF.
-// - Source: the UI's presence script (patches\smod_new\stonehearth\ui\shperf\shperf_presence.js, "names.txt" part) when a
+// - Source: the UI's presence script (patches\smod_new\stonehearth\ui\stonehearth_expanded\stonehearth_expanded_presence.js, "names.txt" part) when a
 //   game is in (a loaded save; the first hearthlings of a new town), a few seconds after each save and after a rename.
-//   GET /stonehearth/ui/shperf_hook_only/names asks "on" / "off"; GET .../names/<gen>/<part>/<parts>/<base64url chunk>
+//   GET /stonehearth/ui/stonehearth_expanded_hook/names asks "on" / "off"; GET .../names/<gen>/<part>/<parts>/<base64url chunk>
 //   carries one list in parts of at most 1800 characters (brand.h's dispatcher; answered "ok" / "bad" / "off").
 // - The file holds this game session's names: the newest list first, then names of earlier lists of the same session
 //   (a second save loaded) it does not have, at most 4000. The first list of a session replaces the old file.
@@ -11,12 +11,12 @@
 //   otherwise); names.txt.tmp, then renamed over names.txt. hook.log gets counts only, never a name.
 // - Player installs only (the launcher's paths: features.ini next to the DLL); dev runs answer "off" and write nothing.
 //   Switch report_names (default 1); 0 = the path stays a 404. The launcher's uninstall deletes the file.
-// Included by shperf_hook.cpp after brand.h.
+// Included by stonehearth_expanded.cpp after brand.h.
 #include "names_core.h"
 
 namespace namesf {
 
-static const char kPrefix[] = "/stonehearth/ui/shperf_hook_only/names";
+static const char kPrefix[] = "/stonehearth/ui/stonehearth_expanded_hook/names";
 static bool g_installed, g_on;
 static std::wstring g_path;
 static SRWLOCK g_lock = SRWLOCK_INIT;
@@ -90,11 +90,11 @@ static void ui_cmd(const char* path, size_t n, char* reply, size_t cap) {
     strncpy_s(reply, cap, status, _TRUNCATE);
 }
 
-// shperfDir: <game>\shperf in a player install, nullptr / "" in a dev run (answered "off"). True = names.txt is written.
-static bool install(const wchar_t* shperfDir) {
+// shexpDir: <game>\stonehearth_expanded in a player install, nullptr / "" in a dev run (answered "off"). True = names.txt is written.
+static bool install(const wchar_t* shexpDir) {
     if (!g_installed) {
         g_installed = true;
-        if (shperfDir && *shperfDir) { g_path = std::wstring(shperfDir) + L"\\names.txt"; g_on = true; }
+        if (shexpDir && *shexpDir) { g_path = std::wstring(shexpDir) + L"\\names.txt"; g_on = true; }
         brand::g_namesCmd = &ui_cmd;
     }
     return g_on;

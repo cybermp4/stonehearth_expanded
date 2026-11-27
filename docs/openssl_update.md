@@ -35,7 +35,7 @@
 
 ## Files
 - Dev copy: `C:\Dev\Stonehearth\x64\{libeay32,ssleay32}.dll` = 1.0.2u since 2026-11-18 23:12; shipped 1.0.2h kept in
-  `C:\Dev\Stonehearth\shperf_openssl\original_1.0.2h\`, the new ones also in `shperf_openssl\1.0.2u\`.
+  `C:\Dev\Stonehearth\stonehearth_expanded_openssl\original_1.0.2h\`, the new ones also in `stonehearth_expanded_openssl\1.0.2u\`.
 - sha256: libeay32 1.0.2u `44a0847887a83576701eb9fa42f96c2bc1013b395678934cadaf1e33ddcd250f`, ssleay32 1.0.2u
   `d1dfe81a7373cca8e6f253a4ddbbd455a72cd2112cd66b668628a8ae7069ea21`; shipped 1.0.2h libeay32
   `b7aa6b1e4981b6eafa452a2e351a322f3e44666860ac65d19741d7c47c1614e3`, ssleay32
@@ -44,4 +44,4 @@
   (also 1.0.2h) belong to the 32-bit build our launcher does not start. The launcher keeps `OPENSSL_ia32cap=:~0x20000000`
   (Findersword's start-up fix) - harmless with 1.0.2u.
 
-**2026-11-22 (coordinator):** both DLLs in `C:\Dev\Stonehearth\shperf_openssl\1.0.2u` (and the dev copy's x64 copies) had the build's full PDB path, including the Windows user name, rewritten to the bare file name (`libeay32.pdb` / `ssleay32.pdb`; scratchpad strip_pdbpath.ps1: only the CodeView string in the debug directory changes, no code). New SHA-256: libeay32 488107D004ED0DF3..., ssleay32 751DC3300671ADFE...; the DLL still loads and reports "OpenSSL 1.0.2u  20 Dec 2019". Future builds: link with /PDBALTPATH:%%_PDB%% (as native\build.cmd now does).
+**2026-11-22 (coordinator):** both DLLs in `C:\Dev\Stonehearth\stonehearth_expanded_openssl\1.0.2u` (and the dev copy's x64 copies) had the build's full PDB path, including the Windows user name, rewritten to the bare file name (`libeay32.pdb` / `ssleay32.pdb`; scratchpad strip_pdbpath.ps1: only the CodeView string in the debug directory changes, no code). New SHA-256: libeay32 488107D004ED0DF3..., ssleay32 751DC3300671ADFE...; the DLL still loads and reports "OpenSSL 1.0.2u  20 Dec 2019". Future builds: link with /PDBALTPATH:%%_PDB%% (as native\build.cmd now does).

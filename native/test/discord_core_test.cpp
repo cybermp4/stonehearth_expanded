@@ -10,10 +10,12 @@
 static int g_fail = 0, g_pass = 0;
 #define CHECK(cond, ...) do { if (cond) { ++g_pass; } else { ++g_fail; printf("FAIL %s:%d: ", __FILE__, __LINE__); printf(__VA_ARGS__); printf("\n"); } } while (0)
 
+static std::mutex g_logMu; static std::string g_logAll;    // everything the client logged (no secret may be in it)
 static void test_log(const char* fmt, ...) {
-    va_list ap; va_start(ap, fmt);
-    printf("    [log] "); vprintf(fmt, ap); printf("\n");
-    va_end(ap);
+    char b[1024];
+    va_list ap; va_start(ap, fmt); vsnprintf(b, sizeof(b), fmt, ap); va_end(ap);
+    printf("    [log] %s\n", b);
+    std::lock_guard<std::mutex> l(g_logMu); g_logAll += b; g_logAll += "\n";
 }
 
 static std::string b64url(const std::string& s) {
@@ -101,6 +103,69 @@ static void unit_tests() {
     r.note(6000); r.note(11000);
     CHECK(r.wait_ms(16000, true) == 5000, "rate: 3 in 20 s -> wait for the oldest (%llu)", (unsigned long long)r.wait_ms(16000, true));
     CHECK(r.wait_ms(21000, true) == 0, "rate: window passed");
+
+    // Join helpers (doc section 6.3): the engine's connect string -> secret -> the joiner's connect string
+    std::string id, tok;
+    const std::string conn = " --multiplayer.steam.id=76561198000000002 --multiplayer.steam.token=0a1b2c3d-4e5f-6071-8293-a4b5c6d7e8f9";
+    CHECK(dsc::parse_connect(conn, id, tok) && id == "76561198000000002" && tok == "0a1b2c3d-4e5f-6071-8293-a4b5c6d7e8f9", "connect string parsed");
+    CHECK(dsc::parse_connect(conn + "  ", id, tok) && dsc::parse_connect(conn.substr(1), id, tok), "connect string: spaces around it allowed");
+    const char* badConn[] = { "", " ", " --multiplayer.steam.id=76561198000000002", " --multiplayer.steam.token=abcdefgh --multiplayer.steam.id=76561198000000002",
+        " --multiplayer.steam.id=76561198000000002 --multiplayer.steam.token=0a1b2c3d --multiplayer.remote_server.enabled=true",
+        " --multiplayer.steam.id=7656119800000000x --multiplayer.steam.token=0a1b2c3d", " --multiplayer.steam.id=123 --multiplayer.steam.token=0a1b2c3d",
+        " --multiplayer.steam.id=76561198000000002 --multiplayer.steam.token=short", " --multiplayer.steam.id=76561198000000002 --multiplayer.steam.token=-0a1b2c3d",
+        " --multiplayer.steam.id=76561198000000002 --multiplayer.steam.token=0a1b2c3d=x", " --multiplayer.steam.id=00000000000000000 --multiplayer.steam.token=0a1b2c3d" };
+    for (const char* b : badConn) CHECK(!dsc::parse_connect(b, id, tok), "connect string refused: \"%s\"", b);
+    const std::string sec = dsc::make_secret("76561198000000002", "0a1b2c3d-4e5f-6071-8293-a4b5c6d7e8f9");
+    CHECK(sec == "1.76561198000000002.0a1b2c3d-4e5f-6071-8293-a4b5c6d7e8f9" && sec.size() == 56, "secret 1.<id>.<token> (%zu chars)", sec.size());
+    CHECK(dsc::parse_secret(sec, id, tok) && id == "76561198000000002" && tok == "0a1b2c3d-4e5f-6071-8293-a4b5c6d7e8f9", "secret parsed back");
+    const char* badSec[] = { "", "1.", "2.76561198000000002.0a1b2c3d", "1.76561198000000002", "1.76561198000000002.", "1.7656119800000000.0a1b2c3d",
+        "1.76561198000000002.0a1b2c3d --multiplayer.foo=1", "1.76561198000000002.0a1b\"2c3d", "1.76561198000000002.0a1b2c3d\n",
+        "1.99999999999999999999.0a1b2c3d" };
+    for (const char* b : badSec) CHECK(!dsc::parse_secret(b, id, tok), "secret refused: \"%s\"", b);
+    CHECK(!dsc::parse_secret("1.76561198000000002." + std::string(120, 'a'), id, tok), "secret over 128 characters refused");
+    CHECK(dsc::connect_string("76561198000000002", "0a1b2c3d-4e5f-6071-8293-a4b5c6d7e8f9") ==
+          " --multiplayer.steam.id=x76561198000000002 --multiplayer.steam.token=0a1b2c3d-4e5f-6071-8293-a4b5c6d7e8f9",
+          "a bare-digit id comes back in the engine's form (x + digits; the engine's reader erases the x)");
+    // The engine's real form (in-game check 2026-11-26: beta 3 Join was never offered, "the engine's connect string has
+    // an unexpected form"). The hook never logs the string, so this sample has the exact shape read from the running
+    // game - id "x" + 17 digits, token "x" + a lowercase 8-4-4-4-12 UUID, 106 characters, nothing around it - with
+    // made-up values.
+    const std::string kEngTok = "x0a1b2c3d-4e5f-6071-8293-a4b5c6d7e8f9";
+    const std::string eng = " --multiplayer.steam.id=x76561198000000002 --multiplayer.steam.token=" + kEngTok;
+    CHECK(eng.size() == 106 && kEngTok.size() == 37, "the sample has the game's shape (%zu / %zu characters)", eng.size(), kEngTok.size());
+    CHECK(dsc::parse_connect(eng, id, tok) && id == "76561198000000002" && tok == kEngTok,
+          "the engine's form parsed: the id without its x, the token as it is (x included)");
+    const std::string engSec = dsc::make_secret(id, tok);
+    CHECK(engSec == "1.76561198000000002." + kEngTok && engSec.size() == 57, "the engine's form -> secret 1.<17 digits>.x<uuid> (%zu chars)", engSec.size());
+    std::string id2, tok2;
+    CHECK(dsc::parse_secret(engSec, id2, tok2) && id2 == "76561198000000002" && tok2 == kEngTok, "that secret parsed back on the joiner's side");
+    CHECK(dsc::connect_string(id2, tok2) == eng, "the joiner's connect string = the host's, byte for byte (the engine's form)");
+    CHECK(dsc::parse_connect(eng + " ", id, tok) && dsc::parse_connect(eng.substr(1), id, tok), "the engine's form: spaces around it allowed");
+    const std::string badEng[] = {
+        " --multiplayer.steam.id=xx76561198000000002 --multiplayer.steam.token=" + kEngTok,   // two x
+        " --multiplayer.steam.id=X76561198000000002 --multiplayer.steam.token=" + kEngTok,    // not the engine's x
+        " --multiplayer.steam.id=x --multiplayer.steam.token=" + kEngTok,                     // no digits
+        " --multiplayer.steam.id=x7656119800000000 --multiplayer.steam.token=" + kEngTok,     // 16 digits
+        " --multiplayer.steam.id=x76561198000000002x --multiplayer.steam.token=" + kEngTok,   // an x after it too
+        " --multiplayer.steam.id=x00000000000000000 --multiplayer.steam.token=" + kEngTok,    // not an individual account
+        " --multiplayer.steam.id=x76561198000000002 --multiplayer.steam.token=x",              // token too short
+        " --multiplayer.steam.id=x76561198000000002 --multiplayer.steam.token=" + kEngTok + " --multiplayer.foo=1" };
+    for (const std::string& b : badEng) CHECK(!dsc::parse_connect(b, id, tok), "engine form refused: \"%s\"", b.c_str());
+    CHECK(!dsc::parse_secret("1.x76561198000000002." + kEngTok, id, tok), "a secret carries the bare 17 digits only (no x id)");
+    // the secret on the card only with j=1, a party with room and the engine's secret; no button then
+    dsc::Fields jf; jf.details = "34 hearthlings"; jf.partyCur = 1; jf.partyMax = 4; jf.join = 1;
+    std::string ja = dsc::activity_json(jf, 1, "party1", sec);
+    CHECK(ja.find("\"secrets\":{\"join\":\"" + sec + "\"}") != std::string::npos && ja.find("buttons") == std::string::npos, "j=1 + room + secret: secrets.join, no button: %s", ja.c_str());
+    jf.join = 0;
+    CHECK(dsc::activity_json(jf, 1, "party1", sec).find("secrets") == std::string::npos, "j=0: no secret");
+    jf.join = 1; jf.partyCur = 4;
+    CHECK(dsc::activity_json(jf, 1, "party1", sec).find("secrets") == std::string::npos, "full party: no secret");
+    jf.partyCur = 1;
+    CHECK(dsc::activity_json(jf, 1, "", sec).find("secrets") == std::string::npos && dsc::activity_json(jf, 1, "party1", "").find("secrets") == std::string::npos,
+          "no party id / no engine secret: no secret");
+    dsc::Fields pj; dsc::parse_fields("m=1\nscr=game\nd=x y\nj=1", pj);
+    dsc::Fields pj0; dsc::parse_fields("m=1\nscr=game\nd=x y\nj=2", pj0);
+    CHECK(pj.join == 1 && pj0.join == 0, "j=1 parsed; anything else is 0");
 }
 
 // ------------------------------------------------------------------ fake Discord (server side of the pipe)
@@ -108,8 +173,16 @@ struct FakeDiscord {
     std::wstring name = L"\\\\.\\pipe\\shexp-dsc-test-0";
     std::atomic<bool> running{false}, stop{false};
     std::atomic<bool> refuse{false}, noReply{false}, sendPing{false}, dropAfterSet{false};
-    std::atomic<int> connects{0}, sets{0}, clears{0}, pongs{0}, handshakes{0};
-    std::mutex mu; std::vector<std::string> activities; std::string lastClientId;
+    std::atomic<bool> subscribeError{false}, pushJoinAfterSet{false}, pushJoinRequest{false};
+    std::atomic<int> floodAfterSet{0};  // after the next SET: this many ACTIVITY_JOIN frames with a malformed secret
+    std::atomic<int> connects{0}, sets{0}, clears{0}, pongs{0}, handshakes{0}, subscribes{0};
+    std::mutex mu; std::vector<std::string> activities; std::string lastClientId, lastSubEvt, subEvts;
+    std::string joinToPush;            // (under mu) a join secret Discord hands this game right after its SUBSCRIBE reply
+    void push_join(HANDLE h) {
+        std::string s; { std::lock_guard<std::mutex> l(mu); s = joinToPush; }
+        if (!s.empty()) wr(h, dsc::OP_FRAME, "{\"cmd\":\"DISPATCH\",\"data\":{\"secret\":\"" + s + "\"},\"evt\":\"ACTIVITY_JOIN\",\"nonce\":null}");
+    }
+    std::string last_sub_evt() { std::lock_guard<std::mutex> l(mu); return lastSubEvt; }
     HANDLE thread = nullptr;
     HANDLE cur = INVALID_HANDLE_VALUE;
 
@@ -145,6 +218,22 @@ struct FakeDiscord {
                 if (noReply) continue;
                 wr(h, dsc::OP_FRAME, "{\"cmd\":\"SET_ACTIVITY\",\"data\":null,\"evt\":null,\"nonce\":\"" + nonce + "\"}");
                 if (dropAfterSet && a != std::string::npos) { dropAfterSet = false; FlushFileBuffers(h); return; }
+                if (pushJoinAfterSet && a != std::string::npos) { pushJoinAfterSet = false; push_join(h); }
+                if (a != std::string::npos) {
+                    int n = floodAfterSet.exchange(0);
+                    for (int i = 0; i < n; ++i) wr(h, dsc::OP_FRAME, "{\"cmd\":\"DISPATCH\",\"data\":{\"secret\":\"1.123.abc\"},\"evt\":\"ACTIVITY_JOIN\",\"nonce\":null}");
+                }
+            } else if (cmd == "SUBSCRIBE") {               // as the real Discord: data.evt in the reply, ERROR on refusal
+                ++subscribes;
+                std::string evt; dsc::json_str(j, "evt", evt);
+                { std::lock_guard<std::mutex> l(mu); lastSubEvt = evt; subEvts += evt + ","; }
+                if (subscribeError) wr(h, dsc::OP_FRAME, "{\"cmd\":\"SUBSCRIBE\",\"data\":{\"code\":4000,\"message\":\"fake: no\"},\"evt\":\"ERROR\",\"nonce\":\"" + nonce + "\"}");
+                else {
+                    wr(h, dsc::OP_FRAME, "{\"cmd\":\"SUBSCRIBE\",\"data\":{\"evt\":\"" + evt + "\"},\"evt\":null,\"nonce\":\"" + nonce + "\"}");
+                    if (evt == "ACTIVITY_JOIN") push_join(h);
+                    if (evt == "ACTIVITY_JOIN_REQUEST" && pushJoinRequest)
+                        wr(h, dsc::OP_FRAME, "{\"cmd\":\"DISPATCH\",\"data\":{\"user\":{\"id\":\"1\",\"username\":\"fake friend\"}},\"evt\":\"ACTIVITY_JOIN_REQUEST\",\"nonce\":null}");
+                }
             }
         }
     }
@@ -369,12 +458,179 @@ static void pipe_tests() {
         CHECK(took < 700, "back within one retry gap plus the handshake (%lu ms; the gap is 200 ms here, 15 s in the game)", took);
         c.stop(2000);
     }
+    // (the token in the engine's form, "x" + UUID, as the in-game check of 2026-11-26 found it)
+    const std::string kHostId = "76561198000000002", kJoinId = "76561198000000001", kTok = "x0a1b2c3d-4e5f-6071-8293-a4b5c6d7e8f9";
+    static std::mutex jm; static std::string gotId, gotTok; static int gotN = 0;
+    auto onj = [](const std::string& id, const std::string& t) { std::lock_guard<std::mutex> l(jm); gotId = id; gotTok = t; ++gotN; };
+    auto joins = [] { std::lock_guard<std::mutex> l(jm); return gotN; };
+    auto has = [&](const char* s) { return fd.last_activity().find(s) != std::string::npos; };
+    {
+        // 17. the Join switch on (discord_join=1): SUBSCRIBE ACTIVITY_JOIN after READY; a join from Discord reaches the
+        //     game's side checked; the host's secret only with j=1 + room + the engine advertising its game; no button then
+        { std::lock_guard<std::mutex> l(fd.mu); fd.joinToPush = dsc::make_secret(kHostId, kTok); }
+        dsc::Client c; c.cfg = test_cfg(); c.cfg.joinEnabled = true; c.onJoin = onj;
+        CHECK(std::string(c.status()) == "okj", "Join switch on: the UI is told \"okj\" (%s)", c.status());
+        int sub0 = fd.subscribes;
+        { std::lock_guard<std::mutex> l(fd.mu); fd.subEvts.clear(); }
+        fd.pushJoinRequest = true;
+        timed_update(c, fields("34 hearthlings", "game", 1, 4));
+        CHECK(wait_until(2500, [&] { return fd.subscribes >= sub0 + 2; }), "two SUBSCRIBEs after READY (%d)", fd.subscribes - sub0);
+        { std::lock_guard<std::mutex> l(fd.mu); CHECK(fd.subEvts == "ACTIVITY_JOIN,ACTIVITY_JOIN_REQUEST,", "subscribed: %s", fd.subEvts.c_str()); }
+        CHECK(wait_until(2000, [&] { return c.st.joinRequests == 1; }), "a join request (someone pressed Ask to Join) is counted, never answered");
+        fd.pushJoinRequest = false;
+        CHECK(wait_until(2000, [&] { return joins() == 1; }), "the join Discord handed this game arrived (%d)", joins());
+        { std::lock_guard<std::mutex> l(jm); CHECK(gotId == kHostId && gotTok == kTok, "onJoin gets the checked Steam ID and token"); }
+        CHECK(wait_until(2000, [&] { return has("34 hearthlings"); }) && !has("\"secrets\"") && has("\"buttons\":["), "j=0: no secret, the button");
+        dsc::Fields hf = fields("35 hearthlings", "game", 1, 4); hf.join = 1;
+        timed_update(c, hf);
+        CHECK(wait_until(2000, [&] { return has("35 hearthlings"); }) && !has("\"secrets\""), "j=1, but the engine does not advertise its game: no secret");
+        c.set_join_secret(dsc::make_secret(kHostId, kTok));
+        CHECK(wait_until(2000, [&] { return has("\"secrets\":{\"join\":\"1.76561198000000002.x0a1b2c3d-"); }),
+              "j=1 + room + the engine's secret: secrets.join on the card: %s", fd.last_activity().c_str());
+        CHECK(!has("\"buttons\"") && has("\"party\":{\"id\":\"") && has("\"size\":[1,4]"), "while Join is offered: the party, no button");
+        hf.partyCur = 4; hf.details = "36 hearthlings"; timed_update(c, hf);
+        CHECK(wait_until(2000, [&] { return has("36 hearthlings"); }) && !has("\"secrets\"") && has("\"buttons\":["), "full: no secret, the button is back");
+        hf.partyCur = 1; hf.details = "37 hearthlings"; timed_update(c, hf);
+        CHECK(wait_until(2000, [&] { return has("37 hearthlings") && has("\"secrets\""); }), "room again: the secret is back");
+        c.set_join_secret("");
+        CHECK(wait_until(2000, [&] { return has("37 hearthlings") && !has("\"secrets\""); }), "the engine stops advertising: the secret goes at once");
+        { std::lock_guard<std::mutex> l(fd.mu); fd.joinToPush = "1.123.abc"; }
+        LONG ref0 = c.st.joinsRefused;
+        fd.pushJoinAfterSet = true;
+        timed_update(c, fields("38 hearthlings", "game", 1, 4));
+        CHECK(wait_until(2000, [&] { return c.st.joinsRefused > ref0; }) && joins() == 1, "a malformed secret from Discord is refused, onJoin not called");
+        { std::lock_guard<std::mutex> l(fd.mu); fd.joinToPush = "1.76561198000000001.0a1b2c3d --multiplayer.foo=1"; }
+        fd.pushJoinAfterSet = true;
+        timed_update(c, fields("39 hearthlings", "game", 1, 4));
+        CHECK(wait_until(2000, [&] { return c.st.joinsRefused > ref0 + 1; }) && joins() == 1, "a secret carrying an extra flag is refused");
+        c.stop(2000);
+        // the two Join lines the in-game check reads (hook.log), once each for the session, without the secret
+        size_t nSubs = 0, nCard = 0;
+        {
+            std::lock_guard<std::mutex> l(g_logMu);
+            for (size_t p = 0; (p = g_logAll.find("Discord took both join subscriptions", p)) != std::string::npos; ++p) ++nSubs;
+            for (size_t p = 0; (p = g_logAll.find("Discord took the card with a join secret", p)) != std::string::npos; ++p) ++nCard;
+        }
+        CHECK(nSubs == 1 && nCard == 1, "logged once each: the subscriptions taken (%zu), the card with Join taken (%zu)", nSubs, nCard);
+    }
+    {
+        // 18. the Join switch off (the default): no SUBSCRIBE, no secret even with j=1 and an engine secret, Discord's
+        //     ACTIVITY_JOIN ignored
+        { std::lock_guard<std::mutex> l(fd.mu); fd.joinToPush = dsc::make_secret(kHostId, kTok); }
+        dsc::Client c; c.cfg = test_cfg(); c.onJoin = onj;
+        CHECK(std::string(c.status()) == "ok", "Join switch off: \"ok\" (%s)", c.status());
+        int sub0 = fd.subscribes, n0 = joins();
+        dsc::Fields hf = fields("41 hearthlings", "game", 1, 4); hf.join = 1;
+        c.set_join_secret(dsc::make_secret(kHostId, kTok));
+        fd.pushJoinAfterSet = true;
+        timed_update(c, hf);
+        CHECK(wait_until(2000, [&] { return has("41 hearthlings"); }) && !has("\"secrets\"") && has("\"buttons\":["), "Join switch off: no secret, the button");
+        Sleep(300);
+        CHECK(fd.subscribes == sub0 && joins() == n0 && c.st.joinsReceived == 0, "Join switch off: no SUBSCRIBE, Discord's join ignored");
+        c.stop(2000);
+    }
+    {
+        // 19. Discord refuses the join subscription: presence goes on without Join
+        { std::lock_guard<std::mutex> l(fd.mu); fd.joinToPush.clear(); }
+        fd.subscribeError = true;
+        dsc::Client c; c.cfg = test_cfg(); c.cfg.joinEnabled = true; c.onJoin = onj;
+        timed_update(c, fields("42 hearthlings"));
+        CHECK(wait_until(2000, [&] { return has("42 hearthlings"); }) && c.st.subscribeErrors == 2, "subscriptions refused: logged, the card still goes out (%ld)", c.st.subscribeErrors);
+        fd.subscribeError = false;
+        c.stop(2000);
+    }
+    {
+        // 20. a party change goes out after the urgent gap, not the steady one (beta 2 M2: max players 2 -> 3)
+        dsc::Client c; c.cfg = test_cfg(); c.cfg.steadyMs = 4000; c.cfg.urgentMs = 100;
+        timed_update(c, fields("43 hearthlings", "game", 1, 2));
+        CHECK(wait_until(2000, [&] { return has("43 hearthlings") && has("\"size\":[1,2]"); }), "party 1 of 2 (20)");
+        DWORD t0 = GetTickCount();
+        timed_update(c, fields("43 hearthlings", "game", 1, 3));
+        CHECK(wait_until(3000, [&] { return has("\"size\":[1,3]"); }), "max players 3 on the card");
+        DWORD took = GetTickCount() - t0;
+        CHECK(took < 1500, "the party change went out in %lu ms (urgent gap 100 ms here, 5 s in the game; the steady gap is 4 s here)", took);
+        c.stop(2000);
+    }
+    {
+        // 21. a pipe another Windows account made (security re-check beta 3; forced here, the fake server is this account's):
+        //     presence goes on, Join does not - no SUBSCRIBE, no secret on the card even with j=1 + room + the engine's
+        //     secret, a join pushed by the pipe ignored; logged once
+        { std::lock_guard<std::mutex> l(fd.mu); fd.joinToPush = dsc::make_secret(kHostId, kTok); }
+        dsc::Client c; c.cfg = test_cfg(); c.cfg.joinEnabled = true; c.cfg.testUntrustedPipe = true; c.onJoin = onj;
+        int sub0 = fd.subscribes, n0 = joins();
+        dsc::Fields hf = fields("44 hearthlings", "game", 1, 4); hf.join = 1;
+        c.set_join_secret(dsc::make_secret(kHostId, kTok));
+        fd.pushJoinAfterSet = true;
+        timed_update(c, hf);
+        CHECK(wait_until(2000, [&] { return has("44 hearthlings"); }) && !has("\"secrets\"") && has("\"buttons\":["),
+              "another account's pipe: the card goes out, without a secret: %s", fd.last_activity().c_str());
+        Sleep(300);
+        CHECK(fd.subscribes == sub0 && joins() == n0 && c.st.joinsReceived == 0, "another account's pipe: no SUBSCRIBE, its join ignored");
+        c.stop(2000);
+        size_t nLine = 0;
+        { std::lock_guard<std::mutex> l(g_logMu); for (size_t p = 0; (p = g_logAll.find("was not made by this Windows account", p)) != std::string::npos; ++p) ++nLine; }
+        CHECK(nLine == 1, "logged once (%zu)", nLine);
+    }
+    {
+        // 22. a pipe that floods join events: all counted, the log gets the first 3 and every 100th line only
+        { std::lock_guard<std::mutex> l(fd.mu); fd.joinToPush.clear(); }
+        size_t logFrom; { std::lock_guard<std::mutex> l(g_logMu); logFrom = g_logAll.size(); }
+        dsc::Client c; c.cfg = test_cfg(); c.cfg.joinEnabled = true; c.onJoin = onj;
+        int n0 = joins();
+        fd.floodAfterSet = 500;
+        timed_update(c, fields("45 hearthlings", "game", 1, 4));
+        CHECK(wait_until(5000, [&] { return c.st.joinsRefused >= 500; }), "500 flooded joins read and refused (%ld)", c.st.joinsRefused);
+        timed_update(c, fields("46 hearthlings", "game", 1, 4));
+        CHECK(wait_until(3000, [&] { return has("46 hearthlings"); }), "the worker still sends the card during / after the flood");
+        c.stop(2000);
+        size_t nLine = 0;
+        { std::lock_guard<std::mutex> l(g_logMu); for (size_t p = logFrom; (p = g_logAll.find("is not a Stonehearth Expanded join", p)) != std::string::npos; ++p) ++nLine; }
+        CHECK(nLine == 8 && joins() == n0, "the flood left %zu log lines (want 3 + the 100th..500th = 8), onJoin not called", nLine);
+    }
+    {
+        std::lock_guard<std::mutex> l(g_logMu);
+        CHECK(g_logAll.find("0a1b2c3d") == std::string::npos && g_logAll.find("7656119800000000") == std::string::npos &&
+              g_logAll.find("fake friend") == std::string::npos, "the log never has a join secret, a Steam ID or a requester's name");
+    }
     fd.shutdown();
     printf("  max ui_update time over all tests: %.0f us\n", g_maxUiUs);
 }
 
+// log_safe (security re-check beta 3): text from the pipe reaches hook.log capped and without control characters
+static void log_safe_tests() {
+    CHECK(dsc::log_safe("Invalid client ID") == "Invalid client ID", "plain text unchanged");
+    CHECK(dsc::log_safe("a\nb\rc\x01\x7F" "d") == "a?b?c??d", "control characters become '?': %s", dsc::log_safe("a\nb\rc\x01\x7F" "d").c_str());
+    std::string big(5000, 'x');
+    CHECK(dsc::log_safe(big) == std::string(160, 'x') + "...", "capped at 160 bytes + \"...\" (%zu)", dsc::log_safe(big).size());
+    CHECK(dsc::log_safe("") == "", "empty stays empty");
+}
+// join_owner_ok (security re-check beta 3): Join only through a pipe this account (or an elevated process of it) made
+static void owner_tests() {
+    HANDLE tok = nullptr; OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &tok);
+    union { TOKEN_USER tu; unsigned char raw[sizeof(TOKEN_USER) + SECURITY_MAX_SID_SIZE]; } u = {}; DWORD len = 0;
+    BOOL gotUser = tok && GetTokenInformation(tok, TokenUser, &u, sizeof(u), &len);
+    if (tok) CloseHandle(tok);
+    CHECK(gotUser, "this process's user SID");
+    if (!gotUser) return;
+    PSID me = u.tu.User.Sid;
+    unsigned char admins[SECURITY_MAX_SID_SIZE], everyone[SECURITY_MAX_SID_SIZE], system_[SECURITY_MAX_SID_SIZE], users[SECURITY_MAX_SID_SIZE];
+    DWORD n1 = sizeof(admins), n2 = sizeof(everyone), n3 = sizeof(system_), n4 = sizeof(users);
+    CreateWellKnownSid(WinBuiltinAdministratorsSid, nullptr, admins, &n1);
+    CreateWellKnownSid(WinWorldSid, nullptr, everyone, &n2);
+    CreateWellKnownSid(WinLocalSystemSid, nullptr, system_, &n3);
+    CreateWellKnownSid(WinBuiltinUsersSid, nullptr, users, &n4);
+    CHECK(dsc::join_owner_ok(me, me), "a pipe this account made: Join");
+    CHECK(dsc::join_owner_ok(admins, me), "a pipe an elevated process made (owner BUILTIN\\Administrators): Join");
+    CHECK(!dsc::join_owner_ok(everyone, me), "owner Everyone: no Join");
+    CHECK(!dsc::join_owner_ok(users, me), "owner BUILTIN\\Users: no Join");
+    CHECK(!dsc::join_owner_ok(system_, me), "owner LocalSystem (a service): no Join");
+    CHECK(!dsc::join_owner_ok(nullptr, me), "no owner: no Join");
+}
+
 int main() {
     dsc::g_log = &test_log;
+    log_safe_tests();
+    owner_tests();
     unit_tests();
     pipe_tests();
     printf("\n%d passed, %d failed -> %s\n", g_pass, g_fail, g_fail ? "FAIL" : "PASS");

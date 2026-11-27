@@ -59,14 +59,14 @@ G.App = {
 eval(src);
 var Def = App.StonehearthLoadMatchModsView;
 check(!!Def && typeof Def.didInsertElement === "function", "the script defines App.StonehearthLoadMatchModsView");
-check(!patched || (typeof Def._shperfBaseHashCheck === "function" && typeof Def._shperfSameHash === "function"), "patched: the two helpers exist");
+check(!patched || (typeof Def._shexpBaseHashCheck === "function" && typeof Def._shexpSameHash === "function"), "patched: the two helpers exist");
 
 var SH_STOCK = "38b4726b75564586ec4ba473eb934d0284d42da103cf911aa2d0df3fcdfee63e";
 var SH_CUR = "7a53e99271b550003a86ee4406855c5448f21f6981165eba42f28fcd12e23509";
 var RAD_STOCK = "629c445b38afc6ce0ffdcd99993f2d24b5f7b33470747671db6a0f07937d9300";
 var RAD_CUR = "9edb18fbfc0f3593bf3849f7913cd54202f42719b0129ca11527eadbf035dad7";
 var OTHER = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
-var PRE = "/stonehearth/ui/shperf_hook_only/hashsame/";
+var PRE = "/stonehearth/ui/stonehearth_expanded_hook/hashsame/";
 
 function names(list) { var r = []; if (list) { for (var i = 0; i < list.length; i++) { r.push(list[i].name); } } return r.sort().join(","); }
 // saved: name -> hash; loaded: name -> hash (all user-enabled); answer(url) -> "1" | "0" | null (request fails) | "later"

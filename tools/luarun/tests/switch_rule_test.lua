@@ -41,7 +41,7 @@ local function env()
       log = { write_ = function(_, _, fmt, ...) LOG[#LOG + 1] = string.format(fmt, ...) end },
    }
    e.stonehearth_expanded_ace, e.stonehearth_expanded_ace_client = {}, {}
-   for _, m in ipairs({ 'shperf_aifix', 'shperf_bugfix', 'shperf_bugfix_client', 'shperf_buildfix', 'shperf_markers', 'shperf_tracefix' }) do e[m] = {} end
+   for _, m in ipairs({ 'stonehearth_expanded_aifix', 'stonehearth_expanded_bugfix', 'stonehearth_expanded_bugfix_client', 'stonehearth_expanded_buildfix', 'stonehearth_expanded_markers', 'stonehearth_expanded_tracefix' }) do e[m] = {} end
    return e
 end
 local function load_block(block, tail, name)
@@ -99,32 +99,32 @@ do
    local tail = 'return switch, flag, upto, at_least, is_on'
    local function fresh() return select(1, load_block(block, tail, 'ace_server')()) end
    local switch, flag, upto, at_least, is_on = load_block(block, tail, 'ace_server')()
-   local K = 'mods.stonehearth.shperf_x'
-   check_onoff('ACE switch', K, function(d) return switch('shperf_x', d) end, 0, 1, { 0, 1 })
-   check_junk('ACE switch', K, function(d) return fresh()('shperf_x', d) end, 1, function() local s = fresh(); return function(d) return s('shperf_x', d) end end)
-   check_onoff('ACE flag', 'mods.shperf_bugfix.y', function(d) return flag('mods.shperf_bugfix.y', d) end, false, true, { false, true })
-   check_junk('ACE flag', 'mods.shperf_bugfix.y', nil, true, function()
+   local K = 'mods.stonehearth.stonehearth_expanded_x'
+   check_onoff('ACE switch', K, function(d) return switch('stonehearth_expanded_x', d) end, 0, 1, { 0, 1 })
+   check_junk('ACE switch', K, function(d) return fresh()('stonehearth_expanded_x', d) end, 1, function() local s = fresh(); return function(d) return s('stonehearth_expanded_x', d) end end)
+   check_onoff('ACE flag', 'mods.stonehearth_expanded_bugfix.y', function(d) return flag('mods.stonehearth_expanded_bugfix.y', d) end, false, true, { false, true })
+   check_junk('ACE flag', 'mods.stonehearth_expanded_bugfix.y', nil, true, function()
       local _, f = load_block(block, tail, 'ace_server')()
-      return function(d) return f('mods.shperf_bugfix.y', d) end
+      return function(d) return f('mods.stonehearth_expanded_bugfix.y', d) end
    end)
    -- valued: a mode 0-2 takes 2 and "2", not 3; seconds take any number >= 0; words
    CFG, LOG = { [K] = 2 }, {}
-   expect(switch('shperf_x', 1, nil, upto(0, 2)) == 2, 'ACE valued: 2 = mode 2')
+   expect(switch('stonehearth_expanded_x', 1, nil, upto(0, 2)) == 2, 'ACE valued: 2 = mode 2')
    CFG = { [K] = ' 2 ' }
-   expect(switch('shperf_x', 1, nil, upto(0, 2)) == 2, 'ACE valued: " 2 " = mode 2')
+   expect(switch('stonehearth_expanded_x', 1, nil, upto(0, 2)) == 2, 'ACE valued: " 2 " = mode 2')
    expect(#LOG == 0, 'ACE valued: no log line for a valid value')
    local s2 = fresh()
    CFG, LOG = { [K] = 3 }, {}
-   expect(s2('shperf_x', 1, nil, upto(0, 2)) == 1 and #LOG == 1, 'ACE valued: 3 = the default, one log line')
+   expect(s2('stonehearth_expanded_x', 1, nil, upto(0, 2)) == 1 and #LOG == 1, 'ACE valued: 3 = the default, one log line')
    CFG, LOG = { [K] = 25 }, {}
-   expect(switch('shperf_x', 1, nil, at_least(0)) == 25 and #LOG == 0, 'ACE valued: 25 seconds')
+   expect(switch('stonehearth_expanded_x', 1, nil, at_least(0)) == 25 and #LOG == 0, 'ACE valued: 25 seconds')
    CFG, LOG = { [K] = 'Frostfeast' }, {}
-   expect(switch('shperf_x', 1, { frostfeast = true }) == 'frostfeast' and #LOG == 0, 'ACE words: "Frostfeast" = the word')
+   expect(switch('stonehearth_expanded_x', 1, { frostfeast = true }) == 'frostfeast' and #LOG == 0, 'ACE words: "Frostfeast" = the word')
    CFG, LOG = { [K] = 'off' }, {}
-   expect(switch('shperf_x', 1, { frostfeast = true }) == 0, 'ACE words: "off" stays off')
+   expect(switch('stonehearth_expanded_x', 1, { frostfeast = true }) == 0, 'ACE words: "off" stays off')
    -- is_on and the default when nothing is passed (water_merge_level reads switch(key) with no default: off)
    CFG, LOG = {}, {}
-   expect(switch('shperf_x') == 0, 'ACE switch: no default given = off')
+   expect(switch('stonehearth_expanded_x') == 0, 'ACE switch: no default given = off')
    expect(is_on(1) and not is_on(0), 'ACE is_on')
    -- opted_in (PATCH 40 and the others) uses switch(): check its text is the one rule's
    expect(src:find('local function opted_in(key, default)', 1, true) and src:find('return tonumber(switch(key, default)) == 1', 1, true),
@@ -140,29 +140,29 @@ do
    expect(outside == 0, rel .. ': every setting goes through switch (' .. outside .. ' other get_global_config)')
    local function fresh() return load_block(block, 'return switch', 'ace_client')() end
    local switch = fresh()
-   local K = 'mods.stonehearth.shperf_x'
-   check_onoff('ACE client switch', K, function(d) return switch('shperf_x', d) end, 0, 1, { 0, 1 })
-   check_junk('ACE client switch', K, nil, 1, function() local s = fresh(); return function(d) return s('shperf_x', d) end end)
+   local K = 'mods.stonehearth.stonehearth_expanded_x'
+   check_onoff('ACE client switch', K, function(d) return switch('stonehearth_expanded_x', d) end, 0, 1, { 0, 1 })
+   check_junk('ACE client switch', K, nil, 1, function() local s = fresh(); return function(d) return s('stonehearth_expanded_x', d) end end)
    local words = { candledark = true, frostfeast = true, firstbloom = true }
    CFG, LOG = { [K] = 'CandleDark' }, {}
-   expect(switch('shperf_x', 1, words) == 'candledark' and #LOG == 0, 'ACE client: event word')
+   expect(switch('stonehearth_expanded_x', 1, words) == 'candledark' and #LOG == 0, 'ACE client: event word')
    CFG, LOG = { [K] = 12 }, {}
-   expect(switch('shperf_x', 1, nil, function(n) return n >= 0 end) == 12 and #LOG == 0, 'ACE client: 12 s hold')
+   expect(switch('stonehearth_expanded_x', 1, nil, function(n) return n >= 0 end) == 12 and #LOG == 0, 'ACE client: 12 s hold')
    local s2 = fresh()
    CFG, LOG = { [K] = 12 }, {}
-   expect(s2('shperf_x', 1, words) == 1 and #LOG == 1, 'ACE client: 12 is not a menu-music value: the default, one line')
-   expect(src:find("switch('shperf_event_menu_music', 1, MENU_EVENT_WORDS)", 1, true), rel .. ': menu music reads switch() with the event words')
-   expect(src:find("switch('shperf_combat_music_hold', 1, nil, function(n) return n >= 0 end)", 1, true), rel .. ': combat hold reads switch() with seconds')
+   expect(s2('stonehearth_expanded_x', 1, words) == 1 and #LOG == 1, 'ACE client: 12 is not a menu-music value: the default, one line')
+   expect(src:find("switch('stonehearth_expanded_event_menu_music', 1, MENU_EVENT_WORDS)", 1, true), rel .. ': menu music reads switch() with the event words')
+   expect(src:find("switch('stonehearth_expanded_combat_music_hold', 1, nil, function(n) return n >= 0 end)", 1, true), rel .. ': combat hold reads switch() with seconds')
    print('2 ACE client ok')
 end
 
--- 3) shperf_* mods: config() (false / true, valued) and number_config() -----------------------------------------------------
-for _, m in ipairs({ { 'shperf_aifix', 'mods/shperf_aifix/shperf_aifix_server.lua', 'shperf_aifix' },
-                     { 'shperf_bugfix', 'mods/shperf_bugfix/shperf_bugfix_server.lua', 'shperf_bugfix' },
-                     { 'shperf_bugfix', 'mods/shperf_bugfix/shperf_bugfix_client.lua', 'shperf_bugfix_client' },
-                     { 'shperf_buildfix', 'mods/shperf_buildfix/shperf_buildfix_server.lua', 'shperf_buildfix' },
-                     { 'shperf_markers', 'mods/shperf_markers/shperf_markers_server.lua', 'shperf_markers' },
-                     { 'shperf_tracefix', 'mods/shperf_tracefix/shperf_tracefix_server.lua', 'shperf_tracefix' } }) do
+-- 3) stonehearth_expanded_* mods: config() (false / true, valued) and number_config() -----------------------------------------------------
+for _, m in ipairs({ { 'stonehearth_expanded_aifix', 'mods/stonehearth_expanded_aifix/stonehearth_expanded_aifix_server.lua', 'stonehearth_expanded_aifix' },
+                     { 'stonehearth_expanded_bugfix', 'mods/stonehearth_expanded_bugfix/stonehearth_expanded_bugfix_server.lua', 'stonehearth_expanded_bugfix' },
+                     { 'stonehearth_expanded_bugfix', 'mods/stonehearth_expanded_bugfix/stonehearth_expanded_bugfix_client.lua', 'stonehearth_expanded_bugfix_client' },
+                     { 'stonehearth_expanded_buildfix', 'mods/stonehearth_expanded_buildfix/stonehearth_expanded_buildfix_server.lua', 'stonehearth_expanded_buildfix' },
+                     { 'stonehearth_expanded_markers', 'mods/stonehearth_expanded_markers/stonehearth_expanded_markers_server.lua', 'stonehearth_expanded_markers' },
+                     { 'stonehearth_expanded_tracefix', 'mods/stonehearth_expanded_tracefix/stonehearth_expanded_tracefix_server.lua', 'stonehearth_expanded_tracefix' } }) do
    local mod, rel, tbl = m[1], m[2], m[3]
    local src = read(rel)
    local block, outside = cut(src, 'local SWITCH_OFF = ', tbl .. '._config_rule = { config = config, number_config = number_config }', rel)
@@ -205,26 +205,26 @@ for _, m in ipairs({ { 'shperf_aifix', 'mods/shperf_aifix/shperf_aifix_server.lu
    CFG = { [K] = 'lots' }
    expect(n2('x', 80) == 80 and #LOG == 1 and LOG[1]:find('is not a number', 1, true), tbl .. ': number junk = the default, one line')
 end
-print('3 shperf_* ok')
+print('3 stonehearth_expanded_* ok')
 
--- 4) the baked stock files: shperf_switch (building client + vision) and fast_mode (material) ---------------------------------
+-- 4) the baked stock files: stonehearth_expanded_switch (building client + vision) and fast_mode (material) ---------------------------------
 for _, rel in ipairs({ 'patches/smod/stonehearth/services/client/building/building_client_service.lua',
                        'patches/smod/stonehearth/services/client/building_vision/building_vision_service.lua' }) do
    local src = read(rel)
-   local a = assert(plain_find(src, 'local _shperf_warned = {}'), rel)
-   local f = assert(plain_find(src, 'local function shperf_switch(key, default)', a), rel)
+   local a = assert(plain_find(src, 'local _stonehearth_expanded_warned = {}'), rel)
+   local f = assert(plain_find(src, 'local function stonehearth_expanded_switch(key, default)', a), rel)
    local e = assert(plain_find(src, '\nend\n', f), rel)
    local block = src:sub(a, e + 4)
    local rest = src:sub(1, a - 1) .. src:sub(e + 5)
    local outside = 0
    for line in rest:gmatch('[^\n]*') do
-      if line:find('get_global_config', 1, true) and line:find('shperf_', 1, true) and not line:match('^%s*%-%-') then outside = outside + 1 end
+      if line:find('get_global_config', 1, true) and line:find('stonehearth_expanded_', 1, true) and not line:match('^%s*%-%-') then outside = outside + 1 end
    end
-   expect(outside == 0, rel .. ': every shperf_ setting goes through shperf_switch (' .. outside .. ' other)')
-   local function fresh() return load_block(block, 'return shperf_switch', rel:match('[^/]+$'))() end
+   expect(outside == 0, rel .. ': every stonehearth_expanded_ setting goes through stonehearth_expanded_switch (' .. outside .. ' other)')
+   local function fresh() return load_block(block, 'return stonehearth_expanded_switch', rel:match('[^/]+$'))() end
    local sw = fresh()
-   check_onoff(rel:match('[^/]+$'), 'mods.stonehearth.shperf_x', function(d) return sw('mods.stonehearth.shperf_x', d) end, false, true, { false, true })
-   check_junk(rel:match('[^/]+$'), 'mods.stonehearth.shperf_x', nil, true, function() local s = fresh(); return function(d) return s('mods.stonehearth.shperf_x', d) end end)
+   check_onoff(rel:match('[^/]+$'), 'mods.stonehearth.stonehearth_expanded_x', function(d) return sw('mods.stonehearth.stonehearth_expanded_x', d) end, false, true, { false, true })
+   check_junk(rel:match('[^/]+$'), 'mods.stonehearth.stonehearth_expanded_x', nil, true, function() local s = fresh(); return function(d) return s('mods.stonehearth.stonehearth_expanded_x', d) end end)
 end
 do
    local rel = 'patches/smod/stonehearth/components/material/material.lua'
@@ -232,7 +232,7 @@ do
    local a = assert(plain_find(src, 'local _fast_mode\n'), rel)
    local e = assert(plain_find(src, '\nend\n', assert(plain_find(src, 'local function fast_mode()', a))), rel)
    local block = src:sub(a, e + 4)
-   local K = 'mods.stonehearth.shperf_fast_material'
+   local K = 'mods.stonehearth.stonehearth_expanded_fast_material'
    local function mode_of(v)
       CFG, LOG = { [K] = v }, {}
       return load_block(block, 'return fast_mode()', 'material')()

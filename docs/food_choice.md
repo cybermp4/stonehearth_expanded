@@ -11,7 +11,7 @@ User report (ACE game): "hearthlings eating raw food when better quality and coo
     stored rating is often the previous meal time's. Example: berries rate 0.83 at breakfast but 0 at lunch.
   - `best_item_consistent` (PATCH 44, also default on) then makes the offer's rating the bar the new search must beat. The
     old breakfast fruit beats almost every lunch meal and gets eaten.
-  - To turn it off now: `mods.stonehearth.shperf_food_choice_memory = 0`.
+  - To turn it off now: `mods.stonehearth.stonehearth_expanded_food_choice_memory = 0`.
   - Fix on branch `food-choice`: the offer gets today's rating (section 4). Exact at 1x, where PATCH 10 never runs anyway.
 - **At 1x (and in the base game with ACE) most of what the user sees is ACE's design.** ACE rates food by quality *plus a
   meal-time bonus*. At breakfast (07:00-14:00) raw fruit tagged `breakfast_time` rates 3+3 = 6. That is more than any
@@ -44,11 +44,11 @@ Eat path in an ACE game:
 | EA PATCH 40 `storage_rating_free` (default on) | yes: the storage rating builder | Only for reserved food: a storage is rated by the best food *this hearthling could reserve*. ACE rates by the best food reserved or not. After ACE picks the storage, its next step can take only a free item anyway. No change when cooked meals are free. |
 | EA PATCH 41 `storage_lease_wake` (default on) | find_entity_type_in_storage | Timing only: wakes a pick whose matches were all reserved when a reservation ends. |
 | EA PATCH 24 `calorie_hourly_ace` | consumption | When hunger starts, not what is eaten. |
-| shperf_bugfix `nearby_search_early_finish` (stock) / EA twin | NearbyItemSearch | No: used by the restock director only (stock + ACE restock_director.lua), not by eating. |
-| shperf_bugfix `stale_target_drop` (+ EA twin) | combat find_target_observer | No. |
-| shperf_aifix `ipf_lease_index` | IpfSearch (ipf_search.lua) | No: eating uses the item finder (item_search.lua) and A* (find_path_to_reachable_entity), not IpfSearch. |
-| shperf_aifix `appeal_seen_items` | appeal component | No. |
-| shperf_buildfix `path_restart_scaled` (default on) | stock find_path_to_entity (the path to the chosen food) | Timing above 1x: path searches finish more often. The food is chosen before the path search. |
+| stonehearth_expanded_bugfix `nearby_search_early_finish` (stock) / EA twin | NearbyItemSearch | No: used by the restock director only (stock + ACE restock_director.lua), not by eating. |
+| stonehearth_expanded_bugfix `stale_target_drop` (+ EA twin) | combat find_target_observer | No. |
+| stonehearth_expanded_aifix `ipf_lease_index` | IpfSearch (ipf_search.lua) | No: eating uses the item finder (item_search.lua) and A* (find_path_to_reachable_entity), not IpfSearch. |
+| stonehearth_expanded_aifix `appeal_seen_items` | appeal component | No. |
+| stonehearth_expanded_buildfix `path_restart_scaled` (default on) | stock find_path_to_entity (the path to the chosen food) | Timing above 1x: path searches finish more often. The food is chosen before the path search. |
 | hook `ai_rp=1` | compound-action placeholders (ai.ARGS / ai.PREV / ai.BACK carry the filter and rating fns) | No: exact, verify run 0 mismatches (docs\ai_cost.md fix 2). |
 | hook `lb_fin_skip`, `frc_prune`, `door_frc` | luabind finalizers; FRC entries of destroyed items; door filters only | No. |
 | hook job pacing (`job_deadline_guard`, `job_trim_speed_max`) | how much job-phase time searches get per frame | Timing only (search speed), the same kind of change as a slower or faster PC. |
@@ -256,14 +256,14 @@ thoughts (ace_consumption_component.lua 144-149). The rater gives it only x 1.1,
 - Where: stonehearth_expanded_ace PATCH 75 (registered in patch_numbers.md). It wraps ACE's `make_food_rater`
   (eating_lib 122-129, span-checked). Items without an item-quality component, or of normal quality, are rated exactly
   as by ACE.
-- **Base game (no ACE):** shperf_bugfix `food_quality_first` does the same around stock eating_lib `make_food_rater`
+- **Base game (no ACE):** stonehearth_expanded_bugfix `food_quality_first` does the same around stock eating_lib `make_food_rater`
   (30-35, span-checked). Stock ratings are steps of 1/5 = 0.2, so the tie-break also decides ties only.
-  - It stands down by name when ACE is loaded. ACE's patching and shperf_bugfix's `_apply` both run on
+  - It stands down by name when ACE is loaded. ACE's patching and stonehearth_expanded_bugfix's `_apply` both run on
     radiant:required_loaded in hash order, so a span check alone could wrap stock's rater before ACE replaces it.
-  - Switch: `mods.shperf_bugfix.food_quality_first = false`.
+  - Switch: `mods.stonehearth_expanded_bugfix.food_quality_first = false`.
 - **Switches, no in-game setting.** On by default in both games:
-  - ACE games: `mods.stonehearth.shperf_food_quality_first = 0` in user_settings.json turns it off.
-  - Base game: `mods.shperf_bugfix.food_quality_first = false`.
+  - ACE games: `mods.stonehearth.stonehearth_expanded_food_quality_first = 0` in user_settings.json turns it off.
+  - Base game: `mods.stonehearth_expanded_bugfix.food_quality_first = false`.
   - The first build had a per-player mod setting in ACE's gameplay settings (a checkbox, with a locale file). The user
     dropped it the same day, because the build ships the change on. The setting file, the locale file and the manifest
     entries are gone; the patch reads no player setting.
@@ -283,7 +283,7 @@ thoughts (ace_consumption_component.lua 144-149). The rater gives it only x 1.1,
     appendix table, in all 36 contexts (69,120 ratings): the lift is exact, below 1 stays below 1, and the smallest gap
     between different ACE ratings (0.0167) is above the largest lift (0.0003). So no ranking between different foods
     can change.
-  - S: the shperf_bugfix twin on the real stock eating_lib. 3,540 pairs: order kept, ties by item quality, 1.0 stays 1.0.
+  - S: the stonehearth_expanded_bugfix twin on the real stock eating_lib. 3,540 pairs: order kept, ties by item quality, 1.0 stays 1.0.
     It stands down with ACE loaded, with the switch false, with AOC, and for a moved stock function.
   - Mutations (step 0.01, a no-op patch, a no-op stock twin) fail.
 

@@ -25,7 +25,7 @@ Sources for the developers' statements: Stonehearth forum, "DT: Performance" (to
 
 ## 1. Native systems already found, measured or changed (V unless marked)
 
-All are in-memory detours in `shperf_hook.dll`, each with its own `native\features.ini` switch.
+All are in-memory detours in `stonehearth_expanded.dll`, each with its own `native\features.ini` switch.
 - **Memory:** Lua slab allocator + private heap (about -530 MB), trace registry, display-object cache drop
   (about -550 MB), navgrid subspace leak, A* shrink, segment heap (exe manifest, -226 to -386 MB). Together about
   -1.1 GB at 480 s. Rejected: mimalloc, JSON cache eviction, generational GC (archived).

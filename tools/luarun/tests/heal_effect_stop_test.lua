@@ -30,7 +30,7 @@ local JSON = { ['stonehearth:effects:heal:single_target'] = { tracks = { a = { t
 _G.radiant = {
    class = class,
    log = { create_logger = function() return nolog end, write_ = function(_, _, m) W.log[#W.log + 1] = m end },
-   util = { get_global_config = function(k, d) if k == 'mods.stonehearth.shperf_heal_effect_stop' and W.on ~= nil then return W.on end return d end, is_number = function(v) return type(v) == 'number' end },
+   util = { get_global_config = function(k, d) if k == 'mods.stonehearth.stonehearth_expanded_heal_effect_stop' and W.on ~= nil then return W.on end return d end, is_number = function(v) return type(v) == 'number' end },
    events = { listen = function(obj, ev, a, b) if obj == radiant and ev == 'stonehearth_ace:server:required_loaded' then W.required_loaded = function() (b or a)(a) end end
                  return { destroy = function() end } end, trigger_async = function() end },
    resources = { load_json = function(p) return JSON[p] end },

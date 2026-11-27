@@ -1,5 +1,5 @@
 -- Offline test for the "needs materials" marker (user request 2026-11-21: the red hammer sign over a building that needs
--- materials, the "!" for everything else): shperf_markers needs_materials (stock part, baked into stonehearth.smod) and
+-- materials, the "!" for everything else): stonehearth_expanded_markers needs_materials (stock part, baked into stonehearth.smod) and
 -- stonehearth_expanded_ace PATCH 26 needs_materials_marker_ace (ACE's copy of the building check).
 -- Runs the REAL functions, cut out of the real files at their real line numbers (so the line-span guards see them as
 -- they are in the game): stock building_monitor.lua _update_material_status (144-164), stock town.lua
@@ -12,13 +12,13 @@
 --  B. ACE game: ACE's copy replaces the stock check (as ACE's monkey patching does), then PATCH 26 wraps it: hammer
 --     effect; with ACE's "banked" rule (a banked material is not missing) unchanged
 --  C. the effect file is missing (a dev copy without the baked files): neither part applies, "!" everywhere
---  D. switched off (mods.shperf_markers.needs_materials = false): neither part applies
+--  D. switched off (mods.stonehearth_expanded_markers.needs_materials = false): neither part applies
 --  E. an error inside the check still propagates (logged with its traceback first), and run_effect is restored
 --  F. wrapping twice gives the same function; a check that moved (other line span) is left alone; a second copy of the
 --     stock part (dev mod next to the baked file) does nothing
 --  G. ACE mod without the stock part: PATCH 26 stands down
 -- Usage: luarun.exe <lua dll> needs_materials_marker_test.lua <stock building_monitor.lua> <stock town.lua>
---        <ACE ace_building_monitor.lua> <shperf_markers_server.lua> <stonehearth_expanded_ace_server.lua>
+--        <ACE ace_building_monitor.lua> <stonehearth_expanded_markers_server.lua> <stonehearth_expanded_ace_server.lua>
 local MON_PATH, TOWN_PATH, ACE_PATH, MARK_PATH, MOD_PATH = arg[1], arg[2], arg[3], arg[4], arg[5]
 local function read(p) local f = assert(io.open(p, 'rb')); local s = f:read('*a'); f:close(); return (s:gsub('\r', '')) end
 local MON_SRC, TOWN_SRC, ACE_SRC, MARK_SRC, MOD_SRC = read(MON_PATH), read(TOWN_PATH), read(ACE_PATH), read(MARK_PATH), read(MOD_PATH)
@@ -58,7 +58,7 @@ local function has(s) for _, l in ipairs(W.log) do if l:find(s, 1, true) then re
 local function world(opts)
    opts = opts or {}
    W = { log = {}, listen = {}, started = {}, stopped = 0, stock = {}, have = {}, buildings = {} }
-   _G.shperf_markers, _G.stonehearth_expanded_ace = nil, nil
+   _G.stonehearth_expanded_markers, _G.stonehearth_expanded_ace = nil, nil
    _G.class = class
    _G._radiant = { csg = { Point3 = setmetatable({}, { __call = function() return {} end }), Region3 = {}, Cube3 = {}, Color4 = {} },
                    math = { get_default_rng = function() return {} end } }
@@ -78,7 +78,7 @@ local function world(opts)
    _G.radiant = {
       class = class,
       log = { create_logger = function() return nolog end, write_ = function(_, _, m) W.log[#W.log + 1] = m end },
-      util = { get_global_config = function(k, d) if k == 'mods.shperf_markers.needs_materials' and opts.off then return false end return d end,
+      util = { get_global_config = function(k, d) if k == 'mods.stonehearth_expanded_markers.needs_materials' and opts.off then return false end return d end,
                is_number = function(v) return type(v) == 'number' end,
                table_indexof = function(t, v) for i, x in ipairs(t) do if x == v then return i end end return -1 end },
       resources = { load_json = function(p, cache, report) if p == HAMMER and not opts.effect_missing then return { type = 'effect', tracks = { u = {} } } end return nil end },
@@ -107,8 +107,8 @@ local function world(opts)
       return nil
    end, load_script = function() error('not stubbed') end }
    if not opts.no_markers then
-      assert(loadstring(MARK_SRC, '@stonehearth/shperf/markers_server.lua'))()
-      if opts.markers_twice then assert(loadstring(MARK_SRC, '@shperf_markers/shperf_markers_server.lua'))() end
+      assert(loadstring(MARK_SRC, '@stonehearth/stonehearth_expanded/markers_server.lua'))()
+      if opts.markers_twice then assert(loadstring(MARK_SRC, '@stonehearth_expanded_markers/stonehearth_expanded_markers_server.lua'))() end
    end
    local function ace()
       local Ace = assert(loadstring(ACE_SRC, '@stonehearth_ace/monkey_patches/ace_building_monitor.lua'))()
@@ -194,7 +194,7 @@ expect(has('needs_materials_marker_ace: applied'), 'B2: PATCH 26 applied')
 expect(has("building_monitor (already wrapped: ACE's copy, by stonehearth_expanded_ace)"), 'B2: stock part logs the ACE copy as wrapped')
 expect(not has('left as stock: building_monitor'), 'B2: no misleading "left as stock" line')
 local wrapped_once = W.Monitor._update_material_status
-expect(wrapped_once ~= W.ace_fn and shperf_markers.wrap(wrapped_once) == wrapped_once, 'B2: ACE copy wrapped once')
+expect(wrapped_once ~= W.ace_fn and stonehearth_expanded_markers.wrap(wrapped_once) == wrapped_once, 'B2: ACE copy wrapped once')
 W.have = {}
 monitor({ ['stone resource'] = 4 }):_update_material_status()
 expect(#W.started == 1 and last().name == HAMMER, 'B2: hammer')
@@ -232,7 +232,7 @@ print('E ok: errors propagate with their traceback in the log, run_effect restor
 -- F. double wrap, moved function, second copy ----------------------------------------------------------------------------
 world()
 local w1 = W.Monitor._update_material_status
-expect(shperf_markers.wrap(w1) == w1, 'F: wrapping a wrapper returns it')
+expect(stonehearth_expanded_markers.wrap(w1) == w1, 'F: wrapping a wrapper returns it')
 world({ moved = true })
 expect(W.Monitor._update_material_status == W.stock.monitor, 'F: moved building check left alone')
 expect(has('left as stock: building_monitor'), 'F: logged as left alone')
@@ -245,7 +245,7 @@ print('F ok: idempotent wrap, moved function skipped, dev copy next to the baked
 
 -- G. ACE mod without the stock part --------------------------------------------------------------------------------------
 world({ no_markers = true, ace = true })
-expect(has('needs_materials_marker_ace: NOT applied (stonehearth.smod has no SHPerf markers'), 'G: PATCH 26 stands down')
+expect(has('needs_materials_marker_ace: NOT applied (stonehearth.smod has no Stonehearth Expanded markers'), 'G: PATCH 26 stands down')
 expect(W.Monitor._update_material_status == W.ace_fn, 'G: ACE copy untouched')
 print('G ok: no stock part -> PATCH 26 does nothing')
 print('ALL OK')

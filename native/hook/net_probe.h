@@ -252,7 +252,7 @@ static void dump() {                                       // snapshot thread, e
     if (FILE* f = open_run_file(nm, L"w")) { dump_net(f); fclose(f); }
 }
 
-// the state before the hooks go live (shperf_hook.cpp installs kSitePush / kSiteCli with instTo, then sets g_on)
+// the state before the hooks go live (stonehearth_expanded.cpp installs kSitePush / kSiteCli with instTo, then sets g_on)
 static void setup(double captureAtS) {
     g_queue = new std::vector<Batch>();
     g_capture.start_s = captureAtS;

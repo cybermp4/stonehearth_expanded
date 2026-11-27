@@ -1,13 +1,13 @@
--- Offline test for shperf_bugfix ladder_worker_unplaced (error path only; AOC list V-1120, catalogue F8).
+-- Offline test for stonehearth_expanded_bugfix ladder_worker_unplaced (error path only; AOC list V-1120, catalogue F8).
 -- Loads the real stock 1.1.0.949 ai/actions/build_ladder_adjacent_action.lua and teardown_ladder_adjacent_action.lua with
--- a fake ladder (base / top cells, grows or shrinks two blocks per step), then shperf_bugfix:
+-- a fake ladder (base / top cells, grows or shrinks two blocks per step), then stonehearth_expanded_bugfix:
 --  A. a worker in the world, 400 random cases (at the base, at the top, next to it, away from it, perk or not, ladder
 --     already finished, ladder heights): run makes the same calls in the same order as stock, for both actions
 --  B. a worker not in the world: stock raises indexing the nil location; patched aborts before touching the ladder,
 --     one log line (first time and every 100th)
 --  C. off / AOC: not applied; one action moved: the other one is still guarded (logged); both moved: not applied
 -- Usage: luarun.exe <lua dll> ladder_worker_unplaced_test.lua <stock build_ladder_adjacent_action.lua>
---        <stock teardown_ladder_adjacent_action.lua> <shperf_bugfix_server.lua>
+--        <stock teardown_ladder_adjacent_action.lua> <stonehearth_expanded_bugfix_server.lua>
 local BUILD_PATH, TEAR_PATH, MOD_PATH = arg[1], arg[2], arg[3]
 local function read(p) local f = assert(io.open(p, 'rb')); local s = f:read('*a'); f:close(); return (s:gsub('\r', '')) end
 local BUILD_SRC, TEAR_SRC, MOD_SRC = read(BUILD_PATH), read(TEAR_PATH), read(MOD_PATH)
@@ -34,7 +34,7 @@ end
 local function world(opts)
    opts = opts or {}
    W = { log = {}, listen = {}, calls = {}, config = opts.config or {} }
-   _G.shperf_bugfix = nil
+   _G.stonehearth_expanded_bugfix = nil
    _G.aoc = opts.aoc
    _G.class = class
    _G._radiant = { om = { Entity = 'Entity' }, csg = { Point3 = setmetatable({ unit_y = P(0, 1, 0) }, { __call = function(_, x, y, z) return P(x, y, z) end }) } }
@@ -59,7 +59,7 @@ local function world(opts)
    W.BLA = assert(loadstring(opts.build_src or BUILD_SRC, '@' .. BUILD_FILE))()
    W.TLA = assert(loadstring(opts.tear_src or TEAR_SRC, '@' .. TEAR_FILE))()
    W.stock_build, W.stock_tear = W.BLA.run, W.TLA.run
-   assert(loadstring(MOD_SRC, '@stonehearth/shperf/bugfix_server.lua'))()
+   assert(loadstring(MOD_SRC, '@stonehearth/stonehearth_expanded/bugfix_server.lua'))()
    for _, l in ipairs(W.listen) do if l.ev == 'radiant:required_loaded' then l.fn() end end
 end
 local function has(s) for _, l in ipairs(W.log) do if l:find(s, 1, true) then return true end end return false end
@@ -107,7 +107,7 @@ local seed = 99
 local function rnd(k) seed = (seed * 16807) % 2147483647; return seed % k + 1 end
 world()
 expect(has('ladder_worker_unplaced: applied'), 'A: applied')
-expect(shperf_bugfix._ladder_guarded[W.BLA.run] == W.stock_build and shperf_bugfix._ladder_guarded[W.TLA.run] == W.stock_tear,
+expect(stonehearth_expanded_bugfix._ladder_guarded[W.BLA.run] == W.stock_build and stonehearth_expanded_bugfix._ladder_guarded[W.TLA.run] == W.stock_tear,
       'A: each guard is recorded with the stock run it calls (for stonehearth_expanded_ace miner_near_ladder)')
 for i = 1, 400 do
    local base = P(rnd(5), rnd(5), rnd(5))
@@ -133,12 +133,12 @@ for _, which in ipairs({ 'build', 'tear' }) do
    local ok1, e1 = run(s_fn, ladder_parts(P(0, 0, 0), 2, 6), worker(nil, false))
    expect(not ok1 and e1:find("location", 1, true), 'B: ' .. which .. ': stock raises on the nil location: ' .. e1)
    local ok2, e2, c2 = run(p_fn, ladder_parts(P(0, 0, 0), 2, 6), worker(nil, false))
-   expect(e2 == 'abort' and c2 == 'abort shperf_bugfix: ladder worker is not in the world', 'B: ' .. which .. ': patched aborts first: ' .. c2)
+   expect(e2 == 'abort' and c2 == 'abort stonehearth_expanded_bugfix: ladder worker is not in the world', 'B: ' .. which .. ': patched aborts first: ' .. c2)
 end
 expect(count('a ladder while not in the world; aborted instead of a script error (1 times)') == 1 and count('while not in the world') == 1, 'B: one log line for the first time, not the second')
 
 -- C
-world({ config = { ['mods.shperf_bugfix.ladder_worker_unplaced'] = false } })
+world({ config = { ['mods.stonehearth_expanded_bugfix.ladder_worker_unplaced'] = false } })
 expect(W.BLA.run == W.stock_build and has('ladder_worker_unplaced: NOT applied (off'), 'C: off')
 world({ aoc = {} })
 expect(W.BLA.run == W.stock_build and has('ladder_worker_unplaced: NOT applied (AOC'), 'C: AOC')

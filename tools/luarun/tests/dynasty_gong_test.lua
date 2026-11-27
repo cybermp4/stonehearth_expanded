@@ -3,7 +3,7 @@
 -- shares one table per script (as the engine does; the game log line of the patch says whether it does), with the stock
 -- server music path (music_call_handler.lua: the last 'stonehearth:request_music_track' per player is the server track),
 -- a 12 h calendar timer, a game clock that starts at 08:00, and a gong entity whose get_player_id returns '' once it is
--- destroyed (the engine's behaviour, see the shperf_musicprobe "destroyed entity check" line in docs\music_bugs.md).
+-- destroyed (the engine's behaviour, see the stonehearth_expanded_musicprobe "destroyed entity check" line in docs\music_bugs.md).
 -- The fixed cases also check the strike / end log lines with their game times (play test 2026-11-22, row 22c).
 --  A. ACE: a celebration asked for 6 h after a strike is cut off by the strike's 12 h timer
 --  B. ACE: a second strike 11 h after the first: the first timer ends the music 1 h into the second strike's 12 h
@@ -113,12 +113,12 @@ L.expect(removed_case() == 'dynasty' and #W.errors == 0, 'C: ACE: the stop goes 
 print('C ok (ACE: a removed gong -> its stop goes to no player, the dynasty music never ends)')
 
 -- D-F: fixed
-world({ cfg = { ['mods.stonehearth.shperf_dynasty_gong'] = 1 } })
+world({ cfg = { ['mods.stonehearth.stonehearth_expanded_dynasty_gong'] = 1 } })
 L.expect(W.applied == nil, 'D: applied: ' .. tostring(W.applied), W.log)
 L.expect(celebration_case() == 'celebration', 'D: fixed: the celebration keeps playing')
 L.expect(L.has(W.log, 'dynasty_gong: 12 h after a strike for player_1 other music was asked for meanwhile, it keeps playing (1 times)'), 'D: logged', W.log)
 print('D ok (fixed: the celebration is not cut)')
-world({ cfg = { ['mods.stonehearth.shperf_dynasty_gong'] = 1 } })
+world({ cfg = { ['mods.stonehearth.stonehearth_expanded_dynasty_gong'] = 1 } })
 mid, after = second_strike_case()
 L.expect(mid == 'dynasty' and after == nil, 'E: fixed: plays until 12 h after the second strike (' .. tostring(mid) .. ', ' .. tostring(after) .. ')')
 L.expect(L.has(W.log, 'dynasty_gong: strike for player_1 at 19:00 game time; the dynasty music ends 12 game hours later, at 07:00') and
@@ -126,13 +126,13 @@ L.expect(L.has(W.log, 'dynasty_gong: strike for player_1 at 19:00 game time; the
          L.has(W.log, 'dynasty_gong: 12 h after the strike for player_1 the dynasty music ends at 07:00 game time, the normal music plays again (1 times)'),
          'E: strike / end lines with game times', W.log)
 print('E ok (fixed: a second strike gets its full 12 h; strike and end logged with game times)')
-world({ cfg = { ['mods.stonehearth.shperf_dynasty_gong'] = 1 } })
+world({ cfg = { ['mods.stonehearth.stonehearth_expanded_dynasty_gong'] = 1 } })
 L.expect(removed_case() == nil and #W.errors == 0, 'F: fixed: no error, the music ends at 12 h (' .. tostring(W.errors[1]) .. ')')
 L.expect(L.has(W.log, 'dynasty_gong: patched code is running'), 'F: first-run line', W.log)
 print('F ok (fixed: a removed gong ends its music at 12 h without an error)')
 
 -- H: play test 2026-11-22 row 22c (strike at about 08:00, the session ended about 6 game hours later)
-world({ cfg = { ['mods.stonehearth.shperf_dynasty_gong'] = 1 } })
+world({ cfg = { ['mods.stonehearth.stonehearth_expanded_dynasty_gong'] = 1 } })
 local g = gong_entity()
 strike(g)
 L.expect(L.has(W.log, 'dynasty_gong: strike for player_1 at 08:00 game time; the dynasty music ends 12 game hours later, at 20:00 (about 6.5 min of unpaused normal speed) (1 strikes)'), 'H: strike line', W.log)
@@ -142,7 +142,7 @@ at(11.99)
 L.expect(W.track.player_1 == 'dynasty', 'H: still on just before 12 h')
 at(12)
 L.expect(W.track.player_1 == nil and L.has(W.log, 'dynasty_gong: 12 h after the strike for player_1 the dynasty music ends at 20:00 game time'), 'H: ends at 12 h, logged', W.log)
-world({ no_clock = true, cfg = { ['mods.stonehearth.shperf_dynasty_gong'] = 1 } })
+world({ no_clock = true, cfg = { ['mods.stonehearth.stonehearth_expanded_dynasty_gong'] = 1 } })
 strike(gong_entity())
 at(12)
 L.expect(W.track.player_1 == nil and #W.errors == 0 and L.has(W.log, 'strike for player_1 at ? game time') and L.has(W.log, 'ends at ? game time'), 'H: no calendar date: "?"', W.log)
@@ -151,13 +151,13 @@ print('H ok (row 22c: still playing 6 game hours after the strike, ends at 12 h;
 -- G
 world({})
 L.expect(W.applied == nil and not debug.getinfo(W.gong.transform, 'S').source:find('transform_dynasty_gong.lua', 1, true), 'G: applied by default: ' .. tostring(W.applied), W.log)
-world({ cfg = { ['mods.stonehearth.shperf_dynasty_gong'] = 0 } })
-L.expect(type(W.applied) == 'string' and W.applied:find('off (mods.stonehearth.shperf_dynasty_gong = 0; default 1)', 1, true) and W.applied:find('shares the script table: true', 1, true), 'G: off: ' .. tostring(W.applied))
+world({ cfg = { ['mods.stonehearth.stonehearth_expanded_dynasty_gong'] = 0 } })
+L.expect(type(W.applied) == 'string' and W.applied:find('off (mods.stonehearth.stonehearth_expanded_dynasty_gong = 0; default 1)', 1, true) and W.applied:find('shares the script table: true', 1, true), 'G: off: ' .. tostring(W.applied))
 local orig = W.gong.transform
 L.expect(debug.getinfo(orig, 'S').source:find('transform_dynasty_gong.lua', 1, true), 'G: ACE function in place')
-world({ fresh_tables = true, cfg = { ['mods.stonehearth.shperf_dynasty_gong'] = 1 } })
+world({ fresh_tables = true, cfg = { ['mods.stonehearth.stonehearth_expanded_dynasty_gong'] = 1 } })
 L.expect(type(W.applied) == 'string' and W.applied:find('returned a new table', 1, true), 'G: unshared tables: ' .. tostring(W.applied))
-world({ gong_src = '\n' .. GONG_SRC, cfg = { ['mods.stonehearth.shperf_dynasty_gong'] = 1 } })
+world({ gong_src = '\n' .. GONG_SRC, cfg = { ['mods.stonehearth.stonehearth_expanded_dynasty_gong'] = 1 } })
 L.expect(type(W.applied) == 'string' and W.applied:find('not the ACE 0.9.6.21b one', 1, true), 'G: moved: ' .. tostring(W.applied))
 print('G ok (on by default; off when set to 0; stands down)')
 print('ALL OK')

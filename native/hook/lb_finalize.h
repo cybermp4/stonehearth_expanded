@@ -1,4 +1,4 @@
-// lb_finalize.h - luabind finalizer without the __finalize lookup (features.ini lb_fin_skip). Included by shperf_hook.cpp
+// lb_finalize.h - luabind finalizer without the __finalize lookup (features.ini lb_fin_skip). Included by stonehearth_expanded.cpp
 // after install_hook(). Off unless lb_fin_skip = 1 | 2. Design and the exactness argument: docs\ai_cost.md section 3.
 //
 // luabind's destroy_instance (engine 0x10D9F00; luabind object_rep.cpp) is the __gc of every luabind instance, on the
@@ -66,15 +66,12 @@ static bool write_jmp_short(uint8_t* site, uint8_t* to, const char* name) {
     const int64_t d = (int64_t)(to - (site + 2));
     if (d < -128 || d > 127) { logf("REFUSED %s: jump out of short range", name); return false; }
     const uint8_t patch[2] = { 0xEB, (uint8_t)(int8_t)d };
-    DWORD oldProt;
     for (int attempt = 0; attempt < 20; attempt++) {
         ThreadSet ts;
         if (suspend_others(ts, site + 1, 6)) {
-            VirtualProtect(site, 8, PAGE_EXECUTE_READWRITE, &oldProt);
-            memcpy(site, patch, 2);
-            VirtualProtect(site, 8, oldProt, &oldProt);
-            FlushInstructionCache(GetCurrentProcess(), site, 2);
+            const bool wrote = write_code(site, patch, 2);
             resume_all(ts);
+            if (!wrote) { logf("REFUSED %s: the page could not be made writable", name); return false; }
             logf("patched %-34s at %p (jmp short -> %p)", name, site, to);
             return true;
         }

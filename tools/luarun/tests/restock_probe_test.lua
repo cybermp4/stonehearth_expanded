@@ -59,12 +59,12 @@ _G.radiant = {
    class = class,
    log = { create_logger = function() return nolog end, write_ = function(_, _, m) W.log[#W.log + 1] = m end },
    util = { get_global_config = function(k, d)
-               if k == 'mods.stonehearth.shperf_restock_probe' and W.mode ~= nil then return W.mode end
-               if k == 'mods.stonehearth.shperf_restock_probe_sample' and W.sample ~= nil then return W.sample end
+               if k == 'mods.stonehearth.stonehearth_expanded_restock_probe' and W.mode ~= nil then return W.mode end
+               if k == 'mods.stonehearth.stonehearth_expanded_restock_probe_sample' and W.sample ~= nil then return W.sample end
                -- on by default since 2026-11-22 and wrapping the same director (take_errand_to_consider,
                -- mark_errand_failed, the shared caches): off, so the probe is compared with ACE's director alone
-               if k == 'mods.stonehearth.shperf_restock_shared_cache' or k == 'mods.stonehearth.shperf_restock_watchdog_quiet'
-                     or k == 'mods.stonehearth.shperf_restock_wake_on_space' then return 0 end
+               if k == 'mods.stonehearth.stonehearth_expanded_restock_shared_cache' or k == 'mods.stonehearth.stonehearth_expanded_restock_watchdog_quiet'
+                     or k == 'mods.stonehearth.stonehearth_expanded_restock_wake_on_space' then return 0 end
                return d end },
    events = {
       listen = function(src, ev, a, b)
@@ -195,7 +195,7 @@ local names = { 'take_errand_to_consider', 'give_up_on_errand', 'mark_errand_fai
 local before = {}
 for _, n in ipairs(names) do before[n] = RD0[n] end
 apply(RD0, nil)
-expect(has('restock_probe: NOT applied (off (diagnostic, opt-in: mods.stonehearth.shperf_restock_probe = 1))'), 'A: off by default')
+expect(has('restock_probe: NOT applied (off (diagnostic, opt-in: mods.stonehearth.stonehearth_expanded_restock_probe = 1))'), 'A: off by default')
 for _, n in ipairs(names) do expect(RD0[n] == before[n], 'A: ' .. n .. ' untouched') end
 print('A ok')
 

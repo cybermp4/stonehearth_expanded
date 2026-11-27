@@ -1,9 +1,9 @@
--- Offline test for shperf_aifix ai_position_check. Loads the two stock functions (ai_component.lua:691-715, real line
+-- Offline test for stonehearth_expanded_aifix ai_position_check. Loads the two stock functions (ai_component.lua:691-715, real line
 -- numbers so the fix's span guard sees the stock code) into a stand-in AIComponent, then plays the same random sequence
 -- of movement steps (small steps, teleports, missing locations) and AI loop starts (stale := false) / other stale
 -- sources (carrying, backpack) on stock and fixed: the stale flag and captured location must be identical after every
 -- call; counts the mob component lookups each version makes.
--- Usage: luarun.exe <lua dll> ai_position_check_test.lua <stock ai_component.lua> <shperf_aifix_server.lua> [seeds] [steps]
+-- Usage: luarun.exe <lua dll> ai_position_check_test.lua <stock ai_component.lua> <stonehearth_expanded_aifix_server.lua> [seeds] [steps]
 local AIC_PATH, MOD_PATH = arg[1], arg[2]
 local SEEDS, STEPS = tonumber(arg[3] or '300'), tonumber(arg[4] or '2000')
 local function read(p) local f = assert(io.open(p, 'rb')); local s = f:read('*a'); f:close(); return s end
@@ -31,7 +31,7 @@ local function world(patched)
    assert(loadstring(CHUNK, '@stonehearth/components/ai/ai_component.lua'))(AIC)
    _G.radiant = {
       log = { write_ = function(_, _, m) W.log[#W.log + 1] = m end },
-      util = { get_global_config = function(k, d) if k == 'mods.shperf_aifix.ai_position_check' then return true end; return d end },
+      util = { get_global_config = function(k, d) if k == 'mods.stonehearth_expanded_aifix.ai_position_check' then return true end; return d end },
       events = { listen = function(o, ev, a, b) W.required_loaded = function() b(a) end end },
       mods = { require = function(name)
          if name == 'stonehearth.components.ai.ai_component' then return AIC end
@@ -39,8 +39,8 @@ local function world(patched)
       end },
    }
    if patched then
-      _G.shperf_aifix = nil
-      assert(loadstring(MSRC, '@shperf_aifix_server.lua'))()
+      _G.stonehearth_expanded_aifix = nil
+      assert(loadstring(MSRC, '@stonehearth_expanded_aifix_server.lua'))()
       W.required_loaded()
       local ok = false
       for _, l in ipairs(W.log) do if l:find('ai_position_check: applied', 1, true) then ok = true end end

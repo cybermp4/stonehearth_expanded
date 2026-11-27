@@ -1,5 +1,5 @@
 # launcher\test\nohook_start_test.ps1 - the "Steam's Play button" case, counted (coordinator 2026-11-23): the INSTALLED
-# Stonehearth Expanded files started WITHOUT the hook (shexp_start --no-inject, as Steam's Play starts them), -Runs times:
+# Stonehearth Expanded files started WITHOUT the hook (since beta 3: x64\Stonehearth.exe with the kill switch SHEXP_NO_HOOK=1, as Steam starts it), -Runs times:
 #   x64\Stonehearth.exe as installed. Since the user's decision 2026-11-23 it stays byte for byte stock (checked before
 #   every start); the lower-memory edit is the copy x64\Stonehearth_Expanded.exe, which only PLAY starts, with the hook.
 #   (The run before that decision compared the in-place segment-heap exe, 2 of 10 crashed, with the stock exe, 0 of 10.)
@@ -35,7 +35,7 @@ $env:SHEXP_PROTECT = ($DevProtect -join ';')   # the release launcher of the zip
 $discordUp = [bool](Get-Process Discord -ErrorAction SilentlyContinue)   # (the hook-less game never talks to Discord: noted only)
 if (-not (Get-Process steam -ErrorAction SilentlyContinue)) { throw 'Steam is not running (the game needs it; this test does not start the user''s Steam)' }
 if (-not (Test-Path -LiteralPath "$G\x64\Stonehearth.exe")) { throw "no clean copy at $G (run clean_install_test -Steps prepare,download -FromZip first)" }
-if (Test-Path -LiteralPath "$G\shperf") { throw "$G is already installed (shperf\ exists): run prepare again" }
+if (Test-Path -LiteralPath "$G\stonehearth_expanded") { throw "$G is already installed (stonehearth_expanded\ exists): run prepare again" }
 if (-not (Test-Path -LiteralPath $Exe)) { throw "no unpacked release zip at $D" }
 if (GameProc) { throw 'a game from the clean copy is running' }
 Log "== no-hook start test (Steam's Play): $Runs x the installed x64\Stonehearth.exe (stock since 2026-11-23); title + $IdleSeconds s idle each"
@@ -109,7 +109,13 @@ try {
             if ((Sha "$G\x64\Stonehearth.exe") -ne $stockHash) { throw "x64\Stonehearth.exe is no longer stock before start $i" }
             $h = $stockHash
             $name = "($v) $i"; $t0 = Get-Date
-            $so = & "$D\shexp_start.exe" --game $G --exe-sha256 $h --no-inject 2>&1 | ForEach-Object { "$_" }
+            # (beta 3 A2: no starter; the launcher's start check first, then a plain start with the hook's kill switch)
+            $so = @(& "$D\StonehearthExpanded.exe" --cli start-check $G $h 2>&1 | ForEach-Object { "$_" })
+            if ($LASTEXITCODE -ne 0) { throw "the start check refused: $($so -join ' / ')" }
+            $psiNoHook = New-Object Diagnostics.ProcessStartInfo "$G\x64\Stonehearth.exe"
+            $psiNoHook.UseShellExecute = $false; $psiNoHook.WorkingDirectory = $G
+            foreach ($k in 'SHEXP_NO_HOOK', 'SteamAppId', 'SteamGameId') { $psiNoHook.EnvironmentVariables[$k] = $(if ($k -eq 'SHEXP_NO_HOOK') { '1' } else { '253250' }) }
+            $so += "pid $(([Diagnostics.Process]::Start($psiNoHook)).Id)"
             $gp = $null; $tw = (Get-Date).AddSeconds(20)
             while ((Get-Date) -lt $tw -and -not $gp) { Start-Sleep 1; $gp = GameProc | Select-Object -First 1 }
             if (-not $gp) { $rows.Add([pscustomobject]@{ Run = $name; Outcome = 'did not start'; Crash = ''; Title = ''; Detail = ($so -join ' / ') }); Log "$name : did not start ($($so -join ' / '))"; continue }
@@ -146,7 +152,7 @@ try {
     Start-Sleep 3
     $o = & $Exe --cli uninstall --game $G 2>&1 | ForEach-Object { "$_" }; $c = $LASTEXITCODE
     $o | Select-Object -Last 3 | ForEach-Object { Log "  launcher --cli uninstall: $_" }
-    Check ($c -eq 0 -and -not (Test-Path -LiteralPath "$G\shperf")) "--cli uninstall (exit $c)"
+    Check ($c -eq 0 -and -not (Test-Path -LiteralPath "$G\stonehearth_expanded")) "--cli uninstall (exit $c)"
     Check ((Sha "$G\x64\Stonehearth.exe") -eq $stockHash) 'x64\Stonehearth.exe is stock'
     Check (-not (Test-Path -LiteralPath $copy)) 'the uninstall removed the lower-memory copy x64\Stonehearth_Expanded.exe'
     Check (-not (Test-Path -LiteralPath (Join-Path ([Environment]::GetFolderPath('MyDocuments')) 'Stonehearth Expanded'))) 'nothing written to Documents'

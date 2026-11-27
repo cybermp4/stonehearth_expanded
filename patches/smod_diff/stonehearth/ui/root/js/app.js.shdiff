@@ -1,6 +1,6 @@
 SHEXPDIFF 1
 base 2BEFC5307F81083DB2A0C1660C084F3C08F867FECFF1D8DD669FAAFBACD2731E 394
-result BA21F073FB1DA11F6A82AF5E59C8721AC7211F397D2C12D2FEB1E91FDC2B39B8 1600
+result AF8399F7A5C5CE2B99D51C817DCC4BD8BCD3F0EB6FD84D71C0F1263FE794BA8C 1659
 eol lf
 @ 0 0 13
 // Stonehearth Expanded: our own texts can be translated (docs\translation.md). stonehearthExpandedText(key, English,
@@ -14,12 +14,12 @@ window.stonehearthExpandedText = function(key, english, values) {
   if (typeof s !== 'string' || !s) { s = String(english); }
   return s.replace(/__([A-Za-z0-9_]+)__/g, function(m, k) { return values && values[k] !== undefined ? String(values[k]) : m; });
 };
-// (the methods below that use it fall back to the English themselves: tools\settings_harness runs _shperfGfx alone)
+// (the methods below that use it fall back to the English themselves: tools\settings_harness runs _shexpGfx alone)
 
 @ 23 0 1
-      self._shperfWatchdog();   // SHPerf: reload once (like F5) if the UI never finishes starting
-@ 42 0 593
-    // SHPerf: the "black screen, music plays, never reaches the main menu, F5 fixes it" bug. The title screen and the
+      self._shexpWatchdog();   // Stonehearth Expanded: reload once (like F5) if the UI never finishes starting
+@ 42 0 607
+    // Stonehearth Expanded: the "black screen, music plays, never reaches the main menu, F5 fixes it" bug. The title screen and the
     // game UI both wait for App.waitForGameLoad(), i.e. for every startup call below to answer. Stock sent each one
     // once and resolved it only in .done, so one missing answer left the UI black for good:
     //  - a call rejected: "could not dispatch [method obj:stonehearth.job ...]" while the server has not created
@@ -27,17 +27,17 @@ window.stonehearthExpandedText = function(key, english, values) {
     //  - an answer lost: results come back as events through the radiant:get_events poll, and the engine empties its
     //    whole event queue into whichever poll it serves next (docs\ui_event_queue_fix_spec.md, "Drain") - also a
     //    poll jQuery already gave up on ("poll failed:" in the console of every stuck run we recorded).
-    // F5 helped because it sends the calls again. _shperfStartupCall does that for one call: again 1 s after a
+    // F5 helped because it sends the calls again. _shexpStartupCall does that for one call: again 1 s after a
     // failure (5 s after the first minute), again if there is no answer after 15 s; the first answer wins. Only
-    // for the getters listed in _shperfStartupGetters (no side effects, so a second copy is harmless); gives up
+    // for the getters listed in _shexpStartupGetters (no side effects, so a second copy is harmless); gives up
     // after 5 minutes (then fails like stock).
-    _shperfStartupGetters: {
+    _shexpStartupGetters: {
       'radiant:get_modules': true, 'radiant:get_loaded_manifests': true,
       'stonehearth:get_population': true, 'stonehearth:get_client_service': true,
       'stonehearth:get_bulletin_board_datastore': true,
       'stonehearth.job get_job_controller_command': true, 'stonehearth.job get_all_job_data': true
     },
-    _shperfStartupCall: function(send, label, noAnswerMs) {
+    _shexpStartupCall: function(send, label, noAnswerMs) {
       var self = this, result = $.Deferred(), attempt = 0, timer = null, t0 = Date.now(), wait = noAnswerMs || 15000;
       var go = function() {
         if (result.state() !== 'pending') { return; }
@@ -46,10 +46,10 @@ window.stonehearthExpandedText = function(key, english, values) {
         timer = setTimeout(function() {
           if (result.state() !== 'pending' || mine !== attempt) { return; }
           if (Date.now() - t0 > 300000) {   // stop asking; the last request may still answer
-            console.log('shperf: ' + label + ': no answer for 5 minutes, not asking again');
+            console.log('stonehearth_expanded: ' + label + ': no answer for 5 minutes, not asking again');
             return;
           }
-          console.log('shperf: ' + label + ': no answer after ' + Math.round(wait / 1000) + ' s, asking again (attempt ' + (attempt + 1) + ')');
+          console.log('stonehearth_expanded: ' + label + ': no answer after ' + Math.round(wait / 1000) + ' s, asking again (attempt ' + (attempt + 1) + ')');
           go();
         }, wait);
         var d;
@@ -58,8 +58,8 @@ window.stonehearthExpandedText = function(key, english, values) {
          .done(function(r) {
            if (result.state() !== 'pending') { return; }
            clearTimeout(timer);
-           if (attempt > 1) { console.log('shperf: ' + label + ': answered (attempt ' + mine + ' of ' + attempt + ')'); }
-           self._shperfProgress(label);
+           if (attempt > 1) { console.log('stonehearth_expanded: ' + label + ': answered (attempt ' + mine + ' of ' + attempt + ')'); }
+           self._shexpProgress(label);
            result.resolve(r);
          })
          .fail(function(e) {
@@ -67,12 +67,12 @@ window.stonehearthExpandedText = function(key, english, values) {
            clearTimeout(timer);
            var age = Date.now() - t0;
            if (age > 300000) {
-             console.log('shperf: ' + label + ': still failing after 5 minutes, giving up');
+             console.log('stonehearth_expanded: ' + label + ': still failing after 5 minutes, giving up');
              result.reject(e);
              return;
            }
            if (attempt <= 3 || attempt % 12 === 0) {
-             console.log('shperf: ' + label + ' failed (' + JSON.stringify(e).substring(0, 200) + '), asking again');
+             console.log('stonehearth_expanded: ' + label + ' failed (' + JSON.stringify(e).substring(0, 200) + '), asking again');
            }
            timer = setTimeout(go, age < 60000 ? 1000 : 5000);
          });
@@ -81,19 +81,19 @@ window.stonehearthExpandedText = function(key, english, values) {
       return result;
     },
     // While build() runs, the listed getters sent through radiant.call / radiant.call_obj (e.g. by the services'
-    // init, stock or a mod's override of them) go through _shperfStartupCall; every other call is unchanged.
-    // getters / noAnswerMs: another list and timeout (the Settings window: _shperfSettingsFixes).
-    _shperfWithStartupRetry: function(build, getters, noAnswerMs) {
-      var self = this, call = radiant.call, callObj = radiant.call_obj, list = getters || self._shperfStartupGetters;
+    // init, stock or a mod's override of them) go through _shexpStartupCall; every other call is unchanged.
+    // getters / noAnswerMs: another list and timeout (the Settings window: _shexpSettingsFixes).
+    _shexpWithStartupRetry: function(build, getters, noAnswerMs) {
+      var self = this, call = radiant.call, callObj = radiant.call_obj, list = getters || self._shexpStartupGetters;
       radiant.call = function(fn) {
         var args = arguments;
         if (!list[fn]) { return call.apply(radiant, args); }
-        return self._shperfStartupCall(function() { return call.apply(radiant, args); }, fn, noAnswerMs);
+        return self._shexpStartupCall(function() { return call.apply(radiant, args); }, fn, noAnswerMs);
       };
       radiant.call_obj = function(obj, fn) {
         var args = arguments, key = obj + ' ' + fn;
         if (typeof obj !== 'string' || !list[key]) { return callObj.apply(radiant, args); }
-        return self._shperfStartupCall(function() { return callObj.apply(radiant, args); }, key, noAnswerMs);
+        return self._shexpStartupCall(function() { return callObj.apply(radiant, args); }, key, noAnswerMs);
       };
       try {
         build();
@@ -103,64 +103,64 @@ window.stonehearthExpandedText = function(key, english, values) {
       }
     },
 
-    // SHPerf safety net, the player's F5 done for them: if the UI has not finished starting (waitForGameLoad) 60 s
+    // Stonehearth Expanded safety net, the player's F5 done for them: if the UI has not finished starting (waitForGameLoad) 60 s
     // after this page started and nothing has moved for 30 s, reload the page once. Not again within 5 minutes
     // (sessionStorage), so a game that is truly broken does not loop. The console says what it was waiting for.
-    // Both interface engines run this file, so it covers both. window.SHPERF_UI_WATCHDOG = {after, idle} (ms) is
+    // Both interface engines run this file, so it covers both. window.SHEXP_UI_WATCHDOG = {after, idle} (ms) is
     // for tests only.
-    _shperfWaiting: {},
-    _shperfTrack: function(label, d) {
+    _shexpWaiting: {},
+    _shexpTrack: function(label, d) {
       var self = this;
-      self._shperfWaiting[label] = true;
-      Promise.resolve(d).then(function() { delete self._shperfWaiting[label]; self._shperfProgress(label); },
-                              function() { self._shperfWaiting[label] = 'failed'; });
+      self._shexpWaiting[label] = true;
+      Promise.resolve(d).then(function() { delete self._shexpWaiting[label]; self._shexpProgress(label); },
+                              function() { self._shexpWaiting[label] = 'failed'; });
       return d;
     },
-    _shperfProgress: function(label) {
-      this._shperfLastProgress = Date.now();
+    _shexpProgress: function(label) {
+      this._shexpLastProgress = Date.now();
     },
-    _shperfWatchdog: function() {
+    _shexpWatchdog: function() {
       var self = this, start = Date.now(), ready = false;
-      self._shperfLastProgress = start;
+      self._shexpLastProgress = start;
       self._loadingPromise.then(function() {
         ready = true;
         var t = Math.round((Date.now() - start) / 1000);
-        if (t >= 20) { console.log('shperf: UI started after ' + t + ' s'); }
+        if (t >= 20) { console.log('stonehearth_expanded: UI started after ' + t + ' s'); }
       });
       var timer = setInterval(function() {
         if (ready) { clearInterval(timer); return; }
-        var cfg = window.SHPERF_UI_WATCHDOG || {}, now = Date.now();
-        if (now - start < (cfg.after || 60000) || now - self._shperfLastProgress < (cfg.idle || 30000)) { return; }
+        var cfg = window.SHEXP_UI_WATCHDOG || {}, now = Date.now();
+        if (now - start < (cfg.after || 60000) || now - self._shexpLastProgress < (cfg.idle || 30000)) { return; }
         clearInterval(timer);
-        var waiting = $.map(self._shperfWaiting, function(v, k) { return v === 'failed' ? k + ' (failed)' : k; }).join(', ');
+        var waiting = $.map(self._shexpWaiting, function(v, k) { return v === 'failed' ? k + ' (failed)' : k; }).join(', ');
         var what = 'UI not started after ' + Math.round((now - start) / 1000) + ' s, nothing moved for ' +
-                   Math.round((now - self._shperfLastProgress) / 1000) + ' s, waiting for: ' + (waiting || 'unknown');
+                   Math.round((now - self._shexpLastProgress) / 1000) + ' s, waiting for: ' + (waiting || 'unknown');
         var last = 0;
         try {
-          last = parseInt(window.sessionStorage.getItem('shperf_ui_reload') || '0', 10) || 0;
+          last = parseInt(window.sessionStorage.getItem('stonehearth_expanded_ui_reload') || '0', 10) || 0;
           if (now - last < 300000) {
-            console.log('shperf: ' + what + ' - already reloaded once, not again');
+            console.log('stonehearth_expanded: ' + what + ' - already reloaded once, not again');
             return;
           }
-          window.sessionStorage.setItem('shperf_ui_reload', String(now));
+          window.sessionStorage.setItem('stonehearth_expanded_ui_reload', String(now));
         } catch (e) {
-          console.log('shperf: ' + what + ' - no sessionStorage to count reloads, so no reload');
+          console.log('stonehearth_expanded: ' + what + ' - no sessionStorage to count reloads, so no reload');
           return;
         }
-        console.log('shperf: ' + what + ' - reloading the page once, like F5');
+        console.log('stonehearth_expanded: ' + what + ' - reloading the page once, like F5');
         window.location.reload();
       }, 5000);
     },
 
-    // SHPerf (user request 2026-11-18): warn whenever the interface falls back to the original. The hook answers
-    // /stonehearth/ui/shperf_hook_only/uistatus with a short code (native\hook\ui_remote.h StatusCode) in both engines,
-    // also when the Modern engine never started, plus the Windows version (App.shperfWindows10: the Settings page greys
+    // Stonehearth Expanded (user request 2026-11-18): warn whenever the interface falls back to the original. The hook answers
+    // /stonehearth/ui/stonehearth_expanded_hook/uistatus with a short code (native\hook\ui_remote.h StatusCode) in both engines,
+    // also when the Modern engine never started, plus the Windows version (App.shexpWindows10: the Settings page greys
     // the Modern engine out before Windows 10). Shown in the game's own tip box (the build tools' black box) once per
-    // status per session (sessionStorage); App.shperfUiStatusText() gives the same sentences to the Settings page.
+    // status per session (sessionStorage); App.shexpUiStatusText() gives the same sentences to the Settings page.
     // "Windows older than 10" is not a fallback (Modern cannot run there at all): Settings page only, no warning box.
     // Reasons 5, 7 and 8 are remembered by the hook (logs\ui_host_failed.txt): the next starts use Classic with reason 6
-    // and that failure's code after "f", until the player picks Modern again on the Settings page (shperf_settings.js).
-    shperfUiStatusText: function(code, forWarningBox) {
+    // and that failure's code after "f", until the player picks Modern again on the Settings page (stonehearth_expanded_settings.js).
+    shexpUiStatusText: function(code, forWarningBox) {
       var m = /^u([-mc])(\d)r(\d)g([-gs])(\d)(?:w([01]))?(?:f(\d))?$/.exec(String(code || '').trim());
       if (!m) { return []; }
       if (forWarningBox && m[1] === 'c' && m[2] === '1') { m[1] = '-'; }
@@ -175,7 +175,7 @@ window.stonehearthExpandedText = function(key, english, values) {
       }[m[7]] || T('ui_status.failed.unknown', 'see hook.log');
       var why = {
         '1': T('ui_status.why.windows10', 'the Modern interface needs Windows 10 or 11'),
-        '2': T('ui_status.why.host_missing', 'ShUiHost.exe is missing (the uihost folder next to shperf_hook.dll)'),
+        '2': T('ui_status.why.host_missing', 'ShUiHost.exe is missing (the uihost folder next to stonehearth_expanded.dll)'),
         '3': T('ui_status.why.not_hooked', 'the browser start-up of this game build could not be taken over'),
         '4': T('ui_status.why.timeout', 'the Modern interface did not start in time'),
         '7': T('ui_status.why.stopped_starting', 'the Modern interface stopped while starting (a file of it may be missing or blocked by an antivirus)'),
@@ -218,18 +218,18 @@ window.stonehearthExpandedText = function(key, english, values) {
       }
       return lines;
     },
-    _shperfUiStatus: function() {
-      $.ajax({ url: '/stonehearth/ui/shperf_hook_only/uistatus', dataType: 'text', cache: false }).done(function(code) {
+    _shexpUiStatus: function() {
+      $.ajax({ url: '/stonehearth/ui/stonehearth_expanded_hook/uistatus', dataType: 'text', cache: false }).done(function(code) {
         code = String(code || '').trim();
-        App.shperfUiStatus = code;
+        App.shexpUiStatus = code;
         var w = /w([01])$/.exec(code);
-        App.shperfWindows10 = w ? w[1] === '1' : null;
-        var lines = App.shperfUiStatusText(code, true);
+        App.shexpWindows10 = w ? w[1] === '1' : null;
+        var lines = App.shexpUiStatusText(code, true);
         if (!lines.length) { return; }
-        console.log('shperf: interface warning (' + code + '): ' + lines.join(' | '));
+        console.log('stonehearth_expanded: interface warning (' + code + '): ' + lines.join(' | '));
         try {
-          if (window.sessionStorage.getItem('shperf_uistatus_shown') === code) { return; }   // already shown this session
-          window.sessionStorage.setItem('shperf_uistatus_shown', code);
+          if (window.sessionStorage.getItem('stonehearth_expanded_uistatus_shown') === code) { return; }   // already shown this session
+          window.sessionStorage.setItem('stonehearth_expanded_uistatus_shown', code);
         } catch (e) {}
         // once the title menu / game UI is up: the game's tip box (App.StonehearthTipPopup, as stonehearthClient.showTip
         // builds it) in the screen that is showing; the text goes in after rendering, not through i18n.t
@@ -250,7 +250,7 @@ window.stonehearthExpandedText = function(key, english, values) {
             Ember.run.scheduleOnce('afterRender', tip, function() { if (this.$()) { this.$('#description').html(html); } });
             return;
           }
-          var box = $('<div id="shperfUiWarning"></div>').css({   // no tip box (a mod replaced it): a plain black box
+          var box = $('<div id="shexpUiWarning"></div>').css({   // no tip box (a mod replaced it): a plain black box
             position: 'fixed', top: '80px', left: '50%', transform: 'translateX(-50%)', 'z-index': 100000, width: '530px',
             padding: '14px', background: 'rgba(0, 0, 0, 0.8)', color: '#fff', 'text-align': 'center', 'font-size': '16px'
           });
@@ -263,31 +263,45 @@ window.stonehearthExpandedText = function(key, english, values) {
       });
     },
 
-    // SHPerf: the Settings window (stock and ACE's copy).
+    // Stonehearth Expanded: the Settings window (stock and ACE's copy).
     //  - "Dead settings tab": its getters (audio, graphics config, gameplay settings: ACE's comes back through the
     //    radiant:get_events poll, so the lost-answer race above applies) were sent once; a lost answer left a tab empty
-    //    until the page was reloaded. Built inside _shperfWithStartupRetry with these getters and a 5 s no-answer time.
+    //    until the page was reloaded. Built inside _shexpWithStartupRetry with these getters and a 5 s no-answer time.
     //  - "Display Adapter: function () { var configOptions = ... }": stock names an observer gfxCardString and the
     //    template shows {{view.gfxCardString}}, so until the graphics config arrives the observer's source code is the
     //    text. Now gfxCardString is a plain value and the observer has its own name (same i18n string as stock).
-    _shperfSettingsGetters: {
+    //  - Shadows that never come back on (beta 2 S1, "shadow setting keeps resetting"): getGraphicsConfig (stock and ACE)
+    //    sends the on/off flag as "enable_shadows", but the engine's radiant:set_config_options (0x1F5720) reads it as
+    //    "shadows_enabled" and keeps its current value for a missing key. So renderer.enable_shadows never changed from
+    //    the screen: once false in user_settings.json, the Shadow Detail slider opened at 0 every time (fromResToVal(q,
+    //    false) = 0), and moving it up only changed shadow_quality - no shadows, and 0 again at the next open. The same
+    //    value now also goes out under the key the engine reads. (radiant:get_config_options answers "enable_shadows",
+    //    so oldConfig and the unsaved-changes check are unaffected.)
+    _shexpSettingsGetters: {
       'radiant:get_audio_config': true, 'radiant:get_config_options': true, 'radiant:get_config': true,
       'radiant:get_all_mods': true, 'stonehearth_ace:get_all_client_gameplay_settings_command': true,
       'stonehearth.session is_host_player_command': true
     },
-    _shperfSettingsFixes: function() {
+    _shexpSettingsFixes: function() {
       if (!App.SettingsView) { return; }
       App.SettingsView.reopen({
         init: function() {
           var view = this, args = arguments, sup = this._super;
-          App._shperfWithStartupRetry(function() { sup.apply(view, args); }, App._shperfSettingsGetters, 5000);
+          App._shexpWithStartupRetry(function() { sup.apply(view, args); }, App._shexpSettingsGetters, 5000);
         },
         didInsertElement: function() {
           var view = this, args = arguments, sup = this._super;
-          App._shperfWithStartupRetry(function() { sup.apply(view, args); }, App._shperfSettingsGetters, 5000);
+          App._shexpWithStartupRetry(function() { sup.apply(view, args); }, App._shexpSettingsGetters, 5000);
+        },
+        getGraphicsConfig: function() {
+          var config = this._super.apply(this, arguments);
+          if (config && typeof config.enable_shadows === 'boolean' && !config.hasOwnProperty('shadows_enabled')) {
+            config.shadows_enabled = config.enable_shadows;   // the key set_config_options reads (see above)
+          }
+          return config;
         },
         gfxCardString: '',
-        _shperfGfxCardString: function() {
+        _shexpGfxCardString: function() {
           var o = this.get('config_options');
           if (o) {
             this.set('gfxCardString', i18n.t('stonehearth:ui.shell.settings.gfx_cardinfo',
@@ -297,7 +311,7 @@ window.stonehearthExpandedText = function(key, english, values) {
       });
     },
 
-    // SHPerf: the perk lists of the character sheet's Abilities tab and of the job promotion menu (user report: the
+    // Stonehearth Expanded: the perk lists of the character sheet's Abilities tab and of the job promotion menu (user report: the
     // character sheet opens slowly the first time; the promotion menu builds the same list every time it opens).
     // Both templates loop over every job x level x perk with bound attributes ({{#each view.allJobData}}): ~1,000 Ember
     // views, a 560 ms freeze measured on the 200 save (docs\ui_render_profile.md), for data that never changes.
@@ -305,15 +319,15 @@ window.stonehearthExpandedText = function(key, english, values) {
     // views' own code (_updateJobsAndPerks / _updateJobPerks: [uri=..], [imgLevel=..], .lvlTitle, perk tooltips) works on
     // it unchanged. Only for the exact template blocks we know (stock and ACE, whitespace-normalized); any other
     // version (another mod changed it) is left to Ember.
-    _shperfKeepTemplateSrc: { citizenCharacterSheet: true, promotionTree: true },
-    _shperfTemplateSrc: {},
-    _shperfPerkVariants: {
+    _shexpKeepTemplateSrc: { citizenCharacterSheet: true, promotionTree: true },
+    _shexpTemplateSrc: {},
+    _shexpPerkVariants: {
       sheet_stock: { header: true, iconOnly: false, block: "{{#each view.allJobData}} \u003cdiv class=\"jobData\" {{bind-attr uri=this.description.alias}}\u003e \u003cdiv class=\"className\"\u003e{{i18n_key this.description.display_name}} \u003cspan class=\"progressionSummary\"\u003e(\u003cspan class=\"retiredAt\"\u003e{{i18n stonehearth:ui.game.citizen_character_sheet.retired}} \u003c/span\u003e\u003cspan class=\"lvlTitle\"\u003e\u003c/span\u003e)\u003c/span\u003e\u003c/div\u003e \u003cdiv class=\"jobPerks\"\u003e {{#each this.description.levelArray}} {{#each this.perks}} \u003cdiv class=\"perkDiv tooltip\" locked=\"true\" {{bind-attr name=this.name description=this.description divLevel=this.level}}\u003e \u003cimg {{bind-attr src=this.icon imgLevel=this.level}}/\u003e \u003cspan class=\"levelLabel\" {{bind-attr lbLevel=this.level}}\u003e{{i18n stonehearth:ui.game.citizen_character_sheet.level_abbreviation}} \u003cspan class=\"levelText\"\u003e{{this.level}}\u003c/span\u003e\u003c/span\u003e \u003c/div\u003e {{/each}} {{/each}} \u003c/div\u003e \u003c/div\u003e {{/each}}" },
       sheet_ace: { header: true, iconOnly: true, block: "{{#each view.allJobData}} \u003cdiv class=\"jobData\" {{bind-attr uri=this.description.alias}}\u003e \u003cdiv class=\"className\"\u003e{{i18n_key this.description.display_name}} \u003cspan class=\"progressionSummary\"\u003e(\u003cspan class=\"retiredAt\"\u003e{{i18n stonehearth:ui.game.citizen_character_sheet.retired}} \u003c/span\u003e\u003cspan class=\"lvlTitle\"\u003e\u003c/span\u003e)\u003c/span\u003e\u003c/div\u003e \u003cdiv class=\"jobPerks\"\u003e {{#each this.description.levelArray}} {{#each this.perks}} {{#if this.icon}} \u003cdiv class=\"perkDiv tooltip\" locked=\"true\" {{bind-attr name=this.name description=this.description divLevel=this.level}}\u003e \u003cimg {{bind-attr src=this.icon imgLevel=this.level}}/\u003e \u003cspan class=\"levelLabel\" {{bind-attr lbLevel=this.level}}\u003e{{i18n stonehearth:ui.game.citizen_character_sheet.level_abbreviation}} \u003cspan class=\"levelText\"\u003e{{this.level}}\u003c/span\u003e\u003c/span\u003e \u003c/div\u003e {{/if}} {{/each}} {{/each}} \u003c/div\u003e \u003c/div\u003e {{/each}}" },
       promo_stock: { header: false, iconOnly: false, block: "{{#each view.allJobData}} \u003cdiv class=\"jobData\" {{bind-attr uri=this.description.alias}}\u003e \u003cdiv class=\"jobPerks\"\u003e {{#each this.description.levelArray}} {{#each this.perks}} \u003cdiv class=\"perkDiv tooltip\" locked=\"true\" {{bind-attr name=this.name description=this.description divLevel=this.level}}\u003e \u003cimg {{bind-attr src=this.icon imgLevel=this.level}} /\u003e \u003cspan class=\"levelLabel\" {{bind-attr lbLevel=this.level}}\u003e{{i18n stonehearth:ui.game.citizen_character_sheet.level_abbreviation}} \u003cspan class=\"levelText\"\u003e{{this.level}}\u003c/span\u003e\u003c/span\u003e \u003c/div\u003e {{/each}} {{/each}} \u003c/div\u003e \u003c/div\u003e {{/each}}" },
       promo_ace: { header: false, iconOnly: true, block: "{{#each view.allJobData}} \u003cdiv class=\"jobData\" {{bind-attr uri=this.description.alias}}\u003e \u003cdiv class=\"jobPerks\"\u003e {{#each this.description.levelArray}} {{#each this.perks}} {{#if this.icon}} \u003cdiv class=\"perkDiv tooltip\" locked=\"true\" {{bind-attr name=this.name description=this.description divLevel=this.level}}\u003e \u003cimg {{bind-attr src=this.icon imgLevel=this.level}} /\u003e \u003cspan class=\"levelLabel\" {{bind-attr lbLevel=this.level}}\u003e{{i18n stonehearth:ui.game.citizen_character_sheet.level_abbreviation}} \u003cspan class=\"levelText\"\u003e{{this.level}}\u003c/span\u003e\u003c/span\u003e \u003c/div\u003e {{/if}} {{/each}} {{/each}} \u003c/div\u003e \u003c/div\u003e {{/each}}" }
     },
-    _shperfPerkVariant: function(src) {
+    _shexpPerkVariant: function(src) {
       var i = String(src || '').indexOf('{{#each view.allJobData}}');
       if (i < 0) { return null; }
       var re = /\{\{#each|\{\{\/each\}\}/g, depth = 0, end = -1, m;
@@ -323,11 +337,11 @@ window.stonehearthExpandedText = function(key, english, values) {
       }
       if (end < 0) { return null; }
       var block = src.substring(i, end).replace(/\s+/g, ' '), found = null;
-      $.each(this._shperfPerkVariants, function(name, v) { if (v.block === block) { found = v; } });
+      $.each(this._shexpPerkVariants, function(name, v) { if (v.block === block) { found = v; } });
       return found;
     },
-    _shperfPerkListHtml: function(variant) {
-      var cache = this._shperfPerkHtml = this._shperfPerkHtml || {};
+    _shexpPerkListHtml: function(variant) {
+      var cache = this._shexpPerkHtml = this._shexpPerkHtml || {};
       var key = (variant.header ? 'h' : '-') + (variant.iconOnly ? 'i' : '-');
       if (cache[key] !== undefined) { return cache[key]; }
       var esc = function(s) { return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'); };
@@ -357,7 +371,7 @@ window.stonehearthExpandedText = function(key, english, values) {
       });
       return (cache[key] = html.join(''));
     },
-    _shperfStaticPerks: function() {
+    _shexpStaticPerks: function() {
       var self = this;
       var setups = [
         { cls: 'StonehearthCitizenCharacterSheetView', tpl: 'citizenCharacterSheet',
@@ -367,11 +381,11 @@ window.stonehearthExpandedText = function(key, english, values) {
           container: function(v) { return v.$('#jobDescription').parent(); } }
       ];
       $.each(setups, function(i, s) {
-        var C = App[s.cls], src = self._shperfTemplateSrc[s.tpl];
+        var C = App[s.cls], src = self._shexpTemplateSrc[s.tpl];
         if (!C || !src) { return; }
-        var variant = self._shperfPerkVariant(src);
+        var variant = self._shexpPerkVariant(src);
         if (!variant) {
-          console.log('shperf: ' + s.tpl + ': perk list markup not recognised (another mod changed it?), left to Ember');
+          console.log('stonehearth_expanded: ' + s.tpl + ': perk list markup not recognised (another mod changed it?), left to Ember');
           return;
         }
         C.reopen({
@@ -382,25 +396,25 @@ window.stonehearthExpandedText = function(key, english, values) {
           didInsertElement: function() {
             try {
               var $c = s.container(this);
-              if ($c && $c.length === 1) { $c.append(App._shperfPerkListHtml(variant)); }
+              if ($c && $c.length === 1) { $c.append(App._shexpPerkListHtml(variant)); }
             } catch (e) {
-              console.error('shperf: static perk list (' + s.tpl + '): ' + e);
+              console.error('stonehearth_expanded: static perk list (' + s.tpl + '): ' + e);
             }
             var r = this._super.apply(this, arguments);
-            if (s.after) { try { s.after(this); } catch (e2) { console.error('shperf: perk list update: ' + e2); } }
+            if (s.after) { try { s.after(this); } catch (e2) { console.error('stonehearth_expanded: perk list update: ' + e2); } }
             return r;
           }
         });
       });
     },
 
-    // SHPerf: the job promotion menu (stock and ACE's copy) watches the whole basic inventory. On every change (a big
+    // Stonehearth Expanded: the job promotion menu (stock and ACE's copy) watches the whole basic inventory. On every change (a big
     // town: ~1.5 per second) it threw away and rebuilt its job tree (d3 SVG) and re-made the tooltip of every perk on
     // the page (i18n + jQuery HTML parsing): ~33 ms each time while the menu is open. What it builds depends only on
     // whether each job's talisman is in the inventory (inventory_data[uri].first_item), the job list, the
     // hearthling's job data (read once per opening), the selected job and (ACE) the job lock. An update that changes
     // none of these is skipped: the rebuild would draw exactly what is shown (the tree has a fixed size).
-    _shperfPromotionSkip: function() {
+    _shexpPromotionSkip: function() {
       var C = App.StonehearthPromotionTree, P = C && C.proto();
       if (!P || typeof P._updateTalismanData !== 'function' || typeof P._buildTree !== 'function') { return; }
       var inputs = function(v) {
@@ -419,33 +433,33 @@ window.stonehearthExpandedText = function(key, english, values) {
       };
       C.reopen({
         _updateTalismanData: function() {
-          var now = null, last = this._shperfTalismanInputs;
+          var now = null, last = this._shexpTalismanInputs;
           try { now = inputs(this); } catch (e) { now = null; }
           if (now && last && now.key === last.key && now.citizenJobs === last.citizenJobs && now.allowed === last.allowed) {
-            this._shperfTalismanSkipped = (this._shperfTalismanSkipped || 0) + 1;
+            this._shexpTalismanSkipped = (this._shexpTalismanSkipped || 0) + 1;
             return;
           }
           var r = this._super.apply(this, arguments);
-          this._shperfTalismanInputs = now;   // what is shown now was built from these
-          this._shperfTalismanRuns = (this._shperfTalismanRuns || 0) + 1;
+          this._shexpTalismanInputs = now;   // what is shown now was built from these
+          this._shexpTalismanRuns = (this._shexpTalismanRuns || 0) + 1;
           return r;
         }.observes('inventory_data')
       });
       if (typeof P._clearSettings === 'function') {   // ACE keeps the view and reuses it for the next hearthling
         C.reopen({
           _clearSettings: function() {
-            this._shperfTalismanInputs = null;
+            this._shexpTalismanInputs = null;
             return this._super.apply(this, arguments);
           }
         });
       }
     },
 
-    // SHPerf: "stuck on the Radiant logo". The title screen (stock and ACE's copy) fades the Radiant logo in, then shows
+    // Stonehearth Expanded: "stuck on the Radiant logo". The title screen (stock and ACE's copy) fades the Radiant logo in, then shows
     // the menu after waitForGameLoad (see above) AND the splash image's onload. There was no onerror and no timeout,
     // so one failed image request kept the logo up for good. Now a failed or slow (10 s) splash image no longer
     // blocks the menu.
-    _shperfTitleSplash: function() {
+    _shexpTitleSplash: function() {
       if (!App.StonehearthTitleScreenView) { return; }
       App.StonehearthTitleScreenView.reopen({
         init: function() {
@@ -454,7 +468,7 @@ window.stonehearthExpandedText = function(key, english, values) {
           if (!img || !loaded || typeof loaded.state !== 'function') { return; }
           var go = function(why) {
             if (loaded.state() === 'pending') {
-              console.log('shperf: title splash image ' + why + ', showing the menu without waiting for it');
+              console.log('stonehearth_expanded: title splash image ' + why + ', showing the menu without waiting for it');
               loaded.resolve();
             }
           };
@@ -464,26 +478,26 @@ window.stonehearthExpandedText = function(key, english, values) {
       });
     },
 
-    // SHPerf: "after loading a save the world stays in slice mode" (a reload fixed it). The vision widget (stock and
+    // Stonehearth Expanded: "after loading a save the world stays in slice mode" (a reload fixed it). The vision widget (stock and
     // ACE's copy) reads the slice / x-ray state once, right after it renders. The client restores the saved state only
     // when the server answers and the terrain is ready (subterranean_view_service on_server_ready), which on a big
     // save can be later. The button then shows "off" while the world is sliced, and the first click does nothing
     // visible. Now the widget asks again at 2, 5, 10, 20, 40 and 60 s. An answer is used only if the player has not
     // clicked the widget (or used its hotkeys) since it was asked.
-    _shperfVisionResync: function() {
+    _shexpVisionResync: function() {
       if (!App.StonehearthTerrainVisionWidget) { return; }
       App.StonehearthTerrainVisionWidget.reopen({
         didInsertElement: function() {
           this._super.apply(this, arguments);
           var view = this, clicks = 0;
-          view.$().on('click.shperfResync', function() { clicks++; });
+          view.$().on('click.shexpResync', function() { clicks++; });
           var ask = function() {
             if (view.isDestroyed || view.isDestroying) { return; }
             var at = clicks;
             radiant.call_obj('stonehearth.subterranean_view', 'get_subterranean_state_command').done(function(r) {
               if (!r || view.isDestroyed || view.isDestroying || at !== clicks) { return; }
               if (!!r.clip_enabled !== !!view.get('clip_enabled')) {
-                console.log('shperf: slice view is ' + (r.clip_enabled ? 'on' : 'off') + ' but the widget showed the opposite - synced');
+                console.log('stonehearth_expanded: slice view is ' + (r.clip_enabled ? 'on' : 'off') + ' but the widget showed the opposite - synced');
                 view.set('clip_enabled', !!r.clip_enabled);
               }
               if (r.clip_enabled) {
@@ -493,48 +507,48 @@ window.stonehearthExpandedText = function(key, english, values) {
               }
             });
           };
-          view._shperfResyncTimers = $.map([2, 5, 10, 20, 40, 60], function(s) { return setTimeout(ask, s * 1000); });
+          view._shexpResyncTimers = $.map([2, 5, 10, 20, 40, 60], function(s) { return setTimeout(ask, s * 1000); });
         },
         willDestroyElement: function() {
-          $.each(this._shperfResyncTimers || [], function(i, t) { clearTimeout(t); });
-          this._shperfResyncTimers = null;
-          if (this.$()) { this.$().off('click.shperfResync'); }
+          $.each(this._shexpResyncTimers || [], function(i, t) { clearTimeout(t); });
+          this._shexpResyncTimers = null;
+          if (this.$()) { this.$().off('click.shexpResync'); }
           return this._super.apply(this, arguments);
         }
       });
     },
 
-    // SHPerf: "the crafter window shows 0 available for every ingredient" (queueing still works), and "Workshop
+    // Stonehearth Expanded: "the crafter window shows 0 available for every ingredient" (queueing still works), and "Workshop
     // required" in red on every recipe. App.workshopManager (stock show_team_workshop.js and ACE's copy) asks for the
     // inventory's usable-item and workbench trackers once, when its file loads - before the game's services are up -
     // and never again: a rejected call ("could not dispatch" while the inventory service is not there yet, or "there is
-    // no inventory for player"), a lost answer (see _shperfStartupCall) or a tracker trace that fails (one child trace of
+    // no inventory for player"), a lost answer (see _shexpStartupCall) or a tracker trace that fails (one child trace of
     // an item that went away rejects the whole trace for good, radiant trace.js _expand_uri; ACE's trace expands every
     // gold item) leaves the counts empty or frozen for the whole session. Installed before the UI files load; when a
     // file assigns App.workshopManager:
     //  - opening a crafter window while a tracker is missing asks again (the manager's own init);
-    //  - once the game UI is up, a missing tracker is asked again at 3, 10, 30, 60, 120 and 240 s (_shperfWorkshopCheck);
+    //  - once the game UI is up, a missing tracker is asked again at 3, 10, 30, 60, 120 and 240 s (_shexpWorkshopCheck);
     //  - a tracker trace that fails, or brings nothing within 15 s, is started again (at most 10 times each);
     //  - a second trace of the same tracker (a late answer after asking again) is dropped.
     // While everything works nothing changes and nothing is logged. docs\ui_startup_race.md, "Crafter window".
     // (this, not App: _loadModules runs while the application is being created, before the global App is assigned)
-    _shperfWorkshopTrackers: function() {
+    _shexpWorkshopTrackers: function() {
       var self = this, current = self.workshopManager;
       try {
         Object.defineProperty(self, 'workshopManager', {
           configurable: true, enumerable: true,
           get: function() { return current; },
-          set: function(m) { current = m; self._shperfWorkshopWrap(m); }
+          set: function(m) { current = m; self._shexpWorkshopWrap(m); }
         });
       } catch (e) {
-        console.log('shperf: crafter window trackers not watched: ' + e);
+        console.log('stonehearth_expanded: crafter window trackers not watched: ' + e);
         return;
       }
-      if (current) { self._shperfWorkshopWrap(current); }
+      if (current) { self._shexpWorkshopWrap(current); }
     },
-    _shperfWorkshopWrap: function(m) {
-      if (!m || typeof m !== 'object' || m._shperfWrapped || typeof m.init !== 'function') { return; }
-      m._shperfWrapped = true;
+    _shexpWorkshopWrap: function(m) {
+      if (!m || typeof m !== 'object' || m._shexpWrapped || typeof m.init !== 'function') { return; }
+      m._shexpWrapped = true;
       var lastAsk = 0;
       var anyVisible = function() {
         var any = false;
@@ -542,18 +556,18 @@ window.stonehearthExpandedText = function(key, english, values) {
         return any;
       };
       // the manager's own init again: both getters; its answers fill in what is missing (a second trace is dropped)
-      m._shperfAsk = function(why) {
+      m._shexpAsk = function(why) {
         if ((m.usableItemTracker && m.workbenchItemTracker) || Date.now() - lastAsk < 2000) { return; }
         lastAsk = Date.now();
-        console.log('shperf: crafter window: ' + (m.usableItemTracker ? '' : 'item counts ') +
+        console.log('stonehearth_expanded: crafter window: ' + (m.usableItemTracker ? '' : 'item counts ') +
                     (m.usableItemTracker || m.workbenchItemTracker ? '' : 'and ') + (m.workbenchItemTracker ? '' : 'workbenches ') +
                     'not available (' + why + ') - asking again');
-        try { m.init(); } catch (e) { console.log('shperf: crafter window: asking again failed: ' + e); }
+        try { m.init(); } catch (e) { console.log('stonehearth_expanded: crafter window: asking again failed: ' + e); }
       };
       if (typeof m.pauseOrResumeTrackingItems === 'function') {   // called when a crafter window opens or closes
         var pause = m.pauseOrResumeTrackingItems;
         m.pauseOrResumeTrackingItems = function() {
-          if (anyVisible()) { m._shperfAsk('crafter window opened'); }
+          if (anyVisible()) { m._shexpAsk('crafter window opened'); }
           return pause.apply(this, arguments);
         };
       }
@@ -574,10 +588,10 @@ window.stonehearthExpandedText = function(key, english, values) {
               setTimeout(function() {   // (only if the manager still uses this trace: closing a window destroys it)
                 if (value !== t) { return; }
                 if (++restarts > 10) {
-                  if (restarts === 11) { console.log('shperf: crafter window: ' + key + ' ' + why + ' - restarted 10 times, not again'); }
+                  if (restarts === 11) { console.log('stonehearth_expanded: crafter window: ' + key + ' ' + why + ' - restarted 10 times, not again'); }
                   return;
                 }
-                console.log('shperf: crafter window: ' + key + ' ' + why + ' - starting it again');
+                console.log('stonehearth_expanded: crafter window: ' + key + ' ' + why + ' - starting it again');
                 restart(t);
               }, 1000);
             };
@@ -596,47 +610,47 @@ window.stonehearthExpandedText = function(key, english, values) {
         try { t.destroy(); } catch (e) {}
         m.workbenchItemTrackerTrace = null;
         m.workbenchItemTracker = null;
-        m._shperfAsk('its trace stopped');
+        m._shexpAsk('its trace stopped');
       });
     },
-    _shperfWorkshopCheck: function() {
+    _shexpWorkshopCheck: function() {
       if (typeof this.waitForGameLoad !== 'function') { return; }
       this.waitForGameLoad().then(function() {
         $.each([3, 10, 30, 60, 120, 240], function(i, s) {
           setTimeout(function() {
             var m = App.workshopManager;
             var game = typeof App.getCurrentScreenName === 'function' ? App.getCurrentScreenName() === 'game' : !!App.gameView;
-            if (m && m._shperfAsk && (game || window.SHPERF_WORKSHOP_TEST)) { m._shperfAsk(s + ' s after the game UI started'); }
+            if (m && m._shexpAsk && (game || window.SHEXP_WORKSHOP_TEST)) { m._shexpAsk(s + ' s after the game UI started'); }
           }, s * 1000);
         });
       });
     },
 
 @ 46 0 1
-      self._shperfWorkshopTrackers();   // SHPerf: before the UI files load (they create App.workshopManager)
+      self._shexpWorkshopTrackers();   // Stonehearth Expanded: before the UI files load (they create App.workshopManager)
 @ 47 1 1
-      self._shperfTrack('radiant:get_modules', self._shperfStartupCall(function() { return radiant.call('radiant:get_modules'); }, 'radiant:get_modules'))
+      self._shexpTrack('radiant:get_modules', self._shexpStartupCall(function() { return radiant.call('radiant:get_modules'); }, 'radiant:get_modules'))
 @ 52 1 1
-      self._shperfTrack('radiant:get_loaded_manifests', self._shperfStartupCall(function() { return radiant.call('radiant:get_loaded_manifests'); }, 'radiant:get_loaded_manifests'))
+      self._shexpTrack('radiant:get_loaded_manifests', self._shexpStartupCall(function() { return radiant.call('radiant:get_loaded_manifests'); }, 'radiant:get_loaded_manifests'))
 @ 60 0 4
-             $.each(deferreds, function(i, d) {   // SHPerf: each file / locale that arrives counts as progress
-                Promise.resolve(d).then(function() { self._shperfProgress(); }, function() {});
+             $.each(deferreds, function(i, d) {   // Stonehearth Expanded: each file / locale that arrives counts as progress
+                Promise.resolve(d).then(function() { self._shexpProgress(); }, function() {});
              });
-             self._shperfTrack('ui files', Promise.all(deferreds));
+             self._shexpTrack('ui files', Promise.all(deferreds));
 @ 63 0 8
-                self._shperfBrand();   // SHPerf: "Expanded" logo + 200-citizen slider, only while our hook DLL is loaded
-                self._shperfGfx();     // SHPerf: graphics options in the settings screen, only while the hook's gfx=1 is on
-                self._shperfUiStatus();       // SHPerf: warn if the interface fell back (Classic engine, CPU frames, crash restarts)
-                self._shperfSettingsFixes();  // SHPerf: Settings window: retry its getters, no code as "Display Adapter"
-                self._shperfStaticPerks();    // SHPerf: character sheet / promotion menu perk lists as plain HTML
-                self._shperfPromotionSkip();  // SHPerf: promotion menu: no rebuild on inventory changes that change nothing
-                self._shperfTitleSplash();    // SHPerf: a failed splash image no longer keeps the Radiant logo up
-                self._shperfVisionResync();   // SHPerf: the slice / x-ray buttons follow the state restored from the save
+                self._shexpBrand();   // Stonehearth Expanded: "Expanded" logo + 200-citizen slider, only while our hook DLL is loaded
+                self._shexpGfx();     // Stonehearth Expanded: graphics options in the settings screen, only while the hook's gfx=1 is on
+                self._shexpUiStatus();       // Stonehearth Expanded: warn if the interface fell back (Classic engine, CPU frames, crash restarts)
+                self._shexpSettingsFixes();  // Stonehearth Expanded: Settings window: retry its getters, no code as "Display Adapter"
+                self._shexpStaticPerks();    // Stonehearth Expanded: character sheet / promotion menu perk lists as plain HTML
+                self._shexpPromotionSkip();  // Stonehearth Expanded: promotion menu: no rebuild on inventory changes that change nothing
+                self._shexpTitleSplash();    // Stonehearth Expanded: a failed splash image no longer keeps the Radiant logo up
+                self._shexpVisionResync();   // Stonehearth Expanded: the slice / x-ray buttons follow the state restored from the save
 @ 64 0 1
-                self._shperfWorkshopCheck();  // SHPerf: crafter window counts: missing inventory trackers asked again
-@ 90 0 522
-    // SHPerf (user request 2026-11-18): "STONEHEARTH / EXPANDED" logo and the Max Citizens slider up to 150 (200 until 2026-11-19) - ONLY while
-    // our hook DLL is loaded. The hook answers /stonehearth/ui/shperf_hook_only/ping (feature ui_brand, it serves an
+                self._shexpWorkshopCheck();  // Stonehearth Expanded: crafter window counts: missing inventory trackers asked again
+@ 90 0 523
+    // Stonehearth Expanded (user request 2026-11-18): "STONEHEARTH / EXPANDED" logo and the Max Citizens slider up to 150 (200 until 2026-11-19) - ONLY while
+    // our hook DLL is loaded. The hook answers /stonehearth/ui/stonehearth_expanded_hook/ping (feature ui_brand, it serves an
     // existing tiny file for that one path); without the hook that request fails with a 404 and nothing here changes.
     // Same for the Max Lights slider up to 400 (user request 2026-11-19; stock and ACE 250): the engine reads
     // renderer.max_lights unclamped (EngineConfig +0x24) and the light selection (0x129C390) only counts against it
@@ -644,9 +658,9 @@ window.stonehearthExpandedText = function(key, english, values) {
     // slider with max 250 each time the graphics config arrives (_updateGfxTabPage), so the max is raised right after;
     // jQuery UI keeps the stored value untrimmed (it trims on read), so a saved 251-400 is shown and saved again as is.
     // The default and the presets are unchanged.
-    _shperfBrand: function() {
-      $.ajax({ url: '/stonehearth/ui/shperf_hook_only/ping', dataType: 'text', cache: false }).done(function() {
-         App.shperfHookActive = true;
+    _shexpBrand: function() {
+      $.ajax({ url: '/stonehearth/ui/stonehearth_expanded_hook/ping', dataType: 'text', cache: false }).done(function() {
+         App.shexpHookActive = true;
          if (App.SettingsView) {
             App.SettingsView.reopen({
                max_max_citizens: 150,   // stock 80; 150 since 2026-11-19 (user: safer for typical CPUs); the game reads mods.stonehearth.max_citizens unclamped
@@ -660,7 +674,7 @@ window.stonehearthExpandedText = function(key, english, values) {
             });
          }
          // The title logo (user 2026-11-21: the game's own, unused "STONEHEARTH / BETA" banner logo with EXPANDED on the
-         // banner, the letters white to #97ffdc): built at run time by App._shperfBannerLogo from the player's own
+         // banner, the letters white to #97ffdc): built at run time by App._shexpBannerLogo from the player's own
          // stonehearth_logo_beta.png (no Radiant art in our package), and shown instead of the stock logo. It is 64px
          // taller than the stock one (707x198 vs 707x134) and title.less leaves only 26px under the stock logo before the
          // menu (#controls, top 220), so it moves up (to 16px from the top at the least) and, only if it still does not
@@ -669,11 +683,11 @@ window.stonehearthExpandedText = function(key, english, values) {
          // mod replaced that image, or the canvas fails), the older "EXPANDED" word under the stock logo is shown instead.
          var addExpanded = function() {
             var logo = $('#titlescreen #logo');
-            if (!logo.length || logo.data('shperfBanner') || $('#shperfExpanded').length) {
+            if (!logo.length || logo.data('shexpBanner') || $('#shexpExpanded').length) {
                return;
             }
-            logo.data('shperfBanner', true);
-            App._shperfBannerLogo(function(url) {
+            logo.data('shexpBanner', true);
+            App._shexpBannerLogo(function(url) {
                if (!url) {
                   addWordOverlay();
                   return;
@@ -695,7 +709,7 @@ window.stonehearthExpandedText = function(key, english, values) {
          };
          var addWordOverlay = function() {
             var logo = $('#titlescreen #logo');
-            if (!logo.length || $('#shperfExpanded').length) {
+            if (!logo.length || $('#shexpExpanded').length) {
                return;
             }
             // title.less: #logo absolute (top 60, right 100, 707x134), #controls absolute (top 220) - only 26px between them.
@@ -713,7 +727,7 @@ window.stonehearthExpandedText = function(key, english, values) {
             if (!isNaN(ctop) && y + h > ctop) {
                y = ctop - h;
             }
-            $('<img id="shperfExpanded">').attr('src', 'data:image/png;base64,' + App._shperfExpandedPng)
+            $('<img id="shexpExpanded">').attr('src', 'data:image/png;base64,' + App._shexpExpandedPng)
                .css({ position: 'absolute', top: y + 'px', right: (right + Math.round((lw - w) / 2)) + 'px',
                       width: w + 'px', height: h + 'px', 'z-index': 2, 'pointer-events': 'none' })
                .insertAfter(logo);
@@ -730,7 +744,7 @@ window.stonehearthExpandedText = function(key, english, values) {
       });
     },
 
-    // SHPerf: the "STONEHEARTH / EXPANDED" banner logo (see _shperfBrand), made from the game's own
+    // Stonehearth Expanded: the "STONEHEARTH / EXPANDED" banner logo (see _shexpBrand), made from the game's own
     // ui/shell/title/images/stonehearth_logo_beta.png (707x198; unused by the game): the wordmark over a dark plate
     // (#2b3647, rows 118-176, centre x 356.5) with "BETA" in flat letters, cap height 38px (rows 130-167), white to 52%,
     // blending to light blue by 68%, a 3px steel-blue drop below (#556d91, last row #4a5f7e). "BETA" is painted over with
@@ -740,13 +754,13 @@ window.stonehearthExpandedText = function(key, english, values) {
     // result does not depend on how an engine reports font metrics (Chrome 54 has no actualBoundingBox). Calls done(url)
     // with a PNG data URL, or done(null) if the image is not the stock one or anything fails. Built once per session.
     // (tools\make_expanded_banner_logo.ps1 draws the same picture offline, for previews; its PNG is not shipped.)
-    _shperfBannerLogo: function(done) {
-      if (App._shperfBannerUrl !== undefined) {
-         done(App._shperfBannerUrl);
+    _shexpBannerLogo: function(done) {
+      if (App._shexpBannerUrl !== undefined) {
+         done(App._shexpBannerUrl);
          return;
       }
       var finish = function(url) {
-         App._shperfBannerUrl = url;
+         App._shexpBannerUrl = url;
          done(url);
       };
       var img = new Image();
@@ -821,7 +835,7 @@ window.stonehearthExpandedText = function(key, english, values) {
                   x.fillText(word, cx, base);
                   finish(c.toDataURL('image/png'));
                } catch (e2) {
-                  console.log('shperf: banner logo: ' + e2);
+                  console.log('stonehearth_expanded: banner logo: ' + e2);
                   finish(null);
                }
             };
@@ -831,42 +845,42 @@ window.stonehearthExpandedText = function(key, english, values) {
                draw();
             }
          } catch (e) {
-            console.log('shperf: banner logo: ' + e);
+            console.log('stonehearth_expanded: banner logo: ' + e);
             finish(null);
          }
       };
       img.src = '/stonehearth/ui/shell/title/images/stonehearth_logo_beta.png';
     },
 
-    // SHPerf graphics options (hook gfx.h; every option at its stock value by default). Only if the hook answers
-    // /stonehearth/ui/shperf_hook_only/gfx (gfx=1 in features.ini): an "Expanded graphics" block at the end of the settings
+    // Stonehearth Expanded graphics options (hook gfx.h; every option at its stock value by default). Only if the hook answers
+    // /stonehearth/ui/stonehearth_expanded_hook/gfx (gfx=1 in features.ini): an "Expanded graphics" block at the end of the settings
     // screen's Graphics tab, built like the stock rows (label + jQuery UI slider + description). (Graphics memory: the
-    // bars of mods/shperf_settings.) Values are saved in user_settings.json "shperf_gfx" (radiant:set_config) and sent
+    // bars of mods/stonehearth_expanded_settings.) Values are saved in user_settings.json "stonehearth_expanded_gfx" (radiant:set_config) and sent
     // to the hook as .../gfx/s<scale>_f<fps>_v<vsync>_p<particles>; the copy sent at startup is marked "sync_" (the hook
-    // ignores it in benchmark runs, SHPERF_NO_USER_SETTINGS=1). VSync is the game's own box (renderer.enable_vsync): the
+    // ignores it in benchmark runs, SHEXP_NO_USER_SETTINGS=1). VSync is the game's own box (renderer.enable_vsync): the
     // hook applies it (the engine's GLFW 3.0 never does on Windows 8 and later), but only once the player has CHANGED the
     // box: OK saves a value that differs from the one the screen opened with (the game's own oldConfig.enable_vsync, from
-    // radiant:get_config_options; stock and ACE) -> shperf_gfx.vsync_managed = 2, kept from then on. OK with the box
+    // radiant:get_config_options; stock and ACE) -> stonehearth_expanded_gfx.vsync_managed = 2, kept from then on. OK with the box
     // untouched (e.g. only the music volume changed) leaves VSync to the driver (pre-beta review item 4: an older build
     // wrote 1 on every OK, and an unticked stock box then turned a driver's VSync off for good; a saved 1 is ignored).
     // Ambient occlusion: ONE row, Off / Game default / Enhanced (user decision 2026-11-22: the game's own "Enable Ambient
     // Occlusion" box is folded into it). Off = the game's renderer.enable_ssao off; Game default = on with the game's own
-    // pass (shperf_gfx.ao_quality 0); Enhanced = on with ours (ao_quality = the step from the hook's availability reply,
+    // pass (stonehearth_expanded_gfx.ao_quality 0); Enhanced = on with ours (ao_quality = the step from the hook's availability reply,
     // "anim=1_a2"; gfx.h kAoOn, the one place it is set; 2 if the reply has none). The stock box stays in the page,
     // hidden, and this row sets it: the game's own code saves it (getGraphicsConfig reads the box), presets and "Use
     // recommended graphics settings" set it, and an old save with enable_ssao off shows as Off. A saved older step (1..3)
     // is Enhanced; Off keeps the remembered Game default / Enhanced for when it is turned on again. Greyed out (choice
     // kept) while the fallback renderer is on: it has no ambient occlusion. (Global Illumination was removed 2026-11-20 -
-    // user, play test: "casts these weird shadows on every entity"; branch archive/gi. A saved shperf_gfx.gi_quality is
+    // user, play test: "casts these weird shadows on every entity"; branch archive/gi. A saved stonehearth_expanded_gfx.gi_quality is
     // left alone and ignored.)
     // Rows (user decision 2026-11-22): render scale and frame-rate limit are sliders; Particles, Ambient occlusion and
     // Animation are the game's diamond radio buttons (as the Interface section's Classic / Modern). Rows that change speed
     // but no memory say so (Particles, Ambient occlusion, Animation and the game's own Draw Distance), so nobody expects
-    // the memory bars of mods/shperf_settings to move for them. The tab's scroll area ends above the OK / Cancel bar
+    // the memory bars of mods/stonehearth_expanded_settings to move for them. The tab's scroll area ends above the OK / Cancel bar
     // (play test 2026-11-22: rows ran under the buttons and a slider knob was drawn over Cancel), as ACE does for its
     // Gameplay tab.
-    _shperfGfx: function() {
-      var base = '/stonehearth/ui/shperf_hook_only/gfx';
+    _shexpGfx: function() {
+      var base = '/stonehearth/ui/stonehearth_expanded_hook/gfx';
       var keys = ['render_scale', 'fps_limit', 'particles', 'ao_quality', 'anim_mode'];
       // Animation defaults to CPU multi-threaded (user 2026-11-22: all fixes on by default; the hook's gfx.h Opt has the
       // same default); a saved choice, CPU too, is kept
@@ -876,7 +890,7 @@ window.stonehearthExpandedText = function(key, english, values) {
       var current = $.extend({}, defaults);
       var vsync = -1;                                        // the game's own Enable VSync box (-1 = not known yet)
       var managed = false;                                   // the player has changed the game's VSync box (saved)
-      var VSYNC_CHANGED = 2;                                 // shperf_gfx.vsync_managed value for that (gfx.h reads >= 2)
+      var VSYNC_CHANGED = 2;                                 // stonehearth_expanded_gfx.vsync_managed value for that (gfx.h reads >= 2)
       var send = function(v, sync) {
          $.ajax({ url: base + '/' + (sync ? 'sync_' : '') + 's' + v.render_scale + '_f' + v.fps_limit +
                        '_v' + (managed ? vsync : -1) + '_p' + v.particles + '_a' + v.ao_quality +
@@ -888,8 +902,8 @@ window.stonehearthExpandedText = function(key, english, values) {
             var e = r && r['renderer.enable_vsync'];
             vsync = e === true ? 1 : (e === false ? 0 : vsync);
          });
-         radiant.call('radiant:get_config', 'shperf_gfx').done(function(o) {
-            var g = (o && o.shperf_gfx) || {};
+         radiant.call('radiant:get_config', 'stonehearth_expanded_gfx').done(function(o) {
+            var g = (o && o.stonehearth_expanded_gfx) || {};
             $.each(keys, function(i, k) { current[k] = (typeof g[k] === 'number') ? g[k] : (g[k] === true ? 1 : (g[k] === false ? 0 : defaults[k])); });
             current.ao_quality = current.ao_quality > 0 ? aoOn : 0;   // two-choice row: a saved older step is Enhanced
             managed = g.vsync_managed === VSYNC_CHANGED;   // (an older build's 1 = "pressed OK once": not a choice)
@@ -926,7 +940,7 @@ window.stonehearthExpandedText = function(key, english, values) {
          return 0;
       };
       $.ajax({ url: base, dataType: 'text', cache: false }).done(function(text) {
-         App.shperfGfxActive = true;
+         App.shexpGfxActive = true;
          animAvail = /anim=1/.test(String(text || ''));
          var step = function(re, dflt) { var m = re.exec(String(text || '')); var n = m ? parseInt(m[1], 10) : dflt; return n >= 1 && n <= 3 ? n : dflt; };
          aoOn = step(/_a(\d)/, 2);
@@ -939,44 +953,44 @@ window.stonehearthExpandedText = function(key, english, values) {
             didInsertElement: function() {
                this._super.apply(this, arguments);
                var view = this;
-               load(function() { view._shperfGfxBuild(); });
+               load(function() { view._shexpGfxBuild(); });
             },
-            _shperfGfxBuild: function() {
+            _shexpGfxBuild: function() {
                var view = this;
                var tab = this.$('#graphicsTab');
-               if (!tab || !tab.length || tab.find('#shperfGfx').length) {
+               if (!tab || !tab.length || tab.find('#shexpGfx').length) {
                   return;
                }
                var ssaoBox = function() { return tab.find('#opt_enableSsao'); };   // the game's own box: hidden, set by our row
-               var box = $('<div id="shperfGfx" class="settingsBorder">').append($('<h2>').text(T('graphics.heading', 'Expanded graphics')));
+               var box = $('<div id="shexpGfx" class="settingsBorder">').append($('<h2>').text(T('graphics.heading', 'Expanded graphics')));
                var rows = {};
                var shown = ['render_scale', 'fps_limit', 'particles', 'ao_quality'];
                if (animAvail) { shown.push('anim_mode'); }   // only where the hook can run it (6+ cores)
                var rowChoices = function(k) { return k === 'ao_quality' ? [[AO_OFF, OFF]].concat(choices.ao_quality) : choices[k]; };
                $.each(shown, function(i, k) {
-                  var row = $('<div class="setting">').attr('id', 'shperfRow_' + k);
+                  var row = $('<div class="setting">').attr('id', 'shexpRow_' + k);
                   if (radioRows[k]) {
-                     var opts = $('<div class="shperfChoices">');
+                     var opts = $('<div class="shexpChoices">');
                      $.each(rowChoices(k), function(j, c) {
-                        var id = 'shperfOpt_' + k + '_' + j;
-                        opts.append($('<input type="radio">').attr({ id: id, name: 'shperfOpt_' + k }).data('shperfValue', c[0]));
+                        var id = 'shexpOpt_' + k + '_' + j;
+                        opts.append($('<input type="radio">').attr({ id: id, name: 'shexpOpt_' + k }).data('shexpValue', c[0]));
                         opts.append($('<label>').attr('for', id).text(c[1]));
                      });
-                     row.addClass('shperfChoiceRow').append($('<div class="shperfChoiceLabel">').text(labels[k])).append(opts)
-                        .append($('<div class="sliderDescription shperfSpeedNote">').text(SPEED_NOTE));
+                     row.addClass('shexpChoiceRow').append($('<div class="shexpChoiceLabel">').text(labels[k])).append(opts)
+                        .append($('<div class="sliderDescription shexpSpeedNote">').text(SPEED_NOTE));
                   } else {
-                     row.append(document.createTextNode(labels[k])).append($('<div>').attr('id', 'shperfSlider_' + k))
-                        .append($('<div class="sliderDescription">').attr('id', 'shperfDesc_' + k));
+                     row.append(document.createTextNode(labels[k])).append($('<div>').attr('id', 'shexpSlider_' + k))
+                        .append($('<div class="sliderDescription">').attr('id', 'shexpDesc_' + k));
                   }
                   rows[k] = row;
                   box.append(row);
                });
                var radioValue = function(k) {                 // the checked choice's value (undefined: none checked)
-                  var r = box.find('input[name="shperfOpt_' + k + '"]:checked');
-                  return r.length ? r.data('shperfValue') : undefined;
+                  var r = box.find('input[name="shexpOpt_' + k + '"]:checked');
+                  return r.length ? r.data('shexpValue') : undefined;
                };
                var setRadio = function(k, value) {
-                  box.find('input[name="shperfOpt_' + k + '"]').each(function() { $(this).prop('checked', $(this).data('shperfValue') === value); });
+                  box.find('input[name="shexpOpt_' + k + '"]').each(function() { $(this).prop('checked', $(this).data('shexpValue') === value); });
                };
                // ambient occlusion: Off = the game's box unticked; Game default / Enhanced tick it and pick the pass. aoKeep
                // remembers Game default / Enhanced while it is off (presets turn the box on and off by script).
@@ -993,7 +1007,7 @@ window.stonehearthExpandedText = function(key, english, values) {
                box.on('change', 'input[type="radio"]', function() {
                   var input = $(this);
                   if (!input.is(':checked')) { return; }
-                  var k = String(input.attr('name')).substring('shperfOpt_'.length), value = input.data('shperfValue');
+                  var k = String(input.attr('name')).substring('shexpOpt_'.length), value = input.data('shexpValue');
                   radiant.call('radiant:play_sound', { 'track': 'stonehearth:sounds:ui:action_hover' });
                   if (k === 'ao_quality') {
                      if (value !== AO_OFF) { aoKeep = value; }
@@ -1003,8 +1017,8 @@ window.stonehearthExpandedText = function(key, english, values) {
                ssaoBox().closest('.setting').hide();          // one ambient occlusion control: ours
                // the game's Draw Distance moves no memory either (nothing is allocated for it)
                var dd = tab.find('#drawDistDescription');
-               if (dd.length && !tab.find('#shperfDrawDistNote').length) {
-                  dd.after($('<div class="sliderDescription shperfSpeedNote" id="shperfDrawDistNote">').text(SPEED_NOTE));
+               if (dd.length && !tab.find('#shexpDrawDistNote').length) {
+                  dd.after($('<div class="sliderDescription shexpSpeedNote" id="shexpDrawDistNote">').text(SPEED_NOTE));
                }
                // presets, "Use recommended graphics settings" and the fallback box change the game's boxes by script (no
                // events), and the saved values arrive asynchronously: re-read after any click on the tab and when the
@@ -1038,9 +1052,9 @@ window.stonehearthExpandedText = function(key, english, values) {
                      if (k !== 'ao_quality' && rows[k]) { setRadio(k, list[indexOf(k, current[k])][0]); }
                      return;
                   }
-                  var desc = tab.find('#shperfDesc_' + k);
+                  var desc = tab.find('#shexpDesc_' + k);
                   var at = indexOf(k, current[k]);
-                  tab.find('#shperfSlider_' + k).slider({
+                  tab.find('#shexpSlider_' + k).slider({
                      value: at, min: 0, max: list.length - 1, step: 1,
                      slide: function(e, ui) {
                         radiant.call('radiant:play_sound', { 'track': 'stonehearth:sounds:ui:action_hover' });
@@ -1055,12 +1069,12 @@ window.stonehearthExpandedText = function(key, english, values) {
                var valueOf = function(k) {
                   if (k === 'ao_quality') { return rows.ao_quality ? aoKeep : current.ao_quality; }
                   if (radioRows[k]) { var r = rows[k] ? radioValue(k) : undefined; return r === undefined ? current[k] : r; }
-                  var s = tab.find('#shperfSlider_' + k);
+                  var s = tab.find('#shexpSlider_' + k);
                   return s.hasClass('ui-slider') ? choices[k][s.slider('value')][0] : current[k];
                };
-               this._shperfGfxValue = valueOf;
-               // shperf_settings (the memory bars) reads the saved values and the ones the rows show now
-               this._shperfGfxValues = function() {
+               this._shexpGfxValue = valueOf;
+               // stonehearth_expanded_settings (the memory bars) reads the saved values and the ones the rows show now
+               this._shexpGfxValues = function() {
                   var v = {};
                   $.each(choices, function(k) { v[k] = valueOf(k); });
                   return { saved: $.extend({}, current), pending: v, labels: labels, choices: choices };
@@ -1074,33 +1088,34 @@ window.stonehearthExpandedText = function(key, english, values) {
                var boxOn = vbox && vbox.length ? vbox.is(':checked') : undefined;
                this._super.apply(this, arguments);
                var tab = this.$('#graphicsTab');
-               if (!tab || !tab.find('#shperfGfx').length || !this._shperfGfxValue) {
+               if (!tab || !tab.find('#shexpGfx').length || !this._shexpGfxValue) {
                   return;
                }
                var view = this, v = {};
                if (boxOn !== undefined) { vsync = boxOn ? 1 : 0; }     // the stock box, applied by the hook once managed
-               $.each(choices, function(k) { v[k] = view._shperfGfxValue(k); });
+               $.each(choices, function(k) { v[k] = view._shexpGfxValue(k); });
                current = v;                                          // (a greyed-out row keeps and saves its choice)
-               $.each(keys, function(i, k) { radiant.call('radiant:set_config', 'shperf_gfx.' + k, v[k]); });
+               $.each(keys, function(i, k) { radiant.call('radiant:set_config', 'stonehearth_expanded_gfx.' + k, v[k]); });
                if (!managed && typeof opened === 'boolean' && boxOn !== undefined && boxOn !== opened) {
                   managed = true;                                    // the player changed the box: from now on it is applied
-                  radiant.call('radiant:set_config', 'shperf_gfx.vsync_managed', VSYNC_CHANGED);
+                  radiant.call('radiant:set_config', 'stonehearth_expanded_gfx.vsync_managed', VSYNC_CHANGED);
                }
                send(v, false);
             }
          });
       });
     },
-    // SHPerf: our own UI files, baked into stonehearth.smod under stonehearth/ui/shperf/ (patches\smod_add.txt; the
-    // sources are the dev mods in the SHPerf repo's mods\). Loaded after the manifests' files. If a deployed dev copy
+    // Stonehearth Expanded: our own UI files, baked into stonehearth.smod under stonehearth/ui/stonehearth_expanded/ (patches\smod_add.txt; the
+    // sources are the dev mods in the Stonehearth Expanded repo's mods\). Loaded after the manifests' files. If a deployed dev copy
     // already lists a file of the same name, that copy is used instead, so nothing is loaded twice.
-    _shperfBakedUi: {
-      js: ['/stonehearth/ui/shperf/shperf_settings.js',       // mods\shperf_settings: memory bars + Interface options
-           '/stonehearth/ui/shperf/launcher_check.js',        // launcher: "needs the launcher" pop-up, ready signal, menu link
-           '/stonehearth/ui/shperf/shperf_presence.js',       // Discord Rich Presence texts for the hook (discord.h)
-           '/stonehearth/ui/shperf/title_corner.js'],         // title screen: version line, Ko-fi / Discord corner, Workshop
-      less: ['/stonehearth/ui/shperf/shperf_settings.less',
-             '/stonehearth/ui/shperf/title_corner.less']
+    _shexpBakedUi: {
+      js: ['/stonehearth/ui/stonehearth_expanded/stonehearth_expanded_settings.js',       // mods\stonehearth_expanded_settings: memory bars + Interface options
+           '/stonehearth/ui/stonehearth_expanded/launcher_check.js',        // launcher: "needs the launcher" pop-up, ready signal, menu link
+           '/stonehearth/ui/stonehearth_expanded/stonehearth_expanded_presence.js',       // Discord Rich Presence texts for the hook (discord.h)
+           '/stonehearth/ui/stonehearth_expanded/title_corner.js',          // title screen: version line, Ko-fi / Discord corner, Workshop
+           '/stonehearth/ui/stonehearth_expanded/mp_host_left.js'],         // multiplayer guest: "the game ended" pop-up on the title screen
+      less: ['/stonehearth/ui/stonehearth_expanded/stonehearth_expanded_settings.less',
+             '/stonehearth/ui/stonehearth_expanded/title_corner.less']
     },
     // Stonehearth Expanded: our texts in the game's language (stonehearthExpandedText above). English needs no file (the
     // English is in the code). The language is i18n's (the game's own language setting, read once i18n is up); the full
@@ -1124,7 +1139,7 @@ window.stonehearthExpandedText = function(key, english, values) {
           .done(function(data) {
             var strings = flat(data, '', {});
             window.stonehearthExpandedStrings = strings;
-            console.log('shperf: our texts in ' + lng + ' (' + Object.keys(strings).length + ' texts)');
+            console.log('stonehearth_expanded: our texts in ' + lng + ' (' + Object.keys(strings).length + ' texts)');
             done.resolve();
           })
           .fail(function() { tryLoad(list); });
@@ -1150,11 +1165,11 @@ window.stonehearthExpandedText = function(key, english, values) {
       wait();
       return done;
     },
-    _shperfAddBaked: function(kind, listed) {
+    _shexpAddBaked: function(kind, listed) {
       var name = function(url) { return String(url).substring(String(url).lastIndexOf('/') + 1).toLowerCase(); };
       var have = {};
       $.each(listed, function(i, url) { have[name(url)] = true; });
-      return $.grep(this._shperfBakedUi[kind], function(url) { return !have[name(url)]; });
+      return $.grep(this._shexpBakedUi[kind], function(url) { return !have[name(url)]; });
     },
 
 @ 93 0 1
@@ -1162,43 +1177,90 @@ window.stonehearthExpandedText = function(key, english, values) {
 @ 97 0 1
             listed.push(url);
 @ 101 0 5
-      // SHPerf: baked UI scripts (_shperfBakedUi), once our texts in the game's language are loaded (they set up some
+      // Stonehearth Expanded: baked UI scripts (_shexpBakedUi), once our texts in the game's language are loaded (they set up some
       // texts when they run)
-      $.each(self._shperfAddBaked('js', listed), function(i, url) {
+      $.each(self._shexpAddBaked('js', listed), function(i, url) {
         deferreds.push(self._expandedTextReady().then(function() { return self._loadJavaScript(url); }));
       });
 @ 110 0 1
-      script.async = false;  // SHPerf: run manifest scripts in order (tutorial_tip_popup.js needs tip_popup.js first)
+      script.async = false;  // Stonehearth Expanded: run manifest scripts in order (tutorial_tip_popup.js needs tip_popup.js first)
+@ 123 0 42
+    // Stonehearth Expanded (beta 2 feedback U1): Chromium 156 (the Modern interface) no longer knows the WebKit-only
+    // background-repeat-x / -y that Chrome 54 did, so those images repeated: the stock and ACE workshop's "Queue Order
+    // Anyway" button and the order list's trash button. Each rule that uses them gets the standard background-repeat
+    // with the same meaning at its end (the other axis as the rule's own background-repeat or background shorthand
+    // leaves it, else repeat). Only where the browser lacks them: Chrome 54 keeps its CSS as it was.
+    // (tools\luarun\tests\modern_css_test.html loads this function by its markers)
+    // stonehearth_expanded-modern-css-begin
+    _shexpModernCss: function(css) {
+      if (!window.CSS || !CSS.supports || CSS.supports('background-repeat-x', 'no-repeat')) { return css; }
+      var count = 0;
+      var two = function(v) {   // a background-repeat value -> [x, y]
+        var w = String(v).trim().toLowerCase().split(/\s+/);
+        if (w.length >= 2) { return [w[0], w[1]]; }
+        if (w[0] === 'repeat-x') { return ['repeat', 'no-repeat']; }
+        if (w[0] === 'repeat-y') { return ['no-repeat', 'repeat']; }
+        return [w[0], w[0]];
+      };
+      var out = String(css).replace(/\{([^{}]*background-repeat-[xy]\s*:[^{}]*)\}/g, function(all, body) {
+        var base = ['repeat', 'repeat'], at = -1, m, re;
+        var plain = body.replace(/url\([^)]*\)/gi, 'url()');   // (a data: URL may hold ';')
+        re = /background-repeat\s*:\s*([a-z-]+(?:\s+[a-z-]+)?)/gi;   // the rule's own background-repeat (last wins)
+        while ((m = re.exec(plain))) { at = m.index; base = two(m[1]); }
+        re = /(?:^|[;\s])background\s*:\s*([^;]*)/gi;   // or a later background shorthand with a repeat keyword
+        while ((m = re.exec(plain))) {
+          if (m.index < at) { continue; }
+          var k = /\b(no-repeat|repeat-x|repeat-y|repeat|space|round)\b/i.exec(m[1]);
+          base = k ? two(k[1]) : ['repeat', 'repeat'];
+        }
+        var x = base[0], y = base[1];
+        re = /background-repeat-x\s*:\s*([a-z-]+)/gi;
+        while ((m = re.exec(plain))) { x = m[1].toLowerCase(); }
+        re = /background-repeat-y\s*:\s*([a-z-]+)/gi;
+        while ((m = re.exec(plain))) { y = m[1].toLowerCase(); }
+        count++;
+        var b = body.replace(/\s+$/, '');
+        return '{' + b + (/;$/.test(b) || b === '' ? '' : ';') + '\n  background-repeat: ' + x + ' ' + y + ';\n}';
+      });
+      if (count) { console.log('stonehearth_expanded: modern css: ' + count + ' rule(s) with background-repeat-x / -y got the standard background-repeat'); }
+      return out;
+    },
+    // stonehearth_expanded-modern-css-end
+
+@ 125 0 1
+      var shexpApp = this;
 @ 133 0 1
-      urls = urls.concat(this._shperfAddBaked('less', urls));   // SHPerf: baked UI stylesheets (_shperfBakedUi)
+      urls = urls.concat(this._shexpAddBaked('less', urls));   // Stonehearth Expanded: baked UI stylesheets (_shexpBakedUi)
+@ 150 0 1
+            try { css = shexpApp._shexpModernCss(css); } catch (e) { console.log('stonehearth_expanded: modern css: ' + e); }   // Stonehearth Expanded (U1)
 @ 183 0 3
-			    	if (App._shperfKeepTemplateSrc[templateName]) {   // SHPerf: _shperfStaticPerks checks the exact markup
-			    	  App._shperfTemplateSrc[templateName] = $(this).html();
+			    	if (App._shexpKeepTemplateSrc[templateName]) {   // Stonehearth Expanded: _shexpStaticPerks checks the exact markup
+			    	  App._shexpTemplateSrc[templateName] = $(this).html();
 			    	}
 @ 194 0 13
-        // shperf: and make the app wait for that. Without this the app started here, and views created at
+        // stonehearth_expanded: and make the app wait for that. Without this the app started here, and views created at
         // startup (e.g. the error browser) rendered every {{i18n}} string as "" whenever the stonehearth
         // locale (1 MB) arrived after the scripts and templates. tryLoadLocales() (i18n's init callback in
         // index.html) loads the mod locales and resolves this; 15 s safety timeout.
         var waiting = $.Deferred();
-        self._shperfLocalesPending = { deferred: waiting, manifests: manifests };
+        self._shexpLocalesPending = { deferred: waiting, manifests: manifests };
         setTimeout(function() {
           if (waiting.state() === 'pending') {
-            console.log('shperf: i18n not initialized after 15 s, starting the UI anyway');
+            console.log('stonehearth_expanded: i18n not initialized after 15 s, starting the UI anyway');
             waiting.resolve();
           }
         }, 15000);
         deferreds.push(waiting);
 @ 198 1 3
-        // shperf: info.namespace first. info.name is the display name for many mods ("Authorized Community
+        // stonehearth_expanded: info.namespace first. info.name is the display name for many mods ("Authorized Community
         // Expansion"), whose locale path 404s; vanilla only got those locales via tryLoadLocales' module list.
         var name = data.info ? (data.info.namespace || data.info.name) : null;
 @ 210 0 14
-      var pending = self._shperfLocalesPending;
+      var pending = self._shexpLocalesPending;
       if (pending) {
-        // shperf: the app is waiting for i18n (see _loadLocales): load the mod locales from the manifest list
+        // stonehearth_expanded: the app is waiting for i18n (see _loadLocales): load the mod locales from the manifest list
         // and, like the code below, from the module list (keyed by namespace), then let it start.
-        self._shperfLocalesPending = null;
+        self._shexpLocalesPending = null;
         var deferreds = self._loadLocales(pending.manifests);
         $.each(self._moduleData || {}, function(name, data) {
           if (data.default_locale != null && name != 'stonehearth') {
@@ -1209,51 +1271,51 @@ window.stonehearthExpandedText = function(key, english, values) {
         return true;
       }
 @ 228 0 5
-      // shperf: one load per namespace (the module and manifest lists both name the same mods).
-      this._shperfLocaleLoads = this._shperfLocaleLoads || {};
-      if (this._shperfLocaleLoads[namespace]) {
-        return this._shperfLocaleLoads[namespace];
+      // stonehearth_expanded: one load per namespace (the module and manifest lists both name the same mods).
+      this._shexpLocaleLoads = this._shexpLocaleLoads || {};
+      if (this._shexpLocaleLoads[namespace]) {
+        return this._shexpLocaleLoads[namespace];
       }
 @ 229 0 1
-      this._shperfLocaleLoads[namespace] = deferred;
+      this._shexpLocaleLoads[namespace] = deferred;
 @ 239 0 2
-      // SHPerf: built inside _shperfWithStartupRetry, so the services' startup getters are asked again until they
-      // answer (see _shperfStartupCall); each deferred is named for the watchdog's console line.
+      // Stonehearth Expanded: built inside _shexpWithStartupRetry, so the services' startup getters are asked again until they
+      // answer (see _shexpStartupCall); each deferred is named for the watchdog's console line.
 @ 240 0 5
-      self._shperfWithStartupRetry(function() { self._loadGameServicesInner(); });
+      self._shexpWithStartupRetry(function() { self._loadGameServicesInner(); });
     },
 
     _loadGameServicesInner: function() {
       var self = this;
 @ 243 1 1
-      deferreds.push(self._shperfTrack('population', $.Deferred()));
+      deferreds.push(self._shexpTrack('population', $.Deferred()));
 @ 246 1 1
-      deferreds.push(self._shperfTrack('jobController', $.Deferred()));
+      deferreds.push(self._shexpTrack('jobController', $.Deferred()));
 @ 249 1 1
-      deferreds.push(self._shperfTrack('catalog', $.Deferred()));
+      deferreds.push(self._shexpTrack('catalog', $.Deferred()));
 @ 252 1 1
-      deferreds.push(self._shperfTrack('bulletinBoard', $.Deferred()));
+      deferreds.push(self._shexpTrack('bulletinBoard', $.Deferred()));
 @ 255 1 1
-      deferreds.push(self._shperfTrack('presenceClient', $.Deferred()));
+      deferreds.push(self._shexpTrack('presenceClient', $.Deferred()));
 @ 258 1 1
-      var resourceConstantsDeferred = self._shperfTrack('resourceConstants', $.Deferred());
+      var resourceConstantsDeferred = self._shexpTrack('resourceConstants', $.Deferred());
 @ 268 1 1
-      var happinessConstantsDeferred = self._shperfTrack('happinessConstants', $.Deferred());
+      var happinessConstantsDeferred = self._shexpTrack('happinessConstants', $.Deferred());
 @ 288 1 1
-      var jobConstantsDeferred = self._shperfTrack('jobConstants', $.Deferred());
+      var jobConstantsDeferred = self._shexpTrack('jobConstants', $.Deferred());
 @ 293 1 3
-             // SHPerf: resolve even if the data is not what we expect (stock: an exception here kept the UI black)
+             // Stonehearth Expanded: resolve even if the data is not what we expect (stock: an exception here kept the UI black)
              try {
                if (response && response.job_data) {
 @ 297 1 1
                      if (job && job.description && job.description.level_data) {
 @ 316 0 3
              } catch (e) {
-               console.error('shperf: job data could not be read: ' + e);
+               console.error('stonehearth_expanded: job data could not be read: ' + e);
              }
 @ 393 1 5
 });
 
-// SHPerf: the 'EXPANDED' logo line (392x87 PNG, Grobold in the Stonehearth logo colours; drawn by tools\make_expanded_logo.ps1).
-// Only used by App._shperfBrand, i.e. only while our hook DLL is loaded.
-App._shperfExpandedPng = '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';
+// Stonehearth Expanded: the 'EXPANDED' logo line (392x87 PNG, Grobold in the Stonehearth logo colours; drawn by tools\make_expanded_logo.ps1).
+// Only used by App._shexpBrand, i.e. only while our hook DLL is loaded.
+App._shexpExpandedPng = 'iVBORw0KGgoAAAANSUhEUgAAAYgAAABXCAYAAAAeXNJoAAAAAXNSR0IArs4c6QAAAARnQU1BAACxjwv8YQUAAAAJcEhZcwAADsMAAA7DAcdvqGQAADV2SURBVHhe7X0JlBRVsnZVdVc33Q3d7NDQDYKAoLIKyCruG+7i7ojLOC44jts46Piro+Po6KCgILuNCLKJKCoiLgiIoiKoqCiIuKGigzDqqPN87913vqyMzKi4mdWVWVkLvxnnfAe68m4ZN25E3LhLRiIhhRRSSCGFFFJIIYUUUkghhRRSSCGFFFJIIYUUUkghhRRSSCGFFFJIIYUUUkghhRRSSCGFFFJIIYUUUkghhRSSb2ofiTRuX1p0ICCfhRRSSCGF9CskGIR2JbHl7UpiilBbEttZG4+dK9OGFFJIIYX0K6Ga0qIja0tiP3HjkGQo4tGbZZ6Q8kftyyOtaZaXhOLIAJk2pPqJz5pDfuaJ2pdG9mhXEq2rjce+TCgd/Butg7DLtH6ptiR2RW1J7BVW/pz28UgvmS4kmzAQuHHoWhZTA6tiap/yomQjURy7WObdXQkD3zCK8ejNNfHY6UlKIRJpINPnmow+icfORfswRjCzI7lOB7Xx2MZ28ejTtSWx0b92+Ud/BsbPePTmXzs/HQkDigYQMZpQU1J0ApS/zMMJgiqZbjG/JLYT5co8Xgj1p+7w6MRcDHzuiXA+tYtH7zHDN8sNYdPal4TlSI/8uRDG2pLYeqp7aOOYur1bXN25dwJHNLeNBIxIff2cKaGPoLCTZCvAfgM/U8uJI4x+M/tlEZd9GE3LsJREusr6UhHNAoyxYcoHOU9BA+9cqKFCUuDWuIGTR/yFgUsY7cYynyTIZmLcGUZgomkEdkpeBAGMYaPvA5TNgiA5leLCDm/bUmJMaaQDKA90plN9sLwyvQTyw6OT+dMh1FEbj22VZUrgnbwOYkkkhKTErIHtkV9egHfDoMmGMEIBUz0dSmPq5r1s4wDAWPRsmDSTWC7LCIoMI+9gPPH+fmWDk+lEuIbRgoA5a4UzkqTQDMMUj53bLh69PQjFhdkdZnmEA5sUGejTKHnWJ4H2QW6zIUsgjC/SLZCtJP2S0APkJNU7XmW7uQyAnxiDeecn6o1Hb5f9XRAEJlmdwbyuhLK3vZ5seSXOiM6x2lccGSDrhoc6ao+E8jmvplh1LrOfJTxUbzMJwzgw5Qwld1bbYkOxXbtnsTqkqQiTlMR2gleyHE4Qchg7zsdMBTAIJBaMjcEdiDBCSfD+ObFVkWUYlpzY1Pr/1R2Lk9uRhVCTqUBTyqmTA+KF+MwBcgLZGNG62JBJrhxkvX6QUIDROh+zFQP9KhMKC+0DrugYN8Bnd6kA2b+4fbExA8S7yvLRvvri60mOZHHsYuZIGt45g1Z+tuDXEQM/0c/g5WnVmfFTlg2kw8+sEjoJHePV8gYFeJHcupLgAvibpzUXPLWQEjrGifHCSOxMN6wCBccFFAOBjA8HDJE+SPSQk2kYfAkgBw1uEkgplHhn2UbCrXsl0hBfsR4gy5felF/CrITKRD00WKYNKldf39JBPX2ybSRgPKz6YcgDXDeShgreHN7/2BZFSbKRQHSO7Ld0CDJFZUAWUvWBU38QLmxnyz0AI0PjQq7Z1Ae8G/LhPeHUoHw5gwsCeAfIn2yfOeu/AvwxZjcl0Tn5coRozABQwpzHYgbrCuInZDWb/ESZ9fEzp2R6shpD/IJ7SxBO6ohzTKYSJGNSAeVQ+XIaD+UDL5TSju1VqmYfWmn97ddIyNAVBi+VOfOgRuq+/RpYf1/XSRc0HnIyZjtpDA4oF+Id8Q1GyYs34hUwcFIYzfb7FkYoeP6+GFBU3ztXtlX/vKOj2n5bBzV5QJnxmxZqikeflmX6JSNUYJYLWfl/Xey2QLlJr97oN48GihtDKCDJ46AAWdCdkYTxIMcKafg71geMF8gzxsyzZzRTK0e2MPqI8N7VNUZ/bfpTrXpjVLWRZt6RlWpif1v+CXLWbvAzQKeTNjjIMQJgfKbjJElosmc6rJyfXgxBtvmJdSo/TowvwtROdgKBx824twpgOkSdAeUoXyxoQOBl+wC0C4Oc0k0bWqE+uqm92nF3J7Xo+CbW716NhLkTwUqPjqKyHj68Un19157q89s6qJmHNLJ+h6DJKSLt85czB/JiSKgz5SHeG21B2547u7krwJMZBzbU8gN4R21GEY/eI3mTDplrJ0YZiLOScZt3VKXRN4SNo2ut+sGHJN4FtOhZG4/eRWXyMBcBbTuaOSBm3V96mdJXx6PjKS/6lcrGO0JW3r22xsK6P7TV+gR9R+COhxPQVsg9ebHpOA5jupcYZS8+ualR51tXtTV4z/vCD1AOZI7XBWUKjz1JjhwAuSD9QuE4gM+GAT6+swU4mF74aRgBxk/06+Y/t9P44xVrR7VJj5/x6NNZNxJmfN3yxmExvVher3jo0EoLT5zSVD03soWBVRe2Uu9d187CN/d0Vt/e18XAohMTSt7JQMiQEsrkeXl+IF0jwZUbwAf89AMq1FdjOiXVgXfg7XAOOSWA3714d2N6lBj8eviIKqOe5ee3tPi07e8dk9rhFShj3vCqpPowGB2E8XbJo1QkF2vhTFD5m2/aQ2vHU6c3t55zRW30j0dP3onaxqNPUJlk6CfuX6bWXt7W4C/VDQXB39vY2FDPehJRq+LobMrH5UW+qx+8f0N7o694H/E+k4CMPnJ8Y0tWpLxmA5/8raMmS3zWT3zxIvtecF/fsiT9QroFQD/TmJHyB0Uvy5IAP6FHiJ9Sx2QD6fATYWwph4FSYt3BVlzpWE5g4oAy9dBhlQbmHFWlnj+/pYU3r61VG29sZ+CTOzqqXZP3ygioA3XyhUwtpNS7VK27qkbLS3iMxbrlFN1Y/GFbK2W4DZ1CeacMLldf39tZKx/A+47vmwiXAE4hJwAKkPOS+LjkrOYG/167oo1R1pa/dtDqyBZQ1/xjbWGEHDit+yRLjzthCkz54B1SuXhHWTewY0IXQ6ao7qRwVzy6SJbvlVrHoy9ReZaBGFBmvTvvN3iQDlP6eg1kq3h0JaVHKBVloVz5rpmAyw1wN5wHU3YgN5v+0l7Lk2u8clm10S5qI4yClIP6MH1YhTUuFp7YOEm/kG4B3MZiukB+Xi/0COpcdk6LgucnIZMwcL3Utjh2EVWEKR41Ysk5LdTqUdXq/Vv2sLBjalf1r7puOcfEgYnBi1AM2ilDStMPbKg+GdNJyyex8GR7JuFmJBILafbvPJaMdnw+trNWLseX4zurh46wp4dOISdLQQ0s0/LnG6/8oY3VdoDv0DJCLmnsbuKLtQDNSCHk4I+skwAZo3plqCldL96FilvFo6+n4j/a9eChdqjQ0bgn4r6u798qHl2bqo5MgTbyvgHAM5muEPDR3zta45bkiIzm2N4N1AsXtlKvX11j6ZZNt3XQysgF0E7Oz/rGd77gxE8um153ZqZNLYqit1ElXBlum9BFfTd774IAtQnhJBlSevLs5urbB7tpeZyAdHOOaWzldTAS2nZZSguh/vTeTlqZbnjh4lZJ7eQhJ0t5DCrT8hUC3rqxveWxwBAnr0lE66QMSeJrLZiFEA9WXtZaq0sC/Unpkw7QwTj5DzVVOSpvwX/Ix8JTbCcC7w4Z4DJhLF67HORLp45MgDHJZQr44PYOWrpCAdqLcYN20pbwoHmSKSDrnJ+FpPckJD95GNh03oJfj2haFL2fKuEG4sspXdUP8/fNO9AOahMPf43t00C9eWN7LX192PXwPmruce5GgoDpMNWHuj6+t7NWVn3YdFdHNb6/HnIi5TFpULmWp1AA3nIecd44rdkQuR2KAx/Ae1mPBNIQzxyMk3X+xSM5Ggg3/q+6vNp6d0DGfY11EQePzUsdfgAZ5O0CIGMyXSEB7ePhkaB5kilevqptUtsKRe+5gfMTY4uPj6yEmpoURR+kCpIMRF039e/HeuQdm+/ppA2KBw5ppLZN66qlTRf/eqS7mnuC7SlS6IqAnRUUwrq7Z4naeFdHrYx08c2svdWs4bZB4p4UINMXEh49o5nVzuT1COdZhHnWwDqlzNduXr2+VivfDeA35ZPGyWeoydlADC7X6iZs+FtHwzGgdiA8kjTbxH50cZjPax1e4TQW8JtMV2hA3/M2B8mTTLH0wuSZ/u7GT76pIiuzCDcD8dWsfdSPS3rlHetYXBpYckEr9d3jPbV0XoEy5rKTvBjQ4AEWR/n6xjt37qnl9YMXr0iO7RNkukLCP+ftq8bvX260k68J1JbEdjkJojwUR3x84NBGWtn1YfE59q4wLdSUYh3AhZwNxJByrV6OT6d1NdJQO7ApwmHxmrYAN2gTj22h3+mMz+xjG2vl+gVkUcrPh+M7a+kKEY+cao+1+vieS/B27Y78hMOZ1VmEm4H4et6+6udne+cdK65OTAHH7ddAbfh7R+15JvhucQ9Vd5i9MImZBN+Ct/62DlqeTLBlYhc1foCtcACZptDw/OW2YeOCKHc0yZPK/FDce3d30sqtD+gb4pVDqMlxBpOCXA2ErFcC7ZjNQpKQD4e7c5Y3iUTaORqI4xprZfoF5JHLDgCZkukKEZ/P6Ga1OR2+5wp8/O+u/BSziK+cnDff5GYg/vloD/VfK/bLO548v6WqO7xSbZ+/r/YsCHy/tJdRvhx4K6+t0dIGgV1P9FAPs8N78nmh4RMmiMnnE6KzuRzxcyOYhVmH4kY01cpMF5sn2ouyMgwoDVQ9VOWkvNEPsk4n/Phcb7X0otZWW2Cw5Bbg2njsg7bx2Nd+60gHr92UvKAKvDNmTy1doWKhGbKcNLRce5YvwPHk/Nw6bS8tTaGC+ClnEU7rY77JzUDseKKn+uWVfnnHwyc2UW/9Y0/t9yDxwwt9VB3bmrr86hotTZDYPNXezy6fFSImHVBhtJWHmWrisY9JhswrNRwPxX0xf1+tPC947Fw71ORny61JzgbixCZafanwmgh38rujJPzWkQqrrkuO5QPZHhtB4tNZiR2JkCf5LB/AuJf83Dqjm5auUEH8BJKuIYpHx8sB4JvcDMS3S3up/36jf94xeViFurtnqfqwrqv2LEj8e9V+qu7ISvXURa20Z0Hi49l7G+9DfJbPCxFLL0vs6oHnzJUgyZB5hbvxG8Iv9G5B8PJfL/RWEwYmQk1y14aHU6TOBuKkplp99QH9N66v7XViZuO0C44Occ4/vZlWhl8sv7bGqpfw9thOWrpCBsYzIH/PB75c1F3jZ7b1TNAAL9FuN+ctY3IzEDuf30/979sD8w5qz7i+ZeqrJ3pqz4PET2v6ab8FCbQf78EF8vuVfbV0hYY1f7U9Z75I2zIe6S4PxZFivLtXaWDvtnGSPeOSoaY0p9OO6wNzRjTV6koH/1zaW01jh+qwK03eX0VrWU9d0lrL7xcoi8sOsOG+Llq6QgbeAUpN/p4PbJpuh093Z36i3QgzcUfF7ayOZ3IzELtW9FVq46C8Am3gnTdhUHlBtMsPtj/dSzMOhcLn+rBxqn0WhS/QNo9F8DEV67Zbfiju+WtrtHIyweLf2dsR+eE14wR8/YtyzgbilGZaPeni5zf6G/mpTZjdcN6QgVgyqlrL6xecB4QN93fR0hUyNj24t5p8YIX2ez6w9i59V9juyE9qO18Xww0ZchD4IlcD8VI/pTYNzis+dZgCTjuskfp5/f5a2kLG9md6q3H9bOPAvydRCHyuD7wf+LXY1cXRefR/eC90G+2EQRXql3cGauVkgh9e62fxEMo4ebtpvaEmZwNxajOtHq94/k/2ugC8OFonsQzEZdVaHr9Ae1Em32m3YdJeWrpCBsauYSAcnuUavO92Z35S2/kdTW2Kow/JQeCLXA3Ey/2V2jIkr9jATlHT1kRgFhb+YEEd8hQawMfJB9lXa6MTC43P9eHTx3tY7eUGorYk9h/6Pz8Ut/buTloZQUDKg20gYqqea7ndDYRDPV6xfnwXI6RGbcN1MJaB+H0bLb1fQO5RJj9omS1eZxNB8T1TLDq/pcFDfkMDZEymK3RMGJxYh+Bjok08ulIOAl9UWWRvT+S3LX66uKdSW4fmFavZvm94qNxILPhNCy19oWHXGt04aIZ4TX8tnxf88sFgtXHG3mrRBS3VnNMSHuaMY6rUksvbqB/W7a+l9wOUT+11OAOQdKUG6kabZBlBAf1ObRGhpo0pQk3OBuK0Zlr5frHt6eRZIuH569tpaf2CZImPA4wRma7QAdmUv+UDkFXwkH+HZcPUrlq6QseskxKOA1+obhOPbZWDwBe5Gogneyn1ybCMsGN1f6McYO24zmr13zpqWPAbKLbmGvgg49+B4OGZJZe31eosFOx6bYCjcdAMxGsDtLzpYsP0bkmeqwT4KPP4wfqJ9iKx01fn+KG4TXO7a/mDxA9vDkwKNSXtIHK/krsdP6NACmHxJdVa+ZkAfTmDXQYJQMZlOr/gnmI2yidsX97XKBfj9uf3BmvPM8WKmzpov/kB6RZA6hUA9Ui9AkwT5544PyHrsp5MQe3LFj8XXZBYm4Jck4y3jce+xel+ORA8k6uBWNJbqc8PzAhLrki+CMsv+B5fKAT+HYjVt3fU6s03fv5giJpxrK0ocI8PV6j8WvXtK/pp+dMF3p3KwRZUeBCoi3tE257dT8vnFSv+Ys/k+HsA/DvTs05uquXNBtZPskNNkrcuoSYYiG8pjRX+uaKtVnamQN8v+q29mBykfFKZ/GNEQZa/oW5vywgRYIw3ztpXS5sJgmozb6df0CEz+juotgFrxnTKCT+fvyFxgBLvwsdCJBJpJgeCZ6oqit5KBSYZiKV9lPrioIzg10BAwSGOi4HgFNLAAmXSlRhTuml15ws/bx6aZBxkrDxIPi+7NrHIJs8n4MZYKn/j7O5aPq+Yc0ZiRuf0RT/+je7tq/prebMFahOQtC7iHGpyNxAOZQeBFbckjOrqO/bUnvkFvW+SgQig/B/eGawWjEzE452AWeqOVwdo+fwiiDYDsp3pAlEI8BCOJ21PpmdBtA38hLMk6yWAn7vWDdLy+QXaTGXzsRmJRDqKceCdXA3Esv2U2n5wRlgztrOac0YLA6vv3NPC+qndjPIJv3x2oNr11mCrbn45mxsQ6uAfEf/oiV5a/bnGz1sOUDPYvT1OxiFIPi+5MnFwSipuHvLJpHwAfUNhLPk+/FDcot+11vJmE5AXahfeP/m7HtGbhZh3czQQV9Zo5QaJjXO6G2NA/u4HfHzwLxJiPMm0XoHxSeXB2cAJcTgZPBQ67YhKQxZkXj8Ios0A6RbIHtcvmxb2tHTLtuX9jLQbZu5jvYtTmDRb/ISzi/4CP3nkYNaIplo+v0CbqVz+TpFIpLsYB97J1UA821epbw7NGVAf1S3vuQFw2VqjouiU2pLYL/Rb0rXcvUrVthX9tXJzhV+2HazmnGkLBq6b4O2vYVdRBMVnDAyUgV0tVDb/yNGM45poebyC94s03LQeZHhEG4ZqebON9dPtxfOkC8tKYj+Jb1Z0dzQQV9VqZRYqwF/eDxTWW/HXPbW0XkFyC77IA398trJpUW8trx+svquT9lu2gTrpPZxOvtOzINpG/IRxkLf/cn5mMvY5lo1OhJjgMFM9NfHYd5FIZAgbA/7I1UA830+pHYflDBvn97TqTjqMVRx9rjwaGReJREYDDYuiD3CGQyHSYBnXv0ztWD9YKzvb+OXLQ9SC8+y4s/wIUZt47IvKoujMoPlMgki7F6A4yGAGxYvV/7A/UsM9r6RDcTd30PLlCtwoJ31hC19+s0NNzgbi6lqtvEIF5ITeEzIf5DtIOeKAHNP4CqIuYNl17bXfsg20He/AlSgH8RbyLvN6RSp+wmAQP4PiA70bjySYi9RZNBAv9Fdq5+E5w5r77J0y3OqWRiN/J+NAaByLLuBM51O3yYc0UrveO0ArP1v4ZfuhasF59hUI0jigo4oikZsx+wmazzPMW2GxaM93YsCjz6RcjglDEjuxUAfnOe3Fx/MftgzT8uUKO94aYoWa4LG5hJqcDcQ1tVp5hQr0J/Uv5CfId5hlngiXH2ci0OWL6GuZ1w+CaLNXzDkrscYi5ZhASvv5v3TU8noFjUsZRSDQzDtIfqK83BqIZ/uq//3m0JzhGXOaJBdchXG4hP6PmQVPxw9qIbTy09YDtTqygcd/b38vAcInjQMZODcD8dFTfbQy08Xkg5Pvsk8IXYX6fEV/La0fIKRA5fKrvnkMfO39XbV8ucaacfa14NjcQO00Qk0lka5uBuKpq2q1sgoVGx6yT7Mjnh3kO5AcyTUmp7EVxLiaNaKZ9lu2Qe/oprR3d36iLB5qxrbuSCTSW+p7z+RmID55uo/6n20H5Qzzz0lYeIe9vFdGIpGTI5FIG3Nfr2UkWsajazjj+eIsyvvP1mFaPUHiKbZLC53DZz7cOAD4Pz1DqIbyvV23j1ZuupAHsx4fVa1+3DRUS+cXj5qfY4R3Re/GD8VhC1+mPN7yeC/tNz94iO0a4SHK2pLYKzAQfA2IwnDP3dBeK6dQATmh94P8WArtirZaWq+YfLB9AI+PJ0LSLc9vDNLyewXkVv6WbVD7+VoVx+7OT5TFL7JsXRx9M6uL1J8s7qX+Z+sBOUOdecCIT3PbxGNbIpHIcNnkSCTye1K81cXRdznz+bbLxy9prdUTJF5iJ70hYDxGD4XE1k6OL4tF/kDPkgzE1G5auekC+SEcz1xToz5/urf2PBN8u8a+44ULHl9k++Dh7lo+r0C/B9H2b1b1s0JNMNZ8Jtc6Hh3LZYTaj/6T5RQqXmE7VfBulkK7vI2W1iv4CW3OJwJ2NVHd//lgiJbfC75bN8AoR/6eTXBZ5meqOILkJ519kGd0ssFPyL3TuzUrji7NqoH4eFEP9d+bhuQMZAU5U7FzySWO1gozi1gkcgMWgCm9PET3+phOWj1BYxX7iIycRcBINIxFro1EIsWuBmJSV63MdPHu9G7q53cGab8HgUfPs/fFk0fOD8XVDa/S8njFh/P2NcpaelVb7Zkf8L7gJ9drS2I/0/8BSoP0soxCBX83vIOl0C5ro6X1Chp7bt41rUFMPayRltcrqM/l79kEdBnxzmmHZND8dJLBbPHz/YfsmSW/egabYrC9WypOz9QwFrmOCuX72t+v62bcyJkL4KZOqpd/patNPPZJdTx6PxYba0tio/HlMmp3SSTSrbo4+j5nPL+G49k/1mj1ZAuoi+qVRqK2JLYTWy7LY5Hz6TduIN6a0EUrL9/YzL5UxWO2SecrFvXQ8nnFwpGJ3R64Bv2ndftrz70CZdQdnbhfB4bM6ZAlQO+w6qb2WhmFiqV/SKx10Rqd9dGjEU21tF5B/HBTaKQ80V8yr1e8fFvC0Mnfs4l3J9sbYNxkgt7xyUtba/m9IhU/eYg2CH4uv66dVR/XO/Fo5DbTkc6M3DzbN8d1Uv+1rn9OsI1dJy332nNA2dYWxy5Gu/Hhev4MMw8q47ELWmp1ZBtPXmRvc3UyEk3YTC1ffE4HP77aV009JBFygJKlsBl3Hhb+prmWzyt4nwPvTOispfEDlEtf7JOhJgLVufKGWi1/oYLki3aqWAbi5KZaWq8gfjgpNH6uJghZfcg8SCp/zyZe/ov9LW95LoFAu/KCkO1U/OQL1Bun7qXl9Qoaq3zt1jwDcQ0iF1LfeyZXA4GPoa/pmxNsnmbvQuHXJriCfaQG4HFxfAP4x1V9tDpygSfNRV3AwUj8kG8+p4MXrrEX3rmA07QYynfbgn20fF6x7Ap79xew8OxmWhq/WHmdPaNz+m40PUM6mbdQMc/8FgTtVOHfvJZpvcKpvwmkONHv3y/vreX1gn8+aZ91ks+yiaWXJrahyx2SHEHxk78j3/lHoHvS8Hljmdcrtj9mO1m878zQ/PlS1/uisljkEio4SXHd2UH9Z1WfQPD5w3urj6bvZeDVm9uplX9qa+Cxkc3V7BOaqKns1lPECGEkwFy8NMFtash3BNQd0Uh9t6ynVn8u8cQFduxeGgkCvFpKAz7IMvKFDXfbC6HwVMn75l7kst9Xa/m8YudTtpdPwN/4Xab1g3+/0MuSKcyCsC2U878QeV8fME7QZjp8RQoNv8u0XvANUzJSoXFvd/UNtVper0AZVJ585hfoa9ItAOkWALwBxg9IfNMcMg3dAnDdAieCDGGQ/JTRkKRvpty2h5bXKzg/+SFRHCbGxhip632RW2x83d/aq5+e7+kb2+fbceygII0EP0U9aWi5UadsRz7wxHn26V4M5FRhjhXXtNHy5wOfzdxL3d2zxGgTPC2uVG0vskTtWLSPltcr1txge/gc+F2m9Yut0+1ZqTwcVWi8TwcPHJa8j98yEMc11tJ6AR+nXKHxsTX1oAr1/dIeWl6vmHm0fc12pmMV+knKTxDIFj/h+GaLn/x0OK4iwuadSCTST+p6X+RqIG5pp356el/f2D7bvpI5E0waUm4pLr7LAsaCGD62TwP12fTOWhvyiUVn2fvy5enqJCV1ZWstb66BvgKfqU18NwQ/pf7SH6u1vF7x/eJ91Pj99Q/rADOPqtTSZ4LnL7NPuFOoic/egnifXIH6h7aiWgbi2CotrRfwcUoKjd/1hLH3xYNdtHxegfHJ+xr1yjRe8PqNzk6GV0w9MPk67kz5yd+TdkzxmQN0VdD85Ds/zfMP2FqP4wCZk6uBuKlG/bh4b9/46kHbg3PC7GOqDCw6o4l68fJWBt65vb36cFwH9dH4jkllTRqcUCg0ONBO2gkAAUYeWX++8d3CbmruCfbNrtJI0O94b5k3l0A/EX8BHrPnOy6g1PFOMr9XvHVrYtfFlGEV6pFTGhvv//4/2hvtkGkzBdqLelAfLbgHKeO5BBQL2kzKgM774P1kWi/4Yrp9iR0cMDI8AMYW+kbm8QP0NZULZNrfkBteHgd4Rfrlmd+1MNK+dHVrQ08AvG78zfMij6zLC3h5GEucn2hXULqK85NHVnANUSQSuVDqed/kZiDeuKGN+vcje/nGzlmd1YujWqpXrm6tNv+jnYFvZuyppUsH3EDIb0G8dVONlr5Q8K+5XdTc4xLbLgFuJOg38EjmyxU+Gd9Bje1jrwXIg1Lc88lUHgjbJnXUfssmttxjhyIwWIOU8VyC2kyLkXT3FsaGTOsFGJdUNgfkAvIh0/sBypHlfznNny4goN0YO+hD0i8YbzJdfZDvP+WAci2NF8jyCOinbPCTb0Nn4aUDpZ73Ta4GYnS1+uHhTgWB8f0T3hMGBT8I9/IfWmppM8HXUzpov2WKXTP3VHOPtWOvZCTo7+UXN9fy5ALv3dpWje1tGwd+hxGAQ3F0JcUDB1Vo+XcnPHW2He7DexaijKfCt3X2lwNphmcZiEFlWnov2HRHcqjm7h4laul5zYw6ZVq/WHBi8ic+gS/vD36s+YF8/0z5iXEl+Ykxni1+8tlDy6LoS2Z4CdcSBUOuBuKaVuqHGR0LAtQmiosCS89pqqXLBLumdVCTBjZQG/5crT3LFCh77nC7U2H1Sfk+dWYTLX02gbY8e16zJCF2un6AH4rLBk9yCepb/s6FJuOp8OU4exZE6wSWgRjYQEvvBZtMhYZyMKZQl0yTCT6+095pw8dv0PX4Bb0/IVN+QqZQzpQhZWr5hc3U1xOCfU/OTzl7MA/H4Rqi4MjNQKy9sqX6fuoeBQHegcCjJ1ZqaTLFsyMTXiYs/md31mjPM8XOie3VnKP121cfH1Glpc0WPryljZrC1hswYOVWPAA7mGgwLzi2kVbO7ogPbqrWeB+EjKMM8Gjr39pqz4IC5JHajE0D3EBMHNBAS+8F28fWZkXeAcj8A8PszQ/c6fhiTK2WPh+QcpEpP8HLXPHTZfZwqNTxGZGbgXj98hbqX/e3KwjwDnzosIZqx721WppM8NEt1YZh4ELyzdgaLV2mQJnTD7A7GHjspEotXdBAvcvOTuyjJ+DADt87zUGH4gDwRpa3u+LJU+31oKBk/P0b7J1S849pmBV+8TroICk3EDJ9oeCFc22ZQ2iPn1n6/I62Wvp8gPN2d+MnjVc2e8Dp6Qqp4zMiNwPx2qjmate42oIAtWn60DL19V1tteeZ4sGDkpU2MOeIhlq6IID24z2onsdOqNTSBIXP/tpGPTmiKsn4kXDJbbcEfqUG8soyd2eA9+P72qGmIGR842h9N838oxuqLTdWa2n94p1r7MOXZCDIGx+Lz7065Mk3Nl1vK176kBM3EJBNmScfkP03cf8GWppCgBM/acyaN7cGP3swaThXENSI585urL4dU1MQoI775OY22rNM8erFza13xqDj3vMzp2eHB1/d3sZ4H9Sx6PhK7XmmePvKFuqRY/RwFg68uc0aCHQobkz3ErXtr9Va2bs7wBvix9pRzbXnXgGZlHwmzDuqodr859ZaHq/gMgonDv3Er5eR6fONb+5sqyabaz780kRuILIxlv2A8xaA3Ms0+YYbPwFcaGoah+BnDyY5G4gzqtSOO9rkHV/fVm14SZv/1FJ7lik+v6m1um+/xE4e7PeHVQbovhRg3ajmWr5MsfYie5F40bGNtOde8dH1rdTKkU3Uw4dWGALOBR7A9k6na47x1Sn+IR3+nemlpxZG/2cD4Dne8d0rW2jPvOJjFqLADiM4GXwxFph3ZEVG8rv6fDu04GQgZPp8Y8Fw++ocfkcQNxDgm8yXD6y50N7htrvxE6GlsmhkTDZnDyBHA/HsaVXqm1ur846to1upmQeWq69ubq09yxSPMsZzBYpBSLuMxvYsVR9e21LL6xdvXtosSYnPPbxCS+MFr5yvCzgBsyG3GUOL4ujyqqLoHPobhpHOl9zXpzQr/C4UbLuxlfGOG37fXHvmFeAT8Zu2oGKLsJOhQF9/cFULrYz6gLFIZVB/cQMh0+cTfEzJK064gcC4lnnzAafxI9PkE6n42SQWXWQaB3x1MyuzB9AQXik1ZtkplWr7Ta3yji3XJEIC0wY1MP4vn/vF25faguH0nVp+Qd2k/Ruoz65vqZXhFe9clmwcgAeHlWvpvODlkfaJSsyCcMIWAxFKSr4TgJse6Ut3/GNL/FDci2dUafX8/4bXf9vUkAH5ux8Q3+RtqG6GAn3upe4lJ9lbpKlsbiBk+nyBt1N+YRHgBiLIsZwJ+PgpNH4+fqxtHOTFn+bXNo2vagby5bgU5Gggnjmpkfrq+pZ5x4dX2DHC+3qXqg0XN9XSeMW2P7VQ01hMz02Z8k8Dzj2kXCvHCzaOaqbGmndKATRDefCAzMpdfbYt4HJAEjAVxTY4/o3spsXRJ+g5BI+u1ABfwB9Zj1+gLMjSY8MbGu/qBPQrvQOhbkiZVlbQ2HR5c+03P6B+dfvEpKuhOKBcvXVR/fK88MjEdSH0LQiAGwiZPh9AH1N7nIwDwA0ExrUsIx/g46eQ+cl1FMLCbCyfKhV60ORoIJae0Eh98ccWecemUcmHuuCBv3JWYy2dFzzLmM/vHgLjW8ajazg/+KK1X57gHbgS5He0PDikTEvvBWgTlSsHZNt47NvmxdHniiKRm5m3YQDPKB3fn/7qbzLjrQTK4/3nBS+dUaWVFxTev7RZYOXf3zfRt/KqEglXQzGkTL15QROtXMIjh+sGgjsvn13VXMuTSyxmYRA4PvLWZQKflb/9W/f3zSUgA1LuZJpcAn256Cibn9LYim/dZzW0RORsII5tqLZd0Szv+OAiPUYIPDncX/tQHoV55BfHKKZXXRx9l36Ti9ZrzqzSykwF1Hf/fvbMgcIQZCBmDC7T8ngB+onK5v3IhEhDWSwyitLx70xn2hYnPH6UfVsm3tkJUKz8fn6azdzbu1R9fFlTrUy/QFkvjmikHhiUmD2uH+mtL90w1dyRxkOVCAFgloave/F+IZ47GQrw36lN+B3PeQyae+OQMZknFwA/qW2ANA6YuWKti/7m37x3es98YNWp+jUg+eLnlkubWLIJSOMAfjYqik5hYzmroSUiRwPx9PAK9dllTfOOt8+1PVAMKgrNAHMPKlMfX9pEy5MKDw2xBZov4LLtYqPhcWOHDz3ji9b39ChR753fWCvXCR9d3ERN7e98GZ5lIAaVafm8AP1E5fN+lEbBBKaj7dqWFJ1C6fh13q+cVqmVnykmmt61XGBLBd6mx47IXA5fO7NSLTikXI3ZN3n9542zq7S0foA+RHnoU3oHihHj8jTPhmJQWVLbnMrnBuL933obA0EA43ICc3zgRMkPM+FmUSg0+psbiKB4nyn4+MknP9f/pkrd28vWFXBepXEwPwREY/lkqcizRY4GYslRFerTi5rkHW+cblt4CBiYxj36Kf1K1abzqrR8TniJhZZkvFh63Ng+xreA8unxxP1K1ZbfNtbK59h6YWOjbZQHi8e8PjIQ0wc00PJ6AfqJ6uDlC8MwnH/AvFkschal44OW+PncMQ3VxpGp3y8doAwqVy7g1gd+TfLbZ6fXv7Ju8GZCH33bLwGyJfP5wUOmF02fAwWwAYD3gS9DMbCB0UZ6By5D3EAE0VdesOKERknGFjMn+eVE89rp0a4GIiDeZwo+fvLFT4w3zk/0M49sOBgHfE60QbIazx45GoinDi9XH5/fOO94/RRbqdMpUggjbkWl3+/tWarePL1Sy8ux5dzGRjqkRwiDL/qwe0xw0dUA6ojKouhMzhu+MDh7SAOtDl7XTNPrA+S3IAC6KmFC7xItvxegn6geXr55Jzy+KqV9OCQeiZzK09K3BSSm9C01yt9wZpVWbzp4kYW/+LfGoTzhYRPwkROsleD/lIZ/EKpugDuvOcB31In08l0AKDLiO/DuWf7eS2L+sERf8zUCrPEII+3bUBDwjNJyAxHUe9SHN06tVNPNm5UJ0vBDmWH7NL2vm4HAuJbl5wN8/OSan+ABxhivW16cCSdVhJUwrnNmHEDOBuLQMrX1nMqc4MOzK9VrJzVMwvLhFUYb5g+1BVLu6eeLq2P2jauVx1RoZRMWHWQrbH5BHQaqeYc6mE8xPRw6MToEiovXyRet3Xg0e5Dd6QitSOMAcAMh83vB4oMTAg6lQmVjkKJfRT9zOp/HhgHwFrMqiv9LTOxTYtS1fkRDrQ1umDMk0XcIz3EeOC2aA7hPBm2ndLx/U/Xt2pMaGnJyj8MhQcw2saBLDgFXrO+c1kgryw8WmgaCf/oRAzsSiXQx+wGLiRkZCvkZ2Gy8hxtQPpdpeld5+BJhWTETv6SyKPoPes4NBMa4rCdb2HhGI02/LDui3Bi/deb6EUe2+fn2qY3UTOHEgJ/ciQLgSPGdh+Cnk8OXbXI0EE8eXKY+OqNRSrx3SkP12nEVSVh2aJmRl/DosDJV1680CfeKu4HSAffOOPChdZ7Oqd3rTrA9WR7HBTBLMJl/JuNJsfm30TF80RqzFx7ieunoiqS65g22O17uXeawDESvEq29XkD1OXivqQzEqVBQfJ2FA947FBT/MBMH2ox+BV9lezhIYYvFW2utxwl8+y3/oh1kZvNpdtmQvacPKVMTe+uyBGUK/kqHAuCKdcPJqdufLiBzVCavyzQQIHh8mM1hhurJUEC+4aXLbaPZeA8JlIt+hvNFdcFo4S4vKdcYI8Lwwyg2qyqK3kppkgzEccnjxglvQZkL/cJ1CwD5l/qFtzddcGOcLX7ifcBPWS/6VzqRmFUzxzVvxgE0hMfaaUBCCTzQtzQJfhgfBKDUnQY7Fzy+eP3wwFL1wUkN1YcjEphsxnDRGdwLg1CbzMc9JlaM3iRsH0OnaIvWKMNatN63RL15XIVRz2PsEj65dxlKG51Of/ODaQAUIPH5iWENDLx4WLlac3S5em14ufUuEvPMXQ8eDYQxQ4IAYobEvXYJGAsIMDeKst0LBjcw2snbhTZTGig5Kg/1SSUpFSY/wMcXrBcOTfBk1v76uQkAcgLFKQcbB1esbx+fzEu8A2H1keVWPwCom4+F+3vphonPIMw+kLtM4Hh4NhROgGzxujE2pfysPMJ+n3TwzEFlRr4H+5ca41++H0KR0lABDn2K9zPGU2UsciOlw7ihsjAmOT+nmVfe5ANwJvgllUCQ/EQZTk4x6nU6gwU5EPxEWCkvxgE0hHvIUnEFgfq2NQJYBIaiJ8gdERxYsOHKloSPK7FpfUrUhmPK1NIDbI9eXpHLpm9un+jDl5lgPLRFa35v0f09S9QiNnOQ29OQD/n5mga/2sILJvcuUQ/sV6pm71+iFg8tNf6mOqlsUzlhLcWNmtF7ATCAWFSEHKQyFuAx+oou9JMY171EzR1QqlYcUma0jX7nvDDjqcdjNxUD2gPCYnpS3BrgC9YSeG/0q5PiImDWQv/n/RY0+Jma6uLoB6YxcCJfhgJ9w/sHIUHZhmzAzUGD01QRjdwv3uEcvjc/FomM5G12kx2/gKMm9Qtmv1y3oF+4bgGcFHMu+el0VgSOkQM/sVspp2sOkobIaT0YJZmeCeODBLvaVlsfwLSXK5PxPRIePv4PReJyRS5mCRiwbgQv0Kgv1aI1Qe4F5wdbMPjlwIdHi3LgnaHtfgcQ3+Fizoyk9yoJCipJOVEbscgIA5zKWEAhw5mor70w2pwX5rSZQi+SoFgMw8UdALlzDTNBOBlwKmS7CFBeONeCdQ2AfpfnWtIF6uRjAWEzPg7kgDdDl6lmcSBXQwFAbvAOkHNaqMSGCl4PzfBozPJP8voFZkLYWIFy5XsBkGF2DxDHEQ5j6Uy5+QC8k7oF4LoFwMxT6pdUs8MgkE1+OskJAH7Sri8BN8c1p9RPTusLDfCIcYeQg3UdDWUmFZmTJ8CVCd6Vxfc6SoY4EATfqE8aJb4rBoIgDwqJ7Wmj8bd8PzfAa8OgQJiFBg0NJr6YjL+5YTanqPUZCBCUk7aAygFFB97z2ZMExcq5cQagVDk/oPTNclN5RIbhkgvWMP6kJGT8m0An4eWWZYDPIpAfg1UqJDmLleWnC/DLrDedPgClNBQcZrjTOgWfCiQ/6SLVrB1Af2Bzg8MmAxj13vKlTDoVs2c5RgsJ6bYtG/yEPhFrDcTPbpKR+SLECo0QituiZabA4HTa1sgBRQQvieA0yBmSBhLSSs8cCgtKFOC7lgBmaNI9bIIBjKmzUR8PyQEkEFJxCeOARW9jTQP1y/YGBSgPcwCnq5zgtcMA1quc0EdQwKnaTsYCoRw5QMw+5ZsBnAi8xj7vtI0pwjlwFBwGmgWEE1MZuSCAAc9nuGb4zAulZSjQv9wrzwVg9Myvlsn2ID6OUKwbYRY1Gh5yNvgPnnPdAkBGpX7hugXgu4NyzU+0GW104SdkX66H5p0sLxJTRww4yXQ/jM8SYF0hkAhTWHF01JvOLIidefD6gQ2kNQZufQIFARBTRjrYgimj9S5QmFAo4CPxPF3v0AkYgMz4pRq0boQ8WMA2DFkqoK8hD+m2l/G9vrALCIrVqAdGwqkO/Abe1SNvkGsYP6x5GIaZzyS8Qjo6fBzImaKpOGW4JV1CPnjkcGDIWECGrO3XAN6dQlBwukz5ydjJgxwZ470o+hIMr8OMgXjrtsbCyepLKESUKfUKAbMTzlPMhKV+cWlLIMg2P/F+cLJc3gH97DYLyzuhYbLBhQgMOlrQBMHSWsoMHqRcvOZgU38gHeGWZC1aoy4ZDwac9oKzkAoGfr3Kl8qnQYGBAqGFQqbBJOsVHgna6Fc5EYG3MGjgudY+DrwveOGkyAGxKyNd78hQ6gTwAQYBhree2SWAK0X4FB3OhPUcg1Q6OgCUYYDKKJ3QpR9KMhKpIJVrOpBlOACyBblIFSaUBEMny9ntIHmVDmQZDgA/4TR54WdeKN+dCA8J4QcCBjkYB8CAuSkWePZW+AeAAiEPAHBYv0BdfkkzpiQMDt6s095lGDgjhJJFBP11KbQZ/ZCWsSAFjH9F2CfdkB4IAyYtY2oCabFzy21WmCv5hmfttggfBMHwW2tiOQZ4KOU5HbK2jOcRXLcAcEBIvxi75/IA1OsmrwVJ9S5aOiAV4wnwpvi2Rjdl75cwaJI8zhRwOvPgldIZoMZBIZnRJAohwAjKfJkCxjLT2UMqgoKAnPgxcl75Dv6liseDxxhk6YTTNEciYKBsyHquBjzGFN49FX+CAJwCyLubLKdLMPjpjBsO9K/ULyiD6xY4BVy3AH6MGPLlkp9+2lgwJBmeCeNzSdY9SikQlHfnuE3UBJSF1wFFPIbhgOBjFkCDIl2jjTy5nKpCHtBetFG2hQPt9xtyoYVb4gM8UXiyWIT3YwhRlttMCL9zZQR+pnJ0Cokgb2gTQmvUXqlc0wHyoU9Rlh/+1keQT6lXCLmU3fooKH4iHJdNfobkkdAR6BinwR+UcSCi0AsJAzyDbC40wTulwcQVF+r0apCCJrSNZkU0uwDPoWQL3bEIKaSQfmWEcAYp03wrz5BCCimkkEIKKaSQQgoppJBCCimkkEIKKaSQQgoppJBCCimkkEIKKaSQQvr10v8B0AydlFbrS3kAAAAASUVORK5CYII=';

@@ -1,4 +1,4 @@
--- Offline test for mods\shperf_pathprobe (A* search probe). Runs the REAL stock files
+-- Offline test for mods\stonehearth_expanded_pathprobe (A* search probe). Runs the REAL stock files
 --   find_path_to_entity.lua, find_path_to_reachable_entity.lua, pathfinder_component.lua, astar_search.lua and radiant's
 --   modules/destructor.lua
 -- against a fake engine (A* pathfinder objects that record every call, real-time timers, grid-location traces,
@@ -8,7 +8,7 @@
 --     start / destroy, every ai:* call, timers, errors) must be identical.
 --  2. Counts: a scripted scenario with known answers (position restart, stop_thinking mid-search and before the start
 --     delay, solved, exhausted, destination destroyed, other caller, a shared A* search, repeat within 5 s).
--- Usage: luarun.exe <lua dll> pathprobe_test.lua <stonehearth dir> <radiant dir> <shperf_pathprobe_server.lua> [ops] [seed]
+-- Usage: luarun.exe <lua dll> pathprobe_test.lua <stonehearth dir> <radiant dir> <stonehearth_expanded_pathprobe_server.lua> [ops] [seed]
 --   <stonehearth dir> / <radiant dir>: extracted stonehearth.smod / radiant.smod roots (the folders that contain
 --   stonehearth\ai\actions\... and radiant\modules\...)
 local SH, RAD, PROBE = arg[1], arg[2], arg[3]
@@ -235,7 +235,7 @@ local function new_world(with_probe)
    end
 
    if with_probe then
-      assert(loadstring(SRC.probe, '@shperf_pathprobe_server.lua'))()
+      assert(loadstring(SRC.probe, '@stonehearth_expanded_pathprobe_server.lua'))()
       LISTEN['radiant:required_loaded']()
       for _, fn in ipairs(LOOP_ONCE) do fn() end
       local ok = false
@@ -335,7 +335,7 @@ expect(#WA.trace == #WB.trace, 'scripted: trace length ' .. #WA.trace .. ' vs ' 
 for i = 1, #WA.trace do
    expect(WA.trace[i] == WB.trace[i], 'scripted: trace differs at ' .. i .. ': ' .. WA.trace[i] .. ' / ' .. tostring(WB.trace[i]))
 end
-local w = shperf_pathprobe._window()
+local w = stonehearth_expanded_pathprobe._window()
 local function n(k) return w[k] or 0 end
 local got = string.format('starts %d now %d future %d restart %d fpre %d other %d solved %d exhausted %d pos %d stop %d gone %d other %d xpos %d xstop %d xother %d sbs %d pev %d prs %d rep %d',
    n('starts'), n('s_fpte_now'), n('s_fpte_future'), n('s_fpte_restart'), n('s_fpre'), n('s_other'), n('solved'), n('exhausted'),
@@ -345,8 +345,8 @@ local want = 'starts 9 now 1 future 1 restart 1 fpre 4 other 2 solved 2 exhauste
 print('scripted counts: ' .. got)
 expect(got == want, 'scripted counts\n  got  ' .. got .. '\n  want ' .. want)
 expect(math.abs((w.a_stop_thinking or 0) - 2.5) < 1e-6, 'stop_thinking cancelled seconds ' .. tostring(w.a_stop_thinking))
-shperf_pathprobe._flush_window()
-shperf_pathprobe._flush_minute()
+stonehearth_expanded_pathprobe._flush_window()
+stonehearth_expanded_pathprobe._flush_minute()
 local lines = 0
 for _, l in ipairs(WB.log) do
    if l:find('pathprobe: win', 1, true) or l:find('pathprobe: top', 1, true) or l:find('pathprobe: other callers', 1, true) then
@@ -405,9 +405,9 @@ local function fuzz(W, ops, seed)
          end
       end)
       if not ok then W.T('error ' .. tostring(err):gsub('^[^:]*:%d+: ', '')) end
-      if step % 997 == 0 and shperf_pathprobe and W == WB2 then
-         shperf_pathprobe._flush_window()
-         shperf_pathprobe._flush_minute()
+      if step % 997 == 0 and stonehearth_expanded_pathprobe and W == WB2 then
+         stonehearth_expanded_pathprobe._flush_window()
+         stonehearth_expanded_pathprobe._flush_minute()
       end
    end
 end

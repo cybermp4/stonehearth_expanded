@@ -1,5 +1,5 @@
 SHEXPDIFF 1
 base 78AE1A4FF01AB410148E342FD91623D81D2CA29029532D4CC95451D555CC7C8D 93
-result 172A510EAEA37E8AE7811816876894D80A26270B7BD968582FBA30153A0A4920 93
+result 739D3D33465D0739641F3ED5B7D2B8C954223E591FA37E09BF0265B8A0BCB6D2 93
 @ 33 1 1
-      var numBackgrounds = 7;   // [shperf] stock 6: bg6.jpg (the trapper) was never shown (user, play test 2026-11-20)
+      var numBackgrounds = 7;   // [stonehearth_expanded] stock 6: bg6.jpg (the trapper) was never shown (user, play test 2026-11-20)

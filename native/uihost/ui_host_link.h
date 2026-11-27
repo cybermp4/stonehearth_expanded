@@ -1,5 +1,5 @@
 // Game side of the ShUiHost bridge, independent of the engine ABI (header-only, no CEF).
-// Used by shperf_hook.dll (native/hook/ui_remote.h adapts it to radiant::chromium::IBrowser) and by the
+// Used by stonehearth_expanded.dll (native/hook/ui_remote.h adapts it to radiant::chromium::IBrowser) and by the
 // bridge test program (native/uihost/test/bridge_test.cpp).
 //
 // Owns: the pipe server, the shared frame section, the ShUiHost.exe process (in a kill-on-close job).

@@ -1,16 +1,16 @@
 -- Offline test for the door_frc coupling (user rule 2026-11-19: with stonehearth_expanded_ace disabled no ACE change may be active).
--- shperf_aifix door_frc_guard wraps the REAL stock AiService:create_filter_result_cache (ai_service.lua:645-702, loaded at
+-- stonehearth_expanded_aifix door_frc_guard wraps the REAL stock AiService:create_filter_result_cache (ai_service.lua:645-702, loaded at
 -- its own line numbers); the engine hook (door_frc=1) is emulated by its text match: it patches a cache whose
--- description contains "door movement_guard_shape frc" (shperf_hook.cpp hk_frc_set_fn, strstr).
+-- description contains "door movement_guard_shape frc" (stonehearth_expanded.cpp hk_frc_set_fn, strstr).
 --  1. no ACE: door caches reach the hook untouched (door_frc active, as before)
 --  2. ACE loaded, stonehearth_expanded_ace not loaded: every door cache (ACE's player filter and always-false filter) is renamed,
 --     the hook would not touch it (vanilla flags); other caches untouched
 --  3. ACE + stonehearth_expanded_ace with shepherd_door_refresh applied (flag set): untouched (door_frc active)
 --  3b. ACE + an older stonehearth_expanded_ace that applies the refresh but sets no flag: recognised by set_following's source
 --  4. ACE + stonehearth_expanded_ace loaded but shepherd_door_refresh refused (ACE file changed): renamed
---  5. guard switched off (mods.shperf_aifix.door_frc_guard = false): untouched; guard on a non-stock function: not applied
+--  5. guard switched off (mods.stonehearth_expanded_aifix.door_frc_guard = false): untouched; guard on a non-stock function: not applied
 --  6. the stock function still behaves as stock: one cache per filter_fn, shared, count kept, destructor returned
--- Usage: luarun.exe <lua dll> door_frc_guard_test.lua <stock ai_service.lua> <shperf_aifix_server.lua> <stonehearth_expanded_ace_server.lua>
+-- Usage: luarun.exe <lua dll> door_frc_guard_test.lua <stock ai_service.lua> <stonehearth_expanded_aifix_server.lua> <stonehearth_expanded_ace_server.lua>
 local AIS_PATH, AIFIX_PATH, ACEFIX_PATH = arg[1], arg[2], arg[3]
 local function read(p) local f = assert(io.open(p, 'rb')); local s = f:read('*a'); f:close(); return (s:gsub('\r', '')) end
 local AIS_LINES = {}
@@ -50,12 +50,12 @@ local function world(opts)
       function c:clear_cache_entry() end
       return c
    end })
-   _G.shperf_aifix, _G.stonehearth_expanded_ace, _G.aoc = nil, nil, nil
+   _G.stonehearth_expanded_aifix, _G.stonehearth_expanded_ace, _G.aoc = nil, nil, nil
    _G.stonehearth_ace = opts.ace and {} or nil
    _G.radiant = {
       log = { write_ = function(_, _, m) W.log[#W.log + 1] = m end, create_logger = function() return setmetatable({}, { __index = function() return function() end end }) end },
       util = { get_global_config = function(k, d)
-         if k == 'mods.shperf_aifix.door_frc_guard' and opts.guard_off then return false end
+         if k == 'mods.stonehearth_expanded_aifix.door_frc_guard' and opts.guard_off then return false end
          return d end },
       events = { listen = function(obj, ev, a, b) if obj == radiant then W.listen[#W.listen + 1] = { ev = ev, fn = function() (b or a)(a) end } end
                     return { destroy = function() end } end, trigger_async = function() end },
@@ -70,7 +70,7 @@ local function world(opts)
       if p == 'stonehearth.components.shepherd_pasture.shepherded_animal_component' then return shep end
       return nil
    end, load_script = function() error('not stubbed') end }
-   assert(loadstring(AIFIX_SRC, '@stonehearth/shperf/aifix_server.lua'))()
+   assert(loadstring(AIFIX_SRC, '@stonehearth/stonehearth_expanded/aifix_server.lua'))()
    if opts.acefix then assert(loadstring(ACEFIX_SRC, '@stonehearth_expanded_ace/stonehearth_expanded_ace_server.lua'))() end
    for _, l in ipairs(W.listen) do if l.ev == 'radiant:required_loaded' then l.fn() end end
    for _, l in ipairs(W.listen) do if l.ev == 'stonehearth_ace:server:required_loaded' then l.fn() end end

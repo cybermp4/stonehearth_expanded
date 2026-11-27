@@ -14,7 +14,7 @@ if not exist "%OUT%" mkdir "%OUT%"
 
 set DEFS=/DWIN32 /D_WIN32 /D_WINDOWS /DUNICODE /D_UNICODE /DWINVER=0x0A00 /D_WIN32_WINNT=0x0A00 /DNTDDI_VERSION=NTDDI_WIN10_FE /DNOMINMAX /DWIN32_LEAN_AND_MEAN /D_HAS_EXCEPTIONS=0 /D__STDC_CONSTANT_MACROS /D__STDC_FORMAT_MACROS /DNDEBUG /D_NDEBUG
 for %%R in ("%ROOT%..\..") do set REPO=%%~fR
-set CFLAGS=/nologo /c /std:c++20 /MT /O2 /Ob2 /Gy /GF /GR- /utf-8 /Zi /d1trimfile:%REPO%\ /MP%MP% %DEFS% /I "%CEF%"
+set CFLAGS=/nologo /c /std:c++20 /MT /O2 /Ob2 /Gy /GF /GR- /utf-8 /Zi /Brepro /d1trimfile:%REPO%\ /MP%MP% %DEFS% /I "%CEF%"
 
 if "%1"=="wrapper" if exist "%OUT%\libcef_dll_wrapper.lib" del "%OUT%\libcef_dll_wrapper.lib"
 if not exist "%OUT%\libcef_dll_wrapper.lib" (
@@ -40,7 +40,7 @@ pushd "%OUT%"
 cl %CFLAGS% /W4 /wd4100 /wd4127 /wd4244 /wd4324 /wd4505 /Fd"%OUT%\shuihost.pdb" /Fo"%OUT%\\" ^
   "%ROOT%main.cpp" "%ROOT%host_client.cpp" "%ROOT%file_backend.cpp" "%ROOT%zip_archive.cpp" ^
   "%ROOT%input_win.cpp" "%ROOT%preview_window.cpp" "%ROOT%pipe_bridge.cpp" "%ROOT%gpu_publisher.cpp" || (popd & exit /b 1)
-link /nologo /OUT:"%OUT%\ShUiHost.exe" /SUBSYSTEM:WINDOWS /DEBUG /PDBALTPATH:%%_PDB%% /OPT:REF /OPT:ICF /STACK:0x800000 ^
+link /nologo /OUT:"%OUT%\ShUiHost.exe" /SUBSYSTEM:WINDOWS /DEBUG /Brepro /PDBALTPATH:%%_PDB%% /OPT:REF /OPT:ICF /STACK:0x800000 ^
   /MANIFEST:EMBED /MANIFESTINPUT:"%ROOT%shuihost.manifest" ^
   main.obj host_client.obj file_backend.obj zip_archive.obj input_win.obj preview_window.obj pipe_bridge.obj gpu_publisher.obj ^
   "%OUT%\libcef_dll_wrapper.lib" "%CEF%\Release\libcef.lib" ^

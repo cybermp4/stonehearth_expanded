@@ -189,7 +189,7 @@ static std::string read_file(const std::string& p) {
 
 static void test_scripts(const std::string& root) {
     printf("interface scripts (%s)\n", root.c_str());
-    const char* files[] = { "patches\\smod_new\\stonehearth\\ui\\shperf\\title_corner.js", "patches\\smod_new\\stonehearth\\ui\\shperf\\launcher_check.js" };
+    const char* files[] = { "patches\\smod_new\\stonehearth\\ui\\stonehearth_expanded\\title_corner.js", "patches\\smod_new\\stonehearth\\ui\\stonehearth_expanded\\launcher_check.js" };
     std::vector<int> used(kLinkCount, 0);
     for (const char* f : files) {
         std::string src = read_file(root + "\\" + f);
@@ -210,12 +210,12 @@ static void test_scripts(const std::string& root) {
             CHECK(kv.second.empty() || names.count(kv.first) > 0 || kv.first == "nexus",
                   "%s: LINKS.%s ('%s') has a hook name (else it would stay in the Steam overlay)", f, kv.first.c_str(), kv.second.c_str());
         // the route prefix the scripts call is the hook's (brand.h kOpenUrl)
-        CHECK(src.find("/stonehearth/ui/shperf_hook_only/open_url/") != std::string::npos, "%s: calls .../open_url/", f);
+        CHECK(src.find("/stonehearth/ui/stonehearth_expanded_hook/open_url/") != std::string::npos, "%s: calls .../open_url/", f);
     }
     for (int i = 0; i < kLinkCount; i++) CHECK(used[i] == 1, "hook link '%s' used by exactly one script entry (%d)", kLinks[i].name, used[i]);
     // brand.h's prefix
     std::string brand = read_file(root + "\\native\\hook\\brand.h");
-    CHECK(brand.find("kOpenUrl[] = \"/stonehearth/ui/shperf_hook_only/open_url/\"") != std::string::npos, "brand.h kOpenUrl is the scripts' prefix");
+    CHECK(brand.find("kOpenUrl[] = \"/stonehearth/ui/stonehearth_expanded_hook/open_url/\"") != std::string::npos, "brand.h kOpenUrl is the scripts' prefix");
 }
 
 int main(int argc, char** argv) {

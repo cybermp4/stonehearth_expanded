@@ -1,6 +1,6 @@
--- Offline test for shperf_bugfix client_has_buff (client side; on by default since 2026-11-22, gameplay; dev-comment bug #4). Loads the REAL
+-- Offline test for stonehearth_expanded_bugfix client_has_buff (client side; on by default since 2026-11-22, gameplay; dev-comment bug #4). Loads the REAL
 -- radiant/modules/client_entities.lua (the client's radiant.entities), the REAL stock client
--- combat_commands_service.lua (a soldier's "Move" order) and the REAL shperf_bugfix_client.lua. Fake entities carry a
+-- combat_commands_service.lua (a soldier's "Move" order) and the REAL stonehearth_expanded_bugfix_client.lua. Fake entities carry a
 -- buffs component whose data has ref_counts as the game has it since REF_COUNT_TABLE: a plain { uri = count } table.
 --  A. switched off: not applied (and applied by default); stock has_buff is false for an incapacitated hearthling, so the Move order's entity
 --     filter ignores the downed hearthling (the click goes to the ground: no rescue)
@@ -9,7 +9,7 @@
 --     hearthling and still ignores a downed hearthling of another player and a healthy one; log line
 --  C. stand-downs: a moved client_entities.lua and AOC -> not applied
 -- Usage: luarun.exe <lua dll> client_has_buff_test.lua <client_entities.lua> <stock combat_commands_service.lua>
---        <shperf_bugfix_client.lua>
+--        <stonehearth_expanded_bugfix_client.lua>
 local CE_PATH, CCS_PATH, MOD_PATH = arg[1], arg[2], arg[3]
 local function read(p) local f = assert(io.open(p, 'rb')); local s = f:read('*a'); f:close(); return (s:gsub('\r', '')) end
 local CE_SRC, CCS_SRC, MOD_SRC = read(CE_PATH), read(CCS_PATH), read(MOD_PATH)
@@ -61,9 +61,9 @@ end
 local function apply(cfg, aoc)
    W.log, W.cfg = {}, cfg or {}
    _G.aoc = aoc and {} or nil
-   _G.shperf_bugfix_client = nil
+   _G.stonehearth_expanded_bugfix_client = nil
    radiant.mods = { require = function() return nil end }
-   assert(loadstring(MOD_SRC, '@stonehearth/shperf/bugfix_client.lua'))()
+   assert(loadstring(MOD_SRC, '@stonehearth/stonehearth_expanded/bugfix_client.lua'))()
    W.required_loaded()
    _G.aoc = nil
 end
@@ -97,8 +97,8 @@ local recovered = hearthling('player_1', { [INCAP] = 0 })            -- remove_b
 do
    local E = load_entities()
    local hb = E.has_buff
-   apply({ ['mods.shperf_bugfix.client_has_buff'] = false })
-   expect(has('client_has_buff: NOT applied (off (mods.shperf_bugfix.client_has_buff = false; default true))') and E.has_buff == hb, 'A: switch off: not applied')
+   apply({ ['mods.stonehearth_expanded_bugfix.client_has_buff'] = false })
+   expect(has('client_has_buff: NOT applied (off (mods.stonehearth_expanded_bugfix.client_has_buff = false; default true))') and E.has_buff == hb, 'A: switch off: not applied')
    expect(E.has_buff(downed, INCAP) == false, 'A: stock client has_buff is false for an incapacitated hearthling (the bug)')
    local f = move_filter(soldier)
    expect(type(f) == 'function' and f({ entity = downed }) == IGNORE, 'A: the Move order ignores the downed hearthling (no rescue)')
@@ -112,7 +112,7 @@ print('A ok')
 -- B: on
 do
    local E = load_entities()
-   apply({ ['mods.shperf_bugfix.client_has_buff'] = true })
+   apply({ ['mods.stonehearth_expanded_bugfix.client_has_buff'] = true })
    expect(has('client_has_buff: applied'), 'B: applied')
    expect(E.has_buff(downed, INCAP) == true, 'B: incapacitated (count 1) -> true')
    expect(E.has_buff(recovered, INCAP) == false, 'B: count 0 (removed) -> false, as the server')
@@ -133,11 +133,11 @@ print('B ok')
 do
    local Em = load_entities('\n' .. CE_SRC)
    local hm = Em.has_buff
-   apply({ ['mods.shperf_bugfix.client_has_buff'] = true })
+   apply({ ['mods.stonehearth_expanded_bugfix.client_has_buff'] = true })
    expect(has('client_has_buff: NOT applied (radiant.entities.has_buff (client) is not the stock one') and Em.has_buff == hm, 'C: moved -> not applied')
    local Ea = load_entities()
    local ha = Ea.has_buff
-   apply({ ['mods.shperf_bugfix.client_has_buff'] = true }, true)
+   apply({ ['mods.stonehearth_expanded_bugfix.client_has_buff'] = true }, true)
    expect(has('client_has_buff: NOT applied (AOC is installed)') and Ea.has_buff == ha, 'C: AOC -> not applied')
 end
 print('C ok')

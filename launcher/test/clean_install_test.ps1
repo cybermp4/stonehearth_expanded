@@ -5,12 +5,12 @@
 #             (-Manifest, depotcache, read only) copied from -Library and checked against Steam's own SHA-1; the one
 #             file the game rewrites (steam_appid.txt) written as the depot has it. Plus ONE save copy (-Save). Then the
 #             whole-tree hash list tree_0_stock.tsv (every file: path, size, SHA-256; every folder).
-#   download  (no slot) -Work\download\StonehearthExpanded = the release zip as unpacked: the launcher build, the
-#             starter, payload\ built from this worktree (main) and main's native build, with the PLAYER features.ini
+#   download  (no slot) -Work\download\StonehearthExpanded = the release zip as unpacked: the launcher build,
+#             payload\ built from this worktree (main) and main's native build, with the PLAYER features.ini
 #             (packaging\features.player.ini, checked by shexp_payload.exe against native\features.ini).
 #   cli       (slot) --cli install / status / uninstall from the download folder; the tree must equal tree_0 again.
 #   gui       (slot) the download folder's window (real clicks, as gui_test.ps1): INSTALL, the "Installed" message
-#             (-Shortcut: its "Create shortcut" button, else OK); then the game parts, every load through the title screen
+#             (-Shortcut: its "Create desktop shortcut" button, else OK); then the game parts, every load through the title screen
 #             (Load Game -> the save -> Load) and every quit through Esc -> Exit Game -> Yes:
 #               - Play without Expanded: the save copy (-Save; its missing Workshop mods open the Different Mods window: Continue
 #                 anyway), then a NEW save made by the stock game;
@@ -33,7 +33,7 @@ param([string[]] $Steps = @('prepare', 'download'),
       [string] $Manifest = '',   # READ ONLY (default: launcher\dev_local.ini depot_manifest=)
       [string] $Save = '1766701307887',
       [string] $Main = 'C:\Dev\StonehearthPerf',
-      [string] $OpenSsl = 'C:\Dev\Stonehearth\shperf_openssl\1.0.2u',
+      [string] $OpenSsl = 'C:\Dev\Stonehearth\stonehearth_expanded_openssl\1.0.2u',
       [string] $ExpectSlot = 'free for clean install test',
       [string] $ReleaseLine = 'free - clean install test done',
       [switch] $Shortcut,
@@ -44,7 +44,15 @@ param([string[]] $Steps = @('prepare', 'download'),
       [int] $ControlLoads = 2,    # loads per control (the overnight control run: 5)
       [string] $FromZip = '',     # the package test: the FINISHED release zip (tools\make_release.ps1) is unpacked as the
                                   # download folder instead of building one; its launcher is a RELEASE build (see below)
-      [int] $StartSeconds = 900)
+      [int] $StartSeconds = 900,
+      # prepare: folders with stock copies (same relative paths) for depot files whose library copy is not the depot's
+      # (Stonehearth Expanded installed in the library); used only when a copy has Steam's own SHA-1
+      [string[]] $StockFallback = @(),
+      # the user's Discord stays open (beta 2 package test, coordinator 2026-11-23): before every launcher window and
+      # every PLAY, x64\stonehearth_expanded\features.user.ini gets discord=0 (the launcher's window and the hook both read it, so no
+      # Discord code runs and the pipe is never opened); no fake Discord, no refusal while Discord runs; the logs are
+      # checked for it (the launcher's "discord: off", no "discord presence (" line in the hook.log of a start)
+      [switch] $NoDiscord)
 $ErrorActionPreference = 'Stop'
 $Repo = (Resolve-Path "$PSScriptRoot\..\..").Path
 $Bin = "$Repo\launcher\build"; $DevCli = "$Bin\StonehearthExpanded.exe"
@@ -170,8 +178,21 @@ if ($Steps -contains 'prepare') {
         if ($e.Name -eq 'steam_appid.txt') { [IO.File]::WriteAllBytes($dst, [Text.Encoding]::ASCII.GetBytes('253250')) }   # the game rewrites the live one
         else { Copy-Item -LiteralPath (Join-Path $Library $e.Name) -Destination $dst }
         $fs = [IO.File]::OpenRead($dst); try { $h = -join ($sha1.ComputeHash($fs) | ForEach-Object { $_.ToString('X2') }) } finally { $fs.Dispose() }
-        $len = (Get-Item -LiteralPath $dst).Length; $bytes += $len
-        if ($len -ne [long]$e.Size -or ($e.Size -gt 0 -and $h -ne $e.Sha1)) { $bad++; Log "FAIL  not as in the depot: $($e.Name)" }
+        $len = (Get-Item -LiteralPath $dst).Length
+        if ($len -ne [long]$e.Size -or ($e.Size -gt 0 -and $h -ne $e.Sha1)) {
+            # the library's copy is not the depot's (Stonehearth Expanded is installed there, 2026-11-26): a stock copy
+            # that has Steam's own SHA-1 instead - the install's own stock backups (read only) or -StockFallback
+            $fixedFrom = $null
+            $candidates = @("$Library\stonehearth_expanded\backup\$($e.Name)", "$Library\stonehearth_expanded\smods\original\$(Split-Path $e.Name -Leaf)") + @($StockFallback | Where-Object { $_ } | ForEach-Object { Join-Path $_ $e.Name })
+            foreach ($cand in $candidates) {
+                if (-not (Test-Path -LiteralPath $cand -PathType Leaf) -or (Get-Item -LiteralPath $cand).Length -ne [long]$e.Size) { continue }
+                $cs = [IO.File]::OpenRead($cand); try { $ch = -join ($sha1.ComputeHash($cs) | ForEach-Object { $_.ToString('X2') }) } finally { $cs.Dispose() }
+                if ($ch -eq $e.Sha1) { Copy-Item -LiteralPath $cand -Destination $dst -Force; $fixedFrom = $cand; break }
+            }
+            if ($fixedFrom) { Log "  $($e.Name): the library's copy is not the depot's; the stock copy from $fixedFrom (Steam's SHA-1)"; $len = (Get-Item -LiteralPath $dst).Length }
+            else { $bad++; Log "FAIL  not as in the depot: $($e.Name)" }
+        }
+        $bytes += $len
     }
     Check ($bad -eq 0) "every depot file copied and equal to Steam's SHA-1 ($([math]::Round($bytes / 1GB, 2)) GB)"
     Copy-Item -LiteralPath "$Library\saved_games\$Save" -Destination "$G\saved_games\$Save" -Recurse
@@ -206,16 +227,16 @@ if ($Steps -contains 'download' -and $FromZipMode) {
     Log "== download: $D (the unpacked release zip)"
     RemoveScratch "$Work\download"
     [void][IO.Directory]::CreateDirectory($D)
-    foreach ($f in 'StonehearthExpanded.exe', 'StonehearthExpanded.exe.config', 'shexp_start.exe') { Copy-Item -LiteralPath "$Bin\$f" -Destination "$D\$f" }
+    foreach ($f in 'StonehearthExpanded.exe', 'StonehearthExpanded.exe.config') { Copy-Item -LiteralPath "$Bin\$f" -Destination "$D\$f" }
     $o = & "$Bin\shexp_payload.exe" --out "$D\payload" --version 1.0.0-cleantest --stock-smods "$G\mods" --repo $Repo `
-        --hook "$Main\native\build\shperf_hook.dll" --features "$Repo\packaging\features.player.ini" --lua "$Main\native\lua51\build\lua-5.1.5.dll" `
+        --hook "$Main\native\build\stonehearth_expanded.dll" --features "$Repo\packaging\features.player.ini" --lua "$Main\native\lua51\build\lua-5.1.5.dll" `
         --openssl $OpenSsl --uihost "$Main\native\build\uihost" --credits "$Main\packaging\CREDITS.html" 2>&1 | ForEach-Object { "$_" }
     Check ($LASTEXITCODE -eq 0) "payload built ($($o | Select-Object -Last 1))"
     # the release zip's root carries the licence texts too (user decision 2026-11-22)
     foreach ($n in 'THIRD_PARTY_NOTICES.txt', 'LICENSE.txt', 'CREDITS.html') { Copy-Item -LiteralPath "$D\payload\$n" -Destination "$D\$n" }
     $o | Set-Content -LiteralPath "$Run\payload_build.txt" -Encoding utf8
     Log ('repo ' + (git -C $Repo log -1 --format='%h %s' | Out-String).Trim())
-    foreach ($f in "$Main\native\build\shperf_hook.dll", "$Main\native\build\uihost\ShUiHost.exe", "$Main\native\lua51\build\lua-5.1.5.dll", "$Repo\packaging\features.player.ini", $Exe, "$D\shexp_start.exe") {
+    foreach ($f in "$Main\native\build\stonehearth_expanded.dll", "$Main\native\build\uihost\ShUiHost.exe", "$Main\native\lua51\build\lua-5.1.5.dll", "$Repo\packaging\features.player.ini", $Exe) {
         $i = Get-Item -LiteralPath $f; Log ("  {0}  {1:yyyy-MM-dd HH:mm}  {2}" -f (Get-FileHash -Algorithm SHA256 -LiteralPath $f).Hash.Substring(0, 16), $i.LastWriteTime, $f)
     }
     $files = @(Get-ChildItem -LiteralPath $D -Recurse -File)
@@ -223,14 +244,14 @@ if ($Steps -contains 'download' -and $FromZipMode) {
     # "another build" for base_hash_same.md test 3: the same payload, but its stonehearth.smod has one more entry (a marker
     # text file), so its patched archive (and hash) differs; built from a copy of the repo's patches + mods, nothing else changes
     $RX = "$Work\repo_x"; RemoveScratch $RX; RemoveScratch "$Work\download_x"
-    foreach ($sub in 'patches', 'mods', 'packaging') { Copy-Item -LiteralPath "$Repo\$sub" -Destination "$RX\$sub" -Recurse }
+    foreach ($sub in 'patches', 'mods', 'packaging', 'assets') { Copy-Item -LiteralPath "$Repo\$sub" -Destination "$RX\$sub" -Recurse }   # (assets: smod_add.txt names main_menu pictures)
     Copy-Item -LiteralPath "$Repo\LICENSE" -Destination "$RX\LICENSE"
     [IO.File]::WriteAllText("$RX\patches\clean_test_marker.txt", "clean_install_test.ps1: the other build`n")
-    Add-Content -LiteralPath "$RX\patches\smod_add.txt" -Value "stonehearth/shperf/clean_test_marker.txt <= patches/clean_test_marker.txt" -Encoding ascii
+    Add-Content -LiteralPath "$RX\patches\smod_add.txt" -Value "stonehearth/stonehearth_expanded/clean_test_marker.txt <= patches/clean_test_marker.txt" -Encoding ascii
     [void][IO.Directory]::CreateDirectory($DX)
-    foreach ($f in 'StonehearthExpanded.exe', 'StonehearthExpanded.exe.config', 'shexp_start.exe') { Copy-Item -LiteralPath "$Bin\$f" -Destination "$DX\$f" }
+    foreach ($f in 'StonehearthExpanded.exe', 'StonehearthExpanded.exe.config') { Copy-Item -LiteralPath "$Bin\$f" -Destination "$DX\$f" }
     $o = & "$Bin\shexp_payload.exe" --out "$DX\payload" --version 1.0.0-cleantest-x --stock-smods "$G\mods" --repo $RX `
-        --hook "$Main\native\build\shperf_hook.dll" --features "$RX\packaging\features.player.ini" --dev-features "$Repo\native\features.ini" `
+        --hook "$Main\native\build\stonehearth_expanded.dll" --features "$RX\packaging\features.player.ini" --dev-features "$Repo\native\features.ini" `
         --lua "$Main\native\lua51\build\lua-5.1.5.dll" --openssl $OpenSsl --uihost "$Main\native\build\uihost" --credits "$Main\packaging\CREDITS.html" 2>&1 | ForEach-Object { "$_" }
     Check ($LASTEXITCODE -eq 0) "the other build's payload built ($($o | Select-Object -Last 1))"
 }
@@ -239,7 +260,7 @@ if ($Steps -contains 'download' -and $FromZipMode) {
 $slotSteps = @($Steps | Where-Object { $_ -in 'cli', 'gui' })
 if ($slotSteps.Count -eq 0) { Log "done: $(if ($script:fails) { "FAILED ($($script:fails))" } else { 'PASS' }) - $Run"; exit $script:fails }
 if (-not (Test-Path -LiteralPath "$Work\tree_0_stock.tsv") -or -not (Test-Path -LiteralPath "$D\payload\payload.json")) { throw 'run -Steps prepare,download first' }
-if (Test-Path -LiteralPath "$G\shperf") { throw "$G\shperf exists: not a clean copy (run prepare again)" }
+if (Test-Path -LiteralPath "$G\stonehearth_expanded") { throw "$G\stonehearth_expanded exists: not a clean copy (run prepare again)" }
 if (OurProcs) { throw 'a launcher / game from the clean copy is still running' }
 Tree $G "$Run\tree_start.tsv"
 $d0 = TreeDiff "$Work\tree_0_stock.tsv" "$Run\tree_start.tsv"
@@ -270,12 +291,34 @@ try {
     # =================================================================================================================
     if ($Steps -contains 'gui') {
         Log '== gui: the new player''s path through the window, the game, the uninstall'
+        if ($NoDiscord) {
+            # (a stand-in with the fake's methods: no events; the Discord lines below then log nothing)
+            $fd = New-Object psobject
+            $fd | Add-Member -MemberType ScriptMethod -Name Count -Value { 0 }
+            $fd | Add-Member -MemberType ScriptMethod -Name Events -Value { @() }
+            $fd | Add-Member -MemberType ScriptMethod -Name Stop -Value { }
+            Log "Discord-safe run (-NoDiscord): discord=0 in x64\stonehearth_expanded\features.user.ini before every window and PLAY; no fake Discord (Discord running: $([bool](Get-Process Discord* -ErrorAction SilentlyContinue)))"
+        } else {
         if (Get-Process Discord* -ErrorAction SilentlyContinue) { throw 'Discord is running: the fake cannot stand in for it (the user''s real Discord is never used)' }
         $pipes = @([IO.Directory]::GetFiles('\\.\pipe\') | Where-Object { $_ -match 'discord-ipc-' })
         if ($pipes.Count) { throw "a discord-ipc pipe exists ($($pipes -join ', ')): not started" }
         Add-Type -Path "$PSScriptRoot\FakeDiscord.cs"
         $fd = New-Object ShexpFakeDiscord ('discord-ipc-0', 4)
         Log 'fake Discord on \\.\pipe\discord-ipc-0 (4 clients)'
+        }
+        # -NoDiscord: discord=0 in the player's features.user.ini (made, or the line added; its other lines kept)
+        function DiscordOff {
+            if (-not $NoDiscord) { return }
+            $uf = "$G\x64\stonehearth_expanded\features.user.ini"; [void][IO.Directory]::CreateDirectory((Split-Path $uf))
+            $have = if (Test-Path -LiteralPath $uf) { [IO.File]::ReadAllText($uf) } else { '' }
+            if ($have -notmatch '(?m)^\s*discord\s*=\s*0\s*$') { [IO.File]::WriteAllText($uf, (($have.TrimEnd() + "`r`ndiscord=0`r`n").TrimStart())) }
+        }
+        # -NoDiscord: the newest start's hook.log has no Discord start line (g_feat.discord off: no pipe opened)
+        function CheckHookNoDiscord([string] $what) {
+            if (-not $NoDiscord) { return }
+            $ht = HookText
+            Check ($ht -and $ht -notmatch 'discord presence \(') "${what}: Discord-safe, the hook ran no Discord code (no 'discord presence (' line in its hook.log)"
+        }
         Add-Type @'
 using System; using System.Runtime.InteropServices;
 public static class ShexpClean {
@@ -305,7 +348,7 @@ public static class ShexpClean {
     }
 }
 '@
-        $LogF = "$G\shperf\launcher.log"
+        $LogF = "$G\stonehearth_expanded\launcher.log"
         # read while the launcher writes it (shared; a sharing violation retried: rerun 4 hit one during the uninstall)
         $script:lastLogText = ''
         function LogText {
@@ -326,27 +369,59 @@ public static class ShexpClean {
         function OpenWindow([string] $winExe, [string] $arguments) {
             $psi = New-Object Diagnostics.ProcessStartInfo $winExe
             $psi.UseShellExecute = $false; $psi.WorkingDirectory = (Split-Path $winExe); $psi.Arguments = $arguments
-            foreach ($k in @($psi.EnvironmentVariables.Keys)) { if ($k -like 'SHEXP_*' -or $k -like 'SHPERF_*') { $psi.EnvironmentVariables.Remove($k) } }
+            foreach ($k in @($psi.EnvironmentVariables.Keys)) { if ($k -like 'SHEXP_*' -or $k -like 'SHEXP_*') { $psi.EnvironmentVariables.Remove($k) } }
             if ($FromZipMode) { $psi.EnvironmentVariables['SHEXP_PROTECT'] = $env:SHEXP_PROTECT }   # release build: the live library refused
             else { $psi.EnvironmentVariables['SHEXP_TEST_BACKUP_DIR'] = $BackupDir }   # the one test switch: save backups stay in -Work
-            $from = (LogText).Length
+            DiscordOff
+            $from = (LogText).Length; $script:WinFrom = $from
             $p = [Diagnostics.Process]::Start($psi)
             $t = (Get-Date).AddSeconds(20)
             while ((Get-Date) -lt $t -and $p.MainWindowHandle -eq [IntPtr]::Zero -and -not $p.HasExited) { Start-Sleep -Milliseconds 200; $p.Refresh() }
             Start-Sleep -Milliseconds 1500
+            if ($NoDiscord) {   # the window read discord=0 before its Discord card could start (the log line comes before the card would)
+                if (Test-Path -LiteralPath "$G\stonehearth_expanded") {
+                    $dl = WaitLog $from 'discord: (off|connected|[^\r\n]*pipe)[^\r\n]*' 3
+                    Check ($dl -match 'discord: off \(discord=0 in features\.user\.ini\)') "the window's Discord card is off (Discord-safe run: '$dl')"
+                } else { $script:discordPreInstall = $true; Log '  (the window before the install logs to memory: its Discord line is checked once INSTALL wrote launcher.log)' }
+            }
             # a game this test had to stop (StopOurs) leaves the hook's session marker "running": the next window start
-            # offers a bug report ("The last game ended unexpectedly"); said, then OK (the message's OK sits at 509,352)
+            # offers a bug report ("The last game ended unexpectedly"); said, then OK
             $lr = WaitLog $from 'window message: The last game ended unexpectedly[^\r\n]*' 3
-            if ($lr) { Finding "the window opened with the last-run offer (a game this test stopped): $lr"; Click $p 509 352 'OK (the last-run offer)'; Start-Sleep 1 }
+            if ($lr) { Finding "the window opened with the last-run offer (a game this test stopped): $lr"; Press $p 'Message' 'OK'; Start-Sleep 1 }
             return $p
         }
+        # click at layout coordinates (MainForm's LW x LH units, from its "window rects" lines): scaled by the window's
+        # real client width
         function Click($p, [double] $x, [double] $y, [string] $what) {
             $h = $p.MainWindowHandle; $r = New-Object ShexpClean+RECT; [void][ShexpClean]::GetClientRect($h, [ref]$r)
-            $s = $r.R / 640.0; $px = [int]($x * $s); $py = [int]($y * $s); $l = [IntPtr](($py -shl 16) -bor ($px -band 0xFFFF))
+            $s = $r.R / $script:LayoutW; $px = [int]($x * $s); $py = [int]($y * $s); $l = [IntPtr](($py -shl 16) -bor ($px -band 0xFFFF))
             [void][ShexpClean]::PostMessage($h, 0x0200, [IntPtr]::Zero, $l); [void][ShexpClean]::PostMessage($h, 0x0201, [IntPtr]1, $l)
             Start-Sleep -Milliseconds 250
             [void][ShexpClean]::PostMessage($h, 0x0202, [IntPtr]::Zero, $l)
             Log "  clicked $what"
+        }
+        # every button by its label (as gui_test.ps1): the launcher logs each button's centre ("window rects: <page>
+        # (<LW>x<LH>): Label@x,y | ...", "X" = the window's close) whenever a page's buttons change, in every build; the last
+        # such line of this window with the label. $file: another log (the uninstall's own, once launcher.log is gone)
+        $script:LayoutW = 704.0; $script:WinFrom = 0
+        function ButtonAt([string] $pg, [string] $btn, [int] $from = $script:WinFrom, [int] $sec = 10, [string] $file = '') {
+            $t = (Get-Date).AddSeconds($sec)
+            while ((Get-Date) -lt $t) {
+                $s = if (-not $file) { LogText } else { ReadShared $file }
+                if ($s.Length -gt $from) {
+                    $lines = [regex]::Matches($s.Substring($from), "window rects: $pg \((\d+)x(\d+)\): [^\r\n]*")
+                    for ($i = $lines.Count - 1; $i -ge 0; $i--) {
+                        $b = [regex]::Match($lines[$i].Value, '(?:\): |\| )' + [regex]::Escape($btn) + '@([\d.]+),([\d.]+)')
+                        if ($b.Success) { $script:LayoutW = [double]$lines[$i].Groups[1].Value; return @([double]$b.Groups[1].Value, [double]$b.Groups[2].Value) }
+                    }
+                }
+                Start-Sleep -Milliseconds 200
+            }
+            return $null
+        }
+        function Press($p, [string] $pg, [string] $btn) {
+            $xy = ButtonAt $pg $btn
+            if ($xy) { Click $p $xy[0] $xy[1] "$btn ($pg)" } else { Log "  no button '$btn' on the $pg page in launcher.log (window rects)" }
         }
         # the game's DevTools (1338; ShUiHost 1339), only when the listening process runs from the clean copy
         function Get-Page {
@@ -385,7 +460,7 @@ public static class ShexpClean {
             Log "timed out ($sec s) waiting for: $what"; return $null
         }
         # every visible dialog's text (Stonehearth's confirm view, our pop-up box, the mod-match window)
-        $Dialogs = '(function(){ var o=[]; $("#confirmView:visible, #shperfLauncherWarning:visible, #loadMatchModsView:visible, .ui-dialog:visible").each(function(){ o.push(($(this).attr("id")||this.className)+": "+$(this).text().replace(/\s+/g," ").trim().substring(0,400)); }); return o.join(" || "); })()'
+        $Dialogs = '(function(){ var o=[]; $("#confirmView:visible, #shexpLauncherWarning:visible, #loadMatchModsView:visible, .ui-dialog:visible").each(function(){ o.push(($(this).attr("id")||this.className)+": "+$(this).text().replace(/\s+/g," ").trim().substring(0,400)); }); return o.join(" || "); })()'
         function Discord([int] $from) { @($fd.Events() | Select-Object -Skip $from) }
 
         # ---- 1. the downloaded folder's window: INSTALL
@@ -405,7 +480,7 @@ public static class ShexpClean {
             Log "  -FromZip: $nSaves save file(s) moved aside for INSTALL (no backup into Documents)"
         }
         $exeBefore = (Get-FileHash -Algorithm SHA256 -LiteralPath "$G\x64\Stonehearth.exe").Hash
-        Click $p 503 360 'INSTALL'
+        Press $p 'Main' 'INSTALL'
         $m = WaitLog 0 'window message: (Installed|Stopped|Error|Refused|Save backup failed|Save backup cancelled)[^\r\n]*' 900
         Log "  -> $m"
         Check ($m -like 'window message: Installed*') 'INSTALL: the "Installed" message'
@@ -422,35 +497,43 @@ public static class ShexpClean {
         # user 2026-11-23: the FULL path of the zip it wrote (wrapped in the window, whole in the log), and Open backups folder
         $pathInMsg = [regex]::Match([string]$m, 'backed up to: / ([A-Za-z]:\\[^/]*?\.zip) / ').Groups[1].Value
         Check ($pathInMsg -and $autos.Count -ge 1 -and $pathInMsg -eq $autos[-1].FullName -and (Test-Path -LiteralPath $pathInMsg -PathType Leaf)) "the Installed message shows the backup's full path, and it exists ('$pathInMsg')"
-        $shownI = WaitLog 0 'window shows: Message: [^\r\n]*Create shortcut[^\r\n]*' 5
+        $shownI = WaitLog 0 'window shows: Message: [^\r\n]*Create desktop shortcut[^\r\n]*' 5
         Check ($shownI -match 'Open backups folder') "the Installed message offers Open backups folder ($shownI)"
         }
         Log "  the message: $((LogText) -split "`r?`n" | Where-Object { $_ -match 'window message: Installed' } | Select-Object -Last 1)"
         $from = (LogText).Length
-        if ($Shortcut) { Click $p 361.5 352 'Create shortcut' } else { Click $p 509 352 'OK (no shortcut)' }
+        if ($Shortcut) { Press $p 'Message' 'Create desktop shortcut' } else { Press $p 'Message' 'OK' }
         # then, once per install, the question about Steam's Play button (user 2026-11-23: opt-in). The test ALWAYS answers
         # "Not now": this window reads the REAL Steam settings (read only); "Set it for me" is tested on fixtures only
         # (offline_test, gui_test). No question when Steam has no Stonehearth settings or it is already set.
-        $q = WaitLog $from "window message: Steam's Play button: Make Steam's own Play button[^\r\n]*" 5
+        $q = WaitLog $from "window message: Steam's Play button: Open this launcher every time you press Play in Steam[^\r\n]*" 5
         if ($q) {
             Check ($q -match 'Set it for me' -and $q -match 'Remove puts it back') "after INSTALL, once: the question about Steam's Play button (opt-in, says how to undo it)"
-            Click $p 509 352 'Not now'
+            Press $p 'Message' 'Not now'
         } else { Log "  no question about Steam's Play button (Steam has no Stonehearth settings here, or it is already set)" }
         Check (WaitLog $from 'window page: Main' 10) 'back on the main page'
+        # beta 3 L12 (beta 2: the install path stayed on the main page, Settings looked disabled) and L7 ("Status: ...")
+        $shownAfter = WaitLog $from 'window shows: Main: [^\r\n]*' 10
+        Check ($shownAfter -match 'Main: Status: Ready to play' -and $shownAfter -notmatch [regex]::Escape($G) -and $shownAfter -match '\| Settings \|') "after INSTALL: `"Status: Ready to play`", no install path, Settings can be pressed ($shownAfter)"
         $lnk = Join-Path ([Environment]::GetFolderPath('DesktopDirectory')) 'Stonehearth Expanded.lnk'
         if ($Shortcut) {
             Start-Sleep 1
-            $ok = $false; if (Test-Path -LiteralPath $lnk) { $sc = (New-Object -ComObject WScript.Shell).CreateShortcut($lnk); Log "  shortcut: target $($sc.TargetPath), folder $($sc.WorkingDirectory), icon $($sc.IconLocation)"; $ok = $sc.TargetPath -eq "$G\shperf\StonehearthExpanded.exe" }
+            $ok = $false; if (Test-Path -LiteralPath $lnk) { $sc = (New-Object -ComObject WScript.Shell).CreateShortcut($lnk); Log "  shortcut: target $($sc.TargetPath), folder $($sc.WorkingDirectory), icon $($sc.IconLocation)"; $ok = $sc.TargetPath -eq "$G\stonehearth_expanded\StonehearthExpanded.exe" }
             Check $ok 'the desktop shortcut points at the installed launcher'
             # user, beta 2: the shortcut shows Stonehearth Expanded's own icon (the launcher's), not the game's
-            Check ($ok -and $sc.IconLocation -eq "$G\shperf\StonehearthExpanded.exe,0") "the desktop shortcut shows our icon (the launcher's: $(if ($ok) { $sc.IconLocation }))"
+            Check ($ok -and $sc.IconLocation -eq "$G\stonehearth_expanded\StonehearthExpanded.exe,0") "the desktop shortcut shows our icon (the launcher's: $(if ($ok) { $sc.IconLocation }))"
         }
 
         # the test drives the game's UI through DevTools (port 1338). Player installs keep ShUiHost's DevTools off (pre-beta
         # review item 7); the one switch that opens it, as support would ask a tester: ui_devtools=1 in features.user.ini
-        # (x64\shperf is ours: the uninstall removes it with everything else)
-        [IO.File]::WriteAllText("$G\x64\shperf\features.user.ini", "# clean_install_test.ps1: the test drives the UI through DevTools`r`nui_devtools=1`r`n")
-        Log '  features.user.ini: ui_devtools=1 (the test needs DevTools; nothing else changed)'
+        # (x64\stonehearth_expanded is ours: the uninstall removes it with everything else)
+        [IO.File]::WriteAllText("$G\x64\stonehearth_expanded\features.user.ini", "# clean_install_test.ps1: the test drives the UI through DevTools`r`nui_devtools=1`r`n")
+        DiscordOff   # (-NoDiscord: discord=0 again, the line above replaced the file)
+        Log "  features.user.ini: ui_devtools=1 (the test needs DevTools)$(if ($NoDiscord) { ', discord=0 (Discord-safe run)' } else { '; nothing else changed' })"
+        if ($script:discordPreInstall) {   # the window before the install: its early log lines went into launcher.log with INSTALL
+            Check ((LogText) -match 'discord: off \(discord=0 in features\.user\.ini\)' -and (LogText) -notmatch 'discord: connected') "the window before the install had its Discord card off too (Discord-safe run; its log, written at INSTALL)"
+            $script:discordPreInstall = $false
+        }
 
         # user 2026-11-23: x64\Stonehearth.exe stays byte for byte stock; the lower-memory edit is the copy
         # x64\Stonehearth_Expanded.exe, made when the segment heap applies (Windows 10 2004+, Smart App Control off or in
@@ -472,14 +555,14 @@ public static class ShexpClean {
             try { (New-Object IO.StreamReader($s)).ReadToEnd() } finally { $s.Dispose() }
         }
         function HookText {   # this start's hook.log (the newest run folder)
-            $runDir = Get-ChildItem -LiteralPath "$G\shperf\logs" -Directory -ErrorAction SilentlyContinue | Sort-Object Name | Select-Object -Last 1
+            $runDir = Get-ChildItem -LiteralPath "$G\stonehearth_expanded\logs" -Directory -ErrorAction SilentlyContinue | Sort-Object Name | Select-Object -Last 1
             if (-not $runDir) { return '' }; ReadShared "$($runDir.FullName)\hook.log"
         }
         $TitleJS = '(function(){ var t = $("#titlescreen"); return t.length > 0 && t.is(":visible"); })()'
         # the window's PLAY or Play without Expanded -> the game's title screen
         function StartFromWindow($p, [bool] $vanilla, [string] $what) {
             $from = (LogText).Length; $t = Get-Date
-            if ($vanilla) { Click $p 113 362 'Play without Expanded' } else { Click $p 503 360 'PLAY' }
+            if ($vanilla) { Press $p 'Main' 'Play without Expanded' } else { Press $p 'Main' 'PLAY' }
             $m = WaitLog $from 'start: (Ready|Failed|Exited|Guard)[^\r\n]*' $StartSeconds
             Log "  -> $m ($([int]((Get-Date) - $t).TotalSeconds) s after the press)"
             Check ($m -like 'start: Ready*') "${what}: the launcher reached Ready"
@@ -580,12 +663,12 @@ public static class ShexpClean {
         Log "  the Workshop item as a local mod: $WS ($(@(Get-ChildItem -LiteralPath $WS -Recurse -File).Count) files)"
         function WaitPopup([string] $re, [int] $sec) { $tw = (Get-Date).AddSeconds($sec); while ((Get-Date) -lt $tw) { $d = JS $Dialogs; if ($d -match $re) { return $d }; Start-Sleep 1 }; return (JS $Dialogs) }
         $ContinueJS = '(function(){ var b = $("#confirmView button").filter(function(){ return $(this).text().trim() === "Continue"; }).first(); if (!b.length) return "none"; var a = b.closest("a"); if (a.length) a[0].click(); else b[0].click(); return "ok"; })()'
-        function LinkCount { JS '$("#shperfLauncherLink").length' }
+        function LinkCount { JS '$("#shexpLauncherLink").length' }
         # the menu link's place: on screen, and no other visible text / control under or over it (coordinator 2026-11-22: it
         # was drawn over ACE's "Support ACE!" line). 'free <l,t,r,b> of <w>x<h> in <parent>' or what is wrong.
         $LinkPlaceJS = @'
 (function(){
-  var a = document.getElementById('shperfLauncherLink'); if (!a) return 'no link';
+  var a = document.getElementById('shexpLauncherLink'); if (!a) return 'no link';
   var r = a.getBoundingClientRect(), vw = window.innerWidth, vh = window.innerHeight;
   var box = [r.left, r.top, r.right, r.bottom].map(Math.round).join(',');
   if (!(r.width > 0 && r.height > 0)) return 'not visible (' + box + ')';
@@ -662,23 +745,23 @@ public static class ShexpClean {
             (($ev.Message -split "`r?`n" | Where-Object { $_ -match 'Faulting module name|Exception code|Fault offset' }) | ForEach-Object { $_.Trim() }) -join ', '
         }
         # ---- 1b. controls for the Play without Expanded crash (-VanillaControls): is it the stock game, or something of ours that a
-        #          Play without Expanded start still has (the Workshop pop-up folder as a local mod, shperf_* keys in user_settings.json)?
+        #          Play without Expanded start still has (the Workshop pop-up folder as a local mod, stonehearth_expanded_* keys in user_settings.json)?
         #          Each: the installed window -> Play without Expanded -> the old save -> Continue anyway -> in game 10 s -> Exit Game.
         #          Measurements only: crashes are counted per variant and noted, never FAILs (the step after them checks as before).
         $Ctl = [ordered]@{}
         if ($VanillaControls) {
-            Click $p 614.5 24.5 "the download folder's window close button"; [void]$p.WaitForExit(10000)
-            function ScrubUserSettings {   # shperf_* top-level keys out of user_settings.json (the game's file; none expected before an Expanded start)
+            Press $p 'Main' 'X'; [void]$p.WaitForExit(10000)
+            function ScrubUserSettings {   # stonehearth_expanded_* top-level keys out of user_settings.json (the game's file; none expected before an Expanded start)
                 $us = "$G\user_settings.json"
                 if (-not (Test-Path -LiteralPath $us)) { return 'no user_settings.json yet' }
-                $raw = [IO.File]::ReadAllText($us); if ($raw -notmatch '"shperf_') { return 'no shperf_* keys' }
-                $j = $raw | ConvertFrom-Json; $keys = @($j.PSObject.Properties | Where-Object { $_.Name -like 'shperf_*' } | ForEach-Object Name)
+                $raw = [IO.File]::ReadAllText($us); if ($raw -notmatch '"stonehearth_expanded_') { return 'no stonehearth_expanded_* keys' }
+                $j = $raw | ConvertFrom-Json; $keys = @($j.PSObject.Properties | Where-Object { $_.Name -like 'stonehearth_expanded_*' } | ForEach-Object Name)
                 foreach ($k in $keys) { $j.PSObject.Properties.Remove($k) }
                 [IO.File]::WriteAllText($us, ($j | ConvertTo-Json -Depth 32), (New-Object Text.UTF8Encoding($false))); return "removed $($keys -join ', ')"
             }
             # -ControlLoads loads of each, (a) and (b) taking turns (a, b, a, b, ...: a slow drift of the PC's load hits both alike)
             $plan = @(); for ($i = 0; $i -lt [Math]::Max(1, $ControlLoads); $i++) {
-                $plan += @{ k = 'a'; ws = $false; what = 'pure stock (no Workshop folder, no shperf_* keys)' }
+                $plan += @{ k = 'a'; ws = $false; what = 'pure stock (no Workshop folder, no stonehearth_expanded_* keys)' }
                 $plan += @{ k = 'b'; ws = $true; what = 'the Workshop folder only' }
             }
             foreach ($v in $plan) {
@@ -687,7 +770,7 @@ public static class ShexpClean {
                 if ($v.ws) { if (-not (Test-Path -LiteralPath $WS)) { Copy-Item -LiteralPath "$Repo\packaging\workshop\stonehearth_expanded" -Destination $WS -Recurse } } else { RemoveScratch $WS }
                 Log "  Workshop folder: $(Test-Path -LiteralPath $WS); user_settings: $(ScrubUserSettings)"
                 $tc = Get-Date
-                $p = OpenWindow "$G\shperf\StonehearthExpanded.exe" ''
+                $p = OpenWindow "$G\stonehearth_expanded\StonehearthExpanded.exe" ''
                 StartFromWindow $p $true "control $name Play without Expanded"
                 if ($v.ws) { [void](WaitPopup 'needs its launcher' 20); Log "  Continue: $(JS $ContinueJS)"; Start-Sleep 2 }
                 $r = LoadSave $Save $true "control $name, the old save"
@@ -698,7 +781,7 @@ public static class ShexpClean {
             }
             foreach ($k in 'a', 'b') { $cr = @($Ctl.Keys | Where-Object { $_ -like "($k)*" -and $Ctl[$_] -like 'CRASHED*' }).Count; $runs = @($Ctl.Keys | Where-Object { $_ -like "($k)*" }).Count; Finding "Play without Expanded control ($k) $(if ($k -eq 'a') { 'pure stock' } else { 'Workshop folder only' }): $cr of $runs crashed loading the old save ($(($Ctl.Keys | Where-Object { $_ -like "($k)*" } | ForEach-Object { "$_ $($Ctl[$_])" }) -join '; '))" }
             if (-not (Test-Path -LiteralPath $WS)) { Copy-Item -LiteralPath "$Repo\packaging\workshop\stonehearth_expanded" -Destination $WS -Recurse }   # (c): as the test always runs
-            $p = OpenWindow "$G\shperf\StonehearthExpanded.exe" ''
+            $p = OpenWindow "$G\stonehearth_expanded\StonehearthExpanded.exe" ''
         }
 
         # ---- 2. Play without Expanded: the old save copy (its Workshop mods partly gone: the window, as in the stock game), then a NEW
@@ -717,7 +800,7 @@ public static class ShexpClean {
             # race A1; Expanded's json_fix pins those nodes). Said, then one more try from the installed window
             Finding "Play without Expanded: the stock game crashed loading the old save ($(LastCrash $tVanilla)); docs\launcher_vanilla_crash.md; one retry"
             $tVanilla = Get-Date
-            $p = OpenWindow "$G\shperf\StonehearthExpanded.exe" ''
+            $p = OpenWindow "$G\stonehearth_expanded\StonehearthExpanded.exe" ''
             StartFromWindow $p $true 'Play without Expanded (retry)'
             [void](WaitPopup 'needs its launcher' 20); Log "  Continue: $(JS $ContinueJS)"; Start-Sleep 2
             $r = LoadSave $Save $true 'vanilla, the old save (retry)'
@@ -733,18 +816,19 @@ public static class ShexpClean {
 
         # ---- 3. the installed window (as the desktop shortcut starts it): PLAY (Expanded), then the base_hash_same checks
         $e1 = $fd.Count(); $fromW = (LogText).Length
-        $p = OpenWindow "$G\shperf\StonehearthExpanded.exe" ''
+        $p = OpenWindow "$G\stonehearth_expanded\StonehearthExpanded.exe" ''
         Check ($p.MainWindowHandle -ne [IntPtr]::Zero -and -not $p.HasExited) "the installed window opened (pid $($p.Id))"
         $shown = WaitLog $fromW 'window shows: Main: [^\r\n]*' 10
         Check ($shown -match 'PLAY \[green\]') "once installed the window offers the green PLAY ($shown)"
         StartFromWindow $p $false 'PLAY'
-        Log "  title screen: menu link $(JS '$(''#shperfLauncherLink'').length > 0 ? $(''#shperfLauncherLink'').text() : ''none''')"
+        Log "  title screen: menu link $(JS '$(''#shexpLauncherLink'').length > 0 ? $(''#shexpLauncherLink'').text() : ''none''')"
         Log "  title screen buttons: $(JS '$(''#controls button:visible'').map(function(){ return $(this).text().trim(); }).get().join('' | '')')"
         Start-Sleep 4
         $dlp = JS $Dialogs
         Check ($dlp -notmatch 'needs its launcher|not running|don.t match' -and (LinkCount) -eq 1) "Workshop item + launcher install with the hook: no pop-up, one menu link ($(LinkCount); dialogs '$dlp')"
         $eng = JS '(function(){ try { return navigator.userAgent.match(/Chrome\/(\d+)/)[1]; } catch (e) { return "?"; } })()'
         Check ($eng -match '^\d+$' -and [int]$eng -ge 100) "PLAY: the title screen runs on the Modern UI host (ShUiHost, Chrome $eng), not the Classic fallback"
+        CheckHookNoDiscord 'PLAY'
         LinkPlace "PLAY (Chrome $eng = $(if ($eng -eq '54') { 'Classic' } else { 'Modern' }) engine, ACE on, the baked copy)" 'title_modern_ace'
         # forced window (doc test 5): the old save misses Workshop mods, so the window must still open - without radiant /
         # stonehearth under "Modified" (the base archives count as the same mod)
@@ -804,7 +888,7 @@ public static class ShexpClean {
                 $o = & "$DX\StonehearthExpanded.exe" --cli install --game $G --payload "$DX\payload" 2>&1 | ForEach-Object { "$_" }
                 $o | ForEach-Object { Log "  launcher (other build): $_" }
                 Check ($LASTEXITCODE -eq 0) 'the other build installed over this one (--cli, from its download folder)'
-                $p = OpenWindow "$G\shperf\StonehearthExpanded.exe" ''
+                $p = OpenWindow "$G\stonehearth_expanded\StonehearthExpanded.exe" ''
                 StartFromWindow $p $false 'PLAY (other build)'
                 $r = LoadSave $ourKey $false 'other build, the save of the build before'
                 Check ($r -eq 'game') "base_hash_same: a save of the earlier build loads with NO window ($r)"
@@ -813,12 +897,16 @@ public static class ShexpClean {
                 if ($r -eq 'game') { Start-Sleep 10; ExitGame 'other build' } else { StopOurs; Start-Sleep 3 }
             } else { Check $false "earlier-build check: no Expanded save ($ourKey) or no other build in $DX" }
         }
-        # pop-up B: the Expanded files, started without the hook (as Steam's own Play button does) through the starter.
+        # pop-up B: the Expanded files, started without the hook. Since beta 3 (A1 / A2) Steam's own Play loads the hook
+        # through our Lua DLL; it stays out only with its kill switch (SHEXP_NO_HOOK=1: support, tests) or after Steam's
+        # Verify. Started plainly, as Steam starts it (the game root, SteamAppId), with the kill switch.
         # (ACE stays on: rerun 4 tried this start with ACE off, and the Workshop set of this PC has mods that need ACE - with
         # it off their scripts fail and the title screen never comes up, nothing of ours involved.)
-        $hash = (Get-FileHash -Algorithm SHA256 -LiteralPath "$G\x64\Stonehearth.exe").Hash.ToLowerInvariant()
-        $so = & "$D\shexp_start.exe" --game $G --exe-sha256 $hash --no-inject 2>&1 | ForEach-Object { "$_" }
-        Log "  started without the hook (shexp_start --no-inject, exit ${LASTEXITCODE}): $($so -join ' / ')"
+        $psiNoHook = New-Object Diagnostics.ProcessStartInfo "$G\x64\Stonehearth.exe"
+        $psiNoHook.UseShellExecute = $false; $psiNoHook.WorkingDirectory = $G
+        foreach ($k in 'SHEXP_NO_HOOK', 'SteamAppId', 'SteamGameId') { $psiNoHook.EnvironmentVariables[$k] = $(if ($k -eq 'SHEXP_NO_HOOK') { '1' } else { '253250' }) }
+        $pNoHook = [Diagnostics.Process]::Start($psiNoHook)
+        Log "  started without the hook (x64\Stonehearth.exe with SHEXP_NO_HOOK=1, pid $($pNoHook.Id))"
         if (WaitJS $TitleJS 300 'the title screen (no hook)') {
             $pb = WaitPopup 'not running' 30
             Check ($pb -match 'is not running') "Workshop item + launcher install, started without the hook: pop-up B ('$pb')"
@@ -834,19 +922,19 @@ public static class ShexpClean {
         Start-Sleep 3
         RemoveScratch $WS; Check (-not (Test-Path -LiteralPath $WS)) 'the Workshop item (local mod) removed again'
         Tree $G "$Run\tree_2_after_game.tsv"
-        (TreeDiff "$Work\tree_0_stock.tsv" "$Run\tree_2_after_game.tsv") | Where-Object { $_ -notmatch '^\+ (shperf|x64\\shperf|animations|saved_games)\\' } | ForEach-Object { Log "  while installed: $_" }
+        (TreeDiff "$Work\tree_0_stock.tsv" "$Run\tree_2_after_game.tsv") | Where-Object { $_ -notmatch '^\+ (stonehearth_expanded|x64\\stonehearth_expanded|animations|saved_games)\\' } | ForEach-Object { Log "  while installed: $_" }
 
         # ---- 5. the installed window (as the shortcut starts it): Settings -> Uninstall... -> Uninstall -> OK
         $e1 = $fd.Count()
-        $p = OpenWindow "$G\shperf\StonehearthExpanded.exe" ''
+        $p = OpenWindow "$G\stonehearth_expanded\StonehearthExpanded.exe" ''
         Check ($p.MainWindowHandle -ne [IntPtr]::Zero -and -not $p.HasExited) "the installed window opened (pid $($p.Id))"
         $from = (LogText).Length
-        Click $p 241 362 'Settings'; Check (WaitLog $from 'window page: Settings' 10) 'Settings'
-        Click $p 224 349 'Uninstall...'; Check (WaitLog $from 'window page: Uninstall' 10) 'the Uninstall page'
+        Press $p 'Main' 'Settings'; Check (WaitLog $from 'window page: Settings' 10) 'Settings'
+        Press $p 'Settings' "Uninstall$([char]0x2026)"; Check (WaitLog $from 'window page: Uninstall' 10) 'the Uninstall page'
         # "Keep the logs" is off by default: the uninstall moves its own log to %TEMP%\StonehearthExpanded_uninstall.log and
         # deletes launcher.log, so the message line lands there (the rerun of 2026-11-22 waited on launcher.log in vain)
         $ul = "$env:TEMP\StonehearthExpanded_uninstall.log"; $ulFrom = if (Test-Path -LiteralPath $ul) { (Get-Item -LiteralPath $ul).Length } else { 0 }
-        Click $p 151 342 'Uninstall (the defaults)'
+        Press $p 'Uninstall' 'Uninstall'   # (the defaults)
         $re = 'window message: (Uninstalled|Stopped|Error|Refused)[^\r\n]*'; $m = $null; $tu = (Get-Date).AddSeconds(300)
         while (-not $m -and (Get-Date) -lt $tu) {
             $m = WaitLog $from $re 1
@@ -857,7 +945,9 @@ public static class ShexpClean {
         if ($FromZipMode) { Check (@(Get-ChildItem -LiteralPath $BackupDir -File -ErrorAction SilentlyContinue | Where-Object { $BackupsBefore -notcontains $_.Name }).Count -eq 0) 'the uninstall wrote nothing into Documents (-FromZip: no backups were made)' }
         else { Check ($m -match 'your save backups stay in' -and @(Get-ChildItem -LiteralPath $BackupDir -Filter '*.zip' -ErrorAction SilentlyContinue).Count -ge 1) 'the uninstall leaves the save backups and says where they are' }
         Start-Sleep 1
-        Click $p 509 352 'OK'
+        $okXY = ButtonAt 'Message' 'OK' $script:WinFrom 2
+        if (-not $okXY) { $okXY = ButtonAt 'Message' 'OK' $ulFrom 10 $ul }   # (launcher.log gone with the logs: the uninstall log has them)
+        if ($okXY) { Click $p $okXY[0] $okXY[1] 'OK (Message)' } else { Log '  no OK button in launcher.log or the uninstall log (window rects)' }
         Check ($p.WaitForExit(10000)) 'OK closes the window'
         $t = (Get-Date).AddSeconds(90); while ((Get-Date) -lt $t -and @(Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.ProcessName -like 'shexp_cleanup_*' }).Count) { Start-Sleep 1 }
         Start-Sleep 4
@@ -870,14 +960,14 @@ public static class ShexpClean {
         # anything else of ours left behind is a failure
         if ($Shortcut) { Check (-not (Test-Path -LiteralPath $lnk)) 'the uninstall removed the desktop shortcut it had made' }
         Check (-not (Test-Path -LiteralPath $ul)) 'the TEMP uninstall log went when the window closed (nothing of ours left)'
-        $kept = @($guiDiff | Where-Object { $_ -match '^\+ shperf\\( \(DIR\)|launcher\.log |logs\\)' })
-        $ours = @($guiDiff | Where-Object { ($_ -match '^[+~-] (shperf|x64\\shperf|shperf_cache|mods\\stonehearth_expanded_ace)\\?' -or $_ -match '^~ (x64\\|mods\\(stonehearth|radiant)\.smod)') -and $kept -notcontains $_ })
-        if ($kept.Count) { Finding "the default uninstall (""Keep the logs"" ticked) leaves shperf\ with $(@($kept | Where-Object { $_ -notmatch '\(DIR\)$' }).Count) log file(s)" }
+        $kept = @($guiDiff | Where-Object { $_ -match '^\+ stonehearth_expanded\\( \(DIR\)|launcher\.log |logs\\)' })
+        $ours = @($guiDiff | Where-Object { ($_ -match '^[+~-] (stonehearth_expanded|x64\\stonehearth_expanded|stonehearth_expanded_cache|mods\\stonehearth_expanded_ace)\\?' -or $_ -match '^~ (x64\\|mods\\(stonehearth|radiant)\.smod)') -and $kept -notcontains $_ })
+        if ($kept.Count) { Finding "the default uninstall (""Keep the logs"" ticked) leaves stonehearth_expanded\ with $(@($kept | Where-Object { $_ -notmatch '\(DIR\)$' }).Count) log file(s)" }
         Check ($ours.Count -eq 0) "nothing else of Stonehearth Expanded is left in the game folder ($($ours.Count): $($ours -join '; '))"
         if (Test-Path -LiteralPath "$G\user_settings.json") {
             $us = [IO.File]::ReadAllText("$G\user_settings.json")
-            $keys = @([regex]::Matches($us, '"(shperf[^"]*|shexp[^"]*)"\s*:') | ForEach-Object { $_.Groups[1].Value } | Sort-Object -Unique)
-            if ($keys.Count) { Finding "user_settings.json (written by the game) keeps Stonehearth Expanded keys after the uninstall: $($keys -join ', ')" } else { Log 'user_settings.json: no shperf / shexp keys' }
+            $keys = @([regex]::Matches($us, '"(stonehearth_expanded[^"]*|shexp[^"]*)"\s*:') | ForEach-Object { $_.Groups[1].Value } | Sort-Object -Unique)
+            if ($keys.Count) { Finding "user_settings.json (written by the game) keeps Stonehearth Expanded keys after the uninstall: $($keys -join ', ')" } else { Log 'user_settings.json: no stonehearth_expanded / shexp keys' }
         }
     }
 } catch { $script:fails++; Log "ERROR: $($_.Exception.Message) (line $($_.InvocationInfo.ScriptLineNumber))" }
@@ -895,19 +985,20 @@ finally {
         # (a safety net since 2026-11-23: -FromZip makes no backups at all, so any zip of ours here is a FAIL)
         Check ($mine.Count -eq 0) "-FromZip: no save backup of this run in Documents ($BackupDir; $($mine.Count) found and removed: $(($mine | ForEach-Object Name) -join ', '); folder there now: $(Test-Path -LiteralPath $BackupDir))"
     }
-    if (Test-Path -LiteralPath "$G\shperf\install.json") { Log 'still installed: --cli uninstall'; try { $null = DevCliRun uninstall, '--game', $G } catch { Log "uninstall: $($_.Exception.Message)" } }
+    if (Test-Path -LiteralPath "$G\stonehearth_expanded\install.json") { Log 'still installed: --cli uninstall'; try { $null = DevCliRun uninstall, '--game', $G } catch { Log "uninstall: $($_.Exception.Message)" } }
     $lnk = Join-Path ([Environment]::GetFolderPath('DesktopDirectory')) 'Stonehearth Expanded.lnk'
     if (Test-Path -LiteralPath $lnk) {
         $tg = (New-Object -ComObject WScript.Shell).CreateShortcut($lnk).TargetPath
         if ($before.shortcut -eq '' -and $tg -like "$G\*") { Remove-Item -LiteralPath $lnk -Force; Log "the test's desktop shortcut was still there (target $tg): removed" }
     }
-    if ($fd) {
+    if ($NoDiscord) { Log 'Discord-safe run (-NoDiscord): no fake Discord; discord=0 in features.user.ini for every window and PLAY (checked in the logs above)' }
+    elseif ($fd) {
         $fd.Events() | Set-Content -LiteralPath "$Run\discord_events.txt" -Encoding utf8
         Log "Discord (the fake on discord-ipc-0) received $($fd.Count()) events -> $Run\discord_events.txt"
         $fd.Stop()
         if (Get-Process Discord* -ErrorAction SilentlyContinue) { Finding 'Discord was started during the run (its pipe was a higher number than our fake; nothing of ours reached it unless discord-ipc-0 was busy)' }
     }
-    if (Test-Path -LiteralPath "$G\shperf") { Copy-Item -LiteralPath "$G\shperf" -Destination "$Run\shperf_left" -Recurse -Force -ErrorAction SilentlyContinue }
+    if (Test-Path -LiteralPath "$G\stonehearth_expanded") { Copy-Item -LiteralPath "$G\stonehearth_expanded" -Destination "$Run\stonehearth_expanded_left" -Recurse -Force -ErrorAction SilentlyContinue }
     foreach ($f in "$env:TEMP\StonehearthExpanded_uninstall.log") { if (Test-Path -LiteralPath $f) { Copy-Item -LiteralPath $f -Destination $Run -Force } }
     if (Test-Path -LiteralPath "$G\stonehearth.log") { Copy-Item -LiteralPath "$G\stonehearth.log" -Destination "$Run\stonehearth.log" -Force }
     OutsideDiff $before (Outside)

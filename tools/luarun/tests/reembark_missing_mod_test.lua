@@ -66,12 +66,13 @@ local function world(opts)
    W = { log = {}, listen = {}, calls = {} }
    _G.stonehearth_expanded_ace = nil
    _G.class = class
-   _G._radiant = { csg = { Point2 = {}, Point3 = {} } }
+   _G._radiant = { csg = { Point2 = {}, Point3 = {} }, math = { get_default_rng = function() return {} end } }   -- (math: ACE 0.9.6.22's file-level rng)
    local GCS = {}
    W.GCS = GCS
    _G.require = function(p)
       if p == 'stonehearth.constants' then return { game_creation = { num_starting_citizens = 7 } } end
       if p == 'stonehearth_ace.lib.item_quality.item_quality_lib' then return { apply_quality = function() rec('apply_quality') end } end
+      if p == 'stonehearth.services.server.population.population_faction' then return {} end   -- (ACE 0.9.6.22 requires it)
       if p == 'stonehearth.services.server.game_creation.game_creation_service' then return GCS end
       error('unexpected require ' .. tostring(p))
    end

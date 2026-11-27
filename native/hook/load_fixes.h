@@ -1,4 +1,4 @@
-// load_fixes.h - load-time fixes (docs\load_time.md section 6). Included by shperf_hook.cpp after load_prof.h.
+// load_fixes.h - load-time fixes (docs\load_time.md section 6). Included by stonehearth_expanded.cpp after load_prof.h.
 //
 // mod_hash_cache=1 | 2 (verify)
 //   Every ResourceManager reload (startup, then twice per save load) hashes every mod in full: 0x70F3F0 reads a .smod
@@ -6,7 +6,7 @@
 //   mod_checksums, served to Lua by radiant:discover_mods_and_version / radiant:get_all_mods, written to every save's
 //   server_metadata.json), so the cache returns the engine's own earlier result, never a made-up value. Key: kind + path +
 //   fingerprint (a .smod: size and last-write time; a folder: name, size and last-write time of every file below it,
-//   junctions followed). Persisted in <game>\shperf_cache\mod_hashes.tsv so startup benefits too. Mode 2 computes the hash
+//   junctions followed). Persisted in <game>\stonehearth_expanded_cache\mod_hashes.tsv so startup benefits too. Mode 2 computes the hash
 //   anyway on a hit and counts mismatches (expected 0).
 //
 // canon_memo=1 | 2 (verify)
@@ -186,7 +186,7 @@ static void lf_mh_load() {   // under the exclusive lock
     wchar_t exe[MAX_PATH]; GetModuleFileNameW(nullptr, exe, MAX_PATH);
     std::wstring root(exe);
     for (int up = 0; up < 2; up++) { size_t s = root.find_last_of(L"\\/"); if (s != std::wstring::npos) root.resize(s); }   // ...\x64\Stonehearth.exe -> game root
-    std::wstring dir = root + L"\\shperf_cache";
+    std::wstring dir = root + L"\\stonehearth_expanded_cache";
     CreateDirectoryW(dir.c_str(), nullptr);
     swprintf_s(g_mhFile, L"%s\\mod_hashes.tsv", dir.c_str());
     FILE* f = _wfsopen(g_mhFile, L"r", _SH_DENYNO);
@@ -263,24 +263,75 @@ static uint64_t lf_mh_common(uint64_t out, uint64_t path, bool isDir) {
 static uint64_t hk_mh_file(uint64_t out, uint64_t path) { return lf_mh_common(out, path, false); }
 static uint64_t hk_mh_dir(uint64_t out, uint64_t path) { return lf_mh_common(out, path, true); }
 
+// The Lua DLL's hash gate (native\lua51\src\lradiant_hookload.c): when our Lua DLL loaded us, its DllMain - before any
+// engine code ran - pointed the two hash functions (0x70F3F0, 0x70EB50) at a gate that holds an early hash (bounded)
+// until we register. We then register both detours in one call, so both are in at the same moment and before the
+// engine's first hash, whatever the timing. A dev start through the injector has no gate: install_hook as before.
+typedef int (*lf_gate_t)(void*, void*, void**, void**);
+typedef int (*lf_gate_stats_t)(double*, int);
+static bool g_lfGate;                                     // the hash hooks went through the gate
+static lf_gate_t lf_gate() {
+    HMODULE l = GetModuleHandleW(L"lua-5.1.5.dll");
+    return l ? (lf_gate_t)GetProcAddress(l, "radiant_hookgate") : nullptr;
+}
+// open the gate to the engine's own hashes: we will not register now (refused, off, or later at ~3 s); no-op without one
+static void lf_gate_release(const char* why) {
+    lf_gate_t g = lf_gate();
+    if (g && !g_lfGate && g(nullptr, nullptr, nullptr, nullptr)) logf("hash gate (Lua DLL): opened to the engine's own hashes (%s)", why);
+}
+// the gate's stats (radiant_hookgate_stats, 8 values: see lradiant_hookload.c); false without the export (the stock Lua DLL)
+static bool lf_gate_read(double v[8]) {
+    HMODULE l = GetModuleHandleW(L"lua-5.1.5.dll");
+    lf_gate_stats_t s = l ? (lf_gate_stats_t)GetProcAddress(l, "radiant_hookgate_stats") : nullptr;
+    return s && s(v, 8) >= 7;
+}
+static bool lf_gate_stats(double v[8]) { return lf_gate_read(v) && v[0]; }   // v[0]: armed (both sites point at the gate)
+static void lf_gate_report() {
+    double v[8] = {};
+    if (!lf_gate_read(v)) return;
+    if (!v[0]) {                                           // v[7]: why not (nothing was written into the engine)
+        const int r = (int)v[7];
+        logf("hash gate (Lua DLL): not armed - %s", r == 0 ? "not tried (the Lua DLL did not start this hook: a dev injector start)" :
+             r == -1 ? "no stonehearthd.dll" : r == -2 ? "not the 1.1.0.949 engine (headers / TimeDateStamp / SizeOfImage)" :
+             r == -3 ? "the bytes at a hash site differ" : r == -4 ? "no near memory / no event" : "unknown reason");
+        return;
+    }
+    logf("hash gate (Lua DLL): %.0f hash calls so far; first %.1f ms after the gate was armed, gate opened at %.1f ms; %.0f call(s) "
+         "waited, longest %.1f ms; %.0f timeout(s)", v[1], v[5], v[6], v[2], v[4], v[3]);
+}
+
 static void lf_install(uint8_t* eng) {
-    if (!g_feat.modHashCache && !g_feat.canonMemo) return;
+    if (!g_feat.modHashCache && !g_feat.canonMemo) { lf_gate_release("mod_hash_cache and canon_memo off"); return; }
     g_opNewNothrow = (op_new_nothrow_t)(eng + kRvaOpNewNothrow);
     g_opDelete = (op_delete_t)(eng + kRvaOpDelete);
     g_strAssign = (lf_assign_t)(eng + kRvaStrAssign);
     static const uint8_t kAssignExpect[8] = { 0x48,0x89,0x5C,0x24,0x08,0x48,0x89,0x74 };
-    if (memcmp(eng + kRvaStrAssign, kAssignExpect, 8) != 0) { logf("REFUSED load fixes: std::string::assign bytes differ"); return; }
+    if (memcmp(eng + kRvaStrAssign, kAssignExpect, 8) != 0) { logf("REFUSED load fixes: std::string::assign bytes differ"); lf_gate_release("load fixes refused"); return; }
+    if (g_feat.canonMemo) g_cm = new std::unordered_map<LfKey, std::wstring, LfKeyHash>();   // before hk_mh_* can run
+    g_mh = new std::unordered_map<std::string, std::string>();
+    // the hash hooks first (the engine's first mod scan is ~0.15-0.2 s after start); they also log the canon memo stats
+    // at each reload, so they are installed for either feature
+    lf_gate_t gate = lf_gate();
+    double gv[8] = {};
+    if (gate && lf_gate_stats(gv)) {
+        // armed, so the registration below cannot fail. The "hooked" lines (install_hook's format; launcher\test\
+        // start_paths_test.ps1 reads them) go first: a hash held at the gate runs - and logs - the moment we register
+        logf("hooked %-34s at %p (stolen %zu, through the Lua DLL's hash gate)", kSiteModHashFile.name, eng + kSiteModHashFile.rva, kSiteModHashFile.stolen);
+        logf("hooked %-34s at %p (stolen %zu, through the Lua DLL's hash gate)", kSiteModHashDir.name, eng + kSiteModHashDir.rva, kSiteModHashDir.stolen);
+        if (gv[1] > 0) logf("mod hash hooks: both registered at once through the Lua DLL's hash gate (%.0f hash call(s) at the gate so far, the first %.1f ms after arming)", gv[1], gv[5]);
+        else logf("mod hash hooks: both registered at once through the Lua DLL's hash gate (no hash call yet)");
+        g_lfGate = gate((void*)hk_mh_file, (void*)hk_mh_dir, (void**)&g_mhFileOrig, (void**)&g_mhDirOrig) != 0;
+    }
+    if (!g_lfGate) {
+        install_hook(eng + kSiteModHashFile.rva, kSiteModHashFile.expect, kSiteModHashFile.stolen, (void*)hk_mh_file, kSiteModHashFile.name, (void**)&g_mhFileOrig);
+        install_hook(eng + kSiteModHashDir.rva, kSiteModHashDir.expect, kSiteModHashDir.stolen, (void*)hk_mh_dir, kSiteModHashDir.name, (void**)&g_mhDirOrig);
+    }
     if (g_feat.canonMemo) {
-        g_cm = new std::unordered_map<LfKey, std::wstring, LfKeyHash>();
         if (g_feat.engAlloc) logf("canon_memo: note eng_alloc=1 (strings come from the engine's own operator new, so ownership routing applies)");
         install_hook(eng + kSitePathRelative.rva, kSitePathRelative.expect, kSitePathRelative.stolen, (void*)hk_path_relative, kSitePathRelative.name, (void**)&g_relOrig);
         logf("canon_memo (boost relative() memo for the session, max %zu entries): %s%s", kCmMaxEntries, g_relOrig ? "ON" : "OFF (hook failed)",
              g_feat.canonMemo >= 2 ? " + verify every hit" : "");
     }
-    g_mh = new std::unordered_map<std::string, std::string>();
-    // the hash hooks also log the canon memo stats at each reload, so they are installed for either feature
-    install_hook(eng + kSiteModHashFile.rva, kSiteModHashFile.expect, kSiteModHashFile.stolen, (void*)hk_mh_file, kSiteModHashFile.name, (void**)&g_mhFileOrig);
-    install_hook(eng + kSiteModHashDir.rva, kSiteModHashDir.expect, kSiteModHashDir.stolen, (void*)hk_mh_dir, kSiteModHashDir.name, (void**)&g_mhDirOrig);
     logf("mod_hash_cache (same hash when size/mtime/file list are unchanged): %s%s", !g_feat.modHashCache ? "off (hooks only log canon_memo stats)" :
          (g_mhFileOrig && g_mhDirOrig) ? "ON" : "OFF (hook failed)", g_feat.modHashCache >= 2 ? " + verify every hit" : "");
 }

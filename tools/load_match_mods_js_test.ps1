@@ -3,7 +3,7 @@
 # - our working copy patches\smod\stonehearth\ui\shell\load_match_mods\load_match_mods.js ("patched"), and
 # - the stock entry from the original archive (-Stock, read only), to show the harness models the stock behaviour.
 # No game, no network, a second or two. Exit code 0 = both runs passed.
-param([string] $Stock = 'C:\Dev\Stonehearth\shperf_smods\original')
+param([string] $Stock = 'C:\Dev\Stonehearth\stonehearth_expanded_smods\original')
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot -Parent
 . "$PSScriptRoot\smod_lib.ps1"

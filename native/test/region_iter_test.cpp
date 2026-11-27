@@ -1,4 +1,4 @@
-// region_iter_test.cpp - offline check of region_iter_fix's step (shperf_hook.cpp, ri_step) against a replica of the engine's
+// region_iter_test.cpp - offline check of region_iter_fix's step (stonehearth_expanded.cpp, ri_step) against a replica of the engine's
 // csg point iterator step 0x36C420 (decompile: z, then x, then y, then the next cube; a point is skipped while ANY earlier cube
 // contains it). The replica tests every earlier cube; ri_step only the earlier cubes whose box can hold a visited point of the
 // current cube. Random regions: overlapping, duplicated, degenerate (min >= max on an axis), negative coordinates.

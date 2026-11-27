@@ -1,5 +1,5 @@
 -- Offline test for the client fix of AOC batch 3 (on by default since 2026-11-22; the stock worlds set it off):
---  B4 V-729  shperf_bugfix_client party_outline_release on the real stock party_renderer.lua + party_editor_service.lua
+--  B4 V-729  stonehearth_expanded_bugfix_client party_outline_release on the real stock party_renderer.lua + party_editor_service.lua
 --            (a counting stand-in for stonehearth.hilight: an outline is on while its request count is above 0):
 --            a party removed while selected keeps its members' outlines in stock until the selection next changes, and
 --            the editor still holds the removed renderer; with the switch on the outlines go at the removal, _selected is
@@ -9,7 +9,7 @@
 --            unclasslib.lua, which ACE puts in place of radiant's, so in an ACE game every class() class is built by it):
 --            there a class's own destroy sits at __user_destroy and PartyRenderer.destroy answers with the library's
 --            wrapper (83-89, 284-295).
--- Usage: luarun.exe <lua dll> client_batch3_fixes_test.lua <stock stonehearth dir> <shperf_bugfix_client.lua>
+-- Usage: luarun.exe <lua dll> client_batch3_fixes_test.lua <stock stonehearth dir> <stonehearth_expanded_bugfix_client.lua>
 --        <ACE stonehearth_ace dir> [mutation]
 --   mutation = keep     the release loop does nothing: must FAIL
 --   mutation = select   _selected is not cleared: must FAIL
@@ -42,18 +42,18 @@ local function ace_class_lib(ace_dir)
    for _, k in ipairs(names) do rawset(_G, k, saved[k]) end
    return c
 end
-local ACE_CLASS = ace_class_lib(assert(A, 'usage: <stock stonehearth dir> <shperf_bugfix_client.lua> <ACE stonehearth_ace dir> [mutation]'))
+local ACE_CLASS = ace_class_lib(assert(A, 'usage: <stock stonehearth dir> <stonehearth_expanded_bugfix_client.lua> <ACE stonehearth_ace dir> [mutation]'))
 
 local W
 local function entity(id) return { _id = id, get_id = function(self) return self._id end, is_valid = function() return true end, get_component = function() return nil end } end
 local function world(on, renderer_src, ace_cls)
    W = { log = {}, listen = {}, outline = {}, negative = 0, selection_cb = nil, trace_destroyed = 0 }
-   _G.shperf_bugfix_client, _G.aoc = nil, nil
+   _G.stonehearth_expanded_bugfix_client, _G.aoc = nil, nil
    _G._radiant = { call_obj = function() return { done = function(self) return self end } end }
    _G.radiant = {
       log = { write_ = function(_, _, m) W.log[#W.log + 1] = m end,
               create_logger = function() return setmetatable({}, { __index = function() return function(self) return self end end }) end },
-      util = { get_global_config = function(k, d) if on ~= nil and k == 'mods.shperf_bugfix.party_outline_release' then return on end return d end },   -- on = nil: the default
+      util = { get_global_config = function(k, d) if on ~= nil and k == 'mods.stonehearth_expanded_bugfix.party_outline_release' then return on end return d end },   -- on = nil: the default
       events = { listen = function(obj, ev, a, b)
          if obj == radiant and ev == 'radiant:required_loaded' then W.listen[#W.listen + 1] = function() (b or a)(a) end end
          if ev == 'stonehearth:selection_changed' then W.selection_cb = a end
@@ -76,7 +76,7 @@ local function world(on, renderer_src, ace_cls)
    local PE = assert(loadstring(read(K .. '/services/client/party_editor/party_editor_service.lua'), '@stonehearth/services/client/party_editor/party_editor_service.lua'))()
    W.modules = { ['stonehearth.services.client.party_editor.party_renderer'] = PR,
                  ['stonehearth.services.client.party_editor.party_editor_service'] = PE }
-   assert(loadstring(CLIENT_SRC, '@stonehearth/shperf/bugfix_client.lua'))()
+   assert(loadstring(CLIENT_SRC, '@stonehearth/stonehearth_expanded/bugfix_client.lua'))()
    for _, f in ipairs(W.listen) do f() end
    -- a party entity whose component data the test changes; on_changed runs the renderer's update at once
    W.parties = {}
@@ -161,7 +161,7 @@ expect(o.selected == s.selected and o.changed == s.changed and o.deselected == s
 expect(o.removed == '', 'on: outlines gone at the removal (' .. o.removed .. ')')
 expect(not o.selected_kept, 'on: the removed renderer is no longer selected')
 expect(o.next == '' and o.p2 == 'a' and o.p2_off == '' and o.negative == 0, 'on: later selections as stock, no count below 0')
-expect(shperf_bugfix_client._party_outline_release and shperf_bugfix_client._party_outline_release.released == 2, 'on: two outlines released')
+expect(stonehearth_expanded_bugfix_client._party_outline_release and stonehearth_expanded_bugfix_client._party_outline_release.released == 2, 'on: two outlines released')
 
 expect(s.trace_destroyed == 1 and o.trace_destroyed == 1, 'stock\'s destroy runs once at the removal (off ' .. s.trace_destroyed .. ', on ' .. o.trace_destroyed .. ')')
 
@@ -182,7 +182,7 @@ expect(oc.selected == o.selected and oc.changed == o.changed and oc.deselected =
        and oc.removed == '' and not oc.selected_kept and oc.next == o.next and oc.p2 == o.p2 and oc.p2_off == o.p2_off
        and oc.negative == 0 and oc.trace_destroyed == 1,
        'ACE class library, on: as on above, stock\'s destroy ran once (' .. oc.removed .. ', ' .. oc.trace_destroyed .. ')')
-expect(shperf_bugfix_client._party_outline_release and shperf_bugfix_client._party_outline_release.released == 2, 'ACE class library, on: two outlines released')
+expect(stonehearth_expanded_bugfix_client._party_outline_release and stonehearth_expanded_bugfix_client._party_outline_release.released == 2, 'ACE class library, on: two outlines released')
 
 -- a changed renderer file: stands down (plain class and ACE's class library)
 local changed = read(K .. '/services/client/party_editor/party_renderer.lua'):gsub('function PartyRenderer:destroy%(%)\n', 'function PartyRenderer:destroy()\n\n', 1)

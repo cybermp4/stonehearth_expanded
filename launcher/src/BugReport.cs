@@ -69,9 +69,12 @@ public static class BugReport {
             return sb.ToString();
         } catch (Exception e) { return "(" + e.Message + ")"; }
     }
+    // "Beta 3 (1.0.0-beta3)" for this build's version (the name players know, the version support needs), any
+    // other version as it is
+    static string VersionWithName(string v) { string shown = Product.Display(v); return shown != v ? shown + " (" + v + ")" : v; }
     public static string SystemInfo(string game) {
         var sb = new StringBuilder();
-        sb.AppendLine(Product.Name + " launcher " + Product.Version);
+        sb.AppendLine(Product.Name + " launcher " + VersionWithName(Product.Version));
         sb.AppendLine("Windows build " + SegHeap.WindowsBuild() + ", 64-bit OS " + Environment.Is64BitOperatingSystem);
         sb.AppendLine("Smart App Control: " + SacText());
         sb.AppendLine("CPU: " + Wmi(@"root\cimv2", "SELECT Name, NumberOfCores, NumberOfLogicalProcessors FROM Win32_Processor", "Name", "NumberOfCores", "NumberOfLogicalProcessors"));
@@ -112,14 +115,14 @@ public static class BugReport {
         p.Notes.AddRange(p.Names.Notes);
         var names = NameScrub.Pattern(p.Names.Names);
         Func<string, string> R = s => Redact(s, tokens, names, p.Removed);
-        string sh = Path.Combine(game, "shperf");
+        string sh = Path.Combine(game, "stonehearth_expanded");
         var files = new List<KeyValuePair<string, string>> {
             new KeyValuePair<string, string>("launcher.log", Path.Combine(sh, "launcher.log")),
             new KeyValuePair<string, string>("install.json", Path.Combine(sh, "install.json")),
             new KeyValuePair<string, string>("launcher.ini", Path.Combine(sh, "launcher.ini")),
             new KeyValuePair<string, string>("stonehearth.log", Path.Combine(game, "stonehearth.log")),
-            new KeyValuePair<string, string>("features.ini", Path.Combine(game, "x64", "shperf", "features.ini")),
-            new KeyValuePair<string, string>("features.user.ini", Path.Combine(game, "x64", "shperf", "features.user.ini")),
+            new KeyValuePair<string, string>("features.ini", Path.Combine(game, "x64", "stonehearth_expanded", "features.ini")),
+            new KeyValuePair<string, string>("features.user.ini", Path.Combine(game, "x64", "stonehearth_expanded", "features.user.ini")),
         };
         string logs = Path.Combine(sh, "logs"), newestHook = null;
         if (Directory.Exists(logs))
@@ -146,7 +149,7 @@ public static class BugReport {
         var refused = EnvSummary.Refused(hookLog);
         string installed = m?.J?.Version ?? "not installed", mode = m?.J == null ? "-" : m.J.Mode == "stock" ? "Without Stonehearth Expanded" : "Stonehearth Expanded";
         string ace = mods.FirstOrDefault(x => x.StartsWith("stonehearth_ace ", StringComparison.OrdinalIgnoreCase) || x == "stonehearth_ace");
-        string versions = "**Stonehearth Expanded:** launcher " + Product.Version + ", installed " + installed + ", hook " + EnvSummary.HookVersion(hookLog) + "\n" +
+        string versions = "**Stonehearth Expanded:** launcher " + VersionWithName(Product.Version) + ", installed " + VersionWithName(installed) + ", hook " + EnvSummary.HookVersion(hookLog) + "\n" +
                           "**Game:** " + EnvSummary.GameVersion(gameLog) + ", ACE " + (ace != null ? "on" : "off") + "\n" +
                           "**Windows:** build " + SegHeap.WindowsBuild() + (Environment.Is64BitOperatingSystem ? " (64-bit)" : " (32-bit)") + ", Smart App Control " + SacText() + "\n" +
                           "**Mode:** " + mode + "\n" +

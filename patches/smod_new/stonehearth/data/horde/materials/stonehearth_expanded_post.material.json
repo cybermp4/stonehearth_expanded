@@ -1,0 +1,40 @@
+{
+	"shaders" : {
+		"SHEXP_EASU" : {
+			"state" : "states/voxel/replace.state",
+			"shader" : "shaders/stonehearth_expanded/easu.shader"
+		},
+		"SHEXP_SEAMFILL" : {
+			"state" : "states/voxel/replace.state",
+			"shader" : "shaders/stonehearth_expanded/seamfill.shader"
+		},
+		"SHEXP_SSAO" : {
+			"state" : "states/voxel/replace.state",
+			"shader" : "shaders/stonehearth_expanded/ssao.shader",
+			"inputs" : [
+				{
+					"name" : "shexpAo",
+					"default" : [12.0, 0.9, 0.65, 0.0],
+					"bind_to_material_input" : "shexpAo"
+				}
+			]
+		},
+		"SHEXP_AO_APPLY" : {
+			"state" : "states/voxel/mult.state",
+			"shader" : "shaders/stonehearth_expanded/ao_blur.shader",
+			"inputs" : [
+				{
+					"name" : "shexpAo",
+					"default" : [12.0, 0.9, 0.65, 0.0],
+					"bind_to_material_input" : "shexpAo"
+				}
+			]
+		}
+	},
+	"inputs" : [
+		{
+			"name" : "shexpAo",
+			"default" : [12.0, 0.9, 0.65, 0.0]
+		}
+	]
+}

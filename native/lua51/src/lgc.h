@@ -175,7 +175,7 @@ LUAI_FUNC void luaC_pffree (struct global_State *g);
 #define luaC_pffree(g)	((void)0)
 #endif
 
-/* [perf] atomic() pause statistics read by the shperf hook (RADIANT_LUA_GCSTATS, lradiant_stats.c; no-ops otherwise) */
+/* [perf] atomic() pause statistics read by the stonehearth_expanded hook (RADIANT_LUA_GCSTATS, lradiant_stats.c; no-ops otherwise) */
 #if defined(RADIANT_LUA_GCSTATS)
 LUAI_FUNC unsigned long long luai_gcstat_now (void);
 LUAI_FUNC unsigned long long luai_gcstat_ticks_us (void);  /* luai_gcstat_now ticks per microsecond (>= 1) */

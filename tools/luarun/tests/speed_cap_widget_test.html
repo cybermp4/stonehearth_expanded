@@ -52,8 +52,8 @@ try {
   calls = [];
 
   // town 90: 4x off
-  v.model = { curr_speed: 2, shperf_speed_cap: { population: 90, max_speed: 2, no_4x_above: 80, no_2x_above: 100, stepdowns: 0 } };
-  v._shperfSpeedCapChanged();
+  v.model = { curr_speed: 2, stonehearth_expanded_speed_cap: { population: 90, max_speed: 2, no_4x_above: 80, no_2x_above: 100, stepdowns: 0 } };
+  v._shexpSpeedCapChanged();
   ok(!v.ffCapped && v.speedThreeCapped, '90: 4x capped, 2x not');
   ok(els['#speedThreeButton']._tip === 'custom TT[i18n(stonehearth:ui.game.game_speed.speedThree_title)|Disabled above 80 hearthlings: units can\'t path fast enough at this speed.]', '90: 4x tooltip: ' + els['#speedThreeButton']._tip);
   ok(els['#ffButton']._tip === 'stock stonehearth:ui.game.game_speed.ff_title', '90: 2x tooltip stock');
@@ -61,16 +61,16 @@ try {
   ok(calls.length === 0, '90: 4x click does nothing');
   els['#ffButton'].click();
   ok(calls.join(',') === 'stonehearth:set_player_game_speed 2', '90: 2x click works');
-  ok(!v.shperfNotice, 'no notice for the first sight of the field');
+  ok(!v.shexpNotice, 'no notice for the first sight of the field');
   calls = [];
 
   // step-down to 1x at 101
-  v.model = { curr_speed: 1, shperf_speed_cap: { population: 101, max_speed: 1, no_4x_above: 80, no_2x_above: 100, stepdowns: 1, last_from: 2, last_to: 1, last_population: 101, last_limit: 100 } };
-  v._shperfSpeedCapChanged();
+  v.model = { curr_speed: 1, stonehearth_expanded_speed_cap: { population: 101, max_speed: 1, no_4x_above: 80, no_2x_above: 100, stepdowns: 1, last_from: 2, last_to: 1, last_population: 101, last_limit: 100 } };
+  v._shexpSpeedCapChanged();
   ok(v.ffCapped && v.speedThreeCapped, '101: both capped');
   ok(els['#ffButton']._tip.indexOf('Disabled above 100 hearthlings') > 0, '101: 2x tooltip says 100');
   ok(els['#speedThreeButton']._tip.indexOf('Disabled above 80 hearthlings') > 0, '101: 4x tooltip still says 80');
-  ok(v.shperfNotice === 'Game speed lowered to 1x: the town has 101 hearthlings. 2x and 4x are off above 100 hearthlings: units can\'t path fast enough.', 'notice: ' + v.shperfNotice);
+  ok(v.shexpNotice === 'Game speed lowered to 1x: the town has 101 hearthlings. 2x and 4x are off above 100 hearthlings: units can\'t path fast enough.', 'notice: ' + v.shexpNotice);
   els['#ffButton'].click(); els['#speedThreeButton'].click();
   ok(calls.length === 0, '101: 2x and 4x clicks do nothing');
   els['#pauseToggleButton'].click();
@@ -78,36 +78,36 @@ try {
   calls = [];
 
   // same data again (another datastore update): no second notice
-  v.shperfNotice = null;
-  v._shperfSpeedCapChanged();
-  ok(!v.shperfNotice, 'no repeat notice for the same step-down');
+  v.shexpNotice = null;
+  v._shexpSpeedCapChanged();
+  ok(!v.shexpNotice, 'no repeat notice for the same step-down');
 
   // 4x -> 2x step-down text
-  v.model = { curr_speed: 2, shperf_speed_cap: { population: 81, max_speed: 2, no_4x_above: 80, no_2x_above: 100, stepdowns: 2, last_from: 4, last_to: 2, last_population: 81, last_limit: 80 } };
-  v._shperfSpeedCapChanged();
-  ok(v.shperfNotice === 'Game speed lowered to 2x: the town has 81 hearthlings. 4x is off above 80 hearthlings: units can\'t path fast enough.', 'notice 2x: ' + v.shperfNotice);
+  v.model = { curr_speed: 2, stonehearth_expanded_speed_cap: { population: 81, max_speed: 2, no_4x_above: 80, no_2x_above: 100, stepdowns: 2, last_from: 4, last_to: 2, last_population: 81, last_limit: 80 } };
+  v._shexpSpeedCapChanged();
+  ok(v.shexpNotice === 'Game speed lowered to 2x: the town has 81 hearthlings. 4x is off above 80 hearthlings: units can\'t path fast enough.', 'notice 2x: ' + v.shexpNotice);
   ok(!v.ffCapped && els['#ffButton']._tip === 'stock stonehearth:ui.game.game_speed.ff_title', '81: 2x re-enabled with its stock tooltip');
 
   // multiplayer, option "Enable Client Game Speed Control" on: all towns together
-  v.model = { curr_speed: 1, shperf_speed_cap: { population: 120, max_speed: 1, no_4x_above: 80, no_2x_above: 100, count_mode: 'all', towns: 2, stepdowns: 3, last_from: 2, last_to: 1, last_population: 120, last_limit: 100 } };
-  v._shperfSpeedCapChanged();
-  ok(v.shperfNotice === 'Game speed lowered to 1x: all towns together have 120 hearthlings. 2x and 4x are off above 100 hearthlings: units can\'t path fast enough.', 'notice, all towns: ' + v.shperfNotice);
+  v.model = { curr_speed: 1, stonehearth_expanded_speed_cap: { population: 120, max_speed: 1, no_4x_above: 80, no_2x_above: 100, count_mode: 'all', towns: 2, stepdowns: 3, last_from: 2, last_to: 1, last_population: 120, last_limit: 100 } };
+  v._shexpSpeedCapChanged();
+  ok(v.shexpNotice === 'Game speed lowered to 1x: all towns together have 120 hearthlings. 2x and 4x are off above 100 hearthlings: units can\'t path fast enough.', 'notice, all towns: ' + v.shexpNotice);
   ok(els['#ffButton']._tip.indexOf('Disabled above 100 hearthlings (all towns together): ') > 0, 'tooltip, all towns: ' + els['#ffButton']._tip);
   // option off: only the host's town; the tooltip text follows the mode (same limit, new text)
-  v.model = { curr_speed: 1, shperf_speed_cap: { population: 101, max_speed: 1, no_4x_above: 80, no_2x_above: 100, count_mode: 'host', towns: 2, stepdowns: 4, last_from: 2, last_to: 1, last_population: 101, last_limit: 100 } };
-  v._shperfSpeedCapChanged();
-  ok(v.shperfNotice === 'Game speed lowered to 1x: the host\'s town has 101 hearthlings. 2x and 4x are off above 100 hearthlings: units can\'t path fast enough.', 'notice, host: ' + v.shperfNotice);
+  v.model = { curr_speed: 1, stonehearth_expanded_speed_cap: { population: 101, max_speed: 1, no_4x_above: 80, no_2x_above: 100, count_mode: 'host', towns: 2, stepdowns: 4, last_from: 2, last_to: 1, last_population: 101, last_limit: 100 } };
+  v._shexpSpeedCapChanged();
+  ok(v.shexpNotice === 'Game speed lowered to 1x: the host\'s town has 101 hearthlings. 2x and 4x are off above 100 hearthlings: units can\'t path fast enough.', 'notice, host: ' + v.shexpNotice);
   ok(els['#ffButton']._tip.indexOf('Disabled above 100 hearthlings (the host\'s town): ') > 0, 'tooltip, host: ' + els['#ffButton']._tip);
   ok(els['#speedThreeButton']._tip.indexOf('Disabled above 80 hearthlings (the host\'s town): ') > 0, 'tooltip 4x, host: ' + els['#speedThreeButton']._tip);
   // one town (single player) in host mode: plain texts
-  v.model = { curr_speed: 1, shperf_speed_cap: { population: 101, max_speed: 1, no_4x_above: 80, no_2x_above: 100, count_mode: 'host', towns: 1, stepdowns: 5, last_from: 2, last_to: 1, last_population: 101, last_limit: 100 } };
-  v._shperfSpeedCapChanged();
-  ok(v.shperfNotice.indexOf('Game speed lowered to 1x: the town has 101') === 0, 'notice, one town: ' + v.shperfNotice);
+  v.model = { curr_speed: 1, stonehearth_expanded_speed_cap: { population: 101, max_speed: 1, no_4x_above: 80, no_2x_above: 100, count_mode: 'host', towns: 1, stepdowns: 5, last_from: 2, last_to: 1, last_population: 101, last_limit: 100 } };
+  v._shexpSpeedCapChanged();
+  ok(v.shexpNotice.indexOf('Game speed lowered to 1x: the town has 101') === 0, 'notice, one town: ' + v.shexpNotice);
   ok(els['#ffButton']._tip.indexOf('Disabled above 100 hearthlings: ') > 0, 'tooltip, one town: ' + els['#ffButton']._tip);
 
   // shrink below 80: all back
-  v.model = { curr_speed: 2, shperf_speed_cap: { population: 70, no_4x_above: 80, no_2x_above: 100, stepdowns: 2 } };
-  v._shperfSpeedCapChanged();
+  v.model = { curr_speed: 2, stonehearth_expanded_speed_cap: { population: 70, no_4x_above: 80, no_2x_above: 100, stepdowns: 2 } };
+  v._shexpSpeedCapChanged();
   ok(!v.ffCapped && !v.speedThreeCapped, '70: nothing capped');
   ok(els['#speedThreeButton']._tip === 'stock stonehearth:ui.game.game_speed.speedThree_title', '70: 4x stock tooltip back');
   els['#speedThreeButton'].click();
@@ -115,11 +115,28 @@ try {
 
   // switch turned off (field removed)
   v.model = { curr_speed: 2 };
-  v._shperfSpeedCapChanged();
+  v._shexpSpeedCapChanged();
   ok(!v.ffCapped && !v.speedThreeCapped, 'field gone: stock');
+  ok(els['#speedThreeButton']._tip === 'stock stonehearth:ui.game.game_speed.speedThree_title', 'field gone: stock tooltip');
+
+  // the switch on again (Settings) while running 4x in a big town: the field comes back with one step-down in the same
+  // update; it is new (the field before the switch went off had counted 2), so the notice shows
+  v.shexpNotice = null;
+  v.model = { curr_speed: 1, stonehearth_expanded_speed_cap: { population: 150, max_speed: 1, no_4x_above: 80, no_2x_above: 100, stepdowns: 1, last_from: 4, last_to: 1, last_population: 150, last_limit: 100 } };
+  v._shexpSpeedCapChanged();
+  ok(v.ffCapped && v.speedThreeCapped, 'switched on again: both capped');
+  ok(v.shexpNotice && v.shexpNotice.indexOf('Game speed lowered to 1x: the town has 150') === 0, 'switched on again: notice: ' + v.shexpNotice);
+  // but no notice for the field's first sight after a UI reload (the model was not loaded yet when the widget was made)
+  var v2 = Object.create(proto);
+  v2.$ = v.$; v2._super = function() {}; v2.get = v.get; v2.set = v.set; v2.speeds = v.speeds;
+  v2.model = null;
+  v2._shexpSpeedCapChanged();
+  v2.model = { curr_speed: 1, stonehearth_expanded_speed_cap: { population: 150, max_speed: 1, no_4x_above: 80, no_2x_above: 100, stepdowns: 3, last_from: 4, last_to: 1, last_population: 150, last_limit: 100 } };
+  v2._shexpSpeedCapChanged();
+  ok(!v2.shexpNotice, 'UI reload: no notice for old step-downs');
   v.willDestroyElement();
-  ok(v._shperfNoticeTimer === null && v._shperfTooltipState === null, 'cleanup on destroy');
-  v._shperfSpeedCapChanged();   // observer after destroy must not throw
+  ok(v._shexpNoticeTimer === null && v._shexpTooltipState === null, 'cleanup on destroy');
+  v._shexpSpeedCapChanged();   // observer after destroy must not throw
   ok(true, 'observer after destroy is safe');
 } catch (e) { ok(false, 'exception: ' + e + '\n' + e.stack); }
 document.getElementById('out').textContent = (fails ? 'FAILED ' + fails : 'PASS') + '\n' + log.join('\n');

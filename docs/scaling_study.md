@@ -120,7 +120,7 @@ Stutter (counts in the window):
   - stock `pet_lib.get_friends_nearby` (pets' idle "check out random friend"): it walks every citizen of every friendly
     player per pet think: 4x 0.27 / 0.69 / 1.29 / 2.50 (k 1.6), 1x 0.07 / 0.18 / 0.38 / 0.74 (k 1.75); n^2-shaped
     (pets x citizens, and re-thinks rise with a busier town). The copies added no pets.
-  - OUR shperf_buildfix `trapped_ladder`: every 10 s it flood-fills (<= 12 spots, entity query + standable checks per
+  - OUR stonehearth_expanded_buildfix `trapped_ladder`: every 10 s it flood-fills (<= 12 spots, entity query + standable checks per
     spot) every citizen that has stood still for two checks, again every check: 4x 0.16 / 0.47 / 1.02 / 1.81 (k 1.77),
     1x 0.04 / 0.06 / 0.16 / 0.36. It grows because starved A* leaves more hearthlings standing - the budget squeeze
     feeds it. Exact fix possible (keep the flood result per spot until that spot's surroundings change).

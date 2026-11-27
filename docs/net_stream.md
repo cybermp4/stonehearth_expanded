@@ -153,8 +153,8 @@ client. A second game instance joining over TCP on the same PC goes through the 
 | cut | switch (off) | where | offline test |
 |---|---|---|---|
 | 1. `dobj_cache_drop` shares one encode between clients again | `dobj_drop_last=0` (features.ini) | hook `dobj_drop.h`; a hook on the per-client send 0x7817C0 marks the last streaming client (streamer +0xC0, session +0x60 == 1), and `hk_dobj_save` drops the cache only in that client's send (and outside any client send) | `native\test\build_dobj_drop_test.cmd`: 1 / 2 / 3 clients, joining clients, clients without a streamer, flow-control pauses, sends from outside the loop; every value received equals the current version; one encode per change when no client pauses; no cache held after an iteration without pauses; never more caches than stock. PASS 2,877,665 checks; 4 mutants of the real header fail |
-| 2. no stream of `stonehearth:subject_matter` | `mods.shperf_aifix.subject_no_stream = false` | shperf_aifix: the five marking writers without their `mark_changed()` | `tools\luarun\tests\subject_no_stream_test.lua` on the real stock file, both Lua DLLs: `_sv`, results, side effects, random draws and errors equal to stock, 0 marks; PASS 100 x 2000; 4 mutations fail |
-| 4a. no empty path redraw while path display is off | `mods.shperf_bugfix.path_redraw_skip = false` | shperf_bugfix client | `tools\luarun\tests\path_redraw_skip_test.lua` on the real stock renderer, plain `class()` and ACE's real unclasslib, both DLLs: node lines, uploaded content, buffers and errors equal; 17,642 redraws skipped; PASS 60 x 1500; 3 mutations fail |
+| 2. no stream of `stonehearth:subject_matter` | `mods.stonehearth_expanded_aifix.subject_no_stream = false` | stonehearth_expanded_aifix: the five marking writers without their `mark_changed()` | `tools\luarun\tests\subject_no_stream_test.lua` on the real stock file, both Lua DLLs: `_sv`, results, side effects, random draws and errors equal to stock, 0 marks; PASS 100 x 2000; 4 mutations fail |
+| 4a. no empty path redraw while path display is off | `mods.stonehearth_expanded_bugfix.path_redraw_skip = false` | stonehearth_expanded_bugfix client | `tools\luarun\tests\path_redraw_skip_test.lua` on the real stock renderer, plain `class()` and ACE's real unclasslib, both DLLs: node lines, uploaded content, buffers and errors equal; 17,642 redraws skipped; PASS 60 x 1500; 3 mutations fail |
 
 Proofs used by cut 2, collected 2026-11-22:
 - **No reader.** A read-only search of every archive of every installed mod: 65 Workshop items, the cy_* uploads (both
@@ -357,25 +357,32 @@ Per update (= per server tick), UpdateObject frames 55.9 KB:
 
 ## 11. The player's toggle: "Multiplayer compression: Enhanced / Standard" (user decision 2026-11-22)
 The user: "do a toggle for multiplayer compression. Call it Enhanced or something if it really is only net positive".
+**The default is Standard since 2026-11-26** (user decision after the beta 2 play test, `beta2_feedback.md` S2; it was
+Enhanced until then). A player who saved a choice keeps it; nothing saved now means Standard.
 - Settings, System tab, the "Stonehearth Expanded" block (after the Discord status; "Memory use" was removed the same
-  day): Enhanced = level 6, the default;
-  Standard = level 9, the base game. The hint under the row: about 3x less processor time per joined player when
-  hosting, about 1.5 % more network data, players joining need nothing.
-- Saved on OK as `user_settings.json` `mods.stonehearth.shperf_net_compression` = 6 / 9. Any other value counts as
-  Enhanced, on the page (`savedAs`) and in the hook (`netz::parse_choice`).
+  day): Enhanced = level 6; Standard = level 9, the base game and the default. The hint under the row: about 3x less
+  processor time per joined player when hosting, about 1.5 % more network data, players joining need nothing.
+- Saved on OK as `user_settings.json` `mods.stonehearth.stonehearth_expanded_net_compression` = 6 / 9. Nothing saved, or any other
+  value, counts as Standard (the default): on the page (`def`, `savedAs`) and in the hook (`netz::parse_choice` gives
+  -1, `netz::decide` then `kDefault`).
 - Read once at start, so a change applies after a restart. The page asks
-  `/stonehearth/ui/shperf_hook_only/netcomp` (`brand.h`, reply `z<level>`) what this session runs and shows "Takes
+  `/stonehearth/ui/stonehearth_expanded_hook/netcomp` (`brand.h`, reply `z<level>`) what this session runs and shows "Takes
   effect after restarting the game" while the choice differs.
 - `features.ini` `net_zlib_level` (both ini files): -1 = the player's choice (the default); 1..9 = forced for tests.
-  Benchmark runs (`SHPERF_NO_USER_SETTINGS=1`) do not read the Settings and run Enhanced. The hook logs
+  It stays -1 with the Standard default: 9 there would also lock out the player's Enhanced. Benchmark runs
+  (`SHEXP_NO_USER_SETTINGS=1`) do not read the Settings and run the default, Standard (Enhanced until 2026-11-26;
+  single player compresses nothing, so benchmarks do not change). The hook logs
   `net_zlib_level: multiplayer compression level <L> (<why>)`, with ": stock, no patch" at 9.
 - Tests:
   - `native\test\build_net_zlib_test.cmd`: the patch site, plus the choice logic (forced range, `parse_choice`,
-    `decide`'s order features.ini > benchmark run > saved > default, the endpoint reply). 189 checks; 7 mutants fail.
-  - `tools\settings_harness` (System tab): the row, its hint and tooltips, start as saved, the restart note, what OK
-    saves, the forced-level and saved-but-not-running cases (`?net=9|x`, `?netrun=N`).
-  - In game, `tools\netcomp_game_test.ps1` (4 launches of the dev copy; beta readiness A2): **ALL PASS, 28 checks**,
-    2026-11-22 21:12, main 56a62ad, `runs\netcomp_game_test_20261122_211241` (summary + screenshots).
+    `decide`'s order features.ini > benchmark run > saved > default Standard, exact reasons, the endpoint reply).
+    8 mutants fail; the 8th makes the default Enhanced again.
+  - `tools\settings_harness` (System tab): the row, its hint and tooltips, start as saved (nothing saved: Standard),
+    the restart note, what OK saves, the forced-level and saved-but-not-running cases (`?net=6|9|x`, `?netrun=N`).
+  - In game, `tools\netcomp_game_test.ps1` (4 launches of the dev copy; beta readiness A2; since 2026-11-26 it expects
+    the Standard default: A nothing saved -> 9 and picks Enhanced, B Enhanced saved -> 6, C benchmark -> 9, D forced 6).
+    The run below is from the Enhanced default: **ALL PASS, 28 checks**, 2026-11-22 21:12, main 56a62ad,
+    `runs\netcomp_game_test_20261122_211241` (summary + screenshots).
     - Nothing saved: the hook runs 6 and patches the SendQueue. Settings > System shows the row with Enhanced, the
       hint and no note.
     - Picking Standard shows the note. OK shows "Restart required ... Multiplayer compression: Standard" and saves 9.

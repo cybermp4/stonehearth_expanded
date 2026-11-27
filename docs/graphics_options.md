@@ -40,9 +40,9 @@ every option still off. With `gfx=0` the block is not shown and none of the hook
    Illumination casts these weird shadows on every entity I think maybe I want to remove this", then "I think we just
    remove Global Illumination in general".
    - **The code is archived on branch `archive/gi`** (at b29d915, main just before the removal): the `gfx.h` GI stage
-     (`kGiSteps`, `kGiOn`), `shaders\shperf\gi.shader` + `gi_apply.shader`, the material contexts `SHPERF_GI` /
-     `SHPERF_GI_APPLY`, the Settings row and the GI tests. None of it is in main any more.
-   - Main now: no Settings row, and the hook never builds a GI stage. A saved `shperf_gfx.gi_quality` and a gfx
+     (`kGiSteps`, `kGiOn`), `shaders\stonehearth_expanded\gi.shader` + `gi_apply.shader`, the material contexts `SHEXP_GI` /
+     `SHEXP_GI_APPLY`, the Settings row and the GI tests. None of it is in main any more.
+   - Main now: no Settings row, and the hook never builds a GI stage. A saved `stonehearth_expanded_gfx.gi_quality` and a gfx
      command's `_g<n>` are ignored (the saved value stays in the file, unread). The `gfx_gi` features.ini override is
      gone.
    - What follows is the history of the option while it existed.
@@ -115,13 +115,13 @@ every option still off. With `gfx=0` the block is not shown and none of the hook
 
 Dropped on the user's call: sharpening, depth of field, colour grading, anisotropic texture filtering (no visible
 effect: the game already asks for 8x), a second VSync control, and our own "graphics memory used" line
-(`mods/shperf_settings`, baked, shows video memory + RAM bars for game + UI host instead).
+(`mods/stonehearth_expanded_settings`, baked, shows video memory + RAM bars for game + UI host instead).
 
 **Cost with every option at its default (`gfx=1`)**: the pipeline text is passed through byte-identical (no extra
 pass, no extra render target); the particle and icon-size hooks are not installed until the player uses those
 options; no background thread; no files written. Per frame: the `SwapBuffers` wrapper (a few integer compares, one
 `QueryPerformanceCounter`, an uncontended shared lock). Once a second: a timestamp check of `user_settings.json`
-(skipped with `SHPERF_NO_USER_SETTINGS=1`). Frame statistics and test screenshots only with `gfx_diag=1`.
+(skipped with `SHEXP_NO_USER_SETTINGS=1`). Frame statistics and test screenshots only with `gfx_diag=1`.
 
 The upscale shader was written for this project from the published description of the technique (edge-adaptive
 Lanczos-style upscaling). No third-party shader code was downloaded or copied, and
@@ -195,11 +195,11 @@ cross-fade band (see "In game"); now cleared **per light and per LOD**: round 5 
 - Tests only (`gfx_diag=1`): a file `gfx_light_once.req` ("0" / "1") in the run folder switches it at run time, so one
   paused scene can be shot both ways.
 
-**Fix 2, cracks: `gfx_seam_fill`** (`gfx.h` `seam_fill` / `seam_chain`, `shaders/shperf/seamfill.shader`, material
-context `SHPERF_SEAMFILL`).
-- With `gfx_seam_fill=1` the fallback pipeline renders its 3D part into `ShperfFwd` (RGBA8 + depth, as the render-scale
+**Fix 2, cracks: `gfx_seam_fill`** (`gfx.h` `seam_fill` / `seam_chain`, `shaders/stonehearth_expanded/seamfill.shader`, material
+context `SHEXP_SEAMFILL`).
+- With `gfx_seam_fill=1` the fallback pipeline renders its 3D part into `ShExpFwd` (RGBA8 + depth, as the render-scale
   path already does; the fallback has no MSAA to lose).
-- A `ShperfSeamFill` stage before `AlwaysOnTop` then writes the window: below 100 % it writes `ShperfSeam`, which the
+- A `ShExpSeamFill` stage before `AlwaysOnTop` then writes the window: below 100 % it writes `ShExpSeam`, which the
   upscale reads. The UI is drawn after it and never touched.
 - Per pixel it reads the depth (`bufIndex 32`) as a value proportional to the view distance (1 / (1 - d)).
 - A **hole** is a pixel, looked at against its two neighbours along a row or a column, that is:
@@ -225,7 +225,7 @@ context `SHPERF_SEAMFILL`).
 
 **Offline checks** (2026-11-21, RTX 5070 Ti, 2560x1441):
 - `gfx_transform_test` (real stock pipelines), ALL OK:
-  - seam fill at 100 % (straight to the window) and at 75 % (seam fill -> `ShperfSeam` -> upscale, both before
+  - seam fill at 100 % (straight to the window) and at 75 % (seam fill -> `ShExpSeam` -> upscale, both before
     `AlwaysOnTop`);
   - colour + depth bindings;
   - the high-quality pipeline unchanged, and the fallback unchanged with the switch off;
@@ -290,7 +290,7 @@ context `SHPERF_SEAMFILL`).
 ## Maximum Number of Shadows up to 20 (user request 2026-11-22)
 
 The game's slider stops at 16 (ACE settings.js and stock settings.js, `max: 16`; the Ultra preset is 16). app.js
-(`_shperfGfx`, `MAX_SHADOWS`) raises the slider's max to 20 once the game has made it and puts a saved 17..20 back,
+(`_shexpGfx`, `MAX_SHADOWS`) raises the slider's max to 20 once the game has made it and puts a saved 17..20 back,
 which jQuery UI trims to 16 when the slider is made. Presets and later moves are the player's.
 
 **Engine (decompile):**
@@ -324,6 +324,30 @@ which jQuery UI trims to 16 when the slider is made. Presets and later moves are
   many braziers or fireplaces with movement next to them, or many moving miners with candle helmets (6 passes per
   frame each while moving). That case was not measured. A lamp face is a small view (radius 5-16 blocks, 64-256 px),
   so a pass is far cheaper than the 1.6 ms directional pass, but this is an estimate.
+
+## Shadows that never come back on (beta 2 S1, "Shadow settings keeps resetting?")
+
+**Cause: a base-game bug** (also with ACE, whose settings screen is a copy). Nothing of ours writes the shadow values:
+the hook and the launcher only read `user_settings.json`.
+- The settings screen's `getGraphicsConfig` (stock and ACE) sends the on/off flag as `enable_shadows`.
+- The engine's `radiant:set_config_options` (0x1F5720) reads that flag as **`shadows_enabled`** (a bool, defaulting to
+  the current value). It reads no `enable_shadows`. Every other key the screen sends matches.
+- So `renderer.enable_shadows` never changed from the screen. Once it was false in `user_settings.json`, the screen
+  opened Shadow Detail at 0 every time: `fromResToVal(quality, false)` is 0.
+- Moving the slider up then changed only `shadow_quality`: no shadows in the game, and 0 again at the next open.
+- The user's file (beta 2, read only) is in exactly that state: `enable_shadows: false` with `shadow_quality: 1`, a
+  pair the screen itself never writes.
+- The "allowed" flag is not the cause. It is Renderer +0x47D, false only for OpenGL below 3.0 (0x1299D6D / 0x129F71C).
+
+**Fix** (app.js `_shexpSettingsFixes`, with the other Settings-window fixes; it runs with every start of our package,
+stock and ACE): `getGraphicsConfig` also returns `shadows_enabled` with the same value. `radiant:get_config_options`
+answers `enable_shadows`, so `oldConfig` and the "unsaved changes" check are unaffected.
+
+A file already stuck at `enable_shadows: false` opens at 0 once more. Setting Shadow Detail and pressing OK then sends
+`shadows_enabled: true`, and it stays. Nothing is changed in anyone's file without their OK.
+
+**Checks:** the settings harness, 55 checks: OK sends `shadows_enabled` = `enable_shadows`, true with the slider up and
+false at 0. The engine side is from the decompile; not yet run in game.
 
 ## How the game renders (what we found)
 
@@ -363,11 +387,11 @@ Hook `native\hook\gfx.h` (features.ini `gfx=1`, on by default since 2026-11-18) 
 
 | Part | Where |
 |---|---|
-| upscale shader | `patches\smod_new\stonehearth\data\horde\shaders\shperf\easu.shader` |
-| AO + AO blur/apply | `...\shaders\shperf\ssao.shader`, `ao_blur.shader` |
+| upscale shader | `patches\smod_new\stonehearth\data\horde\shaders\stonehearth_expanded\easu.shader` |
+| AO + AO blur/apply | `...\shaders\stonehearth_expanded\ssao.shader`, `ao_blur.shader` |
 | ~~GI gather + apply~~ (removed 2026-11-20) | on branch `archive/gi` only |
-| material (contexts `SHPERF_EASU`, `SHPERF_SSAO`, `SHPERF_AO_APPLY`; the GI contexts were removed 2026-11-20) | `...\materials\shperf_post.material.json` |
-| settings screen block | `patches\smod\stonehearth\ui\root\js\app.js` (`App._shperfGfx`) |
+| material (contexts `SHEXP_EASU`, `SHEXP_SSAO`, `SHEXP_AO_APPLY`; the GI contexts were removed 2026-11-20) | `...\materials\stonehearth_expanded_post.material.json` |
+| settings screen block | `patches\smod\stonehearth\ui\root\js\app.js` (`App._shexpGfx`) |
 | new archive entries | listed in `patches\smod_add.txt` (`tools\smod_patch.ps1 -Build` appends them; sources in `patches\smod_new\`) |
 
 - **Pipeline rewrite**: Horde3D `PipelineResource` vtable slot 4 (`load(data, size)`, RVA 0x12C2820, vtable
@@ -375,20 +399,20 @@ Hook `native\hook\gfx.h` (features.ini `gfx=1`, on by default since 2026-11-18) 
   (byte-identical stock pipeline). Otherwise:
   - high quality (`forward_postprocess`): `scale="S"` on GBuffers, Final, Emissive, Albedo, RGBA8_DepthAlias_Temp,
     RGBA8_Water_Temp, RGBA8_Temp and BlendWeights (the depth aliases must keep one size); `FSAA` and `Composite`
-    write to a new `ShperfAA` target (scale S) instead of the window; a new stage `ShperfUpscale` after `Composite`
-    upscales `ShperfAA` into the window;
-  - low quality (`forward`): a new `ShperfFwd` target (scale S, with depth) for `Init` + `Starfield`, upscaled into
+    write to a new `ShExpAA` target (scale S) instead of the window; a new stage `ShExpUpscale` after `Composite`
+    upscales `ShExpAA` into the window;
+  - low quality (`forward`): a new `ShExpFwd` target (scale S, with depth) for `Init` + `Starfield`, upscaled into
     the window before `AlwaysOnTop`;
   - enhanced AO (high quality only; the low-quality pipeline has no SSAO and stays untouched): inside `Collect SSAO`,
-    the two `DrawQuad`s use our contexts (`SHPERF_SSAO`: 8 / 12 / 16 normal-oriented hemisphere samples on a
-    golden-angle spiral, 4x4 interleaved rotation; `SHPERF_AO_APPLY`: 4x4 depth-aware blur, applied as a **multiply**,
-    `states/voxel/mult.state`, instead of the stock subtract), and a `SetUniform shperfAo` (samples, radius, strength
+    the two `DrawQuad`s use our contexts (`SHEXP_SSAO`: 8 / 12 / 16 normal-oriented hemisphere samples on a
+    golden-angle spiral, 4x4 interleaved rotation; `SHEXP_AO_APPLY`: 4x4 depth-aware blur, applied as a **multiply**,
+    `states/voxel/mult.state`, instead of the stock subtract), and a `SetUniform shexpAo` (samples, radius, strength
     of the chosen step, `gfx.h kAoSteps`) is the first command of the stage. Nothing outside that stage changes; the engine's own
     `renderer.enable_ssao` still switches the stage, so with the game's AO off the option has no effect;
-  - (removed 2026-11-20, kept as history; code on `archive/gi`) global illumination (high quality only): a new render target `ShperfGI` (RGBA16F, half the 3D view's resolution,
-    about 7 MB at 2560x1441) and a new stage `ShperfGI` right after `Collect SSAO`, before `LightComposition`.
-    `SetUniform shperfGi` (samples, radius, strength, march steps, `gfx.h kGiSteps`), then `SHPERF_GI` gathers into
-    `ShperfGI` from the depth / normal / albedo G-buffers, the light buffer (`RGBA8_DepthAlias_Temp`: ambient + sun x
+  - (removed 2026-11-20, kept as history; code on `archive/gi`) global illumination (high quality only): a new render target `ShExpGI` (RGBA16F, half the 3D view's resolution,
+    about 7 MB at 2560x1441) and a new stage `ShExpGI` right after `Collect SSAO`, before `LightComposition`.
+    `SetUniform shexpGi` (samples, radius, strength, march steps, `gfx.h kGiSteps`), then `SHEXP_GI` gathers into
+    `ShExpGI` from the depth / normal / albedo G-buffers, the light buffer (`RGBA8_DepthAlias_Temp`: ambient + sun x
     shadow + lamps, SSAO applied) and last frame's `Emissive` target (the Emissive stage clears it only later in the
     frame): per pixel, hemisphere directions whose sample point lies behind the visible surface are blocked by that
     surface; if it is near (within 2 x radius), faces the pixel and (Normal / Strong) no closer surface lies between
@@ -396,7 +420,7 @@ Hook `native\hook\gfx.h` (features.ini `gfx=1`, on by default since 2026-11-18) 
     over the cosine-weighted directions is the bounce irradiance (first in-game check, run `20261119_011126`: the
     first version also weighted by both cosines, counting the receiver's twice, and with strengths 0.5 / 0.8 / 1.2
     the bounce was about 10x too faint to see, +0.11 brightness levels; retuned to this estimator and strengths
-    1 / 2 / 3, checked in game: run `20261119_012538`). `SHPERF_GI_APPLY` (`states/voxel/add_rgb.state`, rgb only so the specular term in alpha stays)
+    1 / 2 / 3, checked in game: run `20261119_012538`). `SHEXP_GI_APPLY` (`states/voxel/add_rgb.state`, rgb only so the specular term in alpha stays)
     brings it to full resolution with a 4x4 depth- and normal-aware filter and adds strength x GI to the light buffer;
     `LightComposition` then multiplies it by the receiving surface's albedo like any other light;
   - bloom, `AlwaysOnTop` and `Overlays` (UI) still draw into the window at full resolution;
@@ -405,7 +429,7 @@ Hook `native\hook\gfx.h` (features.ini `gfx=1`, on by default since 2026-11-18) 
   (vtable 3), `_loaded = 0`, `load(original text)`. `release()` does not reset the base size (only `initDefault`
   does), so the render targets come back at the right size. The engine's stage on/off flags (`+0x60`) are saved and
   restored by name. 120 frames later the hook checks in Horde's resource map (Modules::resMan at 0x3965A78) that
-  `shperf_post.material` and the `shaders/shperf/` shaders are loaded **and compiled**. If they are not, it goes back
+  `stonehearth_expanded_post.material` and the `shaders/stonehearth_expanded/` shaders are loaded **and compiled**. If they are not, it goes back
   to the stock pipeline for the session and logs it, so a missing file or a driver that rejects our GLSL can never
   leave a black 3D view. (Horde keeps a shader "loaded" when its GLSL fails to compile; pre-beta review item 9. The
   hook therefore also looks at every shader combination of ours: ShaderResource +0x68 / +0x70, 0x130 bytes each, +0 =
@@ -419,7 +443,7 @@ Hook `native\hook\gfx.h` (features.ini `gfx=1`, on by default since 2026-11-18) 
   the `wglGetProcAddress` import) are wrapped and logged. **Only once the player has changed the box**: OK saves a
   value that differs from the one the screen opened with (the game's own `oldConfig.enable_vsync`, read from
   `radiant:get_config_options` when the screen opens, stock and ACE; presets that move the box count) -> app.js
-  writes `shperf_gfx.vsync_managed = 2`, kept from then on. The stock game never set the swap interval, so the
+  writes `stonehearth_expanded_gfx.vsync_managed = 2`, kept from then on. The stock game never set the swap interval, so the
   driver's default applied (WGL default interval 1, i.e. VSync on, unless the driver panel decides). The stock box
   default is unticked (`stonehearth.json`), and applying that for everyone would switch VSync off, and the frame rate
   uncapped, for players who never touched the box. (Pre-beta review item 4: an older build wrote 1 on EVERY OK, so
@@ -433,14 +457,14 @@ Hook `native\hook\gfx.h` (features.ini `gfx=1`, on by default since 2026-11-18) 
   probability (100 / 50 / 25 / 0 %). Live particles are untouched, so effects fade out naturally and no emitter
   state is changed; mods' effects are covered too. Fewer particles = less CPU simulation and smaller instance
   uploads, not only less GPU work.
-- **Settings**: user_settings.json `"shperf_gfx": { render_scale, fps_limit, particles, ao_quality, anim_mode, vsync_managed }` plus the
+- **Settings**: user_settings.json `"stonehearth_expanded_gfx": { render_scale, fps_limit, particles, ao_quality, anim_mode, vsync_managed }` plus the
   game's own `renderer.enable_vsync`. The settings screen saves them with `radiant:set_config`. It also sends them
-  straight to the hook as `GET /stonehearth/ui/shperf_hook_only/gfx/s<scale>_f<fps>_v<vsync>_p<particles>_a<ao>_m<anim>`
+  straight to the hook as `GET /stonehearth/ui/stonehearth_expanded_hook/gfx/s<scale>_f<fps>_v<vsync>_p<particles>_a<ao>_m<anim>`
   (brand.h dispatcher hook, same trick as the logo); the copy it sends at startup is marked `.../gfx/sync_s...`. The
   hook re-reads the file when it changes; a re-read without our block is ignored, so an engine rewrite of the file
   cannot switch options off. `gfx_scale` / `gfx_fps` / `gfx_vsync` / `gfx_particles` / `gfx_ao` in features.ini override both
   (scripted runs).
-- **Benchmarks** (`SHPERF_NO_USER_SETTINGS=1`, set by bench_run and gfx_game_test): the hook does not read the file
+- **Benchmarks** (`SHEXP_NO_USER_SETTINGS=1`, set by bench_run and gfx_game_test): the hook does not read the file
   and ignores the UI's `sync_` copy, so a player's render scale / frame cap / particles / ambient occlusion / VSync never change a
   measured run. Only the `gfx_*` overrides and explicit commands (test scripts) apply.
 - **gfx_diag=1** (default 0, set by gfx_game_test): frame statistics (`gfx_frames.tsv` every 10 s, a `gfx frames` line
@@ -542,7 +566,7 @@ What this means for the remaining roadmap items:
    (game process, max over 10 s each): start 931 MB; at 100 % again 980 -> 1,040 -> 1,051 -> 1,040 MB; at 50 %
    614 / 559 / 625 MB. **Not a per-switch leak**: after the first switches the driver keeps about 110 MB it does not
    give back, then it stays flat. A player who changes the setting once pays this once; a restart returns it.
-3. ~~Our memory line counted the game process only~~: removed (2026-11-18 ~22:10, `mods/shperf_settings` ships baked
+3. ~~Our memory line counted the game process only~~: removed (2026-11-18 ~22:10, `mods/stonehearth_expanded_settings` ships baked
    with video memory + RAM bars for game + UI host). The hook's PDH thread and `/gfx/stats` endpoint are gone too.
 4. **Render scale / AO / GI did not apply to the high-quality pipeline on launches with `mh_early=1`** (found
    2026-11-20 by the UI chat's run `20261120_172640`; playtest.md note 11). Every launch that evening, including the
@@ -565,7 +589,7 @@ What this means for the remaining roadmap items:
    - Not done: recovering a pipeline that was already loaded. That would need the pipeline text again, and only the
      engine knows which mod's file won.
    - **Checked in game** (run `20261120_174758`, main d123b0c, mh_early=1, launched the way a player has it, no
-     `SHPERF_NO_USER_SETTINGS`). Saved `shperf_gfx` used old steps: render scale 85, AO 1, GI 2. 200-save copy, paused,
+     `SHEXP_NO_USER_SETTINGS`). Saved `stonehearth_expanded_gfx` used old steps: render scale 85, AO 1, GI 2. 200-save copy, paused,
      camera on the banner.
      - hook.log: `pipeline load hook installed 95 ms after process start`, with no WARNING. `start: ... ao_quality=2
        gi_quality=3` (the old steps read as Enhanced / On).

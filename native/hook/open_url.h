@@ -1,23 +1,23 @@
 // open_url.h - the title screen's support links open in the player's default browser, not in the Steam overlay
 // (user 2026-11-23: "if possible can the support links open a browser and not open through steam" ... "the user's
-// default browser choice"). Included by shperf_hook.cpp after brand.h; docs\title_corner.md "Links in the browser".
+// default browser choice"). Included by stonehearth_expanded.cpp after brand.h; docs\title_corner.md "Links in the browser".
 //
 // The engine's radiant:open_url_external hands every link to the Steam overlay's browser (ISteamFriends::
 // ActivateGameOverlayToWebPage, decompile 0x18026ed00). Our hook-only route instead:
-//   GET /stonehearth/ui/shperf_hook_only/open_url/<name>     (brand.h dispatcher; brand.h passes only <name>)
+//   GET /stonehearth/ui/stonehearth_expanded_hook/open_url/<name>     (brand.h dispatcher; brand.h passes only <name>)
 // The page sends a link NAME, never an address: the address comes from the fixed table below, so no page or mod can
 // make the game open any other address, and no address from the page is parsed or passed on. A name must equal one
 // of the table's names exactly (same length, same bytes); anything else is refused and logged.
 // Replies (the response body, at most 15 characters):
 //   "ok"       handed to Windows (ShellExecuteExW "open" on a worker thread: the player's default browser)
-//   "dry"      SHPERF_OPEN_URL_DRYRUN=1 (automated tests): checked and logged like "ok", nothing opened
+//   "dry"      SHEXP_OPEN_URL_DRYRUN=1 (automated tests): checked and logged like "ok", nothing opened
 //   "busy"     another link was opened less than kGapMs ago: nothing opened (a double click, or a script in a loop)
 //   "refused"  not one of the names: nothing opened
 //   "fail"     an earlier open failed in Windows (no browser for https): nothing tried; the page uses the Steam overlay
 //   "limit"    kOpenMax links were opened in this game session already: nothing opened; the page uses the Steam
 //              overlay (security review 2026-11-23, L3: a script in a loop opens at most kOpenMax browser tabs)
 //   "mode dry" / "mode live"   for the name "mode" (tests, before they click: never open a browser in a test that
-//              lost its SHPERF_OPEN_URL_DRYRUN on the way to the game); opens nothing
+//              lost its SHEXP_OPEN_URL_DRYRUN on the way to the game); opens nothing
 // One log line per request (the refused / busy lines stop after kLogMax each).
 //
 // The decision part is self-contained (offline test native\test\open_url_test.cpp); the Windows part is guarded by
@@ -151,7 +151,7 @@ static void ui_cmd(const char* name, size_t n, char* reply, size_t cap) {
         break;
     }
     case Dry:
-        logf("open_url: %s (%s, %s) - dry run (SHPERF_OPEN_URL_DRYRUN=1), not opened", kLinks[i].url, kLinks[i].name, kLinks[i].what);
+        logf("open_url: %s (%s, %s) - dry run (SHEXP_OPEN_URL_DRYRUN=1), not opened", kLinks[i].url, kLinks[i].name, kLinks[i].what);
         break;
     case Busy: {
         LONG k = InterlockedIncrement(&g_busies);
@@ -185,10 +185,10 @@ static void ui_cmd(const char* name, size_t n, char* reply, size_t cap) {
 
 static void install() {
     wchar_t v[8] = {};
-    g_dry = GetEnvironmentVariableW(L"SHPERF_OPEN_URL_DRYRUN", v, 8) > 0 && v[0] == L'1';
+    g_dry = GetEnvironmentVariableW(L"SHEXP_OPEN_URL_DRYRUN", v, 8) > 0 && v[0] == L'1';
     logf("open_url (UI route .../open_url/<name>: %d fixed links in the default browser, one per %.0f s, at most %d per "
          "session): ON%s", kLinkCount,
-         kGapMs / 1000.0, kOpenMax, g_dry ? " - DRY RUN (SHPERF_OPEN_URL_DRYRUN=1): logged, nothing opened" : "");
+         kGapMs / 1000.0, kOpenMax, g_dry ? " - DRY RUN (SHEXP_OPEN_URL_DRYRUN=1): logged, nothing opened" : "");
 }
 #endif
 

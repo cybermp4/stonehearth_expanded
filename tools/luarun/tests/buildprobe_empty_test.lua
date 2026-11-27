@@ -1,4 +1,4 @@
--- Offline test for mods\shperf_buildprobe v4 ("free pieces nobody works on"): loads the probe with stub builder actions
+-- Offline test for mods\stonehearth_expanded_buildprobe v4 ("free pieces nobody works on"): loads the probe with stub builder actions
 -- and the REAL stock chunk_permits.lua, drives builders through the chain, and checks the snapshot's 'empty:' line:
 --   chunk A: offered, material not banked, failsafe reject at the material wait -> no_material
 --   chunk B: offered, material banked, path started, reject at the path step     -> no_path
@@ -7,7 +7,7 @@
 --   chunk E: never offered, its material not banked                              -> not_offered (none banked)
 --   idle builders at find_chunk: one searching (_chunk_if set), one waiting ACE's retry, one not thinking
 -- The debug library is stripped to what the game's sandbox keeps (check_sandbox.lua).
--- Usage: luarun.exe <lua dll> buildprobe_empty_test.lua <stock chunk_permits.lua> <shperf_buildprobe_server.lua>
+-- Usage: luarun.exe <lua dll> buildprobe_empty_test.lua <stock chunk_permits.lua> <stonehearth_expanded_buildprobe_server.lua>
 local CP_PATH, PROBE_PATH = arg[1], arg[2]
 local function read(p) local f = assert(io.open(p, 'rb')); local s = f:read('*a'); f:close(); return (s:gsub('\r', '')) end
 debug.getupvalue, debug.setupvalue, debug.sethook, debug.getregistry, debug.setlocal = nil, nil, nil, nil, nil
@@ -61,7 +61,7 @@ radiant.mods = {
    require = function(p) if p:find('chunk_permits', 1, true) then return CP end return nil end,
 }
 
-assert(loadstring(read(PROBE_PATH), '@shperf_buildprobe_server.lua'))()
+assert(loadstring(read(PROBE_PATH), '@stonehearth_expanded_buildprobe_server.lua'))()
 LISTEN['radiant:required_loaded']()
 for _, fn in ipairs(LOOP) do fn() end
 assert(#INTERVALS == 1, 'snapshot interval')

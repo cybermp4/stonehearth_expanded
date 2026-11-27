@@ -1,4 +1,4 @@
--- Offline test for shperf_tracefix grid_trace. Loads the stock radiant.class (commons.lua:7-43), FilteredTrace
+-- Offline test for stonehearth_expanded_tracefix grid_trace. Loads the stock radiant.class (commons.lua:7-43), FilteredTrace
 -- (filtered_trace.lua) and radiant.entities.trace_grid_location (entities.lua:1315-1332) at their real line numbers (so
 -- the fix's span guards see the stock code), then plays the same random sequence on a stock world and a patched world:
 -- traces created / destroyed, callbacks set / replaced / cleared, entities stepping inside a block, into the next block,
@@ -6,7 +6,7 @@
 -- argument (hook switch lua_noarg). After every operation both worlds must have made the same engine calls
 -- (add_component / get_world_grid_location / trace_transform / on_changed) and the same callback calls with the same
 -- arguments; the returned objects must have the same class and fields.
--- Usage: luarun.exe <lua dll> grid_trace_test.lua <commons.lua> <filtered_trace.lua> <entities.lua> <shperf_tracefix_server.lua> [seeds] [steps]
+-- Usage: luarun.exe <lua dll> grid_trace_test.lua <commons.lua> <filtered_trace.lua> <entities.lua> <stonehearth_expanded_tracefix_server.lua> [seeds] [steps]
 local COMMONS, FT, ENT, MOD = arg[1], arg[2], arg[3], arg[4]
 local SEEDS, STEPS = tonumber(arg[5] or '300'), tonumber(arg[6] or '3000')
 local function read(p) local f = assert(io.open(p, 'rb')); local s = f:read('*a'); f:close(); return s end
@@ -47,7 +47,7 @@ local function world(patched)
    local function L(s) W.n = W.n + 1; W.log[W.n] = s end
    _G.radiant = {
       log = { write_ = function(_, _, m) W.modlog = (W.modlog or '') .. m .. ' / ' end },
-      util = { get_global_config = function(k, d) if k == 'mods.shperf_tracefix.grid_trace' then return true end; return d end },
+      util = { get_global_config = function(k, d) if k == 'mods.stonehearth_expanded_tracefix.grid_trace' then return true end; return d end },
       events = { listen = function(o, ev, a, b) W.required_loaded = function() b(a) end end },
       resources = { get_mod_list = function() return { 'stonehearth', 'stonehearth_ace' } end,
                     load_manifest = function(n) return { info = { namespace = n } } end },
@@ -60,13 +60,13 @@ local function world(patched)
    radiant.entities = entities
    W.FilteredTrace = FilteredTrace
    if patched then
-      _G.shperf_tracefix = nil
+      _G.stonehearth_expanded_tracefix = nil
       local stock = entities.trace_grid_location
-      assert(loadstring(MSRC, '@shperf_tracefix_server.lua'))()
+      assert(loadstring(MSRC, '@stonehearth_expanded_tracefix_server.lua'))()
       assert(entities.trace_grid_location ~= stock, 'grid_trace not applied at load')
       W.required_loaded()
       assert(W.modlog and W.modlog:find('grid_trace: applied', 1, true), 'grid_trace not applied: ' .. tostring(W.modlog))
-      assert(entities.trace_grid_location ~= shperf_tracefix._stock_trace_grid_location, 'not replaced')
+      assert(entities.trace_grid_location ~= stonehearth_expanded_tracefix._stock_trace_grid_location, 'not replaced')
    end
    -- entities: position (fractional) or nil (not in world); grid location = floor (any rule works: both versions ask)
    W.ents = {}
@@ -172,10 +172,10 @@ print(string.format('%d seeds x %d steps (%d operations, %d entity moves fired, 
 local function apply_case(c)
    local log = ''
    local rl
-   _G.aoc, _G.stonehearth, _G.shperf_tracefix = nil, nil, nil
+   _G.aoc, _G.stonehearth, _G.stonehearth_expanded_tracefix = nil, nil, nil
    _G.radiant = {
       log = { write_ = function(_, _, m) log = log .. m .. ' / ' end },
-      util = { get_global_config = function(k, d) if k == 'mods.shperf_tracefix.grid_trace' then return c.config end; return d end },
+      util = { get_global_config = function(k, d) if k == 'mods.stonehearth_expanded_tracefix.grid_trace' then return c.config end; return d end },
       events = { listen = function(o, ev, a, b) rl = function() b(a) end end },
       resources = c.mods and { get_mod_list = function() return c.mods end,
                                load_manifest = function(n) return { info = { namespace = (c.ns or {})[n] or n } } end } or nil,
@@ -187,7 +187,7 @@ local function apply_case(c)
    radiant.entities = entities
    local stock = entities.trace_grid_location
    if c.services then _G.stonehearth = { swimming = {} } end
-   assert(loadstring(MSRC, '@shperf_tracefix_server.lua'))()
+   assert(loadstring(MSRC, '@stonehearth_expanded_tracefix_server.lua'))()
    local at_load = entities.trace_grid_location ~= stock
    if c.aoc then _G.aoc = {} end
    rl()

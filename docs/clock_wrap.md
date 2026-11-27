@@ -23,7 +23,7 @@ Engine 1.1.0.949, from the decompile and disassembly. Branch `clock-wrap`. The s
 - the client tracker, if it started before the hook installed;
 - saves that already carry the stall (handled by the Lua repair below).
 
-## The save repair (`shperf_bugfix` guard `clock_repair`, default on; `mods.shperf_bugfix.clock_repair = false` turns it off)
+## The save repair (`stonehearth_expanded_bugfix` guard `clock_repair`, default on; `mods.stonehearth_expanded_bugfix.clock_repair = false` turns it off)
 
 It replaces radiant's `TimeTracker:increment_now` (time_tracker_controller.lua:129-132), and only if it is the stock function. `increment_now` is called only by `radiant.tick_realtime`, so only the real-time tracker is affected.
 1. A negative delta counts as 0. Real time never goes back, except at this wrap, so this also guards a live wrap without the native fix.
@@ -34,7 +34,7 @@ On a consistent tracker it is stock's `increment_now` plus one comparison. It st
 - `patched code is running` on the first frame;
 - one line per hold or repair.
 
-Offline test `tools\luarun\tests\clock_repair_test.lua` (the real stock tracker and the real `shperf_bugfix_server.lua`, on the original `lua-5.1.5.dll` and on our build):
+Offline test `tools\luarun\tests\clock_repair_test.lua` (the real stock tracker and the real `stonehearth_expanded_bugfix_server.lua`, on the original `lua-5.1.5.dll` and on our build):
 - **A** (no wrap, random timer workloads): 40 workloads, 429,877 fires; the fire log is identical to stock's.
 - **B** (a live wrap): stock fires 0 timers after the wrap; patched fires the 250 ms chain 2,099 times and the 1 s interval 536 times in 9 min, with one hold line.
 - **C** (a save made 60 s after the wrap, loaded with the repair): repaired once; the chain fires again 1 frame after loading; a 120 s timer set 30 s before the wrap fires 90 s after the resume (frame 4201, expected about 4200).

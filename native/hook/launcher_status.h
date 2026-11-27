@@ -1,5 +1,5 @@
 // launcher_status.h - start-up handshake with the Stonehearth Expanded launcher (docs\launcher_design.md section 5).
-// Included by shperf_hook.cpp.
+// Included by stonehearth_expanded.cpp.
 //
 // The launcher creates a 4 KB shared-memory block "Local\StonehearthExpanded.<token>.status" and an auto-reset event
 // "Local\StonehearthExpanded.<token>.changed" and passes <token> in the environment as SHEXP_STATUS. We open both (if
@@ -10,7 +10,7 @@
 //   0 u32 magic 'SHEX'   4 u32 layout (1)   8 u32 stage   12 u32 reason   16 u64 qpc frequency
 //  24 u64 qpc per stage [8]   88 char hook version [16]   104 wchar message [200]
 #pragma once
-#define SHEXP_HOOK_VERSION "1.0.0-beta2"
+#define SHEXP_HOOK_VERSION "1.0.0-beta3"
 
 namespace lstatus {
 

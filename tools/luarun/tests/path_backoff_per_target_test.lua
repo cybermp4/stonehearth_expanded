@@ -1,4 +1,4 @@
--- Offline test for shperf_bugfix path_backoff_per_target (on by default, gameplay timing; AOC list V-821, catalogue D1).
+-- Offline test for stonehearth_expanded_bugfix path_backoff_per_target (on by default, gameplay timing; AOC list V-821, catalogue D1).
 -- Loads the real stock 1.1.0.949 ai/actions/find_path_to_entity.lua (start_thinking, _start_pathfinder, stop_thinking run
 -- as they are) with a fake pathfinder that succeeds for reachable destinations and exhausts for the others, and records
 -- the wait each start_thinking asks for before its search (the backoff timer), then:
@@ -11,7 +11,7 @@
 --  D. more than 256 failing destinations: the memory starts over (never a longer wait than stock); destroyed
 --     destinations are dropped once the memory passes 32; an instance that never fails keeps no memory; the counter line
 --  E. AOC / moved: not applied
--- Usage: luarun.exe <lua dll> path_backoff_per_target_test.lua <stock find_path_to_entity.lua> <shperf_bugfix_server.lua>
+-- Usage: luarun.exe <lua dll> path_backoff_per_target_test.lua <stock find_path_to_entity.lua> <stonehearth_expanded_bugfix_server.lua>
 local STOCK_PATH, MOD_PATH = arg[1], arg[2]
 local function read(p) local f = assert(io.open(p, 'rb')); local s = f:read('*a'); f:close(); return (s:gsub('\r', '')) end
 local STOCK_SRC, MOD_SRC = read(STOCK_PATH), read(MOD_PATH)
@@ -27,7 +27,7 @@ local FRACTION = 0.5                                           -- the fake rng's
 local function world(opts)
    opts = opts or {}
    W = { log = {}, listen = {}, config = opts.config or {}, waits = {}, timer = nil }
-   _G.shperf_bugfix = nil
+   _G.stonehearth_expanded_bugfix = nil
    _G.aoc = opts.aoc
    _G.class = class
    _G._radiant = { sim = { Path = 'Path' }, om = { Entity = 'Entity' },
@@ -50,7 +50,7 @@ local function world(opts)
    }
    W.FPE = assert(loadstring(opts.src or STOCK_SRC, '@' .. FILE))()
    W.stock_start = W.FPE.start_thinking
-   assert(loadstring(MOD_SRC, '@stonehearth/shperf/bugfix_server.lua'))()
+   assert(loadstring(MOD_SRC, '@stonehearth/stonehearth_expanded/bugfix_server.lua'))()
    for _, l in ipairs(W.listen) do if l.ev == 'radiant:required_loaded' then l.fn() end end
 end
 local function has(s) for _, l in ipairs(W.log) do if l:find(s, 1, true) then return true end end return false end
@@ -90,13 +90,13 @@ local function backoff(count) return math.min(30000, count * 50 * (1 + FRACTION)
 -- A
 world()
 expect(has('path_backoff_per_target: applied') and W.FPE.start_thinking ~= W.stock_start, 'A: applied by default')
-world({ config = { ['mods.shperf_bugfix.path_backoff_per_target'] = false } })
-expect(has('path_backoff_per_target: NOT applied (off (mods.shperf_bugfix.path_backoff_per_target = false; default true))'), 'A: off when set false')
+world({ config = { ['mods.stonehearth_expanded_bugfix.path_backoff_per_target'] = false } })
+expect(has('path_backoff_per_target: NOT applied (off (mods.stonehearth_expanded_bugfix.path_backoff_per_target = false; default true))'), 'A: off when set false')
 expect(W.FPE.start_thinking == W.stock_start, 'A: untouched')
 
 -- B / C
-local ON = { config = { ['mods.shperf_bugfix.path_backoff_per_target'] = true } }
-local OFF = { config = { ['mods.shperf_bugfix.path_backoff_per_target'] = false } }
+local ON = { config = { ['mods.stonehearth_expanded_bugfix.path_backoff_per_target'] = true } }
+local OFF = { config = { ['mods.stonehearth_expanded_bugfix.path_backoff_per_target'] = false } }
 local seed = 1234
 local function rnd(k) seed = (seed * 16807) % 2147483647; return seed % k + 1 end
 -- B: one destination
@@ -124,7 +124,7 @@ for i, id in ipairs(ops) do
    expect(w == backoff(model[id] or 0), string.format('C: think %d dest %d: wait %s, expected %s', i, id, tostring(w), tostring(backoff(model[id] or 0))))
    if REACH[id] then model[id] = 0 else model[id] = (model[id] or 0) + 1 end
 end
-local n_on = shperf_bugfix._path_backoff_per_target
+local n_on = stonehearth_expanded_bugfix._path_backoff_per_target
 expect(n_on.shorter > 300 and n_on.starts == 4000, string.format("C: the counter saw the shorter waits (%d of %d)", n_on.shorter, n_on.starts))
 world(OFF)
 local s = instance()
@@ -148,13 +148,13 @@ expect(reachable_after_failures > 300 and max_stock_wait_reachable > 500,
 world(ON)
 local q = instance()
 for id = 1000, 1300 do think(q, dest(id, false)) end
-expect((q._shperf_backoff_size or 0) <= 256, 'D: at most 256 destinations remembered (' .. tostring(q._shperf_backoff_size) .. ')')
+expect((q._stonehearth_expanded_backoff_size or 0) <= 256, 'D: at most 256 destinations remembered (' .. tostring(q._stonehearth_expanded_backoff_size) .. ')')
 local w = think(q, dest(1300, false))
 expect(w <= backoff(2), 'D: after the restart a destination waits at most what it would have')
 -- an instance that never fails keeps no memory
 local r = instance()
 for i = 1, 20 do think(r, dest(i, true)) end
-expect(rawget(r, '_shperf_backoff') == nil, 'D: no memory for an instance whose searches all succeed')
+expect(rawget(r, '_stonehearth_expanded_backoff') == nil, 'D: no memory for an instance whose searches all succeed')
 -- destroyed destinations are dropped once the memory passes 32
 local g = instance()
 local dests = {}
@@ -162,12 +162,12 @@ for i = 1, 40 do dests[i] = dest(2000 + i, false); think(g, dests[i]) end
 for i = 1, 30 do dests[i].gone = true end
 think(g, dest(3000, false))
 local left = 0
-for _ in pairs(g._shperf_backoff) do left = left + 1 end
-expect(left == 11 and g._shperf_backoff_size == 11, 'D: destroyed destinations dropped (' .. left .. ' left, size ' .. tostring(g._shperf_backoff_size) .. ')')
+for _ in pairs(g._stonehearth_expanded_backoff) do left = left + 1 end
+expect(left == 11 and g._stonehearth_expanded_backoff_size == 11, 'D: destroyed destinations dropped (' .. left .. ' left, size ' .. tostring(g._stonehearth_expanded_backoff_size) .. ')')
 -- the counter line (first decision; the stubbed clock stands still, so only one)
 local lines = 0
 for _, l in ipairs(W.log) do if l:find('path_backoff_per_target: %d+ searches so far') then lines = lines + 1 end end
-expect(lines == 1 and shperf_bugfix._path_backoff_per_target.shorter >= 0, 'D: one counter line (' .. lines .. ')')
+expect(lines == 1 and stonehearth_expanded_bugfix._path_backoff_per_target.shorter >= 0, 'D: one counter line (' .. lines .. ')')
 
 -- E
 world({ config = ON.config, aoc = {} })

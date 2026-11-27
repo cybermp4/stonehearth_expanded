@@ -1,28 +1,28 @@
 // gfx.h - graphics options; every option is at its stock value by default (user decisions 2026-11-18: options off;
-// later the same day: the settings block is shown by default, gfx=1). Included by shperf_hook.cpp.
+// later the same day: the settings block is shown by default, gfx=1). Included by stonehearth_expanded.cpp.
 //
 //   1. Render scale + upscale: the high-quality ("deferred") pipeline renders its 3D buffers at 50..100 %
-//      of the window; a new pass upscales the anti-aliased image edge-adaptively to the window (shaders\shperf\easu).
+//      of the window; a new pass upscales the anti-aliased image edge-adaptively to the window (shaders\stonehearth_expanded\easu).
 //      The UI is drawn after that, at full resolution. (No sharpening: user decision 2026-11-18, "remove completely".)
 //   2. Frame limiter on the render thread (GDI32 SwapBuffers IAT): cap 20..500 FPS with a high-resolution waitable timer.
 //   3. VSync: the game's own "Enable VSync" box, applied via wglSwapIntervalEXT. (The engine's own GLFW 3.0 skips the
 //      swap interval whenever DWM composition is on, i.e. always on Windows 8+, so the box did nothing and the driver's
 //      default applied.) The box is applied only once the player has confirmed the settings screen with our block
-//      (shperf_gfx.vsync_managed = 1), so the stock default (box unticked) never switches a driver-default VSync off.
+//      (stonehearth_expanded_gfx.vsync_managed = 1), so the stock default (box unticked) never switches a driver-default VSync off.
 //   4. Particle amount (full / 50 / 25 / 0 % of new particles).
 //   5. Enhanced ambient occlusion, a slider (off by default; user 2026-11-18 ~23:45 "Yes, as an option" + "make it a
-//      slider"): the stock "Collect SSAO" stage draws with our shaders (shaders\shperf\ssao + ao_blur, applied as a
-//      multiply), soft / medium / strong = 8 / 12 / 16 samples (kAoSteps, passed by SetUniform shperfAo). Only has an
+//      slider"): the stock "Collect SSAO" stage draws with our shaders (shaders\stonehearth_expanded\ssao + ao_blur, applied as a
+//      multiply), soft / medium / strong = 8 / 12 / 16 samples (kAoSteps, passed by SetUniform shexpAo). Only has an
 //      effect while the game's own Ambient Occlusion is on (high quality + Enable SSAO): the engine switches that stage.
 //   (Sharpening, depth of field, colour grading, texture filtering and our own graphics memory line were dropped: user
-//   decisions 2026-11-18; mods/shperf_settings shows VRAM + RAM bars instead. Global Illumination was removed 2026-11-20
+//   decisions 2026-11-18; mods/stonehearth_expanded_settings shows VRAM + RAM bars instead. Global Illumination was removed 2026-11-20
 //   (user, play test: "casts these weird shadows on every entity"); its code is on branch archive/gi. A saved
-//   shperf_gfx.gi_quality and the gfx command's _g<n> are ignored.)
+//   stonehearth_expanded_gfx.gi_quality and the gfx command's _g<n> are ignored.)
 //
 // Cost with every option at its default: the pipeline text is passed through unchanged, no hook sits on a hot path
 // (the particle and icon-size hooks are installed on the render thread the first time those options are used), no
 // thread, no files. Per frame only the SwapBuffers wrapper's few compares; once a second a timestamp check of
-// user_settings.json (not even that with SHPERF_NO_USER_SETTINGS=1). Frame statistics + test screenshots: gfx_diag=1.
+// user_settings.json (not even that with SHEXP_NO_USER_SETTINGS=1). Frame statistics + test screenshots: gfx_diag=1.
 //
 // Everything that changes the image is done by rewriting the pipeline XML text that Horde3D parses
 // (Horde3D::PipelineResource vtable slot 4 = load(data, size), RVA 0x12C2820): with all options off the text is passed
@@ -30,9 +30,9 @@
 // between frames (release, _loaded = false, load(original text)); stage on/off states set by the engine are restored by
 // name. If our material or shaders are not loaded a few frames later, we fall back to the stock pipeline and log it.
 //
-// Settings: user_settings.json "shperf_gfx": { render_scale, fps_limit, particles, vsync_managed } plus the game's own
+// Settings: user_settings.json "stonehearth_expanded_gfx": { render_scale, fps_limit, particles, vsync_managed } plus the game's own
 // renderer.enable_vsync (written by the settings screen through radiant:set_config, re-read when the file changes);
-// features.ini gfx_* keys override them for scripted runs. SHPERF_NO_USER_SETTINGS=1 (bench_run, test scripts): the
+// features.ini gfx_* keys override them for scripted runs. SHEXP_NO_USER_SETTINGS=1 (bench_run, test scripts): the
 // file and the UI's startup sync are ignored, so a player's choices never change a measured run; only gfx_* overrides
 // and explicit commands (test scripts) apply. Master switch: features.ini gfx=1.
 #include <GL/gl.h>
@@ -78,7 +78,7 @@ static volatile LONG g_reload;                          // pipeline options chan
 static int g_checkFrames;                               // > 0: frames until the "did our resources load?" check
 static bool g_disabled;                                 // fell back to stock after a failed check
 static volatile LONG g_vpFixScale = 100;                // render scale of the loaded pipeline, for hk_commit (100 = nothing to fix)
-static bool g_noUser;                                   // SHPERF_NO_USER_SETTINGS=1: ignore user_settings.json + the UI's startup sync
+static bool g_noUser;                                   // SHEXP_NO_USER_SETTINGS=1: ignore user_settings.json + the UI's startup sync
 static bool g_animAvail;                                // client_perf.h: "Animation: CPU multi-threaded" can run (hooks + 6+ cores)
 
 // ---------------------------------------------------------------- settings
@@ -121,7 +121,8 @@ static bool read_settings(Opt& o, bool requireKey) {
     size_t last = t.find_last_not_of(" \t\r\n");
     if (last == std::string::npos || t[last] != '}') return false;          // half-written file: try again later
     o = Opt();
-    size_t p = t.find("\"shperf_gfx\"");
+    size_t p = t.find("\"stonehearth_expanded_gfx\"");
+    if (p == std::string::npos) p = t.find("\"shperf_gfx\"");   // old-name-ok: beta 1 saved it there (the launcher renames it)
     if (p == std::string::npos && requireKey) return false;
     if (p != std::string::npos) {
         size_t a = t.find('{', p), b = a == std::string::npos ? a : t.find('}', a);
@@ -143,9 +144,9 @@ static bool read_settings(Opt& o, bool requireKey) {
     apply_overrides(o);
     return true;
 }
-// Settings screen -> hook: GET /stonehearth/ui/shperf_hook_only/gfx[/[sync_]s<scale>_f<fps>_v<vsync>_p<particles>]
+// Settings screen -> hook: GET /stonehearth/ui/stonehearth_expanded_hook/gfx[/[sync_]s<scale>_f<fps>_v<vsync>_p<particles>]
 // (brand.h dispatcher). Without values it is only the "are graphics options available?" ping. "sync_" = the UI's
-// startup copy of the saved values (ignored with SHPERF_NO_USER_SETTINGS=1); without it = the player pressed OK /
+// startup copy of the saved values (ignored with SHEXP_NO_USER_SETTINGS=1); without it = the player pressed OK /
 // Apply, or a test script sets values (always applied).
 static void ui_cmd(const char* path, size_t n, char* reply, size_t replyCap) {
     std::string p(path, n);
@@ -160,7 +161,7 @@ static void ui_cmd(const char* path, size_t n, char* reply, size_t replyCap) {
     const char* s = p.c_str() + slash + 1;
     if (strncmp(s, "sync_", 5) == 0) {
         s += 5;
-        if (g_noUser) { logf("gfx: settings screen sent the saved values - ignored (SHPERF_NO_USER_SETTINGS=1)"); return; }
+        if (g_noUser) { logf("gfx: settings screen sent the saved values - ignored (SHEXP_NO_USER_SETTINGS=1)"); return; }
     }
     Opt o; { AcquireSRWLockShared(&g_lock); o = g_opt; ReleaseSRWLockShared(&g_lock); }
     while (*s) {
@@ -244,11 +245,11 @@ static bool replace_once(std::string& x, size_t s, size_t& e, const std::string&
 // upscale pass from `src` to the window. (Depth of field and colour grading were tried and dropped: user 2026-11-18.)
 static bool chain_wanted(const Opt& o) { return o.scale < 100; }
 static std::string post_chain(const char* src) {
-    const char* mat = "materials/shperf_post.material.json";
-    return std::string("\n\n      <!-- SHPerf: upscale the 3D image to the window (gfx.h) -->\n      <Stage id=\"ShperfUpscale\">\n"
+    const char* mat = "materials/stonehearth_expanded_post.material.json";
+    return std::string("\n\n      <!-- Stonehearth Expanded: upscale the 3D image to the window (gfx.h) -->\n      <Stage id=\"ShExpUpscale\">\n"
            "         <SwitchTarget target=\"\" />\n"
            "         <BindBuffer sampler=\"srcTex\" sourceRT=\"") + src + "\" bufIndex=\"0\" />\n"
-           "         <DrawQuad material=\"" + mat + "\" context=\"SHPERF_EASU\" />\n"
+           "         <DrawQuad material=\"" + mat + "\" context=\"SHEXP_EASU\" />\n"
            "         <UnbindBuffers />\n"
            "      </Stage>";
 }
@@ -257,20 +258,20 @@ static std::string post_chain(const char* src) {
 // it"). forward.pipeline draws the sky first and the terrain over it, with no anti-aliasing stage: single pixels left
 // uncovered where voxel faces meet (T-junctions of the greedy-meshed terrain) show the sky or farther terrain as bright
 // dots (a minority of the white dots; most are lit twice: gfx_light_once below). With the switch the 3D part goes into
-// ShperfFwd (as for render scale), and shperf/seamfill gives each one-pixel hole (a bright outlier behind both
+// ShExpFwd (as for render scale), and stonehearth_expanded/seamfill gives each one-pixel hole (a bright outlier behind both
 // neighbours along a row or column, the neighbours on one surface) its neighbours' colour; every other pixel is passed
-// through. At render scale < 100 % it writes ShperfSeam, which the upscale then reads.
+// through. At render scale < 100 % it writes ShExpSeam, which the upscale then reads.
 static bool seam_fill() { return g_feat.gfxSeamFill; }
 static std::string seam_chain(bool up) {
-    const char* mat = "materials/shperf_post.material.json";
-    std::string s = std::string("\n\n      <!-- SHPerf: fill one-pixel seams between voxel faces (gfx.h) -->\n      <Stage id=\"ShperfSeamFill\">\n"
-           "         <SwitchTarget target=\"") + (up ? "ShperfSeam" : "") + "\" />\n"
-           "         <BindBuffer sampler=\"srcTex\" sourceRT=\"ShperfFwd\" bufIndex=\"0\" />\n"
-           "         <BindBuffer sampler=\"depthTex\" sourceRT=\"ShperfFwd\" bufIndex=\"32\" />\n"
-           "         <DrawQuad material=\"" + mat + "\" context=\"SHPERF_SEAMFILL\" />\n"
+    const char* mat = "materials/stonehearth_expanded_post.material.json";
+    std::string s = std::string("\n\n      <!-- Stonehearth Expanded: fill one-pixel seams between voxel faces (gfx.h) -->\n      <Stage id=\"ShExpSeamFill\">\n"
+           "         <SwitchTarget target=\"") + (up ? "ShExpSeam" : "") + "\" />\n"
+           "         <BindBuffer sampler=\"srcTex\" sourceRT=\"ShExpFwd\" bufIndex=\"0\" />\n"
+           "         <BindBuffer sampler=\"depthTex\" sourceRT=\"ShExpFwd\" bufIndex=\"32\" />\n"
+           "         <DrawQuad material=\"" + mat + "\" context=\"SHEXP_SEAMFILL\" />\n"
            "         <UnbindBuffers />\n"
            "      </Stage>";
-    return up ? s + post_chain("ShperfSeam") : s;
+    return up ? s + post_chain("ShExpSeam") : s;
 }
 
 enum { PIPE_HQ = 0, PIPE_LQ = 1, PIPE_N = 2 };
@@ -285,18 +286,18 @@ static std::string transform(const std::string& in, const Opt& o, int kind = PIP
     if (kind == PIPE_LQ) {
         bool seam = seam_fill();
         if (!up && !seam) return x;
-        // the low-quality pipeline draws straight into the window: draw the 3D part into ShperfFwd (colour + depth at
+        // the low-quality pipeline draws straight into the window: draw the 3D part into ShExpFwd (colour + depth at
         // the render scale) instead, then (seam fill and / or upscale) to the window before the always-on-top widgets
         // and the UI.
         std::string t = x; size_t s, e;
         size_t setupEnd = t.find("</Setup>");
         bool ok = setupEnd != std::string::npos;
-        std::string targets = std::string("\n      <RenderTarget id=\"ShperfFwd\" numColBufs=\"1\" depthBuf=\"true\" format=\"RGBA8\" scale=\"") + sc + "\"/>\n";
-        if (seam && up) targets += std::string("      <RenderTarget id=\"ShperfSeam\" numColBufs=\"1\" depthBuf=\"false\" format=\"RGBA8\" scale=\"") + sc + "\"/>\n";
-        std::string chain = seam ? seam_chain(up) : post_chain("ShperfFwd");
+        std::string targets = std::string("\n      <RenderTarget id=\"ShExpFwd\" numColBufs=\"1\" depthBuf=\"true\" format=\"RGBA8\" scale=\"") + sc + "\"/>\n";
+        if (seam && up) targets += std::string("      <RenderTarget id=\"ShExpSeam\" numColBufs=\"1\" depthBuf=\"false\" format=\"RGBA8\" scale=\"") + sc + "\"/>\n";
+        std::string chain = seam ? seam_chain(up) : post_chain("ShExpFwd");
         if (ok) t.insert(setupEnd, targets + "   ");
-        ok = ok && find_stage(t, "Init", s, e) && retarget(t, s, e, "ShperfFwd") == 1;
-        ok = ok && find_stage(t, "Starfield", s, e) && retarget(t, s, e, "ShperfFwd") == 1;
+        ok = ok && find_stage(t, "Init", s, e) && retarget(t, s, e, "ShExpFwd") == 1;
+        ok = ok && find_stage(t, "Starfield", s, e) && retarget(t, s, e, "ShExpFwd") == 1;
         size_t aot = ok ? t.find("<Stage id=\"AlwaysOnTop\">") : std::string::npos;
         if (aot != std::string::npos) {
             size_t ls = t.rfind('\n', aot);
@@ -315,15 +316,15 @@ static std::string transform(const std::string& in, const Opt& o, int kind = PIP
             for (const char* id : kScaled) if (!set_rt_scale(t, id, sc)) { logf("gfx: render scale: render target %s not found", id); ok = false; }
         }
         size_t setupEnd = t.find("</Setup>");
-        std::string targets = std::string("\n      <RenderTarget id=\"ShperfAA\" numColBufs=\"1\" depthBuf=\"false\" format=\"RGBA8\" scale=\"") + sc + "\"/>\n";
-        std::string chain = post_chain("ShperfAA");
+        std::string targets = std::string("\n      <RenderTarget id=\"ShExpAA\" numColBufs=\"1\" depthBuf=\"false\" format=\"RGBA8\" scale=\"") + sc + "\"/>\n";
+        std::string chain = post_chain("ShExpAA");
         if (setupEnd == std::string::npos) ok = false;
         else t.insert(setupEnd, targets + "   ");
         size_t s, e;
-        if (ok && find_stage(t, "FSAA", s, e)) { if (retarget(t, s, e, "ShperfAA") != 1) { logf("gfx: FSAA stage: expected one output switch"); ok = false; } }
+        if (ok && find_stage(t, "FSAA", s, e)) { if (retarget(t, s, e, "ShExpAA") != 1) { logf("gfx: FSAA stage: expected one output switch"); ok = false; } }
         else ok = false;
         if (ok && find_stage(t, "Composite", s, e)) {
-            if (retarget(t, s, e, "ShperfAA") != 1) { logf("gfx: Composite stage: expected one output switch"); ok = false; }
+            if (retarget(t, s, e, "ShExpAA") != 1) { logf("gfx: Composite stage: expected one output switch"); ok = false; }
             else t.insert(e, chain);
         } else ok = false;
         if (ok) { x.swap(t); logf("gfx: pipeline: render scale %d%%", o.scale); }
@@ -334,13 +335,13 @@ static std::string transform(const std::string& in, const Opt& o, int kind = PIP
         std::string t = x; size_t s, e;
         bool ok = find_stage(t, "Collect SSAO", s, e)
                && replace_once(t, s, e, "material=\"materials/ssao.material.json\" context=\"SSAO\"",
-                               "material=\"materials/shperf_post.material.json\" context=\"SHPERF_SSAO\"")
+                               "material=\"materials/stonehearth_expanded_post.material.json\" context=\"SHEXP_SSAO\"")
                && replace_once(t, s, e, "material=\"materials/blur/radial_blur.material.json\" context=\"BLUR_SUB\"",
-                               "material=\"materials/shperf_post.material.json\" context=\"SHPERF_AO_APPLY\"");
+                               "material=\"materials/stonehearth_expanded_post.material.json\" context=\"SHEXP_AO_APPLY\"");
         size_t open = ok ? t.find('>', s) : std::string::npos;   // the step's values, first thing in the stage
         if (open != std::string::npos && open < e) {
             char su[256];
-            snprintf(su, sizeof(su), "\n         <SetUniform material=\"materials/shperf_post.material.json\" uniform=\"shperfAo\" a=\"%d\" b=\"%.2f\" c=\"%.2f\" d=\"0\" />",
+            snprintf(su, sizeof(su), "\n         <SetUniform material=\"materials/stonehearth_expanded_post.material.json\" uniform=\"shexpAo\" a=\"%d\" b=\"%.2f\" c=\"%.2f\" d=\"0\" />",
                      st.samples, st.radius, st.strength);
             t.insert(open + 1, su);
         } else ok = false;
@@ -429,7 +430,7 @@ static int shader_missing_programs(const uint8_t* r) {   // -1 = not a compiled 
     for (const uint8_t* c = b; c < e; c += 0x130) if (*(const uint32_t*)c == 0) missing++;
     return missing;
 }
-static int our_shaders_failed(std::string& firstName) {  // our shaders (shaders/shperf/) with a missing program
+static int our_shaders_failed(std::string& firstName) {  // our shaders (shaders/stonehearth_expanded/) with a missing program
     uint8_t* rm = *(uint8_t**)(g_eng + kRvaResMan);
     if (!rm) return 0;
     uint8_t* head = *(uint8_t**)(rm + 0x18);
@@ -439,7 +440,7 @@ static int our_shaders_failed(std::string& firstName) {  // our shaders (shaders
         uint8_t* r = *(uint8_t**)(n + 0x18);
         if (!r || !*(r + 0x60)) continue;
         const EngString* nm = (const EngString*)(r + 0x10);
-        if (nm->size == 0 || nm->size > 512 || !strstr(es_data(nm), "shaders/shperf/")) continue;
+        if (nm->size == 0 || nm->size > 512 || !strstr(es_data(nm), "shaders/stonehearth_expanded/")) continue;
         if (shader_missing_programs(r) > 0) { if (!failed) firstName = es_data(nm); failed++; }
     }
     return failed;
@@ -862,7 +863,7 @@ static BOOL WINAPI hk_SwapBuffers(HDC dc) {
     if (!g_renderTid) g_renderTid = GetCurrentThreadId();   // the native sampler's client mode (native_prof_client=1)
     int64_t now = qpc();
     if (now - g_lastPoll > g_qpf.QuadPart) {
-        g_lastPoll = now; poll_settings();                  // (returns at once with SHPERF_NO_USER_SETTINGS=1)
+        g_lastPoll = now; poll_settings();                  // (returns at once with SHEXP_NO_USER_SETTINGS=1)
         if (g_feat.gfxDiag) { check_shot_request(); if (g_feat.gfxLightOnce) check_light_once_request(); }
     }
     if (!g_shotName.empty()) { take_shot(dc); g_shotName.clear(); }
@@ -877,7 +878,7 @@ static BOOL WINAPI hk_SwapBuffers(HDC dc) {
         if (s_wnd && GetClientRect(s_wnd, &rc) && rc.right > 0 && rc.bottom > 0) { g_winW = rc.right; g_winH = rc.bottom; }
     }
     if (g_checkFrames > 0 && --g_checkFrames == 0) {      // did Horde load our material and shaders, and compile them?
-        int ml, sl; int mf = resource_state("shperf_post.material", ml), sf = resource_state("shaders/shperf/", sl);
+        int ml, sl; int mf = resource_state("stonehearth_expanded_post.material", ml), sf = resource_state("shaders/stonehearth_expanded/", sl);
         std::string bad; int failed = our_shaders_failed(bad);
         if (mf && ml == mf && sf && sl == sf && !failed) logf("gfx: our material and %d shader(s) are loaded and compiled", sl);
         else {
@@ -923,7 +924,7 @@ static void* follow_thunk(void* p) {                    // E9 rel32 thunks in fr
     for (int i = 0; i < 3 && b[0] == 0xE9; i++) b = b + 5 + *(int32_t*)(b + 1);
     return b;
 }
-// Part 1, as early as possible (shperf_hook.cpp init_thread, before mh_early's 3 s wait and before every other hook):
+// Part 1, as early as possible (stonehearth_expanded.cpp init_thread, before mh_early's 3 s wait and before every other hook):
 // the settings and the PipelineResource vtable. The engine loads forward_postprocess.pipeline about 5 s after start;
 // with mh_early=1 the rest of the hook installs ~5.6 s after start, so a vtable hook installed with the rest missed
 // that load (WARNING below) and the high-quality pipeline could never be built or rebuilt with our options
@@ -939,8 +940,8 @@ static bool install_pipeline(uint8_t* eng) {
     if (dir.size() > 4 && _wcsicmp(dir.c_str() + dir.size() - 4, L"\\x64") == 0) dir.resize(dir.size() - 4);
     g_settingsPath = dir + L"\\user_settings.json";
     wchar_t env[8] = {};
-    g_noUser = GetEnvironmentVariableW(L"SHPERF_NO_USER_SETTINGS", env, 8) && env[0] == L'1';
-    if (g_noUser) { g_opt = Opt(); apply_overrides(g_opt); logf("gfx: SHPERF_NO_USER_SETTINGS=1: the player's graphics settings are not used (defaults + gfx_* overrides only)"); }
+    g_noUser = GetEnvironmentVariableW(L"SHEXP_NO_USER_SETTINGS", env, 8) && env[0] == L'1';
+    if (g_noUser) { g_opt = Opt(); apply_overrides(g_opt); logf("gfx: SHEXP_NO_USER_SETTINGS=1: the player's graphics settings are not used (defaults + gfx_* overrides only)"); }
     else if (!read_settings(g_opt, false)) { g_opt = Opt(); apply_overrides(g_opt); logf("gfx: %ls not readable yet: options off until it is", g_settingsPath.c_str()); }
     else { WIN32_FILE_ATTRIBUTE_DATA a; if (GetFileAttributesExW(g_settingsPath.c_str(), GetFileExInfoStandard, &a)) { g_settingsTime = a.ftLastWriteTime; g_haveFile = true; } }
     log_opt("start:", g_opt);

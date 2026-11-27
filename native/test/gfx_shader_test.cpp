@@ -1,4 +1,4 @@
-// gfx_shader_test.cpp - offline check of the SHPerf graphics shaders (patches\smod_new\...\shaders\shperf\*.shader)
+// gfx_shader_test.cpp - offline check of the Stonehearth Expanded graphics shaders (patches\smod_new\...\shaders\stonehearth_expanded\*.shader)
 // without the game: compiles + links every [[VS]]/[[FS]] pair the way Horde3D does (text sections, #include resolved
 // against the patch folder first, then an extracted copy of the stock data/horde folder), times each pass on the GPU
 // with GL_TIME_ELAPSED queries at the game's resolution, and (optional) runs the upscaler on a real screenshot.
@@ -158,8 +158,8 @@ static void ssaoUniforms(GLuint p, int w, int h) {
     GLint l = glGetUniformLocation(p, "camProjMat"); if (l >= 0) glUniformMatrix4fv(l, 1, GL_FALSE, g_proj);
     l = glGetUniformLocation(p, "camViewMat"); if (l >= 0) glUniformMatrix4fv(l, 1, GL_FALSE, g_view);
 }
-static float g_aoStep[4] = { 12.0f, 0.9f, 0.65f, 0.0f };   // shperfAo of the step being timed (gfx.h kAoSteps)
-static void aoParams(GLuint p) { GLint l = glGetUniformLocation(p, "shperfAo"); if (l >= 0) glUniform4f(l, g_aoStep[0], g_aoStep[1], g_aoStep[2], g_aoStep[3]); }
+static float g_aoStep[4] = { 12.0f, 0.9f, 0.65f, 0.0f };   // shexpAo of the step being timed (gfx.h kAoSteps)
+static void aoParams(GLuint p) { GLint l = glGetUniformLocation(p, "shexpAo"); if (l >= 0) glUniform4f(l, g_aoStep[0], g_aoStep[1], g_aoStep[2], g_aoStep[3]); }
 static void runSsao() { target(tAo); glUseProgram(pSsao); ssaoUniforms(pSsao, tAo.w, tAo.h); aoParams(pSsao); bindTex(pSsao, "depthBuffer", 0, tG0); bindTex(pSsao, "normalBuffer", 1, tG1); quad(); }
 static void runAoBlur() { target(tLight); glUseProgram(pAoBlur); setCommon(pAoBlur, tLight.w, tLight.h); aoParams(pAoBlur); bindTex(pAoBlur, "depthBuffer", 0, tG0); bindTex(pAoBlur, "ssaoImage", 1, tAo); quad(); }
 static Tex tRand, tKernel;
@@ -167,7 +167,7 @@ static void runStockSsao() { target(tAo); glUseProgram(pStockSsao); ssaoUniforms
                              bindTex(pStockSsao, "normalBuffer", 1, tG1); bindTex(pStockSsao, "randomVectorLookup", 2, tRand); bindTex(pStockSsao, "sampleVectorLookup", 3, tKernel); quad(); }
 static void runStockBlur() { target(tLight); glUseProgram(pStockBlur); setCommon(pStockBlur, tLight.w, tLight.h); bindTex(pStockBlur, "depthBuffer", 0, tG0); bindTex(pStockBlur, "ssaoImage", 1, tAo); quad(); }
 
-// fallback-renderer seam fill (shaders\shperf\seamfill): colour + depth of the fallback pipeline's 3D image
+// fallback-renderer seam fill (shaders\stonehearth_expanded\seamfill): colour + depth of the fallback pipeline's 3D image
 static GLuint pSeam;
 static Tex tSeamCol, tSeamDep, tSeamOut;
 static void runSeam() { target(tSeamOut); glUseProgram(pSeam); setCommon(pSeam, tSeamOut.w, tSeamOut.h); bindTex(pSeam, "srcTex", 0, tSeamCol);
@@ -213,10 +213,10 @@ int main(int argc, char** argv) {
     printf("GL: %s | %s | %s\n", glGetString(GL_VENDOR), glGetString(GL_RENDERER), glGetString(GL_VERSION));
     loadGl();
 
-    pEasu = loadShader("shaders\\shperf\\easu.shader");
-    pSsao = loadShader("shaders\\shperf\\ssao.shader");
-    pAoBlur = loadShader("shaders\\shperf\\ao_blur.shader");
-    pSeam = loadShader("shaders\\shperf\\seamfill.shader");
+    pEasu = loadShader("shaders\\stonehearth_expanded\\easu.shader");
+    pSsao = loadShader("shaders\\stonehearth_expanded\\ssao.shader");
+    pAoBlur = loadShader("shaders\\stonehearth_expanded\\ao_blur.shader");
+    pSeam = loadShader("shaders\\stonehearth_expanded\\seamfill.shader");
     pStockSsao = loadShader("shaders\\ssao.shader");
     pStockBlur = loadShader("shaders\\blur\\blur_radial.shader");
     pCopy = loadShader("shaders\\fullscreen_quad.shader");
@@ -261,7 +261,7 @@ int main(int argc, char** argv) {
     const int reps = 30;
     printf("\nGPU time per pass at %dx%d (best of %d, ms):\n", W, H, reps);
     printf("  stock full-screen copy (75%% -> 100%%, nearest)    %.3f\n", timePass(q, reps, runCopy));
-    printf("  SHPERF upscale (75%% -> 100%%)                      %.3f\n", timePass(q, reps, runEasu));
+    printf("  SHEXP upscale (75%% -> 100%%)                      %.3f\n", timePass(q, reps, runEasu));
     printf("  stock SSAO (8 samples)                            %.3f\n", timePass(q, reps, runStockSsao));
     printf("  stock SSAO blur                                   %.3f\n", timePass(q, reps, runStockBlur));
     // enhanced AO steps (gfx.h kAoSteps): samples, radius, strength
@@ -270,7 +270,7 @@ int main(int argc, char** argv) {
     for (int s = 0; s < 3; s++) {
         g_aoStep[0] = steps[s][0]; g_aoStep[1] = steps[s][1]; g_aoStep[2] = steps[s][2];
         double a = timePass(q, reps, runSsao), b = timePass(q, reps, runAoBlur);
-        printf("  SHPERF AO %s (%2.0f samples) + blur/apply         %.3f + %.3f = %.3f\n", names[s], steps[s][0], a, b, a + b);
+        printf("  SHEXP AO %s (%2.0f samples) + blur/apply         %.3f + %.3f = %.3f\n", names[s], steps[s][0], a, b, a + b);
     }
 
     // Seam fill check (fallback renderer, play-test note 9): a terrain-like image - view distance 20..50 blocks with
@@ -365,7 +365,7 @@ int main(int argc, char** argv) {
         for (int y = 100; y < 400; y++) for (int x = 1200; x <= 1201; x++) { const uint8_t* b = &out[((size_t)y * W + x) * 4]; if (b[0] != 255 || b[1] != 255 || b[2] != 255) gapKept = false; }
         double ms = timePass(q, reps, runSeam);
         bool ok = filled == cracks && changed == 0 && gapKept;
-        printf("  SHPERF seam fill (fallback renderer)                %.3f\n", ms);
+        printf("  SHEXP seam fill (fallback renderer)                %.3f\n", ms);
         printf("  seam fill check: %ld of %ld crack pixels filled; %ld other pixels changed (pole, rail, fence, long and 2-pixel gaps\n"
                "    included; must be 0), 2-pixel gap kept %s  %s\n", filled, cracks, changed, gapKept ? "yes" : "NO", ok ? "OK" : "FAIL");
         glDeleteTextures(1, &tSeamCol.id); glDeleteTextures(1, &tSeamDep.id); glDeleteTextures(1, &tSeamOut.id);

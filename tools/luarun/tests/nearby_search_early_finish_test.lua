@@ -1,6 +1,6 @@
 -- Offline test for the nearby_search_early_finish guards (opt-in; our finding under catalogue C11, not AOC's V-878):
 -- stonehearth_expanded_ace PATCH 37 on ACE 0.9.6.21b's nearby_item_search.lua (on top of PATCH 5's __init wrapper; the REAL
--- ACE restock_director.lua is loaded so PATCH 5 applies) and its stock twin in shperf_bugfix on the stock 1.1.0.949 file.
+-- ACE restock_director.lua is loaded so PATCH 5 applies) and its stock twin in stonehearth_expanded_bugfix on the stock 1.1.0.949 file.
 -- Uses the real stock components/item_finder/item_search.lua and the real NearbyItemSearch, with a fake native item
 -- finder that answers during start() (items found, ran out) or later, one answer per step. (The engine's finder never
 -- answers during start(), it only schedules its work: those answers exercise the guard's safety net, whose count stays 0
@@ -18,7 +18,7 @@
 -- Usage: luarun.exe <lua dll> nearby_search_early_finish_test.lua ace <stock item_search.lua> <ACE nearby_item_search.lua>
 --          <stonehearth_expanded_ace_server.lua> <ACE restock_director.lua>
 --        luarun.exe <lua dll> nearby_search_early_finish_test.lua stock <stock item_search.lua> <stock nearby_item_search.lua>
---          <shperf_bugfix_server.lua> <ACE nearby_item_search.lua>
+--          <stonehearth_expanded_bugfix_server.lua> <ACE nearby_item_search.lua>
 local MODE, IS_PATH, NIS_PATH, MOD_PATH, EXTRA_PATH = arg[1], arg[2], arg[3], arg[4], arg[5]
 local ACE = MODE == 'ace'
 assert(ACE or MODE == 'stock', 'first argument: ace or stock')
@@ -26,8 +26,8 @@ local function read(p) local f = assert(io.open(p, 'rb')); local s = f:read('*a'
 local IS_SRC, NIS_SRC, MOD_SRC, EXTRA_SRC = read(IS_PATH), read(NIS_PATH), read(MOD_PATH), read(EXTRA_PATH)
 debug.getupvalue, debug.setupvalue, debug.sethook, debug.getregistry, debug.setlocal = nil, nil, nil, nil, nil
 local NIS_NAME = ACE and '@stonehearth_ace/services/server/inventory/nearby_item_search.lua' or '@stonehearth/services/server/inventory/nearby_item_search.lua'
-local SWITCH = ACE and 'mods.stonehearth.shperf_nearby_search_early_finish' or 'mods.shperf_bugfix.nearby_search_early_finish'
-local TAG = ACE and 'stonehearth_expanded_ace' or 'shperf_bugfix'
+local SWITCH = ACE and 'mods.stonehearth.stonehearth_expanded_nearby_search_early_finish' or 'mods.stonehearth_expanded_bugfix.nearby_search_early_finish'
+local TAG = ACE and 'stonehearth_expanded_ace' or 'stonehearth_expanded_bugfix'
 
 local W = { log = {}, ents = {}, finders = {}, now = 1000 }
 local function class() local c = {}; c.__index = c; return setmetatable(c, { __call = function(cls, ...) local o = setmetatable({}, cls); if o.__init then o:__init(...) end; return o end }) end
@@ -146,7 +146,7 @@ local function load_set(opts)
    local off_value = nil
    if not opts.default then off_value = ACE and 0 or false end
    W.log, W.config = {}, { [SWITCH] = opts.on and (ACE and 1 or true) or off_value }
-   _G.stonehearth_expanded_ace, _G.shperf_bugfix = nil, nil
+   _G.stonehearth_expanded_ace, _G.stonehearth_expanded_bugfix = nil, nil
    _G.aoc = opts.aoc
    W.apply_fns = {}
    radiant.mods = { require = function(p)
@@ -155,9 +155,9 @@ local function load_set(opts)
       if p == 'stonehearth.constants' then return constants end
       return nil
    end, load_script = function(p) error('not stubbed: ' .. tostring(p)) end }
-   assert(loadstring(MOD_SRC, ACE and '@stonehearth_expanded_ace/stonehearth_expanded_ace_server.lua' or '@stonehearth/shperf/bugfix_server.lua'))()
+   assert(loadstring(MOD_SRC, ACE and '@stonehearth_expanded_ace/stonehearth_expanded_ace_server.lua' or '@stonehearth/stonehearth_expanded/bugfix_server.lua'))()
    for _, fn in ipairs(W.apply_fns) do fn() end
-   local g = ACE and stonehearth_expanded_ace or shperf_bugfix
+   local g = ACE and stonehearth_expanded_ace or stonehearth_expanded_bugfix
    return NIS, g._nearby_search_early_finish, W.log
 end
 local function has(log, s) for _, l in ipairs(log) do if l:find(s, 1, true) then return true end end return false end

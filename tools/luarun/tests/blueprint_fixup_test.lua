@@ -1,6 +1,6 @@
--- Offline test for shperf_bugfix blueprint_fixup_nil (on by default, error path) and blueprint_bid_ge (on by default, ids); forum
+-- Offline test for stonehearth_expanded_bugfix blueprint_fixup_nil (on by default, error path) and blueprint_bid_ge (on by default, ids); forum
 -- cross-check 2b #10. Loads the REAL stock services/server/building/building_service.lua (stonehearth.smod 1.1.0.949) and
--- runs its _fixup_bidcount (:33-45) as stock and as patched by shperf_bugfix_server.lua (applied when the file loads, as
+-- runs its _fixup_bidcount (:33-45) as stock and as patched by stonehearth_expanded_bugfix_server.lua (applied when the file loads, as
 -- in game, where the building service is made in stonehearth's radiant:init). Saved blueprints: a number map whose each()
 -- walks in insertion order; a blueprint entity answers is_valid / get(component) / get_bid like the engine's.
 --  A. 2,000 random sets of good blueprints and next ids: patched (skip on) = stock, the same _next_id
@@ -10,7 +10,7 @@
 --     patched bumps it; alone (skip off) a bad entry still raises as in stock
 --  D. reported by required_loaded: applied at load (and "late" when the building service already existed)
 --  E. both on by default; both set off / AOC in the mod list / a moved stock function: not applied
--- Usage: luarun.exe <lua dll> blueprint_fixup_test.lua <extracted stonehearth.smod root> <shperf_bugfix_server.lua> [mutation]
+-- Usage: luarun.exe <lua dll> blueprint_fixup_test.lua <extracted stonehearth.smod root> <stonehearth_expanded_bugfix_server.lua> [mutation]
 --   mutation = no_skip   the skip path is never taken: must FAIL
 local ROOT, MOD_PATH, MUTATION = arg[1], arg[2], arg[3]
 local function read(p) local f = assert(io.open(p, 'rb')); local s = f:read('*a'); f:close(); return (s:gsub('\r', '')) end
@@ -37,7 +37,7 @@ _G.radiant = {
    validator = {},
    log = { create_logger = function() return setmetatable({}, { __index = function() return noop end }) end,
            write_ = function(_, _, m) W.log[#W.log + 1] = m end },
-   util = { get_global_config = function(k, d) local v = W.cfg[(k:gsub('^mods%.shperf_bugfix%.', ''))]; if v == nil then return d end return v end },
+   util = { get_global_config = function(k, d) local v = W.cfg[(k:gsub('^mods%.stonehearth_expanded_bugfix%.', ''))]; if v == nil then return d end return v end },
    resources = { get_mod_list = function() return W.mods or { 'radiant', 'stonehearth' } end, load_manifest = function(n) return { info = { namespace = n } } end },
    events = { listen = function(o, e, a, b) if e == 'radiant:required_loaded' then W.required_loaded = function() b(a) end end end },
 }
@@ -50,8 +50,8 @@ local function apply(opts)
    radiant.mods = { require = function(p) if p == 'stonehearth.services.server.building.building_service' then return BS end return nil end,
                     load_script = function(p) error('not stubbed ' .. p) end }
    _G.stonehearth = opts.late and { building = {} } or {}
-   _G.aoc, _G.shperf_bugfix = nil, nil
-   assert(loadstring(MOD_SRC, '@stonehearth/shperf/bugfix_server.lua'))()       -- applies blueprint_fixup at load
+   _G.aoc, _G.stonehearth_expanded_bugfix = nil, nil
+   assert(loadstring(MOD_SRC, '@stonehearth/stonehearth_expanded/bugfix_server.lua'))()       -- applies blueprint_fixup at load
    W.required_loaded()
    return BS, stock
 end
@@ -88,7 +88,7 @@ end
 local D0, dfn = apply({ cfg = {} })
 expect(has('blueprint_fixup: applied at load (skip bad blueprints, bid >= next id)') and D0._fixup_bidcount ~= dfn, 'E: both applied by default')
 local S, sfn = apply({ cfg = { blueprint_fixup_nil = false, blueprint_bid_ge = false } })
-expect(has('blueprint_fixup: NOT applied (off (mods.shperf_bugfix.blueprint_fixup_nil = false; ids: mods.shperf_bugfix.blueprint_bid_ge = false; both default true))') and S._fixup_bidcount == sfn, 'E: off when both set false')
+expect(has('blueprint_fixup: NOT applied (off (mods.stonehearth_expanded_bugfix.blueprint_fixup_nil = false; ids: mods.stonehearth_expanded_bugfix.blueprint_bid_ge = false; both default true))') and S._fixup_bidcount == sfn, 'E: off when both set false')
 local A2, f2 = apply({ mods = { 'radiant', 'stonehearth', 'aoc' } })
 expect(has('blueprint_fixup: NOT applied (AOC is installed)') and A2._fixup_bidcount == f2, 'E: AOC in the mod list')
 local M2, f3 = apply({ moved = true })

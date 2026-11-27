@@ -1,4 +1,4 @@
--- Offline test for shperf_bugfix social_value_missing (error path only; AOC list V-1123, catalogue E16).
+-- Offline test for stonehearth_expanded_bugfix social_value_missing (error path only; AOC list V-1123, catalogue E16).
 -- Loads the real stock 1.1.0.949 ai/actions/conversation/conversation_initiate_action.lua (start_thinking, stop_thinking,
 -- _on_social_attr_changed run as they are) with fake entities, components and ai, then:
 --  A. 1,500 random entities with the value (social or animal_social, in a conversation or not, a target or not, values
@@ -9,7 +9,7 @@
 --     output set and then lost the value gets it cleared; one log line the first time, not the second
 --  C. an entity with no social component: the same as stock (stock's own "dead" answer)
 --  D. off / AOC / moved: not applied
--- Usage: luarun.exe <lua dll> social_value_missing_test.lua <stock conversation_initiate_action.lua> <shperf_bugfix_server.lua>
+-- Usage: luarun.exe <lua dll> social_value_missing_test.lua <stock conversation_initiate_action.lua> <stonehearth_expanded_bugfix_server.lua>
 local STOCK_PATH, MOD_PATH = arg[1], arg[2]
 local function read(p) local f = assert(io.open(p, 'rb')); local s = f:read('*a'); f:close(); return (s:gsub('\r', '')) end
 local STOCK_SRC, MOD_SRC = read(STOCK_PATH), read(MOD_PATH)
@@ -23,7 +23,7 @@ local function rec(...) local t = {} for i = 1, select('#', ...) do t[i] = tostr
 local function world(opts)
    opts = opts or {}
    W = { log = {}, listen = {}, calls = {}, config = opts.config or {}, listeners = {}, timers = {} }
-   _G.shperf_bugfix = nil
+   _G.stonehearth_expanded_bugfix = nil
    _G.aoc = opts.aoc
    _G.class = class
    _G._radiant = { om = { Entity = 'Entity' } }
@@ -53,7 +53,7 @@ local function world(opts)
    }
    W.IC = assert(loadstring(opts.src or STOCK_SRC, '@' .. FILE))()
    W.stock_changed = W.IC._on_social_attr_changed
-   assert(loadstring(MOD_SRC, '@stonehearth/shperf/bugfix_server.lua'))()
+   assert(loadstring(MOD_SRC, '@stonehearth/stonehearth_expanded/bugfix_server.lua'))()
    for _, l in ipairs(W.listen) do if l.ev == 'radiant:required_loaded' then l.fn() end end
 end
 local function has(s) for _, l in ipairs(W.log) do if l:find(s, 1, true) then return true end end return false end
@@ -157,10 +157,10 @@ local spec = { kind = 'social', res = 'value', value = 10, threshold = 40, conve
 local ok, e, c = life(spec, { { res = 'no_value' } })
 expect(ok and c == 'listen stonehearth:expendable_resource_changed:social_satisfaction|progress satisfaction = 10; threshold = 40|think_output|utility 0.7500|'
       .. 'progress dead: no social_satisfaction resource.|clear_think_output|listener_destroy', 'B: set, then the value went: cleared: ' .. tostring(e) .. ' ' .. c)
-expect(shperf_bugfix._social_value_missing == 1, 'B: counted')
+expect(stonehearth_expanded_bugfix._social_value_missing == 1, 'B: counted')
 
 -- D
-world({ config = { ['mods.shperf_bugfix.social_value_missing'] = false } })
+world({ config = { ['mods.stonehearth_expanded_bugfix.social_value_missing'] = false } })
 expect(W.IC._on_social_attr_changed == W.stock_changed and has('social_value_missing: NOT applied (off'), 'D: off')
 world({ aoc = {} })
 expect(W.IC._on_social_attr_changed == W.stock_changed and has('social_value_missing: NOT applied (AOC'), 'D: AOC')

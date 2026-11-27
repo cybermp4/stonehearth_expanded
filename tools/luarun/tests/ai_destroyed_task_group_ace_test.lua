@@ -2,7 +2,7 @@
 -- and ACE files only). Loads ACE's REAL class library (stonehearth_ace/radiant/lib/unclasslib.lua, which stores a class's
 -- own destroy as __user_destroy behind its wrapper) and, under it, the REAL stock ai_component.lua, ai_injector.lua and
 -- reference_counter.lua (stonehearth.smod 1.1.0.949). Fake engine pieces as in ai_destroyed_task_group_test.lua.
---  A. under ACE's class library shperf_bugfix's guard stands down (its check of AIComponent.destroy fails, as in every
+--  A. under ACE's class library stonehearth_expanded_bugfix's guard stands down (its check of AIComponent.destroy fails, as in every
 --     ACE game) and acefix's applies
 --  B. 2,000 random add / remove sequences on a live AI component: stock and patched make the same task group calls in
 --     the same order and give the same counts
@@ -12,7 +12,7 @@
 --  D. switched off (= 0 / false) / AOC installed / no ACE class library / another guard already wraps the function /
 --     moved stock function: not applied, untouched
 -- Usage: luarun.exe <lua dll> ai_destroyed_task_group_ace_test.lua <stock ai_component.lua> <stock ai_injector.lua>
---        <stock reference_counter.lua> <ACE unclasslib.lua> <stonehearth_expanded_ace_server.lua> <shperf_bugfix_server.lua>
+--        <stock reference_counter.lua> <ACE unclasslib.lua> <stonehearth_expanded_ace_server.lua> <stonehearth_expanded_bugfix_server.lua>
 local AIC_PATH, INJ_PATH, RC_PATH, UCL_PATH, ACEFIX_PATH, BUGFIX_PATH = arg[1], arg[2], arg[3], arg[4], arg[5], arg[6]
 local function read(p) local f = assert(io.open(p, 'rb')); local s = f:read('*a'); f:close(); return (s:gsub('\r', '')) end
 local AIC_SRC, INJ_SRC, RC_SRC, UCL_SRC = read(AIC_PATH), read(INJ_PATH), read(RC_PATH), read(UCL_PATH)
@@ -43,7 +43,7 @@ _G.radiant = {
            write_ = function(_, _, f, ...) W.log[#W.log + 1] = string.format(f, ...) end },   -- formats like radiant
    util = { get_config = function(_, d) return d end,
             get_global_config = function(k, d)
-               if (k == 'mods.stonehearth.shperf_ai_destroyed_task_group' or k == 'mods.shperf_bugfix.ai_destroyed_task_group')
+               if (k == 'mods.stonehearth.stonehearth_expanded_ai_destroyed_task_group' or k == 'mods.stonehearth_expanded_bugfix.ai_destroyed_task_group')
                      and W.switch ~= nil then return W.switch end
                return d
             end },
@@ -85,7 +85,7 @@ local function apply(src, chunk, AIC, opts)
    opts = opts or {}
    W.log, W.switch = {}, opts.switch
    _G.aoc = opts.aoc and {} or nil
-   _G.shperf_bugfix, _G.stonehearth_expanded_ace = nil, nil
+   _G.stonehearth_expanded_bugfix, _G.stonehearth_expanded_ace = nil, nil
    radiant.mods = { require = function(p) if p == 'stonehearth.components.ai.ai_component' then return AIC end return nil end,
                     load_script = function(p) error('not stubbed ' .. p) end }
    assert(loadstring(src, chunk))()
@@ -93,7 +93,7 @@ local function apply(src, chunk, AIC, opts)
    _G.aoc = nil
 end
 local function apply_acefix(AIC, opts) apply(ACEFIX_SRC, '@stonehearth_expanded_ace/stonehearth_expanded_ace_server.lua', AIC, opts) end
-local function apply_bugfix(AIC, opts) apply(BUGFIX_SRC, '@stonehearth/shperf/bugfix_server.lua', AIC, opts) end
+local function apply_bugfix(AIC, opts) apply(BUGFIX_SRC, '@stonehearth/stonehearth_expanded/bugfix_server.lua', AIC, opts) end
 local function has(s) for _, l in ipairs(W.log) do if l:find(s, 1, true) then return true end end return false end
 local function count(s) local n = 0 for _, l in ipairs(W.log) do if l:find(s, 1, true) then n = n + 1 end end return n end
 local function expect(c, m) if not c then error('FAILED: ' .. m .. '\n  log: ' .. table.concat(W.log, ' / '), 2) end end
@@ -196,7 +196,7 @@ for _, off in ipairs({ 0, false }) do
    local OAIC = load_world(true)
    local fn = OAIC.remove_personal_task_group
    apply_acefix(OAIC, { switch = off })
-   expect(has('ai_destroyed_task_group: NOT applied (off (mods.stonehearth.shperf_ai_destroyed_task_group = 0))')
+   expect(has('ai_destroyed_task_group: NOT applied (off (mods.stonehearth.stonehearth_expanded_ai_destroyed_task_group = 0))')
           and OAIC.remove_personal_task_group == fn, 'D: off with ' .. tostring(off))
 end
 local AAIC = load_world(true)

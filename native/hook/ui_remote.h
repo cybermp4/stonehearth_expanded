@@ -6,8 +6,8 @@
 // Automatic fallback to the original factory (Chrome 54): Windows < 10, ShUiHost.exe missing, an earlier session's
 // failure remembered (ui_host_failed.txt, see RememberFailure), or the host does not get Chromium up with its first page
 // loaded in time (RemoteBrowser::Create waits for that before the game commits to it).
-// Host exe: env SHPERF_UIHOST, else <folder of shperf_hook.dll>\uihost\ShUiHost.exe.
-// Included by shperf_hook.cpp (needs logf, patch_call, g_engBase).
+// Host exe: env SHEXP_UIHOST, else <folder of stonehearth_expanded.dll>\uihost\ShUiHost.exe.
+// Included by stonehearth_expanded.cpp (needs logf, patch_call, g_engBase).
 #pragma once
 #include <map>
 #include <memory>
@@ -39,7 +39,7 @@ constexpr size_t kHttpDeferredSize = 0x188;
 template <class T> static T Eng(uintptr_t rva) { return reinterpret_cast<T>(g_engBase + rva); }
 
 // What the player must be told about the interface engine (user request 2026-11-18: warn whenever the UI falls back
-// to the original). The patched app.js asks GET /stonehearth/ui/shperf_hook_only/uistatus (brand.h; answered in both
+// to the original). The patched app.js asks GET /stonehearth/ui/stonehearth_expanded_hook/uistatus (brand.h; answered in both
 // engines) and shows a warning. brand.h answers only short strings (<= 15 chars), hence a code:
 //   "u" engine reason "r" restarts "g" gpu gpu_reason      e.g. "um0r0g-0" = Modern, nothing happened
 //   engine: '-' Modern not requested, 'm' Modern running, 'c' Classic (Chrome 54) although Modern was requested
@@ -73,14 +73,14 @@ static void StatusCode(char* reply, size_t cap) {
 // "Modern failed" memory (pre-beta review item 1). A failure that would very likely happen again at every start (the
 // host stops while starting: CefInitialize failed, a file of it missing or blocked by an antivirus; its page process
 // crashing before the game's UI ever loaded; no UI left after 3 restarts) is written to ui_host_failed.txt in the
-// hook's log folder (player install <game>\shperf\logs, dev runs C:\Dev\StonehearthPerf\runs). The next starts keep
+// hook's log folder (player install <game>\stonehearth_expanded\logs, dev runs C:\Dev\StonehearthPerf\runs). The next starts keep
 // Chrome 54 without trying ShUiHost (status reason 6) until the player picks Modern again on the Settings page, which
-// asks GET /stonehearth/ui/shperf_hook_only/uiretry (brand.h -> RetryModern) to delete the file. A start-up timeout is
+// asks GET /stonehearth/ui/stonehearth_expanded_hook/uiretry (brand.h -> RetryModern) to delete the file. A start-up timeout is
 // not remembered (a slow first start, e.g. an antivirus scanning libcef.dll, is simply tried again). Benchmarks
-// (SHPERF_NO_USER_SETTINGS=1) neither read nor write it: their runs must not depend on an earlier session.
+// (SHEXP_NO_USER_SETTINGS=1) neither read nor write it: their runs must not depend on an earlier session.
 static bool NoUserSettings() {
   wchar_t env[8];
-  return GetEnvironmentVariableW(L"SHPERF_NO_USER_SETTINGS", env, 8) > 0 && env[0] == L'1';
+  return GetEnvironmentVariableW(L"SHEXP_NO_USER_SETTINGS", env, 8) > 0 && env[0] == L'1';
 }
 static std::wstring MarkerPath() { return std::wstring(kRunsRoot) + L"\\ui_host_failed.txt"; }
 
@@ -122,7 +122,7 @@ static char RememberedFailure(std::string* text) {
   return (n && buf[0] >= '1' && buf[0] <= '9') ? buf[0] : '0';
 }
 
-// GET /stonehearth/ui/shperf_hook_only/uiretry (brand.h): the player picked Modern again on the Settings page.
+// GET /stonehearth/ui/stonehearth_expanded_hook/uiretry (brand.h): the player picked Modern again on the Settings page.
 static void RetryModern(char* reply, size_t cap) {
   const std::wstring path = MarkerPath();
   const bool had = GetFileAttributesW(path.c_str()) != INVALID_FILE_ATTRIBUTES;
@@ -459,8 +459,8 @@ class RemoteBrowser {
     rb->port_ = debug_port;
     rb->exe_ = exe;
     if (gpu) rb->gpu_ = std::make_shared<UiGpuReceiver>();
-    wchar_t env[16] = {};  // test only: SHPERF_GPU_TEST_FAIL=<n> fails GPU mode after n GPU frames (fallback test)
-    if (GetEnvironmentVariableW(L"SHPERF_GPU_TEST_FAIL", env, 16) > 0) rb->test_fail_after_ = _wtoi(env);
+    wchar_t env[16] = {};  // test only: SHEXP_GPU_TEST_FAIL=<n> fails GPU mode after n GPU frames (fallback test)
+    if (GetEnvironmentVariableW(L"SHEXP_GPU_TEST_FAIL", env, 16) > 0) rb->test_fail_after_ = _wtoi(env);
     std::shared_ptr<UiHostLink> link = rb->MakeLink();
     const DWORD t0 = GetTickCount();
     if (!link->Start(exe, w, h, debug_port, 10000)) {
@@ -690,7 +690,7 @@ class RemoteBrowser {
     }
     if (copied) {
       frames_++;
-      if (test_fail_after_ > 0 && ++gpu_frames_ >= test_fail_after_) GpuFailed('5', "forced by SHPERF_GPU_TEST_FAIL");
+      if (test_fail_after_ > 0 && ++gpu_frames_ >= test_fail_after_) GpuFailed('5', "forced by SHEXP_GPU_TEST_FAIL");
     }
     return true;
   }
@@ -779,12 +779,13 @@ static void* FactoryDetour(HWND hwnd, const EStr* unused, const int32_t* size, i
   return Eng<void* (*)(HWND, const EStr*, const int32_t*, int)>(kFactoryThunk)(hwnd, unused, size, port);
 }
 
-// The Settings page's Performance tab (mods\shperf_settings) saves the player's choices with radiant:set_config
-// as user_settings.json { "shperf": { "ui_host": true, "ui_gpu_raster": false } }. They override features.ini,
-// except when SHPERF_NO_USER_SETTINGS=1 (bench_run: benchmarks must not change because someone toggled a
+// The Settings page's Performance tab (mods\stonehearth_expanded_settings) saves the player's choices with radiant:set_config
+// as user_settings.json { "stonehearth_expanded_options": { "ui_host": true, "ui_gpu_raster": false } }. They override features.ini,
+// except when SHEXP_NO_USER_SETTINGS=1 (bench_run: benchmarks must not change because someone toggled a
 // setting in game). Text search only: user_settings.json has case-duplicate keys (no JSON round trip).
 static bool UserSettingBool(const std::string& text, const char* key, bool* out) {
-  const size_t sec = text.find("\"shperf\"");
+  size_t sec = text.find("\"stonehearth_expanded_options\"");
+  if (sec == std::string::npos) sec = text.find("\"shperf\"");   // old-name-ok: beta 1 section (the launcher renames it)
   if (sec == std::string::npos) return false;
   const size_t open = text.find('{', sec);
   if (open == std::string::npos) return false;
@@ -807,7 +808,7 @@ static bool UserSettingBool(const std::string& text, const char* key, bool* out)
 static void ApplyUserSettings(bool& ui_host, bool& ui_gpu_raster) {
   g_status.win10 = IsWindows10OrLater() ? '1' : '0';  // for the Settings page, also when ui_host is off
   wchar_t env[8];
-  if (GetEnvironmentVariableW(L"SHPERF_NO_USER_SETTINGS", env, 8) > 0 && env[0] == L'1') return;
+  if (GetEnvironmentVariableW(L"SHEXP_NO_USER_SETTINGS", env, 8) > 0 && env[0] == L'1') return;
   wchar_t exe[MAX_PATH];
   GetModuleFileNameW(nullptr, exe, MAX_PATH);  // <game>\x64\Stonehearth.exe
   std::wstring dir(exe);
@@ -855,7 +856,7 @@ static bool Install(bool gpu, bool devtools) {
     return false;
   }
   wchar_t path[MAX_PATH];
-  DWORD n = GetEnvironmentVariableW(L"SHPERF_UIHOST", path, MAX_PATH);
+  DWORD n = GetEnvironmentVariableW(L"SHEXP_UIHOST", path, MAX_PATH);
   if (n > 0 && n < MAX_PATH) {
     g_hostExe = path;
   } else {

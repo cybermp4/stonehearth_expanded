@@ -1,4 +1,4 @@
--- Offline test for stonehearth_expanded_ace skip_full_chunks (PATCH 7; moved from shperf_buildfix 2026-11-19; docs\builders_idle.md;
+-- Offline test for stonehearth_expanded_ace skip_full_chunks (PATCH 7; moved from stonehearth_expanded_buildfix 2026-11-19; docs\builders_idle.md;
 -- written from stock / ACE files only).
 --  0. switch off (default): PATCH 4 applied, PATCH 7 not, the class has no skip check
 --  A. soundness with the REAL stock chunk_permits.lua: random permit states (cap, builders and their path costs,
@@ -9,9 +9,9 @@
 --     stock ACE for a found chunk; with the check (switch on) a chunk with room gives exactly the same, and a skipped
 --     chunk returns false with no side effects (no think output, no failsafe timer, chunk left unmarked so it is
 --     offered again) and leaves PATCH 4's think-once flag unset; a skipped chunk is always one part A's rule refuses.
---  C. shperf_buildfix no longer has skip_full_chunks (stock-only mod)
+--  C. stonehearth_expanded_buildfix no longer has skip_full_chunks (stock-only mod)
 -- Usage: luarun.exe <lua dll> skip_full_chunks_test.lua <stock chunk_permits.lua> <ACE fabricate_chunk_action.lua>
---        <stonehearth_expanded_ace_server.lua> <shperf_buildfix_server.lua> [cases]
+--        <stonehearth_expanded_ace_server.lua> <stonehearth_expanded_buildfix_server.lua> [cases]
 local PERMITS_PATH, FAB_PATH, ACEFIX_PATH, BUILDFIX_PATH = arg[1], arg[2], arg[3], arg[4]
 local CASES = tonumber(arg[5] or '200000')
 local function read(p) local f = assert(io.open(p, 'rb')); local s = f:read('*a'); f:close(); return (s:gsub('\r', '')) end
@@ -39,8 +39,8 @@ _G.radiant = {
    events = { listen = function(obj, ev, a, b) if obj == radiant then LISTEN[ev] = function() b(a) end end end,
               trigger_async = function() end, trigger_lease_released = function() end },
    util = { get_global_config = function(k, d)
-      if k == 'mods.stonehearth.shperf_skip_full_chunks' then return SKIP_SWITCH end
-      if k == 'mods.shperf_buildfix.permit_reap' or k == 'mods.shperf_buildfix.trapped_ladder' then return false end
+      if k == 'mods.stonehearth.stonehearth_expanded_skip_full_chunks' then return SKIP_SWITCH end
+      if k == 'mods.stonehearth_expanded_buildfix.permit_reap' or k == 'mods.stonehearth_expanded_buildfix.trapped_ladder' then return false end
       return d end },
    on_game_loop_once = function() end,
    entities = { local_to_world = function(region, entity) return region end },   -- regions below are already world
@@ -73,14 +73,14 @@ end
 
 -- 0: switch off
 local FAB_OFF = load_acefix(0)
-assert(log_has('skip_full_chunks: NOT applied (off (opt-in: mods.stonehearth.shperf_skip_full_chunks = 1))'), '0: off by default')
-assert(FAB_OFF._shperf_patched and FAB_OFF._shperf_skip_chunk == nil, '0: no check on the class')
+assert(log_has('skip_full_chunks: NOT applied (off (opt-in: mods.stonehearth.stonehearth_expanded_skip_full_chunks = 1))'), '0: off by default')
+assert(FAB_OFF._stonehearth_expanded_patched and FAB_OFF._stonehearth_expanded_skip_chunk == nil, '0: no check on the class')
 print('0 ok')
 
 -- switch on
 local FAB_C = load_acefix(1)
 assert(log_has('stonehearth_expanded_ace: skip_full_chunks: applied'), 'PATCH 7 not applied: ' .. table.concat(LOG, ' / '))
-local HOOK = FAB_C._shperf_skip_chunk
+local HOOK = FAB_C._stonehearth_expanded_skip_chunk
 assert(type(HOOK) == 'function' and HOOK == stonehearth_expanded_ace._skip_chunk, 'check not set on the class')
 local has_room = stonehearth_expanded_ace._chunk_has_room
 
@@ -169,7 +169,7 @@ local function run_found(cls, chunk, w, loc)
    local o = out[1]
    local sig = string.format('%s|%s|%d|%s', tostring(r), o and (tostring(o.chunk == chunk) .. tostring(o.building) .. tostring(o.action == self)
       .. tostring(o.filter_fn) .. tostring(o.owner_player_id) .. tostring(o.description)) or 'none', TIMERS, tostring(self._found_chunks[1000]))
-   return r, sig, self._shperf_think_output_set
+   return r, sig, self._stonehearth_expanded_think_output_set
 end
 local BC = math.floor(CASES / 4)
 local c_same, c_skips, c_bad = 0, 0, 0
@@ -178,9 +178,9 @@ for c = 1, BC do
    local w = workers[rnd(12)]
    local loc = P(rnd(121) - 61, rnd(21) - 11, rnd(121) - 61)
    local _, s_stock = run_found(FAB_STOCK, chunk, w, loc)
-   FAB_C._shperf_skip_chunk = nil
+   FAB_C._stonehearth_expanded_skip_chunk = nil
    local _, s_ace, f_ace = run_found(FAB_C, chunk, w, loc)
-   FAB_C._shperf_skip_chunk = HOOK
+   FAB_C._stonehearth_expanded_skip_chunk = HOOK
    local r_hook, s_hook, f_hook = run_found(FAB_C, chunk, w, loc)
    local ok = s_ace == s_stock and f_ace == true
    if ok and s_hook == s_ace then
@@ -202,11 +202,11 @@ print(string.format('B: %d found callbacks: %d taken as stock, %d skipped (no si
 
 -- C: buildfix is stock-only now ---------------------------------------------------------------------------------------
 LOG = {}
-_G.shperf_buildfix = nil
-assert(loadstring(BSRC, '@shperf_buildfix/shperf_buildfix_server.lua'))()
-assert(shperf_buildfix._fixes.skip_full_chunks == nil, 'C: buildfix still has skip_full_chunks')
-assert(not BSRC:find('_shperf_skip_chunk', 1, true) and not BSRC:find('fabricate_chunk_action', 1, true), 'C: buildfix still touches ACE fabricate')
-print('C ok (shperf_buildfix has no skip_full_chunks)')
+_G.stonehearth_expanded_buildfix = nil
+assert(loadstring(BSRC, '@stonehearth_expanded_buildfix/stonehearth_expanded_buildfix_server.lua'))()
+assert(stonehearth_expanded_buildfix._fixes.skip_full_chunks == nil, 'C: buildfix still has skip_full_chunks')
+assert(not BSRC:find('_stonehearth_expanded_skip_chunk', 1, true) and not BSRC:find('fabricate_chunk_action', 1, true), 'C: buildfix still touches ACE fabricate')
+print('C ok (stonehearth_expanded_buildfix has no skip_full_chunks)')
 
 if violations > 0 or skipped == 0 or c_bad > 0 or c_skips == 0 or st.errors > 0 then error('FAILED') end
 print('PASS')

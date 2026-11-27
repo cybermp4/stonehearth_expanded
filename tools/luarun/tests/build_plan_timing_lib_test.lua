@@ -139,13 +139,13 @@ local function world()
       } }),
       constants = { building = { building_status = { PLANNING = 1, BUILDING = 2 }, plan_job_status = { WORKING = 1, INVALID_BLUEPRINTS = 3 } } },
    }
-   rawset(_G, '__shperf_bp', nil)
+   rawset(_G, '__stonehearth_expanded_bp', nil)
 end
 
 local function load_lib(src)
    local f = assert(loadstring(src, '@build_plan_timing_test.lua'))
    local r = f()
-   return r, rawget(_G, '__shperf_bp')
+   return r, rawget(_G, '__stonehearth_expanded_bp')
 end
 
 local function run_sequence()
@@ -309,7 +309,7 @@ do
    structure = { is_valid = function() return true end, get_id = function() return 99 end,
                  get_component = function(_, n) if n == 'stonehearth:build2:scaffolding' then return sc end; if n == 'stonehearth:build2:structure' then return stc end end }
    for _, e in ipairs({ a, b, v }) do e.cc._sv._owning_structure = structure end
-   rawset(_G, 'shperf_buildfix', { _chunk_batch_stats = { starts = 1, noted = 3, at_once = 1, flushed = 2, skipped = 0 } })
+   rawset(_G, 'stonehearth_expanded_buildfix', { _chunk_batch_stats = { starts = 1, noted = 3, at_once = 1, flushed = 2, skipped = 0 } })
    local node = setmetatable({ _chunks = { [1] = { scaffolding_region_chunks = { a } }, [2] = { scaffolding_region_chunks = { b, v } } } }, N)
    node:start()
    local cb = GH.chunk_batch_report()
@@ -323,7 +323,7 @@ do
    node:start()
    cb = GH.chunk_batch_report()
    check(cb:find('changed=1 (11) mask_changed=1', 1, true) ~= nil, 'H a changed chunk (11) and a stale mask are counted: ' .. cb)
-   rawset(_G, 'shperf_buildfix', nil)
+   rawset(_G, 'stonehearth_expanded_buildfix', nil)
 end
 
 -- M: mutation - the stage switch does not restart the part clock, so time is counted twice

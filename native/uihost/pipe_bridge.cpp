@@ -152,6 +152,13 @@ void PipeBridge::Dispatch(uint16_t type, const std::string& payload) {
       std::string url = r.str();
       LogLine("[bridge] navigate %s", url.c_str());
       PostUi([this, url] {
+        wanted_url_ = url;  // until it has loaded (OnMainFrameLoaded)
+        wanted_retries_ = 0;
+        wanted_gen_++;
+        if (test_drop_navigate_ > 0 && ++navigates_ == test_drop_navigate_) {
+          LogLine("[bridge] TEST: navigation %d (%s) dropped as if Chromium lost it", navigates_, url.c_str());
+          return;
+        }
         if (browser_) browser_->GetMainFrame()->LoadURL(url);
         else pending_url_ = url;  // like the engine: buffered until the browser exists
       });
@@ -248,7 +255,7 @@ void PipeBridge::ApplyZoom() {
   LogLine("[bridge] zoom-to-fit %dx%d -> level %.3f (%.0f%%)", w_, h_, level, scale * 100);
 }
 
-// /shperf/status: the Settings page's memory bars (shperf_settings mod). Answered here, not by the game.
+// /stonehearth_expanded/status: the Settings page's memory bars (stonehearth_expanded_settings mod). Answered here, not by the game.
 static std::string JsonText(const std::wstring& w) {
   std::string s;
   for (wchar_t c : w) {
@@ -327,7 +334,7 @@ std::string PipeBridge::StatusJson() {
 }
 
 void PipeBridge::HandleRequest(UiRequest&& req, UiResponder done) {
-  if (req.path == "/shperf/status") {
+  if (req.path == "/stonehearth_expanded/status") {
     done(UiResponse{200, "application/json", StatusJson(), {}});
     return;
   }
@@ -376,8 +383,58 @@ void PipeBridge::OnBrowserCreated(CefRefPtr<CefBrowser> browser) {
 
 void PipeBridge::OnBrowserClosed() { browser_ = nullptr; }
 
+// Two URLs are the same page when they are equal without a #fragment (the UI uses index.html#... routes).
+static std::string NoFragment(const std::string& u) { const size_t h = u.find('#'); return h == std::string::npos ? u : u.substr(0, h); }
+
 void PipeBridge::OnMainFrameLoaded(bool ok, int code, const std::string& url) {
   chan_.Send(uiproto::MsgWriter(uiproto::kLoaded).u8(ok ? 1 : 0).i32(code).str(url).finish());
+  if (!browser_) return;
+  // Beta 2 feedback U2 (a player's shuihost.log, 2026-11-25): the game navigated to empty.html and 1.3 s later to
+  // loading.html while empty.html was still loading; only empty.html's load end came, loading.html never loaded, and the
+  // player saw a black screen instead of the loading screen (no load error either: the navigation vanished). The last
+  // page the game asked for wins: when another page finished loading, ask for that one again (at most twice per
+  // navigation).
+  if (!wanted_url_.empty() && url.compare(0, 11, "about:blank") != 0) {
+    if (NoFragment(url) == NoFragment(wanted_url_)) {
+      wanted_url_.clear();
+    } else if (LoadWantedAgain(url)) {
+      return;
+    }
+  }
+  // The whole page once more, now and twice after (0.5 s, 2 s): the game's UI texture gets every pixel of the new page
+  // even if it was reset around the page change while only small regions were changing (beta 2 feedback U2 / M4: "the
+  // UI only came back after F5", which repaints everything). A full repaint costs one frame copy.
+  browser_->GetHost()->Invalidate(PET_VIEW);
+  for (int ms : {500, 2000}) {
+    CefPostDelayedTask(TID_UI, new FnTask([this] {
+      if (browser_) browser_->GetHost()->Invalidate(PET_VIEW);
+    }), ms);
+  }
+}
+
+// `loaded_url` finished loading, but the game asked for wanted_url_ last.
+bool PipeBridge::LoadWantedAgain(const std::string& loaded_url) {
+  if (browser_->IsLoading()) {
+    // Either the wanted page is still on its way (`loaded_url` was the page it replaces, or the game is busy serving
+    // it), or the browser just has not left its loading state yet: at `loaded_url`'s load end IsLoading() is still
+    // true even when the wanted navigation was lost (bridge_test --navtest). Look again every 0.3 s until the wanted
+    // page has loaded or nothing is loading any more; a newer navigation or the wanted page's load end ends the checks.
+    const uint32_t gen = wanted_gen_;
+    CefPostDelayedTask(TID_UI, new FnTask([this, gen, loaded_url] {
+      if (browser_ && gen == wanted_gen_ && !wanted_url_.empty()) LoadWantedAgain(loaded_url);
+    }), 300);
+    return false;
+  }
+  if (wanted_retries_ >= 2) {
+    LogLine("[bridge] %s still not loaded after 2 more tries (%s loaded instead)", wanted_url_.c_str(), loaded_url.c_str());
+    wanted_url_.clear();
+    return false;
+  }
+  wanted_retries_++;
+  LogLine("[bridge] %s loaded, but the game asked for %s last: loading that again (%d)", loaded_url.c_str(),
+          wanted_url_.c_str(), wanted_retries_);
+  browser_->GetMainFrame()->LoadURL(wanted_url_);
+  return true;
 }
 
 void PipeBridge::OnRendererGaveUp(int crashes) {

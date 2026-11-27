@@ -1,13 +1,13 @@
--- Offline test for shperf_bugfix storage_count_repair (forum_dev_notes.md 2b #24, t/38726: "the item is not in the storage
+-- Offline test for stonehearth_expanded_bugfix storage_count_repair (forum_dev_notes.md 2b #24, t/38726: "the item is not in the storage
 -- after loading, but the storage still counts 1"). Loads the REAL stock 1.1.0.949
--- stonehearth/components/storage/storage_component.lua (its restore, 76-83, runs as it is), then shperf_bugfix (which sets
+-- stonehearth/components/storage/storage_component.lua (its restore, 76-83, runs as it is), then stonehearth_expanded_bugfix (which sets
 -- the fix when it loads, as in the game, before any storage is restored).
 --  A. applied at load by default; off with false; AOC in the mod list; a moved restore -> stands down
 --  B. 3000 random consistent storages (count == valid items): fixed == stock (count, items, what the tracker got), no log
 --  C. a count higher than the items held (the forum case): stock keeps it; fixed recounts, one log line each
 --  D. a dead entry still in the table: stock's restore raises (the tracker asserts on it); fixed drops it, recounts, no error
 --  E. a wrapper captured after the fix (as ACE's restore calls stock's through) still gets the repair
--- Usage: luarun.exe <lua dll> storage_count_repair_test.lua <stock storage_component.lua> <shperf_bugfix_server.lua> [mutation]
+-- Usage: luarun.exe <lua dll> storage_count_repair_test.lua <stock storage_component.lua> <stonehearth_expanded_bugfix_server.lua> [mutation]
 --   mutation 'nocount': the fix without the recount - must FAIL
 local STOCK_PATH, MOD_PATH, MUTATION = arg[1], arg[2], arg[3]
 local function read(p) local f = assert(io.open(p, 'rb')); local s = f:read('*a'); f:close(); return (s:gsub('\r', '')) end
@@ -30,7 +30,7 @@ local function ent(id, dead) return setmetatable({ _id = id, _dead = dead }, Ent
 local function world(opts)
    opts = opts or {}
    W = { log = {}, listen = {}, config = opts.config or {}, mods = opts.mods, tracked = {} }
-   _G.shperf_bugfix = nil
+   _G.stonehearth_expanded_bugfix = nil
    _G.aoc = nil
    local function class() local c = {}; c.__index = c; return c end
    _G.class = class
@@ -69,7 +69,7 @@ local function world(opts)
    W.SC = assert(loadstring(opts.stock_src or STOCK_SRC, STOCK_NAME))()
    W.stock_restore = W.SC.restore
    local ok, err = pcall(function()
-      assert(loadstring(MOD_SRC, '@stonehearth/shperf/bugfix_server.lua'))()
+      assert(loadstring(MOD_SRC, '@stonehearth/stonehearth_expanded/bugfix_server.lua'))()
       for _, l in ipairs(W.listen) do if l.ev == 'radiant:required_loaded' then l.fn() end end
    end)
    if not ok then print('(mod load: ' .. tostring(err) .. ')') end
@@ -92,8 +92,8 @@ end
 -- A ------------------------------------------------------------------------------------------------------------------------
 world()
 expect(has('storage_count_repair: applied at load') and W.SC.restore ~= W.stock_restore, 'A: applied at load by default')
-world({ config = { ['mods.shperf_bugfix.storage_count_repair'] = false } })
-expect(has('storage_count_repair: NOT applied (off (mods.shperf_bugfix.storage_count_repair = false; default true))')
+world({ config = { ['mods.stonehearth_expanded_bugfix.storage_count_repair'] = false } })
+expect(has('storage_count_repair: NOT applied (off (mods.stonehearth_expanded_bugfix.storage_count_repair = false; default true))')
        and W.SC.restore == W.stock_restore, 'A: off when set false')
 world({ mods = { 'radiant', 'stonehearth', 'aoc' } })
 expect(has('storage_count_repair: NOT applied (AOC is installed)') and W.SC.restore == W.stock_restore, 'A: AOC')
@@ -106,7 +106,7 @@ math.randomseed(77)
 for k = 1, 3000 do
    local n = math.random(0, 12)
    local function make() local t = {} for i = 1, n do t[100 + i] = ent(100 + i) end return t end
-   world({ config = { ['mods.shperf_bugfix.storage_count_repair'] = false } })
+   world({ config = { ['mods.stonehearth_expanded_bugfix.storage_count_repair'] = false } })
    local s1 = storage(make(), n); s1:restore(); local st1 = state(s1)
    world()
    local s2 = storage(make(), n); s2:restore(); local st2 = state(s2)
@@ -116,7 +116,7 @@ end
 print('B ok (3000 consistent storages: identical to stock, no log)')
 
 -- C ------------------------------------------------------------------------------------------------------------------------
-world({ config = { ['mods.shperf_bugfix.storage_count_repair'] = false } })
+world({ config = { ['mods.stonehearth_expanded_bugfix.storage_count_repair'] = false } })
 local sc = storage({ [7] = ent(7) }, 2); sc:restore()
 expect(sc._sv.num_items == 2, 'C stock: keeps counting 2 for 1 item')
 world()
@@ -129,7 +129,7 @@ expect(count('storage_count_repair: crate counted') == 2 and has('storage_count_
 print('C ok (stock keeps the wrong count; fixed recounts)')
 
 -- D ------------------------------------------------------------------------------------------------------------------------
-world({ config = { ['mods.shperf_bugfix.storage_count_repair'] = false } })
+world({ config = { ['mods.stonehearth_expanded_bugfix.storage_count_repair'] = false } })
 local sd = storage({ [1] = ent(1), [2] = ent(2, true) }, 2)
 local okd = pcall(sd.restore, sd)
 expect(not okd, 'D stock: restore raises on a dead entry')

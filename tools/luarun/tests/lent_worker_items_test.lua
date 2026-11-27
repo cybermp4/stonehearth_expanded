@@ -1,4 +1,4 @@
--- Offline test for shperf_bugfix lent_worker_items (user report 2026-11-22: after a hearthling's "Working for" changes,
+-- Offline test for stonehearth_expanded_bugfix lent_worker_items (user report 2026-11-22: after a hearthling's "Working for" changes,
 -- items it restocks / hauls end up owned by the other town). Runs the REAL stock functions, cut out of the real files at
 -- their real line numbers (so the span guards see them as in the game):
 --   stonehearth/ai/actions/put_carrying_in_backpack_action.lua (the whole file; run = 38-55)
@@ -16,7 +16,7 @@
 --  D. end to end: pickup for town A, "Working for" -> B, the next B pickup clears the hands into the backpack: the item
 --     stays A's (stock: B's); and back
 -- Usage: luarun.exe <lua dll> lent_worker_items_test.lua <stock put_carrying_in_backpack_action.lua>
---        <radiant modules/entities.lua> <shperf_bugfix_server.lua> [mutation]
+--        <radiant modules/entities.lua> <stonehearth_expanded_bugfix_server.lua> [mutation]
 --   mutation: 'nokeep' (the backpack no longer keeps the owner) / 'nowork' (no work-town default) - each must FAIL
 local PCB_PATH, ENT_PATH, MOD_PATH, MUTATION = arg[1], arg[2], arg[3], arg[4]
 local function read(p) local f = assert(io.open(p, 'rb')); local s = f:read('*a'); f:close(); return (s:gsub('\r', '')) end
@@ -104,9 +104,9 @@ end
 local function world(opts)
    opts = opts or {}
    W = { log = {}, listen = {}, adds = {}, aborts = {}, config = opts.config or {} }
-   W.config['mods.shperf_bugfix.animal_despawn'] = W.config['mods.shperf_bugfix.animal_despawn'] or false
+   W.config['mods.stonehearth_expanded_bugfix.animal_despawn'] = W.config['mods.stonehearth_expanded_bugfix.animal_despawn'] or false
    W.inv = { A = make_inventory('A'), B = make_inventory('B') }   -- 'critters' has none
-   _G.shperf_bugfix = nil
+   _G.stonehearth_expanded_bugfix = nil
    _G.aoc = opts.aoc
    _G.stonehearth_ace = nil
    local nolog = setmetatable({}, { __index = function() return function() end end })
@@ -149,7 +149,7 @@ local function world(opts)
    entities.pickup_item = assert(loadstring(opts.pickup_src or PICKUP_SRC, '@radiant/modules/entities.lua'))(entities)
    W.stock_pickup = entities.pickup_item
    local ok, err = pcall(function()
-      assert(loadstring(MOD_SRC, '@stonehearth/shperf/bugfix_server.lua'))()
+      assert(loadstring(MOD_SRC, '@stonehearth/stonehearth_expanded/bugfix_server.lua'))()
       for _, l in ipairs(W.listen) do if l.ev == 'radiant:required_loaded' then l.fn() end end
    end)
    if not ok then print('(mod load: ' .. tostring(err) .. ')') end
@@ -176,10 +176,10 @@ end
 world()
 expect(has('lent_worker_items: applied'), 'A: applied by default')
 expect(W.PCB.run ~= W.stock_run and radiant.entities.pickup_item ~= W.stock_pickup, 'A: both replaced')
-world({ config = { ['mods.shperf_bugfix.lent_worker_items'] = false } })
-expect(has('lent_worker_items: NOT applied (off (mods.shperf_bugfix.lent_worker_items = false; default true))'), 'A: off when set false')
+world({ config = { ['mods.stonehearth_expanded_bugfix.lent_worker_items'] = false } })
+expect(has('lent_worker_items: NOT applied (off (mods.stonehearth_expanded_bugfix.lent_worker_items = false; default true))'), 'A: off when set false')
 expect(W.PCB.run == W.stock_run and radiant.entities.pickup_item == W.stock_pickup, 'A: off -> both stock')
-world({ config = { ['mods.shperf_bugfix.lent_worker_items'] = 'off' } })
+world({ config = { ['mods.stonehearth_expanded_bugfix.lent_worker_items'] = 'off' } })
 expect(has('lent_worker_items: NOT applied (off'), 'A: "off" (the switch rule) is off')
 world({ aoc = {} })
 expect(has('lent_worker_items: NOT applied (AOC is installed)') and W.PCB.run == W.stock_run, 'A: AOC')
@@ -193,7 +193,7 @@ print('A ok (default on; off; AOC; moved functions stand down)')
 
 -- B: the four ways an item went to the wrong town, stock vs fixed -----------------------------------------------------------
 local function case_switch_carried(fixed)          -- (1) home item in hand, "Working for" -> B, next B pickup clears the hands
-   world(fixed and {} or { config = { ['mods.shperf_bugfix.lent_worker_items'] = false } })
+   world(fixed and {} or { config = { ['mods.stonehearth_expanded_bugfix.lent_worker_items'] = false } })
    local h = hearthling('A', 'A')
    local x = entity('A'); W.inv.A:add_item(x)
    carry(h, x)
@@ -202,7 +202,7 @@ local function case_switch_carried(fixed)          -- (1) home item in hand, "Wo
    return x._player, where(x)
 end
 local function case_switch_back(fixed)             -- (2) work-town item in hand, switched back to the home town
-   world(fixed and {} or { config = { ['mods.shperf_bugfix.lent_worker_items'] = false } })
+   world(fixed and {} or { config = { ['mods.stonehearth_expanded_bugfix.lent_worker_items'] = false } })
    local h = hearthling('A', 'B')
    local y = entity('B')                            -- picked up for B: stock took it out of B's inventory (carrier is A's)
    carry(h, y)
@@ -211,7 +211,7 @@ local function case_switch_back(fixed)             -- (2) work-town item in hand
    return y._player, where(y)
 end
 local function case_no_owner(fixed)                -- (3) lent hearthling stows a work-town item, no owner passed
-   world(fixed and {} or { config = { ['mods.shperf_bugfix.lent_worker_items'] = false } })
+   world(fixed and {} or { config = { ['mods.stonehearth_expanded_bugfix.lent_worker_items'] = false } })
    local h = hearthling('A', 'B')
    local z = entity('B')
    carry(h, z)
@@ -219,7 +219,7 @@ local function case_no_owner(fixed)                -- (3) lent hearthling stows 
    return z._player, where(z)
 end
 local function case_pickup_default(fixed)          -- (4) lent hearthling's pickup without an owner (e.g. teardown resource)
-   world(fixed and {} or { config = { ['mods.shperf_bugfix.lent_worker_items'] = false } })
+   world(fixed and {} or { config = { ['mods.stonehearth_expanded_bugfix.lent_worker_items'] = false } })
    local h = hearthling('A', 'B')
    local w = entity('B'); W.inv.B:add_item(w)
    local u = entity('')                             -- an unowned item too
@@ -254,7 +254,7 @@ local function both(home, work, item_owner, arg, in_inv)
    if arg == false then arg = nil end
    local results = {}
    for _, fixed in ipairs({ false, true }) do
-      world(fixed and {} or { config = { ['mods.shperf_bugfix.lent_worker_items'] = false } })
+      world(fixed and {} or { config = { ['mods.stonehearth_expanded_bugfix.lent_worker_items'] = false } })
       next_id = 1000
       local h = hearthling(home, work)
       local it = entity(item_owner)
@@ -302,7 +302,7 @@ print(string.format('C ok (C1 %d own-town cases identical to stock; C2 %d lent c
       c1, c2, d_pick, d_stow))
 -- D: end to end -----------------------------------------------------------------------------------------------------------------
 for _, fixed in ipairs({ false, true }) do
-   world(fixed and {} or { config = { ['mods.shperf_bugfix.lent_worker_items'] = false } })
+   world(fixed and {} or { config = { ['mods.stonehearth_expanded_bugfix.lent_worker_items'] = false } })
    local h = hearthling('A', 'A')
    local x = entity('A'); W.inv.A:add_item(x)
    radiant.entities.pickup_item(h, x, nil, 'A')    -- restocking for A

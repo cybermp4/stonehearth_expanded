@@ -42,7 +42,7 @@ static std::string install_json(const char* radCur, const char* shCur, bool radR
              RAD_OLD + "\",\"" + radCur + "\"]},";
     s += "{\"Rel\":\"mods\\\\stonehearth.smod\",\"OursSha\":\"" + std::string(shCur) + "\",\"OursVersion\":\"def\",\"KnownOurs\":[\"" +
          SH_OLD + "\",\"" + lower(SH_OLD) + "\",\"" + shCur + "\"]}";
-    s += "],\"Added\":[\"x64\\\\shperf\\\\shperf_hook.dll\"],\"Cache\":{\"mods\\\\stonehearth.smod\":{\"Size\":615393226,\"Ticks\":1,\"Sha\":\"x\"}}}";
+    s += "],\"Added\":[\"x64\\\\stonehearth_expanded\\\\stonehearth_expanded.dll\"],\"Cache\":{\"mods\\\\stonehearth.smod\":{\"Size\":615393226,\"Ticks\":1,\"Sha\":\"x\"}}}";
     return s;
 }
 static std::string payload_json(bool withRadiant = true) {
@@ -51,7 +51,7 @@ static std::string payload_json(bool withRadiant = true) {
         s += "{\"Mod\":\"radiant\",\"BaseSha256\":\"" + std::string(RAD_STOCK) + "\",\"BaseSize\":252379,\"Replace\":[{\"Entry\":\"radiant/js/radiant/object.js\","
              "\"BaseSha256\":\"aa\",\"ResultSha256\":\"bb\",\"Diff\":\"smod_diff/radiant/js/radiant/object.js.shdiff\"}],\"Add\":[]},";
     s += "{\"Mod\":\"stonehearth\",\"BaseSha256\":\"" + std::string(SH_STOCK) + "\",\"BaseSize\":615393226,\"Replace\":[],"
-         "\"Add\":[{\"Entry\":\"stonehearth/ui/shperf/\",\"File\":null,\"Gen\":null,\"GenBase\":null,\"Sha256\":null},"
+         "\"Add\":[{\"Entry\":\"stonehearth/ui/stonehearth_expanded/\",\"File\":null,\"Gen\":null,\"GenBase\":null,\"Sha256\":null},"
          "{\"Entry\":\"stonehearth/ui/x.js\",\"File\":\"smod/x.js\",\"Gen\":\"gen:copy a\",\"GenBase\":{\"a\":\"b\"},\"Sha256\":\"cc\"}]}";
     s += "]\n}\n";
     return s;
@@ -137,7 +137,7 @@ static void test_ui() {
     CHECK(ask(pre + "stonehearth/" + lower(SH_CUR) + "/" + lower(SH_STOCK)) == 0, "window: saved / loaded swapped -> 0");
     CHECK(ask(pre + "stonehearth/" + lower(SH_STOCK)) == 0, "window: missing loaded hash -> 0");
     CHECK(ask(pre + "stonehearth") == 0 && ask(pre) == 0, "window: truncated paths -> 0");
-    CHECK(ask("/stonehearth/ui/shperf_hook_only/hashsam/stonehearth/" + lower(SH_STOCK) + "/" + lower(SH_CUR)) == 0, "window: other prefix -> 0");
+    CHECK(ask("/stonehearth/ui/stonehearth_expanded_hook/hashsam/stonehearth/" + lower(SH_STOCK) + "/" + lower(SH_CUR)) == 0, "window: other prefix -> 0");
     CHECK(ask(pre + "stonehearth/" + lower(SH_STOCK) + "/" + lower(SH_CUR) + "/x") == 0, "window: trailing segment -> 0");
     size_t longest = pre.size() + strlen("stonehearth") + 2 + 128;
     CHECK(longest < 256, "longest request %zu < 256 (brand.h dispatcher limit)", longest);

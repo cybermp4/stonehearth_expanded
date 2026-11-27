@@ -73,21 +73,21 @@ search has used for half an hour.
    no side effects and nothing between the two entries changes its answer. Small; only if the probe shows many
    duplicates.
 4. **Fewer keys (Lua, per action).** Keys that differ only in a part that does not change the filter's answer would
-   share one cache. That depends on each filter, and ACE owns most of them (`shperf_acefix` rule). Per-case work, after
+   share one cache. That depends on each filter, and ACE owns most of them (`stonehearth_expanded_acefix` rule). Per-case work, after
    the probe names the top keys.
 
 Not threads: the filter calls are Lua (see `mt_candidates.md`, #4).
 
-## Probe built: `shperf_cacheprobe` + hook size census (2026-11-19, branch `cache-probe`)
+## Probe built: `stonehearth_expanded_cacheprobe` + hook size census (2026-11-19, branch `cache-probe`)
 Diagnostic only, observes only. Deploy the mod folder for the run; nothing in the game changes without it.
-- **Lua mod `mods\shperf_cacheprobe`** (manifest info.version 3; `tools\check_manifests.ps1` ok). At the first game loop
+- **Lua mod `mods\stonehearth_expanded_cacheprobe`** (manifest info.version 3; `tools\check_manifests.ps1` ok). At the first game loop
   it wraps three methods on the `stonehearth.ai` instance:
   - `filter_from_key`: the namespace / key of each filter function;
   - `create_spatial_cache`: called by every new item search, item path finder search, nearby item search and the
     restock director; first sighting = creation, later calls = used by a new search;
   - `_call_reconsider_callbacks`: entities and reasons per flush.
 
-  Log category `shperf_cacheprobe`:
+  Log category `stonehearth_expanded_cacheprobe`:
   - every 60 s: `cacheprobe: min ...` (caches, new, used in the last 1 / 5 / 15 min, unused for 15 min, filters,
     reconsider flushes, entities, per second, max per flush, checks pushed = entities x caches) and
     `cacheprobe: reasons ...` (top 8);
@@ -96,7 +96,7 @@ Diagnostic only, observes only. Deploy the mod folder for the run; nothing in th
 
   "Used" counts new searches only. Caches made during loading, before the install, appear at their first use as
   "(before probe)".
-- **Hook (`shperf_hook.cpp`)**: every minute, after the existing `SpatialCacheFiller census` line, a
+- **Hook (`stonehearth_expanded.cpp`)**: every minute, after the existing `SpatialCacheFiller census` line, a
   `SpatialCacheFiller sizes:` line. It is read only, on the server thread, and SEH-protected. It gives:
   - fillers and distinct cache data blocks;
   - cache entries (total, max, histogram 0 / 1-99 / 100-999 / 1k-9999 / 10k+);

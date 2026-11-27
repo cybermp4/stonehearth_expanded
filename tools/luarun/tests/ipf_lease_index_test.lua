@@ -1,16 +1,16 @@
--- Offline equivalence test for shperf_aifix ipf_lease_index.
+-- Offline equivalence test for stonehearth_expanded_aifix ipf_lease_index.
 -- Runs the same random scenario twice: (A) stock ipf_search.lua with one listener per search, dispatched like the
 -- engine's EventManager (snapshot of the listener table at dispatch start, a listener destroyed meanwhile is skipped,
--- each call protected, registration order), and (B) the same file patched by shperf_aifix. Every observable call
+-- each call protected, registration order), and (B) the same file patched by stonehearth_expanded_aifix. Every observable call
 -- (_on_leased_solution_ready, solved callbacks, errors) is logged; the two logs must be identical.
--- Usage: luarun.exe <lua dll> ipf_lease_index_test.lua <stock ipf_search.lua> <shperf_aifix_server.lua> [seeds] [steps]
+-- Usage: luarun.exe <lua dll> ipf_lease_index_test.lua <stock ipf_search.lua> <stonehearth_expanded_aifix_server.lua> [seeds] [steps]
 --        [adversarial]   adversarial=1 lets solved callbacks run another query's solved callback synchronously (an
 --                        engine behaviour the fix assumes never happens): the logs may then differ and verify must count it.
 local IPF_PATH, MOD_PATH = arg[1], arg[2]
 local SEEDS = tonumber(arg[3] or '200')
 local STEPS = tonumber(arg[4] or '3000')
 local ADVERSARIAL = arg[5] == '1'
-assert(IPF_PATH and MOD_PATH, 'usage: ipf_lease_index_test.lua <ipf_search.lua> <shperf_aifix_server.lua> [seeds] [steps]')
+assert(IPF_PATH and MOD_PATH, 'usage: ipf_lease_index_test.lua <ipf_search.lua> <stonehearth_expanded_aifix_server.lua> [seeds] [steps]')
 
 local function read(path)
    local f = assert(io.open(path, 'rb'))
@@ -103,7 +103,7 @@ local function run_world(patched, seed, verify)
    local async_queue = {}
 
    local mod_log = {}
-   local config = { ['mods.shperf_aifix.verify'] = verify }
+   local config = { ['mods.stonehearth_expanded_aifix.verify'] = verify }
 
    -- globals
    _G.radiant = {
@@ -154,8 +154,8 @@ local function run_world(patched, seed, verify)
       return IpfSearch
    end }
    if patched then
-      _G.shperf_aifix = nil
-      assert(loadstring(MOD_SRC, '@shperf_aifix_server.lua'))()
+      _G.stonehearth_expanded_aifix = nil
+      assert(loadstring(MOD_SRC, '@stonehearth_expanded_aifix_server.lua'))()
       dispatch(radiant, 'radiant:required_loaded')
       local applied = false
       for _, m in ipairs(mod_log) do if m:find('ipf_lease_index: applied', 1, true) then applied = true end end
@@ -337,7 +337,7 @@ local function run_world(patched, seed, verify)
          end
       end
    end
-   local stats = patched and shperf_aifix._ipf_lease_stats or nil
+   local stats = patched and stonehearth_expanded_aifix._ipf_lease_stats or nil
    pairs = raw_pairs
    return log, stats, mod_log
 end

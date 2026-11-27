@@ -1,0 +1,230 @@
+// Stonehearth Expanded settings in the Graphics tab (see stonehearth_expanded_settings.js). Uses the Settings window's own fonts and colours.
+// (The System tab's "Stonehearth Expanded" block has no bar since "Memory use" was removed, 2026-11-22.)
+#graphicsTab, #systemTab {
+   // Memory bars, pinned to the top of the scrolling tab (just below the window title).
+   #shexpGfxHeader {
+      position: sticky;
+      top: 0;
+      z-index: 20;
+      margin: 0 -10px 10px -10px;
+      padding: 6px 10px 6px 10px;
+      // The window's own look, so it follows the kingdom (play-test note 25): windows draw the 122 px panel.png 10x
+      // enlarged and centred (base.less .borderImageBackground), i.e. its flat centre colour, and a kingdom's UI pack
+      // (e.g. northern_alliance_ui) overrides that same file. Same image, same trick here; opaque, so the tab scrolls
+      // under it. The colour is only the fallback if the image is missing (Ascendancy's centre colour).
+      background-color: #55413a;
+      background-image: url('/stonehearth/ui/root/css/images/gui/panel.png');
+      background-position: center;
+      background-size: 1000% 1000%;
+      border-bottom: 1px solid rgba(255, 255, 255, 0.18);
+      box-shadow: 0 4px 6px -4px rgba(0, 0, 0, 0.6);
+   }
+   #shexpGfxHeader.shexpNoSticky {
+      position: relative;
+      top: 0;
+   }
+   .shexpBar {
+      display: flex;
+      align-items: center;
+      margin: 4px 0;
+      .shexpBarLabel {
+         width: 130px;
+         flex: none;
+         white-space: nowrap;
+      }
+      .shexpValue {
+         width: 190px;
+         flex: none;
+         margin-left: 10px;
+         font-size: 12px;
+         white-space: nowrap;
+      }
+   }
+   .shexpBar.shexpNoData .shexpValue {
+      width: auto;
+      flex: 1;
+      opacity: 0.7;
+      font-style: italic;
+   }
+   .shexpBar.shexpNoData .shexpTrack { display: none; }
+   // Like the loading screen's progress bar (the game's meter image as the fill), with a plain dark border instead
+   // of the gold frame. Interface / change / over-budget segments are the same image in other hues.
+   @meter: url('/stonehearth/ui/root/css/images/progressbar/meter_stretch.png');
+   // (escaped: saturate() is also a LESS colour function, and the game's less 1.3.3 fails on it)
+   @goldHue: ~"hue-rotate(175deg) saturate(1.3)";
+   @orangeHue: ~"hue-rotate(158deg) saturate(1.7) brightness(1.15)";
+   @redHue: ~"hue-rotate(130deg) saturate(1.6)";
+   .shexpTrack {
+      position: relative;
+      flex: 1;
+      height: 16px;
+      display: flex;
+      background: rgba(0, 0, 0, 0.45);   // dark on any kingdom's panel colour (was the loading bar's brown #2c2924)
+      border: 2px solid #17140f;
+      box-shadow: inset 0 2px 0 rgba(0, 0, 0, 0.45), 0 0 0 1px rgba(255, 255, 255, 0.14);
+   }
+   .shexpSeg {
+      height: 100%;
+      background: @meter 0 0 no-repeat;
+      background-size: 100% 100%;
+      image-rendering: pixelated;
+      box-shadow: inset -1px 0 0 rgba(0, 0, 0, 0.55);   // edge between segments
+   }
+   .shexpUi { -webkit-filter: @goldHue; filter: @goldHue; }   // gold
+   .shexpHatchedMeter() {
+      background: repeating-linear-gradient(45deg, rgba(255, 255, 255, 0.35) 0, rgba(255, 255, 255, 0.35) 3px,
+                                            transparent 3px, transparent 7px),
+                  @meter 0 0 no-repeat;
+      background-size: auto, 100% 100%;
+   }
+   // Changes are often small against a whole card (76 MB of 16 GB is 0.5 %): both change segments are at least 6 px
+   // wide so a preview is always visible; the exact amount is in the value text and the hover list.
+   .shexpPending {   // a change that costs memory: orange meter, hatched, after what is used now
+      .shexpHatchedMeter;
+      -webkit-filter: @orangeHue;
+      filter: @orangeHue;
+      flex: none;
+      min-width: 6px;
+   }
+   .shexpSavingHatch() {
+      background: repeating-linear-gradient(45deg, #8de08d 0, #8de08d 3px, #1f5a1f 3px, #1f5a1f 6px);
+   }
+   .shexpSavingSeg {   // memory a change frees: hatched green over the end of the used part (anchored at its end)
+      position: absolute;
+      top: 0;
+      bottom: 0;
+      min-width: 6px;
+      .shexpSavingHatch;
+      box-shadow: -1px 0 0 rgba(0, 0, 0, 0.6);
+      z-index: 1;
+   }
+   .shexpOver .shexpSeg:not(.shexpPending) {   // over the budget: red meter
+      -webkit-filter: @redHue;
+      filter: @redHue;
+   }
+   .shexpMarker {
+      position: absolute;
+      top: -5px;
+      bottom: -5px;
+      width: 2px;
+      background: #fff;
+      box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.6);
+   }
+   #shexpHeaderFoot {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      font-size: 11px;
+      opacity: 0.8;
+      margin: 2px 0 0 130px;
+   }
+   #shexpLegend { white-space: nowrap; }
+   #shexpChanges {   // "4 changes (hover a bar for the list)": its own line under the GPU name and the legend
+      flex-basis: 100%;
+      color: #f0c860;
+   }
+   .shexpKey {
+      display: inline-block;
+      width: 12px;
+      height: 10px;
+      margin: 0 3px 0 8px;
+      vertical-align: middle;
+      background: @meter 0 0 no-repeat;
+      background-size: 100% 100%;
+      image-rendering: pixelated;
+   }
+   .shexpKey.shexpPending { .shexpHatchedMeter; }   // (the key rule above would hide the hatching)
+   .shexpKey.shexpSavingKey { .shexpSavingHatch; }
+   .shexpValue .shexpTipUp { color: #f4a24a; }      // the change in the value text: orange more, green freed
+   .shexpValue .shexpTipDown { color: #8de08d; }
+   #shexpChanges, .shexpBar { .arrowCursor; }   // Stonehearth's arrow (a plain "cursor: default" was the Windows one)
+   .shexpBudgetKey {
+      width: 2px;
+      background: #fff;
+   }
+
+   // app.js "Expanded graphics": the radio rows (label, the game's diamond radio buttons, a note under them) and the
+   // "changes speed, not memory" notes (also under the game's own Draw Distance)
+   .shexpChoiceRow .shexpChoices {
+      margin-top: 8px;
+      label { margin-right: 14px; }
+   }
+   .shexpSpeedNote {
+      font-style: italic;
+      opacity: 0.75;
+   }
+}
+
+// The tabs we add to end above the OK / Cancel bar: the stock .tabPage (bottom: 80px) reaches under it, so rows scrolled
+// under the buttons and a slider knob (jQuery UI z-index 2) was drawn over Cancel (play test 2026-11-22). ACE's own
+// Gameplay tab uses 150px for the same reason. Inside the tab its overflow clips everything, knobs included.
+// (app.js sets the same on the Graphics tab, for the case this file is not loaded.)
+#settings .settingsDiv .window {
+   #graphicsTab.shexpTab, #systemTab.shexpTab { bottom: 150px; }
+}
+
+// Our options, styled like the game's own rows: the "Interface" block (Graphics tab) and the "Stonehearth Expanded"
+// block (System tab; entries registered with tab: 'system').
+#graphicsTab, #systemTab {
+   #shexpGfxSettings, #shexpSysSettings {
+      margin-top: 12px;
+   }
+   .shexpSetting {
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      .shexpLabel {
+         width: 185px;
+         flex: none;
+         white-space: nowrap;
+      }
+      .shexpOptions {
+         flex: none;
+         label { margin-right: 14px; }
+         label.shexpOptBlocked { opacity: 0.45; }   // this PC cannot run it (e.g. Modern before Windows 10)
+      }
+      .shexpCost {
+         flex: 1;
+         text-align: right;
+         font-size: 12px;
+         font-style: italic;
+         opacity: 0.8;
+      }
+      .shexpNote {   // an entry's hint line under its row (e.g. "Multiplayer compression": what Enhanced costs and buys)
+         flex-basis: 100%;
+         margin: 2px 0 0 185px;
+         font-size: 12px;
+         font-style: italic;
+         opacity: 0.8;
+         white-space: normal;
+      }
+   }
+   #shexpSysRows .shexpSetting {   // the System block's longest label ("Multiplayer compression", 209 px) needs more
+      .shexpLabel { width: 215px; }
+      .shexpNote { margin-left: 215px; }
+   }
+   .shexpSetting.shexpDisabled {
+      .shexpLabel, .shexpOptions { opacity: 0.45; }
+   }
+   #shexpUiNow {   // the interface fell back (Classic engine, CPU frames, crash restarts)
+      color: #f0a060;
+      margin: 0 0 8px 0;
+      font-size: 13px;
+   }
+   #shexpRestart, .shexpRestartNote {
+      display: none;
+      color: #f0c860;
+      margin-top: 6px;
+   }
+}
+
+// Hover lists of the bars (stonehearth_expanded_settings.js hoverTip): the game's tooltip box lives under <body>, not in the tab.
+.shexpTip {
+   max-width: 560px;
+   line-height: 1.35;
+   .shexpTipUp { color: #f4a24a; }
+   .shexpTipDown { color: #8de08d; }
+   .shexpTipZero { opacity: 0.7; }
+   .shexpTipKind { opacity: 0.7; font-style: italic; }
+   .shexpTipHead { color: #f0c860; }
+}

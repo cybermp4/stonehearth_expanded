@@ -1,4 +1,4 @@
--- Offline test for shperf_buildfix unveil_when_clear and unveil_once (both on by default since 2026-11-22, GAMEPLAY; AOC list V-904 partly,
+-- Offline test for stonehearth_expanded_buildfix unveil_when_clear and unveil_once (both on by default since 2026-11-22, GAMEPLAY; AOC list V-904 partly,
 -- V-934, catalogue F4). Loads the real stock 1.1.0.949 components/building2/building_completion_job.lua (start, restore,
 -- _start_run_to_root_activity, _start_unveil, _poof_next_supports, _finish_unveil, destroy run as they are) with a fake
 -- town, building, AI task groups (their callbacks stop once the celebration AI is removed), terrain and a real-time
@@ -19,7 +19,7 @@
 --     waiting and loaded (timer handles come back as plain data, no live timers): destroy works, restore drops the dead
 --     wait and finishes the unveil as stock, destroy after it works
 --  D. AOC / moved: not applied
--- Usage: luarun.exe <lua dll> unveil_when_clear_test.lua <stock building_completion_job.lua> <shperf_buildfix_server.lua>
+-- Usage: luarun.exe <lua dll> unveil_when_clear_test.lua <stock building_completion_job.lua> <stonehearth_expanded_buildfix_server.lua>
 local STOCK_PATH, MOD_PATH = arg[1], arg[2]
 local function read(p) local f = assert(io.open(p, 'rb')); local s = f:read('*a'); f:close(); return (s:gsub('\r', '')) end
 local STOCK_SRC, MOD_SRC = read(STOCK_PATH), read(MOD_PATH)
@@ -58,7 +58,7 @@ local function world(opts)
    opts = opts or {}
    W = { log = {}, listen = {}, config = opts.config or {}, ms = 0, timers = {}, acts = {}, loc = {}, cells = {}, next_id = 100,
          notify = {} }
-   _G.shperf_buildfix = nil
+   _G.stonehearth_expanded_buildfix = nil
    _G.aoc = opts.aoc
    _G.class = class
    _G._radiant = { csg = { Point3 = setmetatable({ unit_y = P(0, 1, 0) }, { __call = function(_, x, y, z) return P(x, y, z) end }) },
@@ -104,7 +104,7 @@ local function world(opts)
    }
    W.BCJ = assert(loadstring(opts.src or STOCK_SRC, '@' .. FILE))()
    W.stock_unveil = W.BCJ._start_unveil
-   assert(loadstring(MOD_SRC, '@stonehearth/shperf/buildfix_server.lua'))()
+   assert(loadstring(MOD_SRC, '@stonehearth/stonehearth_expanded/buildfix_server.lua'))()
    for _, l in ipairs(W.listen) do if l.ev == 'radiant:required_loaded' then l.fn() end end
 end
 local function has(s) for _, l in ipairs(W.log) do if l:find(s, 1, true) then return true end end return false end
@@ -220,18 +220,18 @@ local function run(sc)
 end
 
 -- A
-local OFF = { ['mods.shperf_buildfix.unveil_when_clear'] = false, ['mods.shperf_buildfix.unveil_once'] = false }
+local OFF = { ['mods.stonehearth_expanded_buildfix.unveil_when_clear'] = false, ['mods.stonehearth_expanded_buildfix.unveil_once'] = false }
 world({ config = OFF })
-expect(has('unveil_when_clear: NOT applied (off (mods.shperf_buildfix.unveil_when_clear = false; default true)')
-      and has('unveil_once: NOT applied (off (mods.shperf_buildfix.unveil_once = false; default true)'), 'A: both switched off')
+expect(has('unveil_when_clear: NOT applied (off (mods.stonehearth_expanded_buildfix.unveil_when_clear = false; default true)')
+      and has('unveil_once: NOT applied (off (mods.stonehearth_expanded_buildfix.unveil_once = false; default true)'), 'A: both switched off')
 expect(W.BCJ._start_unveil == W.stock_unveil, 'A: untouched')
 world()
 expect(has('unveil_when_clear: applied') and has('unveil_once: applied') and W.BCJ._start_unveil ~= W.stock_unveil, 'A: both applied by default')
 
 -- B: both on (B1), unveil_when_clear alone (B2), unveil_once alone (B3), each against stock
-local BOTH = { ['mods.shperf_buildfix.unveil_when_clear'] = true, ['mods.shperf_buildfix.unveil_once'] = true }
-local CLEAR = { ['mods.shperf_buildfix.unveil_when_clear'] = true, ['mods.shperf_buildfix.unveil_once'] = false }
-local ONCE = { ['mods.shperf_buildfix.unveil_once'] = true, ['mods.shperf_buildfix.unveil_when_clear'] = false }
+local BOTH = { ['mods.stonehearth_expanded_buildfix.unveil_when_clear'] = true, ['mods.stonehearth_expanded_buildfix.unveil_once'] = true }
+local CLEAR = { ['mods.stonehearth_expanded_buildfix.unveil_when_clear'] = true, ['mods.stonehearth_expanded_buildfix.unveil_once'] = false }
+local ONCE = { ['mods.stonehearth_expanded_buildfix.unveil_once'] = true, ['mods.stonehearth_expanded_buildfix.unveil_when_clear'] = false }
 local t = { nobody = 0, same = 0, waited = 0, capped = 0, stock_under = 0, ours_under = 0, stock_double = 0, clear_double = 0, once_left_out = 0 }
 local function copy(sc) local o = {} for k, v in pairs(sc) do o[k] = v end o.citizens = {} for i, c in ipairs(sc.citizens) do local d = {} for k, v in pairs(c) do d[k] = v end o.citizens[i] = d end return o end
 local function same_first_unveil(a, b, what, seed)
@@ -297,18 +297,18 @@ for seed = 1, 2000 do
    expect(c2.calls >= 1 and (c2.collects == 1 or c2.calls > 1), 'B2 ' .. seed .. ': a second unveil only on a second call')
    -- B3: unveil_once alone: stock's moment, stock's actions up to its second call, which is left out
    world({ config = ONCE })
-   local before = shperf_buildfix._unveil_once.repeats
+   local before = stonehearth_expanded_buildfix._unveil_once.repeats
    local d3 = run(copy(sc))
    expect(d3.unveiled == a.unveiled and d3.calls == a.calls, string.format('B3 %d: the moment and the calls as stock (%d / %d, %d / %d calls)',
          seed, d3.unveiled, a.unveiled, d3.calls, a.calls))
    same_first_unveil(a, d3, 'B3', seed)
-   expect(d3.collects == 1 and shperf_buildfix._unveil_once.repeats - before == a.calls - 1,
+   expect(d3.collects == 1 and stonehearth_expanded_buildfix._unveil_once.repeats - before == a.calls - 1,
          string.format('B3 %d: one unveil, each later call left out (%d collects, %d left out, stock %d calls)', seed, d3.collects,
-               shperf_buildfix._unveil_once.repeats - before, a.calls))
+               stonehearth_expanded_buildfix._unveil_once.repeats - before, a.calls))
    t.once_left_out = t.once_left_out + (a.calls - 1)
    if has('unveil_once: a finished building was asked to unveil again; left out') then t.once_line = true end
 end
-local n = shperf_buildfix._unveil_when_clear
+local n = stonehearth_expanded_buildfix._unveil_when_clear
 expect(t.nobody > 100 and t.same > 100 and t.waited > 100 and t.capped > 20 and t.stock_double > 5 and t.stock_under > 200
       and t.clear_double > 0 and t.once_left_out >= t.stock_double,
       string.format('B: coverage (%d nobody around, %d same moment, %d waited, %d capped; stock took supports down under someone %d times, ours %d; stock unveiled twice %d, unveil_when_clear alone %d, unveil_once left out %d calls)',
@@ -337,13 +337,13 @@ local function waiting_job(config)
       end
    end
    tick(50)
-   expect(job._shperf_unveil_wait ~= nil and W.unveiled_at == nil, 'C: waiting at 5 s')
+   expect(job._stonehearth_expanded_unveil_wait ~= nil and W.unveiled_at == nil, 'C: waiting at 5 s')
    return job, tick
 end
 local function save_and_load(job)
    -- what a load gives back: the job's fields, timer handles as plain data (no methods), no live timers
    for _, tm in ipairs(W.timers) do tm.alive = false end
-   for _, k in ipairs({ '_shperf_unveil_wait', '_congregate_timeout', '_celebrate_timeout', '_poof_supports_timer' }) do
+   for _, k in ipairs({ '_stonehearth_expanded_unveil_wait', '_congregate_timeout', '_celebrate_timeout', '_poof_supports_timer' }) do
       if job[k] ~= nil then job[k] = {} end
    end
 end
@@ -351,7 +351,7 @@ for _, config in ipairs({ CLEAR, BOTH }) do
    -- C1: destroyed while waiting
    local job, tick = waiting_job(config)
    job:destroy()
-   expect(job._shperf_unveil_wait == nil, 'C1: destroy stops the wait')
+   expect(job._stonehearth_expanded_unveil_wait == nil, 'C1: destroy stops the wait')
    tick(600)
    expect(W.unveiled_at == nil, 'C1: no unveil after destroy')
    -- C2: saved while waiting, loaded, and the job destroyed (without and with restore first)
@@ -362,7 +362,7 @@ for _, config in ipairs({ CLEAR, BOTH }) do
    job = waiting_job(config)
    save_and_load(job)
    ok, err = pcall(function() job:restore() end)
-   expect(ok and job._shperf_unveil_wait == nil and W.finished_at ~= nil, 'C2: restore drops the dead wait and finishes as stock: ' .. tostring(err))
+   expect(ok and job._stonehearth_expanded_unveil_wait == nil and W.finished_at ~= nil, 'C2: restore drops the dead wait and finishes as stock: ' .. tostring(err))
    ok, err = pcall(function() job:destroy() end)
    expect(ok, 'C2: and destroy after restore works: ' .. tostring(err))
 end

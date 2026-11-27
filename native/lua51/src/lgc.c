@@ -1036,7 +1036,7 @@ void luaC_step (lua_State *L) {
 }
 
 
-/* [perf] save_gc_lazy (shperf hook, docs\save_time.md section 5): set only around the full GC that Simulation::Save runs
+/* [perf] save_gc_lazy (stonehearth_expanded hook, docs\save_time.md section 5): set only around the full GC that Simulation::Save runs
 ** before writing the store. The collection then ends after the mark + atomic and the finalizers of every userdata found
 ** dead (the luabind __gc that release dm objects): exactly the objects the full collection would free die, and every
 ** finalizer runs, before luaC_fullgc returns. The last sweep, which only frees the dead objects' memory, is left to the

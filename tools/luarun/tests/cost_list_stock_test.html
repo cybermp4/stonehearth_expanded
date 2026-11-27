@@ -31,8 +31,8 @@ var BASE = [
    '/src/stock/stonehearth/ui/root/js/libs/ember-1.8.1.min.js'
 ];
 var MUTATIONS = [
-   ['if (!self.tracker || !self._shperfShown()) {', 'if (!self.tracker) {'],                                     // traced at load
-   ['if (!self.isDestroyed && !self.isDestroying && self._playerUsableInventoryTrace && !self._shperfShown()) {', 'if (false) {']   // kept after closing
+   ['if (!self.tracker || !self._shexpShown()) {', 'if (!self.tracker) {'],                                     // traced at load
+   ['if (!self.isDestroyed && !self.isDestroying && self._playerUsableInventoryTrace && !self._shexpShown()) {', 'if (false) {']   // kept after closing
 ];
 function loadScript(src) {
    return new Promise(function (resolve, reject) {

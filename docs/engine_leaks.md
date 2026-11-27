@@ -123,13 +123,13 @@ Benchmark save 1794837264619 (105+ hearthlings, ACE), idle colony at speed 1, js
 ### Start-up race of the large-block heap (`lua_alloc_heap=1`; play-test note 15, fixed 2026-11-20, branch lua-alloc-race)
 - Symptom: 4 of 6 quick relaunches 17:53-17:58 died ~3.3 s after start (WER 0xc0000005, 0xc0000374 heap corruption,
   one hang); dumps `%LOCALAPPDATA%\CrashDumps\Stonehearth.exe.23124 / 45248 / 23048.dmp`. The faulting stacks run
-  lua-5.1.5.dll -> shperf_hook.dll +0x4CF29 / +0x4D057 = right after `HeapFree` in hk_lua_realloc's large-block path.
+  lua-5.1.5.dll -> stonehearth_expanded.dll +0x4CF29 / +0x4D057 = right after `HeapFree` in hk_lua_realloc's large-block path.
 - Cause: `lua_alloc_install` read the allocator singleton (unlocked), saw NULL ("no Lua block yet"), created the private
   large-block heap and only then patched Realloc 0xE2BFD0, ~3.2 s after start with mh_early (after its 3 s wait). The
   engine creates the singleton outside its spin lock (thread-safe static in 0xE2C150) and starts Lua at about that
   time; a block allocated in that window through the original Realloc came from the engine heap and was later
   `HeapFree`d into the private heap. (Every non-slab free went there, so a pre-hook SMALL block could hit it too.)
-- Fix (`shperf_hook.cpp` `lua_alloc_install(eng, early)`, `lua_slab.h` namespace `llarge`):
+- Fix (`stonehearth_expanded.cpp` `lua_alloc_install(eng, early)`, `lua_slab.h` namespace `llarge`):
   1. With mh_early the allocator installs right after the injection, next to the mod hash hooks, before the 3 s wait
      (~0.25-0.31 s after start in 22 starts): no Lua state can exist yet. Logged "lua allocator: EARLY install, N ms".
   2. A late install (mh_early off / no mod hash cache) decides and patches under the engine's allocator lock and

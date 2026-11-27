@@ -13,9 +13,16 @@ namespace ShExp {
 
 public static class Product {
     public const string Name = "Stonehearth Expanded";
-    public const string Version = "1.0.0-beta2";   // THE version: launcher, payload (PayloadTool default), hook (native\hook\launcher_status.h SHEXP_HOOK_VERSION), launcher_check.js EXPECTS, shexp_start.exe; offline_test checks they agree
+    public const string Version = "1.0.0-beta3";   // THE version: launcher, payload (PayloadTool default), hook (native\hook\launcher_status.h SHEXP_HOOK_VERSION), launcher_check.js EXPECTS, shexp_start.exe; offline_test checks they agree
+    // the name players see for Version (user 2026-11-26, final: this private test is "Beta 3"; the later public build
+    // will be "Beta 1" of Stonehearth Expanded Beta). launcher_check.js DISPLAY, README's {VERSION} and the setup's
+    // AppVerName follow it; the asset names keep the version. Version stays the machine version: the update logic
+    // (Versions.Compare), --version, the logs and support. "" = show the version itself.
+    public const string DisplayName = "Beta 3";
+    // a version as players see it: this build's version by its display name, any other version as it is
+    public static string Display(string version) { return version != null && version == Version && DisplayName.Length > 0 ? DisplayName : version; }
     public const int AppId = 253250;
-    public const string NoticesFile = "THIRD_PARTY_NOTICES.txt";   // the payload's licence notices (packaging\), kept in shperf\payload
+    public const string NoticesFile = "THIRD_PARTY_NOTICES.txt";   // the payload's licence notices (packaging\), kept in stonehearth_expanded\payload
     public const string LicenseFile = "LICENSE.txt";               // our own code's MIT licence (the repo's LICENSE)
     public const string CreditsFile = "CREDITS.html";              // Chromium's credits, with the UI host (packaging\, gitignored)
     // the project page: Discord card button, bug reports (launcher_check.js keeps its own LINKS.github for the game's UI)
@@ -23,6 +30,10 @@ public static class Product {
     // the ACE fixes mod, shipped through the payload (payload kind "mod"; the Workshop item is only the pop-up:
     // coordinator 2026-11-22); present in Expanded mode only
     public const string AceModRel = @"mods\stonehearth_expanded_ace\";
+    // our folders in the game folder (beta 1 used other names: OldNames.cs)
+    public const string ShDir = "stonehearth_expanded";             // <game>\stonehearth_expanded\: install record, backups, payload, logs, launcher
+    public const string HookDirRel = @"x64\stonehearth_expanded";   // the hook and its files
+    public const string CacheDir = "stonehearth_expanded_cache";     // the hook's mod hash cache
     // the lower-memory COPY of x64\Stonehearth.exe that PLAY starts (user 2026-11-23: the original stays byte for byte
     // stock, so Steam's Play and Play without Expanded run the untouched game); made by the launcher from the player's
     // own stock exe (SegHeap.Make), checked by hash at every start, removed by the uninstall
@@ -138,7 +149,7 @@ public static class Fs {
         var raw = new List<string>();
         if (DevGuard) raw.AddRange(DevProtect.Roots);   // generated from launcher\dev_local.ini (empty in release builds)
         string env = Environment.GetEnvironmentVariable("SHEXP_PROTECT");
-        if (env != null && env.Trim().Length == 0) _rootsBroken = true;   // set but empty: fail closed (same as the starter)
+        if (env != null && env.Trim().Length == 0) _rootsBroken = true;   // set but empty: fail closed
         foreach (var s in (env ?? "").Split(';')) if (s.Trim().Length > 0) raw.Add(s.Trim());
         var r = new List<Root>();
         // every root must be readable: an invalid entry, a root on a missing drive, or one we cannot resolve protects all
@@ -207,7 +218,7 @@ public static class Fs {
     }
     // L1 (security review 2026-11-23): under the game folder nothing is written or deleted THROUGH a link. Every existing
     // folder between the game folder and p must be a plain folder (no junction, symbolic link or mount point: one under
-    // x64\shperf or mods\stonehearth_expanded_ace would send the writes and deletes somewhere else), and p's folder must
+    // x64\stonehearth_expanded or mods\stonehearth_expanded_ace would send the writes and deletes somewhere else), and p's folder must
     // resolve inside the game folder. p itself may be a link for a delete or a rename (that touches only the link); a
     // write into it is refused by CheckWrite. The game folder itself may be a link (a Steam library moved elsewhere).
     static string _gameRoot, _gameRootReal;
@@ -358,12 +369,22 @@ public static class Elevation {
     }
 }
 
+// Windows' own programs by their full path (beta 3 security re-check): a bare "explorer.exe" / "notepad.exe" / "cmd.exe"
+// is looked up in the launcher's own folder first (the download folder, stonehearth_expanded\, or TEMP for the clean-up copy), so a
+// file of that name planted there would run instead, as administrator too when the launcher was started that way
+public static class SysExe {
+    public static string Explorer { get { return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "explorer.exe"); } }
+    public static string Notepad { get { return Path.Combine(Environment.SystemDirectory, "notepad.exe"); } }
+    public static string Cmd { get { return Path.Combine(Environment.SystemDirectory, "cmd.exe"); } }
+}
+
 public static class Hash {
     public static string Sha256File(string path) {
         using (var s = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read, 1 << 20, FileOptions.SequentialScan))
         using (var h = new SHA256Cng()) return Hex(h.ComputeHash(s));
     }
     public static string Sha256(byte[] b) { using (var h = new SHA256Cng()) return Hex(h.ComputeHash(b)); }
+    public static string Sha256Stream(Stream s) { using (var h = new SHA256Cng()) return Hex(h.ComputeHash(s)); }
     public static string Hex(byte[] d) { var sb = new StringBuilder(d.Length * 2); foreach (byte x in d) sb.Append(x.ToString("X2")); return sb.ToString(); }
     public static bool Eq(string a, string b) { return a != null && b != null && string.Equals(a, b, StringComparison.OrdinalIgnoreCase); }
 }
@@ -391,7 +412,7 @@ public static class Log {
     static readonly StringBuilder Early = new StringBuilder();
     static string _file;
     public static event Action<string> Line;
-    // once the game folder is known the log goes to <game>\shperf\launcher.log (kept under ~512 KB)
+    // once the game folder is known the log goes to <game>\stonehearth_expanded\launcher.log (kept under ~512 KB)
     public static void SetFile(string path) {
         lock (Gate) {
             _file = path;
@@ -490,6 +511,29 @@ public class Fingerprint {
         return fp;
     }
     public bool SameFile(Fingerprint o) { return o != null && o.Size == Size && o.Mtime == Mtime && o.FileId == FileId && FileId != null; }
+}
+
+// release versions (docs\launcher_design.md section 34): <major>.<minor>.<patch>[-<label><n>] with label alpha, beta or
+// rc; 1.0.0-beta3 < 1.0.0-beta10 < 1.0.0-rc1 < 1.0.0 < 1.0.1. Anything else (the tests' payloads 1.0.0-test2,
+// 1.0.0-uihost ...) is not compared: null, so no update is offered and nothing is refused because of it.
+public static class Versions {
+    static readonly System.Text.RegularExpressions.Regex Rx = new System.Text.RegularExpressions.Regex(
+        @"^(\d{1,9})\.(\d{1,9})\.(\d{1,9})(?:-(alpha|beta|rc)(\d{1,9}))?$", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+    // -1 a older than b, 0 the same, 1 newer; null when either is not a release version
+    public static int? Compare(string a, string b) {
+        var x = Parse(a); var y = Parse(b);
+        if (x == null || y == null) return null;
+        for (int i = 0; i < x.Length; i++) if (x[i] != y[i]) return x[i] < y[i] ? -1 : 1;
+        return 0;
+    }
+    // major, minor, patch, the label's rank (alpha 0, beta 1, rc 2, none = the release 3), the label's number
+    static int[] Parse(string v) {
+        var m = v == null ? null : Rx.Match(v.Trim());
+        if (m == null || !m.Success) return null;
+        string label = m.Groups[4].Success ? m.Groups[4].Value.ToLowerInvariant() : null;
+        int rank = label == null ? 3 : label == "alpha" ? 0 : label == "beta" ? 1 : 2;
+        return new[] { int.Parse(m.Groups[1].Value), int.Parse(m.Groups[2].Value), int.Parse(m.Groups[3].Value), rank, label == null ? 0 : int.Parse(m.Groups[5].Value) };
+    }
 }
 
 }

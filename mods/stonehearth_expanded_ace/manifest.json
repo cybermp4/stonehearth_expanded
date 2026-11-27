@@ -9,6 +9,9 @@
    ],
    "server_init_script": "file(stonehearth_expanded_ace_server)",
    "client_init_script": "file(stonehearth_expanded_ace_client)",
+   "overrides": {
+      "stonehearth/services/server/catalog/catalog_service.lua": "file(services/server/catalog/catalog_service_shim.lua)"
+   },
    "ui": {
       "js": [
          "file(ui/expanded_ace_ui.js)"

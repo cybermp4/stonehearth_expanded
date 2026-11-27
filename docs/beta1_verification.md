@@ -40,11 +40,11 @@ Seven bench_run runs of 15-min windows (~2 h with loading), from the main checko
   wrong exe.
 
 C3 pass, per run (tools\beta_verify_report.ps1):
-- 0 script errors with one of our files (shperf_* / expanded ACE) on the stack.
+- 0 script errors with one of our files (stonehearth_expanded_* / expanded ACE) on the stack.
 - 0 asserts.
 - No hook line REFUSED / stood down / OFF / FAILED.
 - Every Lua fix that is on by default in the candidate's code logs that it ran.
-  - "On by default": `config('k', true)` in our mods, `switch / opted_in('shperf_k', >= 1)` in expanded ACE.
+  - "On by default": `config('k', true)` in our mods, `switch / opted_in('stonehearth_expanded_k', >= 1)` in expanded ACE.
   - These count as by design, not failures: a stock twin standing down because ACE replaces that code (the
     expanded-ACE patch does the fix), and speed_cap off in the 4x runs.
   - Default-on switches without any status line are listed for a read by hand. They are client-only fixes,
@@ -85,7 +85,7 @@ run-to-run noise.
     non-Point3, most likely a spirit walker without a world location.
   - It happened once in 15 min, and not in the noon safety run on the same save. A candidate for the testers' known
     issues if it shows up again.
-- At the start the dev user_settings.json held only `shperf_event_menu_music` (1 = its default) and `shperf_gfx` (the
+- At the start the dev user_settings.json held only `stonehearth_expanded_event_menu_music` (1 = its default) and `stonehearth_expanded_gfx` (the
   graphics settings, not used in bench runs). No opt-in was left on.
 
 Tonight's fixes, first-time lines. Every line below is NEW against the noon safety run (20261122_123857), and each

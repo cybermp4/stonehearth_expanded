@@ -42,7 +42,7 @@
     "stonehearth.job get_job_controller_command": { "job_controller": "object://mock/job_controller" },
     "stonehearth.job get_all_job_data": {}
   },
-  "shperf_status": {
+  "stonehearth_expanded_status": {
     "vram": { "game_mb": 1890, "ui_mb": 160, "total_mb": 8192, "budget_mb": 7360, "gpu": "Example GPU (preview data)", "integrated": false },
     "ram": { "game_mb": 6100, "ui_mb": 450, "total_mb": 32768 }
   },

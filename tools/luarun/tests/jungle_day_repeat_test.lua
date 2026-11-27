@@ -1,5 +1,5 @@
 -- Offline test for jungle_day_repeat (opt-in; decision 17, the follow-up of dev-comment #6): the stock part in
--- shperf_bugfix and the ACE part, stonehearth_expanded_ace PATCH 70, one key mods.shperf_bugfix.jungle_day_repeat. Runs the
+-- stonehearth_expanded_bugfix and the ACE part, stonehearth_expanded_ace PATCH 70, one key mods.stonehearth_expanded_bugfix.jungle_day_repeat. Runs the
 -- REAL stock components/buffs/buff.lua through the REAL stock components/buffs/buffs_component.lua add_buff (a first add
 -- makes the buff: initialize / create / activate / post_activate; an add while it is on calls on_repeat_add), with the
 -- REAL data/buffs/deity_town_bonus/jungle_day/jungle_day_buff.lua as its script and the fields of the real
@@ -20,7 +20,7 @@
 --  ACE only: a first add with extra stacks (ACE's _create_buff calls on_repeat_add right after the first divide): 1/3
 --  on by default, off when set to false, AOC, a moved function: not applied; ACE in the mod list: the stock part stands down
 -- Usage: luarun.exe <lua dll> jungle_day_repeat_test.lua <extracted stonehearth.smod root> <Workshop ACE stonehearth_ace dir>
---        <shperf_bugfix_server.lua> <stonehearth_expanded_ace_server.lua> [mutation]
+--        <stonehearth_expanded_bugfix_server.lua> <stonehearth_expanded_ace_server.lua> [mutation]
 --   mutation = no_divide       the stock part never divides: must FAIL
 --   mutation = no_base_check   the stock part divides whatever the weather holds: must FAIL
 --   mutation = ace_no_divide   the ACE part never divides: must FAIL
@@ -89,7 +89,7 @@ local function session(opts)
    _G.Buff, _G.AttributeModifier = nil, nil
    _G.aoc = opts.aoc and {} or nil
    _G.stonehearth_ace = opts.ace and {} or nil
-   _G.shperf_bugfix, _G.stonehearth_expanded_ace = nil, nil
+   _G.stonehearth_expanded_bugfix, _G.stonehearth_expanded_ace = nil, nil
    _G._radiant = { math = { get_default_rng = function() return { get_int = function(_, a) return a end } end }, csg = { Point3 = {} } }
    local MODLIB = { update_properties_from_json = function() return {} end, add_attribute_modifiers = function() return {} end,
                     add_properties = function() return {} end }
@@ -103,7 +103,7 @@ local function session(opts)
       class = plain_class,
       log = { create_logger = function() return setmetatable({}, { __index = function() return noop end }) end,
               write_ = function(_, _, m) W.log[#W.log + 1] = m end, write = noop },
-      util = { get_global_config = function(k, d) local v = W.cfg[(k:gsub('^mods%.shperf_bugfix%.', ''))]; if v == nil then return d end return v end },
+      util = { get_global_config = function(k, d) local v = W.cfg[(k:gsub('^mods%.stonehearth_expanded_bugfix%.', ''))]; if v == nil then return d end return v end },
       resources = { load_json = function(uri)
             if uri == JUNGLE_URI then return jungle_json() end
             if uri == OTHER_URI then return { type = 'buff', axis = 'buff', repeat_add_action = 'renew_duration', duration = '24h' } end
@@ -148,7 +148,7 @@ local function session(opts)
    W.Buff = assert(loadstring(buff_src, '@' .. BUFF_FILE))()
    W.J = assert(loadstring(SRC.jungle, '@' .. JUNGLE_FILE))()
    W.Buffs = assert(loadstring(SRC.buffs, '@' .. BUFFS_FILE))()
-   assert(loadstring(BUGFIX_SRC, '@stonehearth/shperf/bugfix_server.lua'))()
+   assert(loadstring(BUGFIX_SRC, '@stonehearth/stonehearth_expanded/bugfix_server.lua'))()
    local function ace_patch()                            -- as ACE's monkey_patching: the file loads (it sets Buff._create_timer), then radiant.mixin
       local ace_src = opts.ace_moved and ('\n' .. SRC.ace_buff) or SRC.ace_buff
       for k, v in pairs(assert(loadstring(ace_src, '@' .. ACE_BUFF_FILE))()) do if type(v) == 'function' then W.Buff[k] = v end end
@@ -196,7 +196,7 @@ for _, game in ipairs({ 'stock', 'ace' }) do
    session({ ace = ace })
    expect(has('jungle_day_repeat: applied') and (not ace or has('jungle_day_repeat: NOT applied (ACE is installed')), game .. ': ' .. part .. ' applied by default')
    session({ ace = ace, cfg = { jungle_day_repeat = false } })
-   expect(count('jungle_day_repeat: NOT applied (off (mods.shperf_bugfix.jungle_day_repeat = false; default true))') == (ace and 2 or 1), game .. ': off when set to false')
+   expect(count('jungle_day_repeat: NOT applied (off (mods.stonehearth_expanded_bugfix.jungle_day_repeat = false; default true))') == (ace and 2 or 1), game .. ': off when set to false')
    if not ace then
       session({ cfg = { jungle_day_repeat = true }, aoc = true })
       expect(has('jungle_day_repeat: NOT applied (AOC is installed)'), 'stock: AOC')

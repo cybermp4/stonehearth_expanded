@@ -8,7 +8,7 @@
 //   - after a COST BOUND failure: would a failure memo be exact? Same test at the fresh search's cost-bound end.
 // Interrupted comparisons (the fresh search is cancelled / restarted / destroyed before the comparison point) are split by
 // whether the longest common power-of-two prefix of pops still matched (checkpoints after 1, 2, 4, ... pops).
-// Shared by shperf_hook.cpp (engine memory, SEH-guarded by the caller) and native\test\astar_waste_test.cpp (mini A* with the
+// Shared by stonehearth_expanded.cpp (engine memory, SEH-guarded by the caller) and native\test\astar_waste_test.cpp (mini A* with the
 // engine's field layout). Layout: see skip_probe_core.h.
 #pragma once
 #include <stdint.h>

@@ -4,7 +4,10 @@
 <!-- Offline test of mods/stonehearth_expanded_ace/ui/expanded_ace_ui.js against the real files of the Workshop ACE 0.9.6.21b
      (AOC list batch 3, docs\aoc_fix_plan.md). Serve three roots over http (file:// pages cannot fetch the scripts):
        /repo/ = this worktree, /src/ = the extracted stock / radiant smods (stonehearth/..., radiant/...),
-       /ace/  = C:\Dev\ace_workshop_0.9.6.21b\stonehearth_ace
+       /ace/    = C:\Dev\ace_workshop_0.9.6.22\stonehearth_ace (ACE 0.9.6.22, the beta 3 baseline, user 2026-11-26)
+       /ace21b/ = C:\Dev\ace_workshop_0.9.6.21b\stonehearth_ace (players still on 0.9.6.21b: the cases whose ACE file
+                  differs have a 21b twin; for every other case the run checks its ACE files are the same in 21b, so the
+                  0.9.6.22 run covers both; skipped with a note where /ace21b/ is not served)
      and open /repo/tools/luarun/tests/ace_ui_fixes_test.html. Each run is a fresh iframe with jQuery, the stock
      radiant core.js + object.js on ui_fake_engine.js, our patched trace.js, Ember 1.8.1 (the game's min build), ACE's
      view.js, the ACE file under test and our fix file. Runs per case:
@@ -41,10 +44,12 @@ var BASE = [
 // switch on and another mod's script loaded after the ACE files (a mod that changes the same ACE object)
 var CASES = {};
 
-CASES.component_panel_traces = {
+// PATCH 56 on ACE 0.9.6.21b (both halves of the bug; its games load our baked trace.js)
+CASES.component_panel_traces_21b = {
+   fix: 'component_panel_traces', aceRoot: '/ace21b/',
    guard: true,   // on by default since 2026-11-22: the default run (no switch) must have it on
-   files: ['/ace/ui/game/component_info/component_info.js'],
-   aceEdit: ['/ace/ui/game/component_info/component_info.js', 'if (self.selectedEntityInfoTrace) {', 'if (self.selectedEntityInfoTrace ) {'],
+   files: ['/ace21b/ui/game/component_info/component_info.js'],
+   aceEdit: ['/ace21b/ui/game/component_info/component_info.js', 'if (self.selectedEntityInfoTrace) {', 'if (self.selectedEntityInfoTrace ) {'],
    mutations: [
       ['view._tracer.destroy();   // ends the entity trace', 'void 0;   // ends the entity trace'],
       ['if (info && info.uri === infoUri) {', 'if (false) {'],
@@ -116,6 +121,7 @@ CASES.component_panel_traces = {
       v._destroyTraces();
       await E.settle();
       d.h_live = JSON.stringify(E.liveUris());
+      d.variant = (ShExpAceUi.variant || {}).component_panel_traces || null;   // which ACE version's variant applied
       return d;
    },
    check: function (variant, d) {
@@ -123,6 +129,7 @@ CASES.component_panel_traces = {
       var want = function (ok, what) { if (!ok) { f.push(what + ' (' + JSON.stringify(d) + ')'); } };
       var panelA = 'Storage:capacity A', panelB = 'Storage:capacity B | Workshop:workshop B';
       if (variant === 'fixed') {
+         want(d.variant === '0.9.6.21b', 'the ACE 0.9.6.21b variant applied (' + d.variant + ')');
          want(d.a_infoTraces === 1, 'a: one trace of the info object after 5 entity updates');
          want(d.a_infoInstalls === 1, 'a: the info object installed once');
          want(d.b_liveA === 0 && d.b_liveInfoA === 0, 'b: A and its info object no longer traced after B is selected');
@@ -145,6 +152,142 @@ CASES.component_panel_traces = {
    }
 };
 
+// PATCH 56 on ACE 0.9.6.22 (the beta 3 baseline): ACE fixed the "global self" half itself, the fix's 0.9.6.22 variant
+// does the trace-once half on top of ACE's own _destroyTraces
+CASES.component_panel_traces = {
+   traceJs: '/ace/radiant/js/radiant/trace.js',   // what an ACE 0.9.6.22 game loads (ACE overrides our baked one)
+   guard: true,
+   files: ['/ace/ui/game/component_info/component_info.js'],
+   aceEdit: ['/ace/ui/game/component_info/component_info.js', 'self.selectedEntityInfoTrace = null;', 'self.selectedEntityInfoTrace = null ;'],
+   mutations: [
+      ["return this._super.apply(this, arguments);   // ACE 0.9.6.22's own", "void 0;   // ACE 0.9.6.22's own"],
+      ['if (info && info.uri === infoUri) {', 'if (false) {'],
+      ["count(name, 'entity update, info kept');\n                           view._updateData();", "count(name, 'entity update, info kept');"],
+      ['if (info && info.tracer) { info.tracer.destroy();', 'if (info && info.tracer) { void 0;'],
+      ["dropInfo(this);\n               return this._super.apply", 'return this._super.apply']
+   ],
+   run: function () { return CASES.component_panel_traces_21b.run.apply(this, arguments); },
+   check: function (variant, d) {
+      var f = [];
+      var want = function (ok, what) { if (!ok) { f.push(what + ' (' + JSON.stringify(d) + ')'); } };
+      var panelA = 'Storage:capacity A', panelB = 'Storage:capacity B | Workshop:workshop B';
+      if (variant === 'fixed') {
+         want(d.variant === '0.9.6.22', 'the ACE 0.9.6.22 variant applied (' + d.variant + ')');
+         want(d.a_infoTraces === 1, 'a: one trace of the info object after 5 entity updates');
+         want(d.a_infoInstalls === 1, 'a: the info object installed once');
+         want(d.b_liveA === 0 && d.b_liveInfoA === 0, 'b: A and its info object no longer traced after B is selected');
+         want(d.c_general === 'object://game/2', 'c: a late update of A does not reach the panel');
+         want(d.d_panel === panelB && d.d_infoTracesB === 1, 'd: B gains a component, panel lists it, one info trace');
+         want(d.e_liveInfo102 === 0 && d.e_liveInfo103 === 1 && d.e_panel === 'Storage:capacity B2 | Workshop:workshop B2', 'e: new info address traced, old one ended');
+         want(d.f_liveInfo103 === 0 && d.f_details === '{}', 'f: no info object, its trace ended, details empty');
+         want(d.g_live === '{}', 'g: nothing traced with nothing selected');
+         want(d.h_liveBefore === 1 && d.h_live === '{}', 'h: _destroyTraces ends everything');
+      } else {
+         // stock 0.9.6.22 (and standdown): the info traces still pile up within a selection; what ACE fixed stays fixed
+         want(d.a_infoTraces >= 5, 'stock a: the info traces pile up');
+         want(d.b_liveA === 0, 'stock b (fixed by ACE 0.9.6.22): A no longer traced after B is selected');
+         want(d.h_live === '{}', 'stock h (fixed by ACE 0.9.6.22): _destroyTraces ends the tracer');
+      }
+      want(d.a_panel === panelA, 'a: panel shows A');
+      return f;
+   }
+};
+
+// PATCH 105 trace_nested_cascade (ACE 0.9.6.22 audit loss 1): RadiantTrace from radiant's trace.js - the stock one (a
+// player without our baked radiant.smod), ACE 0.9.6.22's (it overrides the path) and our baked one (both parts already:
+// the fix must do nothing there). A root traced with { child: { grand: {} } }; its child swapped between C1 / C2 four
+// times, each child naming a grandchild (G1 / G2); a late update sent to a destroyed child node; then everything ended.
+// The trace objects are counted alive by a spy on radiant.trace (a destroyed one has no _tracer).
+var TRACE_CASCADE = {
+   mutations: [
+      ["if (node._shDead) { count(name, 'late update ignored'); return; }", 'void 0;'],
+      ['$.each(kids || {}, function (id, k) {', '$.each({}, function (id, k) {'],
+      ['capture = this;', 'capture = null;'],
+      ['current = cbNode && cbNode._shOwner === this ? cbNode : current;', 'current = null;'],
+      ['if (p && p._shKids) { delete p._shKids[this.get_id()]; }', '']
+   ],
+   run: async function () {
+      var E = FakeEngine, d = {}, made = {}, R = 'object://game/R', C1 = 'object://game/C1', C2 = 'object://game/C2';
+      var G1 = 'object://game/G1', G2 = 'object://game/G2', G9 = 'object://game/G9';
+      var spy = radiant.trace;
+      radiant.trace = function (uri) { var t = spy.apply(this, arguments); (made[uri] = made[uri] || []).push(t); return t; };
+      var alive = function (uri) { return (made[uri] || []).filter(function (t) { return !!t._tracer; }).length; };
+      E.push(R, { child: C1 });
+      E.push(C1, { grand: G1 }); E.push(G1, { v: 1 });
+      E.push(C2, { grand: G2 }); E.push(G2, { v: 2 });
+      var keep = radiant.trace(C1);   // a second trace of C1 keeps its tracer - and a destroyed node's deferred - alive
+      var tr = new RadiantTrace(), last = null;
+      tr.traceUri(R, { child: { grand: {} } }).progress(function (o) { last = o; });
+      await E.settle();
+      d.start = [alive(R), alive(C1), alive(G1)].join('/');
+      for (var i = 0; i < 4; i++) { E.push(R, { child: i % 2 === 0 ? C2 : C1 }); await E.settle(); }
+      d.after = { C1: alive(C1), G1: alive(G1), C2: alive(C2), G2: alive(G2) };
+      var r0 = (made[R] || [])[0];
+      d.rKids = r0 && r0._shKids ? Object.keys(r0._shKids).length : null;
+      d.value = last && last.get ? (last.get('child') && last.get('child').get ? last.get('child').get('grand') : null) : null;
+      d.value = d.value && d.value.get ? d.value.get('v') : null;
+      // a late update to the first C1 node (destroyed at the first swap; its tracer still has 'keep')
+      var first = (made[C1] || [])[1];
+      d.lateDeferred = !!(first && first._deferred);
+      if (first && first._deferred) { first._deferred.notify({ grand: G9 }); await E.settle(); }
+      d.late = (made[G9] || []).length;
+      tr.destroy(); keep.destroy();
+      await E.settle();
+      d.end = [R, C1, C2, G1, G2, G9].map(alive).join('/');
+      d.variant = (ShExpAceUi.variant || {}).trace_nested_cascade || null;
+      radiant.trace = spy;
+      return d;
+   },
+   check: function (variant, d, want_variant, bakedFixed) {
+      var f = [];
+      var want = function (ok, what) { if (!ok) { f.push(what + ' (' + JSON.stringify(d) + ')'); } };
+      var fixedBehaviour = function (label) {
+         want(d.after.G1 === 1 && d.after.G2 === 0 && d.after.C2 === 0 && d.after.C1 === 2, label + 'after 4 swaps only the current child and its grandchild live');
+         want(d.lateDeferred && d.late === 0, label + 'a late update of a destroyed node expands nothing');
+         want(d.end === '0/0/0/0/0/0', label + 'all traces ended with the RadiantTrace');
+      };
+      want(d.start === '1/2/1', 'the root, its child and grandchild traced at the start (' + d.start + ')');
+      want(d.value === 1, 'the expanded value is the current grandchild (' + d.value + ')');
+      if (bakedFixed) {   // our baked trace.js: fixed either way, the fix only picks "nothing to do"
+         fixedBehaviour('');
+         want(d.variant === (variant === 'fixed' ? want_variant : null), 'variant ' + d.variant);
+      } else if (variant === 'fixed') {
+         want(d.variant === want_variant, 'the variant for ' + want_variant + ' (' + d.variant + ')');
+         fixedBehaviour('');
+         want(d.rKids === 1, 'the root node lists only its current child (' + d.rKids + ')');
+      } else {
+         want(d.after.G1 + d.after.G2 >= 3, 'stock: grandchildren of replaced children stay alive');
+         want(d.lateDeferred && d.late === 1, 'stock: a late update of a destroyed node expands a new child');
+      }
+      return f;
+   }
+};
+CASES.trace_nested_cascade = {
+   guard: true, files: [], traceJs: '/src/radiant/radiant/js/radiant/trace.js',   // the stock trace.js
+   aceEdit: ['/src/radiant/radiant/js/radiant/trace.js', 'var trace = radiant.trace(uri)', 'var trace = radiant.trace( uri)'],
+   mutations: TRACE_CASCADE.mutations,
+   run: TRACE_CASCADE.run,
+   check: function (variant, d) { return TRACE_CASCADE.check(variant, d, 'without its own trace.js (the stock one)', false); }
+};
+CASES.trace_nested_cascade_22 = {
+   fix: 'trace_nested_cascade', guard: true, files: [],
+   traceJs: '/ace/radiant/js/radiant/trace.js',   // ACE 0.9.6.22 overrides radiant/js/radiant/trace.js
+   aceEdit: ['/ace/radiant/js/radiant/trace.js', 'var trace = radiant.trace(uri)', 'var trace = radiant.trace( uri)'],
+   mutations: TRACE_CASCADE.mutations,
+   run: TRACE_CASCADE.run,
+   check: function (variant, d) { return TRACE_CASCADE.check(variant, d, '0.9.6.22 (its own trace.js)', false); }
+};
+CASES.trace_nested_cascade_baked = {
+   fix: 'trace_nested_cascade', guard: true, files: [],
+   traceJs: '/repo/patches/smod/radiant/js/radiant/trace.js',   // our baked trace.js: both parts already in it
+   aceEdit: ['/repo/patches/smod/radiant/js/radiant/trace.js', 'var trace = radiant.trace(uri)', 'var trace = radiant.trace( uri)'],
+   mutations: [],
+   run: TRACE_CASCADE.run,
+   check: function (variant, d) { return TRACE_CASCADE.check(variant, d, 'without its own trace.js (our baked one: both parts in it)', true); }
+};
+
+// (classic_prints, the Classic engine's function texts, is added after all cases: it loads every case's ACE files)
+
 CASES.save_list_hidden = {
    guard: true,   // on by default since 2026-11-22: the default run (no switch) must have it on
    files: ['/ace/ui/game/save_view/save_view.js'],
@@ -154,7 +297,7 @@ CASES.save_list_hidden = {
       ['this._setSaves(pending);   // sets cachedSaves', 'void 0;   // sets cachedSaves'],
       ["return !!view.$() && view.get('isVisible') === false;", 'return false;'],
       ["count(name, 'init refresh left out');\n                  return;", "count(name, 'init refresh left out');"],
-      ["this._shperfPendingSaves = json;   // the latest list", "this._shperfPendingSaves = null;   // the latest list"]
+      ["this._shexpPendingSaves = json;   // the latest list", "this._shexpPendingSaves = null;   // the latest list"]
    ],
    run: async function (variant) {
       var E = FakeEngine;
@@ -404,8 +547,8 @@ CASES.interaction_picker_once = {
    aceEdit: ['/ace/ui/game/modes/periodic_interaction/periodic_interaction.js', "self._peoplePicker.destroy();\n            radiant.call('radiant:play_sound'", "self._peoplePicker.destroy() ;\n            radiant.call('radiant:play_sound'"],
    mutations: [
       ["count(name, 'second open while asking');   // the picker for the first click is on its way\n                        return;", "count(name, 'second open while asking');"],
-      ['d.always(function () { view._shperfPickerAsked = false; });', 'void 0;'],
-      ['if (Date.now() - (view._shperfPickerAskedAt || 0) < 5000) {', 'if (true) {']   // an unanswered request blocks for good
+      ['d.always(function () { view._shexpPickerAsked = false; });', 'void 0;'],
+      ['if (Date.now() - (view._shexpPickerAskedAt || 0) < 5000) {', 'if (true) {']   // an unanswered request blocks for good
    ],
    run: async function () {
       var E = FakeEngine, d = {}, pickers = [];
@@ -425,7 +568,7 @@ CASES.interaction_picker_once = {
       await E.settle();
       d.reopen_open = open(); d.total = pickers.length;
       d.calls = E.calls.filter(function (c) { return c.fn === 'get_valid_users_command'; }).length;
-      d.callRestored = radiant.call_obj.toString().indexOf('_shperfPickerAsked') < 0;
+      d.callRestored = radiant.call_obj.toString().indexOf('_shexpPickerAsked') < 0;
       // a request the server never answers (pre-beta review #10): blocked within 5 s, asked again after
       E.handlers['object://game/pi2 get_valid_users_command'] = function () { return jQuery.Deferred().promise(); };
       var v2 = App.AcePeriodicInteractionView.create({ uri: 'object://game/bench2', model: { 'stonehearth_ace:periodic_interaction': 'object://game/pi2' } });
@@ -582,7 +725,7 @@ CASES.appeal_seen_on_open = {
    alsoOn: ['appeal_tab_click_once'],   // on in the play-test build too: it wraps the ACE function this fix checks
    aceEdit: ['/ace/ui/game/character_sheets/citizen_character_sheet/citizen_character_sheet.js', "radiant.call_obj(self.get('model.stonehearth:appeal'), 'mark_item_preferences_seen_command');", "radiant.call_obj(self.get('model.stonehearth:appeal'), 'mark_item_preferences_seen_command') ;"],
    mutations: [
-      ['if (id === this._shperfAppealShownFor) { return; }', ''],
+      ['if (id === this._shexpAppealShownFor) { return; }', ''],
       ["if (id && this.get('model.stonehearth:appeal.item_discovery_unseen_flag')) {", 'if (id) {'],
       ["radiant.call_obj(appeal, 'mark_item_preferences_seen_command');\n               }\n            }.observes('model')", "radiant.call_obj(appeal, 'mark_item_preferences_seen_command');\n               }\n            }"],
       ['var got = fix.loaded && fix.loaded[method] !== undefined ? fix.loaded[method] : U.srcPrint(fn);', 'var got = U.srcPrint(fn);', { byStatus: true }]
@@ -601,7 +744,7 @@ CASES.appeal_seen_on_open = {
       var show = async function (label, m) {
          E.calls.length = 0;
          Ember.meta(v).values.model = m;
-         Ember.run(function () { v._initializeAppealTooltips(); if (v._shperfAppealSeenOnOpen) { v._shperfAppealSeenOnOpen(); } });
+         Ember.run(function () { v._initializeAppealTooltips(); if (v._shexpAppealSeenOnOpen) { v._shexpAppealSeenOnOpen(); } });
          await E.settle();
          d.steps.push(label + ':' + seen().join('+'));
       };
@@ -617,8 +760,8 @@ CASES.appeal_seen_on_open = {
       v.$('[tabPage="appealTab"]').trigger('click');
       await E.settle();
       d.click = seen().length;
-      d.observed = (Ember.observersFor(v, 'model') || []).some(function (o) { return o[1] === '_shperfAppealSeenOnOpen'; });
-      d.status62 = ShperfAceUi.status.appeal_tab_click_once;
+      d.observed = (Ember.observersFor(v, 'model') || []).some(function (o) { return o[1] === '_shexpAppealSeenOnOpen'; });
+      d.status62 = ShExpAceUi.status.appeal_tab_click_once;
       return d;
    },
    check: function (variant, d) {
@@ -701,7 +844,7 @@ CASES.mods_list_fresh = {
    files: ['/ace/ui/shell/mods/mods.js'],
    aceEdit: ['/ace/ui/shell/mods/mods.js', "self._installedModsList[modData.typedId] = modData;", "self._installedModsList[modData.typedId] = modData ;"],
    mutations: [
-      ['if (view._shperfModsSeq !== seq) {', 'if (false) {'],
+      ['if (view._shexpModsSeq !== seq) {', 'if (false) {'],
       ['view._installedModsList = {};\n                     mine.resolve(mods);', 'mine.resolve(mods);']
    ],
    run: async function () {
@@ -734,7 +877,7 @@ CASES.mods_list_fresh = {
       d.v2 = names(v2);
       d.v2_installed = Object.keys(v2._installedModsList).sort().join(',');
       d.shared = v1._installedModsList === v2._installedModsList;
-      d.callRestored = radiant.call.toString().indexOf('_shperfModsSeq') < 0;
+      d.callRestored = radiant.call.toString().indexOf('_shexpModsSeq') < 0;
       return d;
    },
    check: function (variant, d) {
@@ -754,12 +897,14 @@ CASES.mods_list_fresh = {
    }
 };
 
-CASES.is_material_guard = {
+// PATCH 85 on ACE 0.9.6.21b (the bug is in ACE's code there); on 0.9.6.22 ACE fixed it itself: is_material_guard below
+CASES.is_material_guard_21b = {
+   fix: 'is_material_guard', aceRoot: '/ace21b/',
    guard: true,   // on by default: the default run (no switch) must have it on
    // (the radiant object.js here is the stock one: this case tests the ACE caller on its own; our baked object.js guard is
    // tested in stock_ui_batch4_test.html)
-   files: ['/ace/ui/game/bulletin/bulletin_dialog/base_bulletin_dialog.js', '/ace/ui/game/bulletin/bulletin_dialog/shop_bulletin_dialog/shop_bulletin_dialog.js'],
-   aceEdit: ['/ace/ui/game/bulletin/bulletin_dialog/shop_bulletin_dialog/shop_bulletin_dialog.js', 'var scrollPos = foundItem.offset().top - 500;', 'var scrollPos = foundItem.offset().top - 500 ;'],
+   files: ['/ace21b/ui/game/bulletin/bulletin_dialog/base_bulletin_dialog.js', '/ace21b/ui/game/bulletin/bulletin_dialog/shop_bulletin_dialog/shop_bulletin_dialog.js'],
+   aceEdit: ['/ace21b/ui/game/bulletin/bulletin_dialog/shop_bulletin_dialog/shop_bulletin_dialog.js', 'var scrollPos = foundItem.offset().top - 500;', 'var scrollPos = foundItem.offset().top - 500 ;'],
    mutations: [
       ['if (!catalogData || catalogData.materials === undefined || catalogData.materials === null) {', 'if (!catalogData || catalogData.materials === null) {'],
       ['if (!catalogData || catalogData.materials === undefined', 'if (catalogData.materials === undefined'],
@@ -807,6 +952,24 @@ CASES.is_material_guard = {
       }
       want(d.b === 'ok -> stonehearth:stone', 'b: a wanted uri is found as ACE');
       want(d.e === 'ok -> stonehearth:stone' && d.f === 'ok -> stonehearth:log', 'e/f: material matches as ACE');
+      return f;
+   }
+};
+// PATCH 85 on ACE 0.9.6.22 (the beta 3 baseline): ACE added the same guard to _scrollSellPalette, so the fix must stand
+// down (switch unset) and ACE's own code must handle the items without materials / catalog data
+CASES.is_material_guard = {
+   standsDown: true,
+   files: ['/ace/ui/game/bulletin/bulletin_dialog/base_bulletin_dialog.js', '/ace/ui/game/bulletin/bulletin_dialog/shop_bulletin_dialog/shop_bulletin_dialog.js'],
+   mutations: [],
+   run: function () { return CASES.is_material_guard_21b.run.apply(this, arguments); },
+   check: function (variant, d) {
+      var f = [];
+      var want = function (ok, what) { if (!ok) { f.push(what + ' (' + JSON.stringify(d) + ')'); } };
+      want(d.a === 'ok -> stonehearth:log', 'ACE 0.9.6.22 a: the item without materials is no match, the log is selected');
+      want(d.c === 'ok -> nothing', 'ACE 0.9.6.22 c: no match: nothing selected, no error');
+      want(d.d === 'ok -> stonehearth:log', 'ACE 0.9.6.22 d: the item without catalog data is no match, the log is selected');
+      want(d.b === 'ok -> stonehearth:stone', 'b: a wanted uri is found');
+      want(d.e === 'ok -> stonehearth:stone' && d.f === 'ok -> stonehearth:log', 'e/f: material matches');
       return f;
    }
 };
@@ -893,6 +1056,98 @@ CASES.task_manager_chart_paragraphs = {
    }
 };
 
+CASES.task_manager_details_clear = {
+   guard: true,   // on by default: the default run (no switch) must have it on
+   layout: true,  // boxes are measured: the run's iframe gets a real size (runInFrame)
+   files: ['/ace/ui/root/js/libs/simple_queue.js', '/src/stock/stonehearth/ui/root/js/libs/jquery.ba-throttle-debounce.js',
+           '/src/stock/stonehearth/ui/root/js/libs/d3.min.js', '/ace/ui/game/task_manager/task_manager.js'],
+   aceEdit: ['/ace/ui/game/task_manager/task_manager.js', 'self.bars.click(function () {', 'self.bars.click(function ()  {'],
+   mutations: [
+      ['lift = Math.max(lift, db.bottom - (b.top - TM_GAP));', 'lift = Math.max(lift, 0);'],
+      ["TM_CLEAR = ['#chatButton', '#gameSpeed']", "TM_CLEAR = ['#gameSpeed']"],
+      ["$(window).off('resize.shexpTaskManagerClear').on('resize.shexpTaskManagerClear', function () { place(); });", ''],
+      ["d.css('bottom', '');   // ACE's own place", "// ACE's own place"],
+      ["$('<style id=\"shexpTaskManagerClearZ\"></style>').text('#taskManager #details { z-index: 0; }').appendTo('head');", '']
+   ],
+   run: async function () {
+      var E = FakeEngine, d = {};
+      App.guiHelper = { createDynamicTooltip: function () {} };
+      App.tooltipHelper = { createTooltip: function () { return '<div></div>'; } };
+      window.stonehearth_ace = { getModConfigSetting: function (mod, s, cb) { setTimeout(function () { cb(true); }, 0); } };
+      // ACE's task_manager.less for the panel and the stock chat.less / game_speed.less places (the button sizes as in
+      // game at 1920 x 1080), all in #area, which stands for the game's view
+      $('<style>').text('#area { position: relative; width: 1920px; height: 1080px; overflow: hidden; }' +
+         ' #taskManager #details { position: absolute; bottom: 65px; right: 10px; width: 573px; height: 345px; display: flex; }' +
+         ' #taskManager #details.hidden { display: none; }' +
+         ' #taskManager #meter { position: absolute; bottom: 12px; right: 172px; width: 106px; height: 12px; }' +
+         ' #chatButton { position: absolute; bottom: 40px; right: 7px; width: 45px; height: 58px; }' +
+         ' #gameSpeed { position: absolute; bottom: 0px; right: 4px; width: 180px; height: 31px; }' +
+         // ACE's category rows (task_manager.less): z-index 1 on the flex items .name / .value, the bar absolute at 0
+         ' #taskManager #categories { display: flex; flex-direction: column; width: 180px; }' +
+         ' #taskManager #categories .category { position: relative; display: flex; flex-direction: row; justify-content: space-between; }' +
+         ' #taskManager #categories .category .name, #taskManager #categories .category .value { z-index: 1; }' +
+         ' #taskManager #categories .category .bar { position: absolute; width: 100%; height: 100%; z-index: 0; background: #2a2; }' +
+         ' #taskManager #categories .category.noUsage .name, #taskManager #categories .category.noUsage .value { opacity: 0.55; }').appendTo('head');
+      $('#area').append('<div id="chatButton"></div><div id="gameSpeed"></div>');
+      var v = App.StonehearthTaskManagerView.create({
+         template: Ember.Handlebars.compile('<div id="taskManager"><div id="meter"></div><div id="details" class="hidden"><div id="categories"></div>' +
+            '<div id="charts"><div id="selectedCategoryChart" class="chart idle"></div><div id="overallChart" class="chart"></div></div></div></div>') });
+      Ember.run(function () { v.appendTo('#area'); });
+      await E.settle();
+      v._historicalData = { idle: queue(), work: queue() };   // (ACE reads these from categories.json, not served here)
+      var box = function (sel) { var b = $(sel)[0].getBoundingClientRect(); return { l: b.left, t: b.top, r: b.right, b: b.bottom }; };
+      var hit = function (p, q) { return p.l < q.r && p.r > q.l && p.t < q.b && p.b > q.t; };
+      var snap = function (label) {
+         var p = box('#taskManager #details'), c = box('#chatButton'), g = box('#gameSpeed'), a = box('#area');
+         var chatShown = $('#chatButton').is(':visible');
+         return { label: label, chat: chatShown && hit(p, c), speed: hit(p, g), gapChat: chatShown ? Math.round(c.t - p.b) : null,
+                  right: Math.round(a.r - p.r), bottom: $('#taskManager #details').css('bottom') };
+      };
+      $('#taskManager #categories').html('<div class="category topUsage"><div class="name">idle</div><div class="value">53.2%</div><div class="bar"></div></div>' +
+         '<div class="category noUsage"><div class="name">ai</div><div class="value">5.0%</div><div class="bar"></div></div>');
+      var meter = $('#taskManager #meter'), s = [];
+      meter.click(); s.push(snap('open 1920x1080'));
+      // a window opened after the panel (no z-index, like the "Accepted a Trade" dialog of the user's screenshot), over it:
+      // what is on top at the middle of each category label
+      var dlg = $('<div id="fakeDialog"></div>').css({ position: 'absolute', left: '1200px', top: '450px', width: '700px', height: '560px', background: '#543' }).appendTo('#area');
+      d.onTop = $('#taskManager #categories .name, #taskManager #categories .value').map(function () {
+         var b = this.getBoundingClientRect(), at = document.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2);
+         return $(this).text() + ':' + (at ? (at.id || at.className || at.tagName) : 'none');
+      }).get();
+      dlg.remove();
+      meter.click(); meter.click(); s.push(snap('reopen'));
+      $('#area').css({ width: '1366px', height: '768px' }); $(window).trigger('resize'); s.push(snap('1366x768'));
+      $('#chatButton').css('height', '90px'); $(window).trigger('resize'); s.push(snap('taller chat button'));
+      $('#chatButton').hide().css('height', '58px'); $(window).trigger('resize'); s.push(snap('no chat button'));
+      d.steps = s;
+      d.moved = (ShExpAceUi.counts.task_manager_details_clear || {})['details moved up'] || 0;
+      return d;
+   },
+   check: function (variant, d) {
+      var f = [], s = d.steps || [];
+      var want = function (ok, what) { if (!ok) { f.push(what + ' (' + JSON.stringify(s) + ')'); } };
+      var by = function (l) { return s.filter(function (x) { return x.label === l; })[0] || {}; };
+      if (variant === 'fixed') {
+         ['open 1920x1080', 'reopen', '1366x768', 'taller chat button'].forEach(function (l) {
+            var x = by(l);
+            want(!x.chat && !x.speed, l + ': the panel covers neither the chat button nor the speed controls');
+            want(x.gapChat >= 7 && x.gapChat <= 9, l + ': it ends 8 px above the chat button (gap ' + x.gapChat + ')');
+            want(x.right === 10, l + ': its right edge stays ACE\'s (' + x.right + ')');
+         });
+         want(by('no chat button').bottom === '65px', 'no chat button: back at ACE\'s place (' + by('no chat button').bottom + ')');
+         want(d.moved >= 4, 'counted the moves (' + d.moved + ')');
+         want((d.onTop || []).length === 4 && d.onTop.every(function (x) { return /:fakeDialog$/.test(x); }),
+              'a later window is on top of every category label (' + (d.onTop || []).join(', ') + ')');
+      } else {
+         want(by('open 1920x1080').chat, 'stock: the panel covers the chat button');
+         want(by('open 1920x1080').bottom === '65px', 'stock: at ACE\'s place');
+         want((d.onTop || []).length === 4 && d.onTop.some(function (x) { return !/:fakeDialog$/.test(x); }),
+              'stock: some category label is drawn over the later window (' + (d.onTop || []).join(', ') + ')');
+      }
+      return f;
+   }
+};
+
 CASES.save_view_unbind = {
    guard: true,   // on by default: the default run (no switch) must have it on
    files: ['/ace/ui/game/save_view/save_view.js'],
@@ -900,8 +1155,8 @@ CASES.save_view_unbind = {
    aceEdit: ['/ace/ui/game/save_view/save_view.js', 'self._autoSaveUnique = e.value;', 'self._autoSaveUnique = e.value ;'],
    mutations: [
       ['$(top).off(SAVE_UNIQUE_EVENT, h);', 'void 0;'],
-      ['this._shperfUniqueHandlers = $.grep(aceHandlers(), function (h) { return before.indexOf(h) < 0; });', 'this._shperfUniqueHandlers = aceHandlers();'],
-      ["            destroy: function () {\n               var own = this._shperfUniqueHandlers;", "            _shperfNotDestroy: function () {\n               var own = this._shperfUniqueHandlers;"]
+      ['this._shexpUniqueHandlers = $.grep(aceHandlers(), function (h) { return before.indexOf(h) < 0; });', 'this._shexpUniqueHandlers = aceHandlers();'],
+      ["            destroy: function () {\n               var own = this._shexpUniqueHandlers;", "            _shexpNotDestroy: function () {\n               var own = this._shexpUniqueHandlers;"]
    ],
    run: async function () {
       var E = FakeEngine, d = {}, EV = 'auto_save_unique_files_changed';
@@ -945,7 +1200,7 @@ CASES.save_view_unbind = {
       await E.settle();
       d.end = handlers();
       $(top).off(EV);
-      d.status57 = ShperfAceUi.status.save_list_hidden;
+      d.status57 = ShExpAceUi.status.save_list_hidden;
       return d;
    },
    check: function (variant, d) {
@@ -1110,6 +1365,163 @@ function settlementCheck(variant, d, destroyCheckedInStock) {
    return f;
 }
 
+// PATCH 102 appeal_missing_items (beta 2 feedback D4). The same steps as stock_ui_batch4_test.html's case of our baked stock
+// file: a hearthling with preferences of a loaded mod and of a removed one (no catalog data), shown on the Appeal tab.
+var APPEAL_PREFS = { 'stonehearth:food:berry_bowl': 'love', 'removed_mod:food:cake': 'love', 'stonehearth:furniture:chair': 'like',
+                     'removed_mod:furniture:stool': 'like', 'removed_mod:decoration:vase': 'dislike' };
+var APPEAL_CATALOG = { 'stonehearth:food:berry_bowl': { display_name: 'i18n(berry_bowl)', icon: 'berry.png' },
+                       'stonehearth:furniture:chair': { display_name: 'i18n(chair)', icon: 'chair.png' } };
+async function appealMissingRun(E, makeView) {
+   var d = {};
+   App.tooltipHelper = { createDynamicTooltip: function () {} };
+   App.catalog = { getCatalogData: function (uri) { return APPEAL_CATALOG[uri]; } };
+   var v = makeView();
+   Ember.run(function () { v.appendTo('#area'); });
+   // the model stored without set(), as in appeal_seen_on_open (the sheet's other model observers need the game)
+   Ember.meta(v).values.uri = 'object://game/h1';
+   Ember.meta(v).values.model = { 'stonehearth:appeal': { item_preferences: APPEAL_PREFS,
+                                  item_discovered_flags: { 'stonehearth:food:berry_bowl': true, 'removed_mod:food:cake': true } } };
+   Ember.run(function () { v._updateItemPreferences(); });
+   await E.settle();
+   var list = v.get('itemPreferences') || [];
+   d.cats = list.length + '/' + list.filter(function (c) { return c !== undefined; }).length;
+   d.lists = list.map(function (c) { return c ? (c.sentimentClass + ':' + c.items.map(function (i) { return i.name + (i.icon ? '' : '(no icon)'); }).join(',')) : 'undefined'; }).join(' | ');
+   Ember.run(function () { v._updateItemPreferences(); });   // the same data again: not set again (ACE's no-change check)
+   d.same = v.get('itemPreferences') === list;
+   d.observers = (Ember.observersFor(v, 'model.stonehearth:appeal') || []).filter(function (o) { return o[1] === '_updateItemPreferences'; }).length;
+   Ember.run(function () { v.destroy(); });
+   return d;
+}
+function appealMissingCheck(variant, d) {
+   var f = [];
+   var want = function (ok, what) { if (!ok) { f.push(what + ' (' + JSON.stringify(d) + ')'); } };
+   want(d.cats === '3/3', 'three categories in the list');
+   want(d.same, 'unchanged data: the list is not set again');
+   want(d.observers === 1, 'one observer of the appeal data');
+   if (variant === 'fixed') {
+      want(d.lists === 'sentiment-love:i18n(berry_bowl) | sentiment-like:i18n(chair) | sentiment-dislike:', 'only the items of loaded mods are listed; the empty category keeps its title');
+   } else {
+      want(d.lists === 'sentiment-love:i18n(berry_bowl),removed_mod:food:cake(no icon) | sentiment-like:i18n(chair),removed_mod:furniture:stool(no icon) | ' +
+                       'sentiment-dislike:removed_mod:decoration:vase(no icon)', 'stock: the removed mod\'s items are listed by uri, without icon');
+   }
+   return f;
+}
+CASES.appeal_missing_items = {
+   guard: true,   // on by default: the default run (no switch) must have it on
+   files: ['/ace/ui/game/character_sheets/citizen_character_sheet/citizen_character_sheet.js'],
+   aceEdit: ['/ace/ui/game/character_sheets/citizen_character_sheet/citizen_character_sheet.js',
+             "itemPreferences[value].sentimentClass = 'sentiment-' + value",
+             "itemPreferences[value].sentimentClass = 'sentiment-' +  value"],
+   mutations: [
+      ['if (!catalogData) {                                            // [stonehearth_expanded] no loaded mod has this item', 'if (false) {'],
+      [".observes('model.stonehearth:appeal', 'model.stonehearth:unit_info')\n         });\n      }\n   });\n\n   // -----", "\n         });\n      }\n   });\n\n   // -----"]
+   ],
+   run: async function () {
+      return appealMissingRun(FakeEngine, function () {
+         return App.StonehearthCitizenCharacterSheetView.create({
+            template: Ember.Handlebars.compile('<div class="tab" tabPage="appealTab">appeal</div>'),
+            didInsertElement: function () {}, willDestroyElement: function () {} });
+      });
+   },
+   check: appealMissingCheck
+};
+
+// PATCH 107 dispatch_abandon_keep (V-547). ACE's dispatch quest dialog (the same file in 0.9.6.21b and 0.9.6.22, on ACE's
+// base bulletin dialog): a quest without an abandon edge shows no Abandon button; one with an edge keeps it; the button
+// follows a change of the bulletin's data. The same steps as stock_ui_batch4_test.html's case of our baked stock dialog.
+async function dispatchAbandonRun(E, cls) {
+   var d = {};
+   App.guiHelper = new Proxy({}, { get: function () { return function () {}; } });
+   App.tooltipHelper = { createTooltip: function () { return '<div></div>'; } };
+   App.population = { getTrace: function () { var t = { progress: function () { return t; }, destroy: function () {} }; return t; } };
+   App.bulletinBoard = { markBulletinHandled: function () {}, onDialogViewDestroyed: function () {}, recreateDialogView: function () {} };
+   d.abandoned = 0;
+   E.handlers['object://game/q1 _on_abandon'] = function () { d.abandoned++; return {}; };
+   var NO_EDGE = { on_abandon: '_on_abandon', on_try_dispatch: '_on_try_dispatch', requirements: [{}] };
+   var EDGE = { on_abandon: '_on_abandon', on_try_dispatch: '_on_try_dispatch', requirements: [{}], abandon_out_edge: 'abandoned' };
+   var make = function (data) {
+      var v = cls.create({ template: Ember.Handlebars.compile('<div class="bulletinDialog window"><button id="dispatchButton">D</button>' +
+                                                             '<button id="abandonButton">A</button></div>') });
+      Ember.run(function () {
+         v.set('model', { callback_instance: 'object://game/q1', ui_view: 'StonehearthDispatchQuestBulletinDialog', data: $.extend({}, data) });
+         v.appendTo('#area');
+      });
+      return v;
+   };
+   var shown = function (v) { return v.$('#abandonButton').css('display') !== 'none'; };
+   var v1 = make(NO_EDGE), v2 = make(EDGE);
+   await E.settle();
+   d.noEdge = shown(v1);
+   d.edge = shown(v2);
+   Ember.run(function () { v2.set('model.data', $.extend({}, NO_EDGE)); });   // the bulletin's data changed: no edge any more
+   d.edgeLost = shown(v2);
+   Ember.run(function () { v1.set('model.data', $.extend({}, EDGE)); });      // and the other way round
+   d.edgeGained = shown(v1);
+   v1.$('#abandonButton').click();                                            // a quest with an edge: Abandon still works
+   await E.settle();
+   Ember.run(function () { v1.destroy(); v2.destroy(); });
+   return d;
+}
+function dispatchAbandonCheck(variant, d) {
+   var f = [];
+   var want = function (ok, what) { if (!ok) { f.push(what + ' (' + JSON.stringify(d) + ')'); } };
+   want(d.edge === true && d.edgeGained === true, 'a quest with an abandon edge shows Abandon');
+   want(d.abandoned === 1, 'its Abandon still sends the abandon request');
+   if (variant === 'fixed') {
+      want(d.noEdge === false, 'a quest without an abandon edge shows no Abandon');
+      want(d.edgeLost === false, 'the button follows the data (edge gone: hidden)');
+   } else {
+      want(d.noEdge === true && d.edgeLost === true, 'stock: Abandon on every quest');
+   }
+   return f;
+}
+CASES.dispatch_abandon_keep = {
+   guard: true,   // on by default (the user 2026-11-26): the default run (no switch) must have it on
+   files: ['/ace/ui/game/bulletin/bulletin_dialog/base_bulletin_dialog.js',
+           '/ace/ui/game/bulletin/bulletin_dialog/dispatch_quest_dialog/dispatch_quest_dialog.js'],
+   aceEdit: ['/ace/ui/game/bulletin/bulletin_dialog/dispatch_quest_dialog/dispatch_quest_dialog.js',
+             "self._wireButtonToCallback('#abandonButton', 'on_abandon', true);",
+             "self._wireButtonToCallback('#abandonButton', 'on_abandon', true) ;"],
+   mutations: [
+      ['this._shexpAbandonShown();\n               return r;', 'return r;'],
+      [".observes('model.data')\n         });\n      }\n   });\n\n   // -----", "\n         });\n      }\n   });\n\n   // -----"],
+      ["var hide = !this.get('model.data.abandon_out_edge');", 'var hide = false;']
+   ],
+   run: async function () { return dispatchAbandonRun(FakeEngine, App.StonehearthDispatchQuestBulletinDialog); },
+   check: dispatchAbandonCheck
+};
+
+// The Classic engine's function texts (the aoc-fixes chat, 2026-11-26: PATCH 78 stood down in Classic): Chrome 54 gives
+// an unnamed function's text as "function (" even where the file has "function(" (no space), so the print of such a
+// function is one character longer there than the expected print (taken in Modern). With Function.prototype.toString
+// made to answer like that (classicToString), every fix on ACE 0.9.6.22 must still apply (is_material_guard stands down
+// on 0.9.6.22 anyway) - all of the cases' ACE files loaded together. The mutation without the second print must fail.
+CASES.classic_prints = (function () {
+   var files = [], seen = {};
+   Object.keys(CASES).forEach(function (n) {
+      var cc = CASES[n];
+      if (cc.aceRoot) { return; }
+      (cc.files || []).forEach(function (fl) { if (!seen[fl]) { seen[fl] = 1; files.push(fl); } });
+   });
+   return {
+      statusOnly: true, classicToString: true, files: files,
+      mutations: [['if (got !== print && gotAlt !== print) {', 'if (got !== print) {']],
+      run: async function () {
+         return { statuses: $.extend({}, ShExpAceUi.status), text: String(function() {}) };
+      },
+      check: function (variant, d) {
+         var f = [];
+         if (d.text !== 'function () {}') { f.push('the Classic text emulation is off: ' + d.text); }
+         $.each(d.statuses, function (name, st) {
+            var want = name === 'is_material_guard' ? /^NOT applied: ACE changed/ : /^applied$/;
+            if (!want.test(st)) { f.push(name + ': ' + st); }
+         });
+         if (Object.keys(d.statuses).length < 18) { f.push('only ' + Object.keys(d.statuses).length + ' fixes reported'); }
+         return f;
+      }
+   };
+})();
+
 // ---- one run, inside an iframe --------------------------------------------------------------------------------------
 function loadScript(src) {
    return new Promise(function (resolve, reject) {
@@ -1130,7 +1542,22 @@ function replaceOnce(text, from, to, what) {
 }
 async function runOne(spec) {
    var c = CASES[spec.case];
-   for (var i = 0; i < BASE.length; i++) { await loadScript(BASE[i]); }
+   var fixName = c.fix || spec.case;   // a case may test another ACE version's variant of a fix (c.fix = the fix's name)
+   // c.traceJs: another radiant trace.js than our baked one (ACE 0.9.6.22 overrides radiant/js/radiant/trace.js in its
+   // manifest, so an ACE 0.9.6.22 game runs ACE's copy)
+   for (var i = 0; i < BASE.length; i++) {
+      if (c.traceJs && /\/radiant\/trace\.js$/.test(BASE[i])) {   // (the stand-down edit may be in that trace.js)
+         var tj = await fetchText(c.traceJs);
+         if (spec.variant === 'standdown' && c.aceEdit[0] === c.traceJs) { tj = replaceOnce(tj, c.aceEdit[1], c.aceEdit[2], 'ace edit'); }
+         inject(tj, c.traceJs);
+      } else {
+         await loadScript(BASE[i]);
+      }
+   }
+   if (c.classicToString) {   // the Classic engine (Chrome 54): an unnamed function's text is "function (" + ...
+      var nativeToString = Function.prototype.toString;
+      Function.prototype.toString = function () { var s = nativeToString.call(this); return typeof s === 'string' ? s.replace(/^function\(/, 'function (') : s; };
+   }
    var logs = [], consoleLog = console.log;
    console.log = function () { logs.push(Array.prototype.join.call(arguments, ' ')); return consoleLog.apply(console, arguments); };
    var cfg = {};
@@ -1138,8 +1565,8 @@ async function runOne(spec) {
    // junk: "maybe" (not a switch value: the default, on, with a console line); default: no switch (a guard must be on);
    // else 1
    var SET = { stock: 0, stock_word: ' Off ', junk: 'maybe' };
-   if (spec.variant !== 'default') { cfg['mods.stonehearth.shperf_' + spec.case] = SET.hasOwnProperty(spec.variant) ? SET[spec.variant] : 1; }
-   (c.alsoOn || []).forEach(function (n) { cfg['mods.stonehearth.shperf_' + n] = 1; });   // other fixes on in every run
+   if (spec.variant !== 'default') { cfg['mods.stonehearth.stonehearth_expanded_' + fixName] = SET.hasOwnProperty(spec.variant) ? SET[spec.variant] : 1; }
+   (c.alsoOn || []).forEach(function (n) { cfg['mods.stonehearth.stonehearth_expanded_' + n] = 1; });   // other fixes on in every run
    FakeEngine.handlers['radiant:get_config'] = function (key) { var o = {}; o[key] = cfg[key]; return o; };
    var loaded;
    window.App = Ember.Namespace.create({
@@ -1152,7 +1579,7 @@ async function runOne(spec) {
       waitForGameLoad: function () { return new Promise(function (r) { loaded = r; }); }
    });
    window.i18n = { t: function (k, o) { return String(k); }, lng: function () { return 'en'; } };
-   await loadScript('/ace/ui/root/js/stonehearth/view.js');
+   await loadScript((c.aceRoot || '/ace/') + 'ui/root/js/stonehearth/view.js');
    for (i = 0; i < c.files.length; i++) {
       var t = await fetchText(c.files[i]);
       if (spec.variant === 'standdown' && c.aceEdit[0] === c.files[i]) { t = replaceOnce(t, c.aceEdit[1], c.aceEdit[2], 'ace edit'); }
@@ -1166,16 +1593,16 @@ async function runOne(spec) {
    inject(fixText, 'expanded_ace_ui.js');
    loaded();
    await FakeEngine.settle(4);
-   var status = ShperfAceUi.status[spec.case];
+   var status = ShExpAceUi.status[fixName];
    var data = await c.run(spec.variant);
    var checkVariant = spec.other !== undefined ? c.others[spec.other].checkAs :
                       (spec.variant === 'standdown' || spec.variant === 'stock_word') ? 'stock' :
                       (spec.variant === 'mutation' || spec.variant === 'default' || spec.variant === 'junk') ? 'fixed' : spec.variant;
    var fails = c.check(checkVariant, data);
-   // the switch rule itself (pre-beta review 2026-11-22), on ShperfAceUi.switchOn: off / on values, unset, junk
+   // the switch rule itself (pre-beta review 2026-11-22), on ShExpAceUi.switchOn: off / on values, unset, junk
    var ruleFails = [];
    if (spec.variant === 'junk') {
-      var R = ShperfAceUi.switchOn, both = [true, false];
+      var R = ShExpAceUi.switchOn, both = [true, false];
       [false, 0, '0', 'false', 'off', ' OFF ', 'False'].forEach(function (v) { both.forEach(function (d) { if (R('k', v, d) !== false) { ruleFails.push('off value ' + JSON.stringify(v)); } }); });
       [true, 1, '1', 'true', 'on', ' On ', 'TRUE'].forEach(function (v) { both.forEach(function (d) { if (R('k', v, d) !== true) { ruleFails.push('on value ' + JSON.stringify(v)); } }); });
       [undefined, null].forEach(function (v) { both.forEach(function (d) { if (R('k', v, d) !== d) { ruleFails.push('unset ' + v); } }); });
@@ -1184,7 +1611,7 @@ async function runOne(spec) {
       if (logs.length - before !== 12) { ruleFails.push('junk: ' + (logs.length - before) + ' console lines, want 12'); }
    }
    console.log = consoleLog;
-   return { status: status, fails: fails, counts: ShperfAceUi.counts[spec.case] || {}, data: data, ruleFails: ruleFails,
+   return { status: status, fails: fails, counts: ShExpAceUi.counts[fixName] || {}, data: data, ruleFails: ruleFails,
             logs: logs.filter(function (l) { return l.indexOf('is not a switch value') >= 0; }) };
 }
 
@@ -1192,7 +1619,9 @@ async function runOne(spec) {
 function runInFrame(spec) {
    return new Promise(function (resolve) {
       var f = document.createElement('iframe');
-      f.style.display = 'none';
+      // a case that measures boxes needs a laid-out page (a display: none frame has none): off screen at the game's size
+      if (CASES[spec.case] && CASES[spec.case].layout) { f.style.cssText = 'position:absolute;left:-4000px;top:0;width:1920px;height:1200px;border:0'; }
+      else { f.style.display = 'none'; }
       var done = false;
       var timer = setTimeout(function () { if (!done) { done = true; f.remove(); resolve({ error: 'timeout' }); } }, 30000);
       window.addEventListener('message', function onMsg(ev) {
@@ -1215,8 +1644,15 @@ if (RUN) {
       var names = Object.keys(CASES).filter(function (n) { return !only || n === only; });
       for (var ci = 0; ci < names.length; ci++) {
          var name = names[ci], c = CASES[name];
+         if (c.aceRoot) {   // another ACE version's files: skipped (not failed) where that root is not served
+            var served = false;
+            try { served = (await fetch(c.files[0] || c.traceJs, { cache: 'no-store' })).ok; } catch (e) { served = false; }
+            if (!served) { lines.push('skip ' + name + ': ' + c.aceRoot + ' is not served by this test server'); continue; }
+         }
          var specs = [{ case: name, variant: 'stock' }, { case: name, variant: 'fixed' }, { case: name, variant: 'standdown' }];
          if (c.guard) { specs.splice(2, 0, { case: name, variant: 'default' }, { case: name, variant: 'stock_word' }, { case: name, variant: 'junk' }); }
+         if (c.standsDown) { specs = [{ case: name, variant: 'default' }]; }   // ACE fixed it itself: the fix must stand down
+         if (c.statusOnly) { specs = [{ case: name, variant: 'default' }]; }   // only the statuses of all fixes (+ the mutations below)
          for (var oi = 0; oi < (c.others || []).length; oi++) { specs.push({ case: name, variant: c.others[oi].variant, other: oi }); }
          for (var mi = 0; mi < c.mutations.length; mi++) { specs.push({ case: name, variant: 'mutation', mutation: mi }); }
          for (var si = 0; si < specs.length; si++) {
@@ -1225,7 +1661,13 @@ if (RUN) {
             var bad = [];
             var mopt = s.mutation !== undefined ? (c.mutations[s.mutation][2] || {}) : {};
             if (r.error) { bad.push('error: ' + r.error); }
-            else if (s.other !== undefined) {
+            else if (c.statusOnly) {
+               if (s.variant === 'mutation') { if (!r.fails.length) { bad.push('mutation not caught'); } }
+               else { bad = bad.concat(r.fails); }
+            } else if (c.standsDown) {
+               if (!/^NOT applied: ACE changed/.test(r.status)) { bad.push('status ' + r.status + ' (should stand down)'); }
+               bad = bad.concat(r.fails);
+            } else if (s.other !== undefined) {
                if (!new RegExp(c.others[s.other].status).test(r.status)) { bad.push('status ' + r.status); }
                bad = bad.concat(r.fails);
             } else if (s.variant === 'mutation' && mopt.byStatus) {
@@ -1236,7 +1678,7 @@ if (RUN) {
                bad = bad.concat(r.fails);
             } else if (s.variant === 'junk') {
                if (r.status !== 'applied') { bad.push('status ' + r.status); }
-               var want = 'setting mods.stonehearth.shperf_' + name + ' = "maybe" is not a switch value';
+               var want = 'setting mods.stonehearth.stonehearth_expanded_' + (c.fix || name) + ' = "maybe" is not a switch value';
                if (!r.logs.some(function (l) { return l.indexOf(want) >= 0; })) { bad.push('no console line: ' + want); }
                bad = bad.concat(r.fails, r.ruleFails);
             } else if (s.variant === 'fixed' || s.variant === 'default') {
@@ -1254,6 +1696,35 @@ if (RUN) {
                        (s.variant === 'mutation' && r.fails && r.fails.length ? '  caught: ' + String(r.fails[0]).substring(0, 90) : ''));
             if (bad.length) { fails.push(label + ': ' + bad.join(' / ')); }
          }
+      }
+      // ACE 0.9.6.21b coverage: a case on /ace/ (0.9.6.22, the beta 3 baseline) also covers 0.9.6.21b where its ACE files
+      // are the same; a file that differs needs a 21b case of its own (aceRoot /ace21b/), else the suite fails
+      var covered21b = {}, checkedFiles = {}, same = 0, ace21bServed = false;
+      Object.keys(CASES).forEach(function (n) {
+         var cc = CASES[n];
+         if (cc.aceRoot === '/ace21b/') { (cc.files || []).forEach(function (fl) { covered21b[fl.replace('/ace21b/', '/ace/')] = n; }); }
+      });
+      try { ace21bServed = (await fetch('/ace21b/ui/root/js/stonehearth/view.js', { cache: 'no-store' })).ok; } catch (e) { ace21bServed = false; }
+      if (ace21bServed) {
+         var toCheck = ['/ace/ui/root/js/stonehearth/view.js'];
+         names.forEach(function (n) {
+            var cc = CASES[n];
+            if (!cc.aceRoot) { (cc.files || []).forEach(function (fl) { if (fl.indexOf('/ace/') === 0) { toCheck.push(fl); } }); }
+         });
+         for (var fi = 0; fi < toCheck.length; fi++) {
+            var fl = toCheck[fi];
+            if (checkedFiles[fl]) { continue; }
+            checkedFiles[fl] = 1;
+            var t22 = await (await fetch(fl, { cache: 'no-store' })).text();
+            var r21 = await fetch(fl.replace('/ace/', '/ace21b/'), { cache: 'no-store' });
+            var t21 = r21.ok ? await r21.text() : null;
+            if (t21 === t22) { same++; }
+            else if (covered21b[fl]) { lines.push('ACE 0.9.6.21b: ' + fl.substring(5) + ' differs - tested by ' + covered21b[fl]); }
+            else { fails.push('ACE 0.9.6.21b: ' + fl.substring(5) + (t21 === null ? ' is missing' : ' differs') + ' and no 21b case tests it'); }
+         }
+         lines.push('ACE 0.9.6.21b: ' + same + ' of these cases\' ACE files are the same as in 0.9.6.22 (one run covers both)');
+      } else {
+         lines.push('skip: the ACE 0.9.6.21b coverage check (/ace21b/ is not served)');
       }
       out.textContent = (fails.length ? 'FAILED\n' + fails.join('\n') + '\n\n' : 'PASS\n') + lines.join('\n');
    })();

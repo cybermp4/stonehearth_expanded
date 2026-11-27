@@ -1,5 +1,5 @@
 # settings_harness.ps1 - offline check of the Settings window (graphics chat, 2026-11-22): ACE's settings markup, the game's
-# own LESS (base + gui + stock settings + ACE settings) + our mods\shperf_settings (.js + .less) + app.js's _shperfGfx, with
+# own LESS (base + gui + stock settings + ACE settings) + our mods\stonehearth_expanded_settings (.js + .less) + app.js's _shexpGfx, with
 # Ember / radiant / the hook mocked. harness.js checks: the Expanded graphics rows (radios / sliders / "changes speed, not
 # memory"), the one Ambient occlusion row against the game's hidden box (presets, "Use recommended", the fallback
 # renderer, an old save with enable_ssao off: ?ssao=0), what OK saves and sends to the hook, the System tab block of the
@@ -9,7 +9,7 @@
 # folder, /wt/ = this checkout. Then open http://localhost:<Port>/h/harness.html (and ?ssao=0) in a browser; the page
 # title becomes "ALL OK" or "FAILED n". Hit tests need the buttons inside the viewport (about 1000 px high).
 # Usage: powershell -File tools\settings_harness\settings_harness.ps1 [-Port 8765] [-Stock <dir with the original smods>] [-Ace <stonehearth_ace dir>]
-param([int] $Port = 8765, [string] $Stock = 'C:\Dev\Stonehearth\shperf_smods\original',
+param([int] $Port = 8765, [string] $Stock = 'C:\Dev\Stonehearth\stonehearth_expanded_smods\original',
       [string] $Ace = 'C:\Dev\ace_workshop_0.9.6.21b\stonehearth_ace')
 $ErrorActionPreference = 'Stop'
 $repo = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path

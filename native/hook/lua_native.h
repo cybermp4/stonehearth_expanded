@@ -1,5 +1,5 @@
 // lua_native.h - native C++ versions of hot server-thread Lua functions, plus a timing probe to find them
-// (docs\lua_native_ports.md). Own file; shperf_hook.cpp only has the feature flags, the #include, lnat::install(),
+// (docs\lua_native_ports.md). Own file; stonehearth_expanded.cpp only has the feature flags, the #include, lnat::install(),
 // lnat::on_update() at the start of the server Lua update and lnat::summary(). Shared with native\test\lua_native_test.cpp.
 //
 // Mechanism. The engine compiles every Lua file with lua_load (CompileScript 0x747B80, via its import table) and runs

@@ -1,4 +1,4 @@
-// ShUiHost <-> game bridge protocol (phase 2). Shared by ShUiHost.exe and shperf_hook.dll (ui_remote.h).
+// ShUiHost <-> game bridge protocol (phase 2). Shared by ShUiHost.exe and stonehearth_expanded.dll (ui_remote.h).
 // No CEF types here.
 //
 // Transport: one duplex, overlapped named pipe created by the game (server); ShUiHost connects as client.
@@ -70,7 +70,7 @@ struct ShmHeader {
   volatile LONG64 gpu_seq;      // +1 per published GPU frame
   volatile LONG64 mask_seq;     // +1 per alpha-mask update
   int32_t mask_w, mask_h;       // mask size (width/2, height/2 rounded up)
-  // Game process numbers for the Settings page's memory bars (/shperf/status, served by the host); the game
+  // Game process numbers for the Settings page's memory bars (/stonehearth_expanded/status, served by the host); the game
   // refreshes them every few seconds. MB; 0 = unknown.
   volatile LONG game_vram_mb, game_vram_shared_mb, game_ram_mb, vram_budget_mb;
 };

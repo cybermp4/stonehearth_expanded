@@ -2,7 +2,7 @@
 <html><head><meta charset="utf-8"><title>object.js trace fixes test</title></head>
 <body>
 <!-- Offline test of patches/smod/radiant/js/radiant/object.js (AOC list batch 3, catalogue B2 + B3; switches
-     mods.stonehearth.shperf_trace_remove_pending / shperf_trace_replay_once) on ui_fake_engine.js. Serve /repo/ (this
+     mods.stonehearth.stonehearth_expanded_trace_remove_pending / stonehearth_expanded_trace_replay_once) on ui_fake_engine.js. Serve /repo/ (this
      worktree) and /src/ (the extracted stock smods: radiant/radiant/js/...) over http and open
      /repo/tools/luarun/tests/object_js_trace_test.html. Each run is a fresh iframe with jQuery, underscore,
      simple_class, the stock core.js, the fake engine and one object.js:
@@ -28,8 +28,8 @@ var STOCK = '/src/radiant/radiant/js/radiant/object.js', OURS = '/repo/patches/s
 var MUTATIONS = [
    ['delete object._enqueuedTraces[this._uri];   // not sent yet', 'void 0;   // not sent yet'],
    ["radiant.call('radiant:remove_trace', k, call_id);", 'void 0;'],
-   ['return;   // SHPerf B2: every trace of this batch', 'void 0;   // SHPerf B2: every trace of this batch'],
-   ['trace._shperfUpdated = true;   // SHPerf B3', 'void 0;   // SHPerf B3']
+   ['return;   // Stonehearth Expanded B2: every trace of this batch', 'void 0;   // Stonehearth Expanded B2: every trace of this batch'],
+   ['trace._shexpUpdated = true;   // Stonehearth Expanded B3', 'void 0;   // Stonehearth Expanded B3']
 ];
 function loadScript(src) {
    return new Promise(function (resolve, reject) {
@@ -136,7 +136,7 @@ async function runOne(spec) {
    tA.destroy(); tB.destroy(); tC.destroy(); tD.destroy();
    await wait(20);
    d.end = { live: JSON.stringify(E.liveUris()) };
-   d.counts = radiant._shperfTraceFix ? radiant._shperfTraceFix.counts : null;
+   d.counts = radiant._shexpTraceFix ? radiant._shexpTraceFix.counts : null;
    d.logs = logs; console.log = consoleLog;
    return d;
 }
@@ -206,7 +206,7 @@ if (RUN) {
          } else if (s.variant === 'junk') {
             bad = check('on', r.data);
             ['remove_pending', 'replay_once'].forEach(function (n) {
-               var want = 'setting mods.stonehearth.shperf_trace_' + n + ' = maybe is not a switch value';
+               var want = 'setting mods.stonehearth.stonehearth_expanded_trace_' + n + ' = maybe is not a switch value';
                if (!r.data.logs.some(function (l) { return l.indexOf(want) >= 0; })) { bad.push('no console line: ' + want); }
             });
          }

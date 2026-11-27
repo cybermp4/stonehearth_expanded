@@ -1,6 +1,6 @@
--- Offline test for shperf_bugfix missing_effect (AOC README V-1122, our words; written from the stock files only).
+-- Offline test for stonehearth_expanded_bugfix missing_effect (AOC README V-1122, our words; written from the stock files only).
 -- Loads the REAL radiant effect_manager.lua + effect_tracks.lua (radiant.smod 1.1.0.949) twice: stock, and patched by
--- shperf_bugfix_server.lua. A fake file store stands in for the game's resources (ACE's load_json semantics: cached,
+-- stonehearth_expanded_bugfix_server.lua. A fake file store stands in for the game's resources (ACE's load_json semantics: cached,
 -- quiet when report_error_if_nonexistent = false, reports "invalid file path" otherwise).
 --  A. existing effects only: random sequences (start effects with every track type - animation with / without its
 --     animation file, sound, trigger, light, generic, looping -, args, stop, time passing): stock and patched give the
@@ -9,7 +9,7 @@
 --     patched: no error, no effect-list entry, finished callback exactly 1000 ms later, manager's effect list emptied,
 --     stop() before the end works; one log line per missing path; existing effects in the same run still stock
 --  C. guard off / AOC installed / moved stock function: not applied
--- Usage: luarun.exe <lua dll> missing_effect_test.lua <stock effect_manager.lua> <stock effect_tracks.lua> <shperf_bugfix_server.lua> [seeds] [steps]
+-- Usage: luarun.exe <lua dll> missing_effect_test.lua <stock effect_manager.lua> <stock effect_tracks.lua> <stonehearth_expanded_bugfix_server.lua> [seeds] [steps]
 local EM_PATH, ET_PATH, MOD_PATH = arg[1], arg[2], arg[3]
 local SEEDS, STEPS = tonumber(arg[4] or '200'), tonumber(arg[5] or '400')
 local function read(p) local f = assert(io.open(p, 'rb')); local s = f:read('*a'); f:close(); return (s:gsub('\r', '')) end
@@ -46,7 +46,7 @@ local function world(patched, opts)
    local function E(...) W.ev[#W.ev + 1] = table.concat({ ... }, ' ') end
    local files = { anim_table = { effects_root = '/fx', animation_root = '/anim' } }
    for name, json in pairs(FX) do files['/fx/' .. name .. '.json'] = json end
-   _G.shperf_bugfix = nil
+   _G.stonehearth_expanded_bugfix = nil
    _G.aoc = opts.aoc and {} or nil
    local class = function()
       local c = {}; c.__index = c
@@ -63,7 +63,7 @@ local function world(patched, opts)
       class = class,
       log = { create_logger = function() return setmetatable({}, { __index = function() return function() end end }) end,
               write_ = function(_, _, m) W.log[#W.log + 1] = m end },
-      util = { get_global_config = function(k, d) if k == 'mods.shperf_bugfix.missing_effect' and opts.off then return false end return d end },
+      util = { get_global_config = function(k, d) if k == 'mods.stonehearth_expanded_bugfix.missing_effect' and opts.off then return false end return d end },
       events = { listen = function(obj, ev, a, b) if obj == radiant then W.required_loaded = function() b(a) end end end },
       gamestate = { now = function() return W.now end,
                     set_timer = function(name, ms, fn)
@@ -99,7 +99,7 @@ local function world(patched, opts)
    radiant.mods = { require = function(p) if p == 'radiant.modules.effects.effect_tracks' then return ET end return nil end }
    W.ET, W.EM, W.stock_init = ET, EM, ET.__init
    if patched then
-      assert(loadstring(MOD_SRC, '@stonehearth/shperf/bugfix_server.lua'))()
+      assert(loadstring(MOD_SRC, '@stonehearth/stonehearth_expanded/bugfix_server.lua'))()
       W.required_loaded()
    end
    function W.entity(id)
@@ -210,7 +210,7 @@ do
    local lines, first = 0, nil                                        -- (other guards' "applied" lines come first)
    for _, l in ipairs(W.log) do if l:find('which does not exist', 1, true) then lines = lines + 1; first = first or l end end
    expect(lines == 2 and first:find('test:entity:7 asked for effect "sit_on_ground" (/fx/sit_on_ground.json)', 1, true), 'B: one line per missing path')
-   expect(shperf_bugfix._missing_effect_runs == 5, 'B: 5 missing-effect runs')
+   expect(stonehearth_expanded_bugfix._missing_effect_runs == 5, 'B: 5 missing-effect runs')
 end
 local mixed_err = 0
 for seed = 1, 50 do

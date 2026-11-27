@@ -1,3 +1,0 @@
-// shexp_start.rc - the starter's icon (user, beta 2: Stonehearth Expanded's own icon). build.cmd compiles it with
-// rc /i assets\logo, so the file name below is found there.
-1 ICON "stonehearth_expanded.ico"

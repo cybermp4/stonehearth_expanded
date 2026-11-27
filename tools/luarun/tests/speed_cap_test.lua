@@ -1,13 +1,14 @@
--- Offline test for shperf_bugfix speed_cap (opt-in; play-test note 26, docs\speed_cap.md; written from the stock and ACE
+-- Offline test for stonehearth_expanded_bugfix speed_cap (opt-in; play-test note 26, docs\speed_cap.md; written from the stock and ACE
 -- files only). Loads the REAL stock game_speed_service.lua + game_speed_call_handler.lua (stonehearth.smod 1.1.0.949) and
 -- ACE's monkey patch ace_game_speed_service.lua (workshop 1577375188), creates the service the way stonehearth's
--- radiant:init does (instance + datastore + initialize), loads shperf_bugfix_server.lua, fires radiant:required_loaded,
+-- radiant:init does (instance + datastore + initialize), loads stonehearth_expanded_bugfix_server.lua, fires radiant:required_loaded,
 -- applies ACE's mixin (after ours, or before with ace = 'first'), and runs the first game loop. Requests go through the
 -- real call handler (set_player_game_speed, dm_pause_game, dm_resume_game) as the UI sends them; the engine is a fake
 -- _radiant.call that records radiant:game:set_game_speed. Town size = fake non-NPC populations.
---  A. off (default) = stock: 300 random op sequences (requests 0-4, host / non-host with anarchy on and off, dialog
+--  A. switch off = stock: 300 random op sequences (requests 0-4, host / non-host with anarchy on and off, dialog
 --     pauses, town sizes 0-250, the 1 s check) give the same engine calls, speeds and return values as without the mod,
---     stock and ACE service; no widget field, no instance wrappers; a stale field from a save is removed
+--     stock and ACE service; no widget field (the wrappers are installed but pass everything: the switch is read live,
+--     beta 3); a stale field from a save is removed
 --  B. on, town never above 80: the same 300 sequences are identical to stock (the wrappers are transparent)
 --  C. on, random towns 0-250: after every op the engine speed, curr_speed and the requested speed respect the cap of the
 --     town at that moment (0 always allowed); each op with a step-down or clamp is checked against a reference
@@ -27,8 +28,13 @@
 --  I. custom thresholds; population errors -> no cap (requests pass, one log line); stand-downs: AOC, moved stock
 --     function, instance already patched, bad thresholds, is_anarchy_enabled not stock; ACE mixed in before our
 --     required_loaded
+--  J. the switch read live (Settings page "Speed limit by town size", user decision 2026-11-26): on -> off in a capped
+--     game lifts the cap at the next request (4x passes) and at the next check (field removed, no step-down); off -> on
+--     caps again (running at 4x: one step-down with fresh widget data); switched while dialog-paused: the resume applies
+--     it; off at load: a 4x save loads at 4x as stock, then switching on steps down; log lines once per change; stock
+--     and ACE service
 -- Usage: luarun.exe <lua dll> speed_cap_test.lua <stock game_speed_service.lua> <stock game_speed_call_handler.lua>
---        <ACE ace_game_speed_service.lua> <shperf_bugfix_server.lua>
+--        <ACE ace_game_speed_service.lua> <stonehearth_expanded_bugfix_server.lua>
 local GS_PATH, HANDLER_PATH, ACE_PATH, MOD_PATH = arg[1], arg[2], arg[3], arg[4]
 local function read(p) local f = assert(io.open(p, 'rb')); local s = f:read('*a'); f:close(); return (s:gsub('\r', '')) end
 local GS_SRC, HANDLER_SRC, ACE_SRC, MOD_SRC = read(GS_PATH), read(HANDLER_PATH), read(ACE_PATH), read(MOD_PATH)
@@ -81,7 +87,7 @@ local function loop()
    for _, f in ipairs(l) do f() end
 end
 
--- o: mod (load shperf_bugfix), on (switch), cfg (extra config), ace (true = mixin after our required_loaded, 'first' =
+-- o: mod (load stonehearth_expanded_bugfix), on (switch), cfg (extra config), ace (true = mixin after our required_loaded, 'first' =
 -- before), sv (saved data = a loaded save), pops, aoc, gs_src, prepatch, ace_load_paused, anarchy, host (the host's
 -- player id, default 'player_1'; '' = none), before_loop (fn(GSS, svc) run just before the first game loop)
 local function world(o)
@@ -89,11 +95,11 @@ local function world(o)
    W = { log = {}, cfg = {}, engine = {}, engine_speed = 1, events = {}, loop_once = {}, required_loaded = {}, marks = 0,
          pops = o.pops or { player_1 = 0 }, ace_load_paused = o.ace_load_paused, host = o.host or 'player_1' }
    for _, k in ipairs({ 'missing_effect', 'clock_repair', 'death_effect_unplaced', 'ai_destroyed_task_group' }) do
-      W.cfg['mods.shperf_bugfix.' .. k] = false
+      W.cfg['mods.stonehearth_expanded_bugfix.' .. k] = false
    end
    -- on by default since 2026-11-22 (user): a world without `on` sets it off explicitly (the stock comparisons);
    -- `default` leaves it unset
-   if o.on then W.cfg['mods.shperf_bugfix.speed_cap'] = true elseif not o.default then W.cfg['mods.shperf_bugfix.speed_cap'] = false end
+   if o.on then W.cfg['mods.stonehearth_expanded_bugfix.speed_cap'] = true elseif not o.default then W.cfg['mods.stonehearth_expanded_bugfix.speed_cap'] = false end
    for k, v in pairs(o.cfg or {}) do W.cfg[k] = v end
    _G.aoc = o.aoc and {} or nil
    _G.GameSpeedService = nil
@@ -121,8 +127,8 @@ local function world(o)
    local ace = o.ace and assert(loadstring(ACE_SRC, ACE_NAME))() or nil
    if o.ace == 'first' then radiant.mixin(GSS, ace) end
    if o.mod then
-      _G.shperf_bugfix = nil
-      assert(loadstring(MOD_SRC, '@stonehearth/shperf/bugfix_server.lua'))()
+      _G.stonehearth_expanded_bugfix = nil
+      assert(loadstring(MOD_SRC, '@stonehearth/stonehearth_expanded/bugfix_server.lua'))()
       if o.prepatch then rawset(svc, 'set_game_speed', function(self, ...) return GSS.set_game_speed(self, ...) end) end
       for _, f in ipairs(W.required_loaded) do f() end
    end
@@ -141,7 +147,7 @@ local function tick() if W.interval then W.interval() end end
 local function load_complete() return W.svc:on_game_load_complete_command({ player_id = 'player_1' }, {}) end
 local function last_engine() return W.engine[#W.engine] end
 local function cap_of(n, no4, no2) no4, no2 = no4 or 80, no2 or 100; if n > no2 then return 1 elseif n > no4 then return 2 end return nil end
-local function info() return W.sv.shperf_speed_cap end
+local function info() return W.sv.stonehearth_expanded_speed_cap end
 local function town() local t = 0 for _, n in pairs(W.pops) do t = t + n end return t end
 
 -- random op sequences -----------------------------------------------------------------------------------------------------
@@ -182,7 +188,7 @@ local function trace(o, ops)
 end
 local function saved_4x(pop_extra)
    return { _initialized = true, anarchy_enabled = true, _user_requested_speed = 4, curr_speed = 4, default_game_speed = 1,
-            shperf_speed_cap = pop_extra }
+            stonehearth_expanded_speed_cap = pop_extra }
 end
 
 -- A ------------------------------------------------------------------------------------------------------------------------
@@ -193,11 +199,14 @@ for k = 1, 300 do
    local s1 = trace(with({}), ops)
    local s2, w2 = trace(with({ mod = true }), ops)
    expect(s1 == s2, 'A ' .. k .. ': off differs from stock\n' .. s1 .. '\n----\n' .. s2)
-   expect(w2.sv.shperf_speed_cap == nil and rawget(w2.svc, 'set_game_speed') == nil and w2.interval == nil, 'A ' .. k .. ': off leaves nothing')
+   expect(w2.sv.stonehearth_expanded_speed_cap == nil and rawget(w2.svc, 'set_game_speed') ~= nil and w2.interval ~= nil,
+          'A ' .. k .. ': off: no widget field, wrappers installed (transparent; the switch is read live)')
 end
 world({ mod = true, sv = saved_4x({ stepdowns = 3, max_speed = 1, population = 150 }) })
 expect(info() == nil, 'A: a stale widget field from a save is removed when off')
-expect(has('speed_cap: NOT applied (off (mods.shperf_bugfix.speed_cap = false; default true))'), 'A: off log line')
+expect(has('speed_cap: off in the settings now (mods.stonehearth_expanded_bugfix.speed_cap = false); installs at the first game loop anyway (4x off above 80, 2x off above 100 hearthlings) and caps once switched on')
+       and has("speed_cap: installed, off in the settings (stock service; mods.stonehearth_expanded_bugfix.speed_cap = false; read live)")
+       and not has('speed_cap: switched off in the settings'), 'A: off log lines')
 world({ mod = true, default = true, pops = { player_1 = 150 } })
 expect(has('speed_cap: on (stock service; 4x off above 80, 2x off above 100 hearthlings'), 'A: on by default (since 2026-11-22)')
 req(4); expect(last_engine() == 1, 'A: on by default: 150 hearthlings, 4x asked -> 1x')
@@ -211,7 +220,7 @@ for k = 1, 300 do
    local s1 = trace(with({}), ops)
    local s2, w2 = trace(with({ mod = true, on = true }), ops)
    expect(s1 == s2, 'B ' .. k .. ': on with a town <= 80 differs from stock\n' .. s1 .. '\n----\n' .. s2)
-   expect(w2.sv.shperf_speed_cap and w2.sv.shperf_speed_cap.max_speed == nil and rawget(w2.svc, 'set_game_speed') ~= nil,
+   expect(w2.sv.stonehearth_expanded_speed_cap and w2.sv.stonehearth_expanded_speed_cap.max_speed == nil and rawget(w2.svc, 'set_game_speed') ~= nil,
           'B ' .. k .. ': installed, no cap')
 end
 print('B ok (on, town <= 80: 300 random sequences identical to stock)')
@@ -436,7 +445,7 @@ expect(last_engine() == 1 and info().population == 122, 'H: loaded save, option 
 print('H ok (count follows "Enable Client Game Speed Control": on = all towns, off = the host\'s town; in-game switch both ways; fallbacks; single player)')
 
 -- I ------------------------------------------------------------------------------------------------------------------------
-world({ mod = true, on = true, cfg = { ['mods.shperf_bugfix.speed_cap_4x_off_above'] = 40, ['mods.shperf_bugfix.speed_cap_2x_off_above'] = 60 },
+world({ mod = true, on = true, cfg = { ['mods.stonehearth_expanded_bugfix.speed_cap_4x_off_above'] = 40, ['mods.stonehearth_expanded_bugfix.speed_cap_2x_off_above'] = 60 },
         pops = { player_1 = 41 } })
 req(4); expect(last_engine() == 2, 'I: custom 40 -> 2x at 41')
 W.pops.player_1 = 61; req(4); expect(last_engine() == 1 and info().no_4x_above == 40 and info().no_2x_above == 60, 'I: custom 60 -> 1x at 61')
@@ -460,15 +469,63 @@ world({ mod = true, on = true, prepatch = true, pops = { player_1 = 150 } })
 expect(has('speed_cap: NOT installed (the game speed service is already patched by something else)') and info() == nil, 'I: pre-patched instance')
 -- the switch rule of all our mods (pre-beta review 2026-11-22): a threshold that is not a number = its default, with one
 -- log line; a negative number is still refused
-world({ mod = true, on = true, cfg = { ['mods.shperf_bugfix.speed_cap_4x_off_above'] = 'abc' } })
-expect(has('setting mods.shperf_bugfix.speed_cap_4x_off_above = abc is not a number; its default (80) is used')
+world({ mod = true, on = true, cfg = { ['mods.stonehearth_expanded_bugfix.speed_cap_4x_off_above'] = 'abc' } })
+expect(has('setting mods.stonehearth_expanded_bugfix.speed_cap_4x_off_above = abc is not a number; its default (80) is used')
        and not has('speed_cap: NOT applied (bad thresholds'), 'I: junk threshold = the default with one log line')
-world({ mod = true, on = true, cfg = { ['mods.shperf_bugfix.speed_cap_4x_off_above'] = ' 90 ' } })
+world({ mod = true, on = true, cfg = { ['mods.stonehearth_expanded_bugfix.speed_cap_4x_off_above'] = ' 90 ' } })
 expect(not has('is not a number') and not has('speed_cap: NOT applied (bad thresholds'), 'I: " 90 " is a number')
-world({ mod = true, on = true, cfg = { ['mods.shperf_bugfix.speed_cap_4x_off_above'] = -5 } })
+world({ mod = true, on = true, cfg = { ['mods.stonehearth_expanded_bugfix.speed_cap_4x_off_above'] = -5 } })
 expect(has('speed_cap: NOT applied (bad thresholds') and W.interval == nil, 'I: bad thresholds')
 world({ mod = true, on = true, ace = 'first', pops = { player_1 = 150 } })
 expect(has("speed_cap: on (ACE's patch of the service"), 'I: ACE mixed in before our required_loaded')
 req(4); expect(last_engine() == 1 and W.events[#W.events] == 'stonehearth:game_speed:changed=1', 'I: ACE first, clamped')
 print('I ok (custom thresholds, population errors, stand-downs, ACE mixin order)')
+
+-- J ------------------------------------------------------------------------------------------------------------------------
+-- the Settings page saves the switch with radiant:set_config; the server's get_config reads the same process-wide config
+local function switch(on) W.cfg['mods.stonehearth_expanded_bugfix.speed_cap'] = on end
+for _, ace in ipairs({ false, true }) do
+   -- on -> off in a capped game: the next request passes, the next check removes the widget field, no step-down
+   world({ mod = true, on = true, ace = ace or nil, pops = { player_1 = 150 } })
+   req(4)
+   expect(last_engine() == 1 and info().max_speed == 1, 'J: capped at 150')
+   switch(false)
+   req(4)
+   expect(last_engine() == 4 and W.sv.curr_speed == 4 and info() == nil, 'J: switched off -> 4x passes at the next request, field removed')
+   W.pops.player_1 = 250; tick(); tick()
+   expect(last_engine() == 4 and info() == nil, 'J: off: the town grows to 250, no step-down')
+   expect(count('speed_cap: switched off in the settings (mods.stonehearth_expanded_bugfix.speed_cap): no cap') == 1, 'J: one off line')
+   -- off -> on while running at 4x: capped again at the next check, one step-down with fresh widget data
+   switch(true); tick()
+   expect(last_engine() == 1 and W.sv.curr_speed == 1 and W.sv._user_requested_speed == 1 and info() and info().max_speed == 1
+          and info().stepdowns == 1 and info().last_from == 4 and info().last_to == 1 and info().last_population == 250,
+          'J: switched on at 4x -> one step-down to 1x')
+   if ace then expect(W.events[#W.events] == 'stonehearth:game_speed:changed=1', 'J: ACE event') end
+   tick(); expect(info().stepdowns == 1, 'J: once')
+   expect(count('speed_cap: switched on in the settings (mods.stonehearth_expanded_bugfix.speed_cap): capped again') == 1, 'J: one on line')
+   -- switched while dialog-paused (the Settings window is opened from the paused game menu): the resume applies it
+   world({ mod = true, on = true, ace = ace or nil, pops = { player_1 = 150 } })
+   req(4)
+   W.handler:dm_pause_game({ host = true })
+   switch(false)
+   W.handler:dm_resume_game({ host = true })
+   expect(last_engine() == 1 and info() == nil, 'J: off while paused: resumes at the requested 1x (no speed-up), field removed')
+   req(4); expect(last_engine() == 4, 'J: then 4x passes')
+   W.handler:dm_pause_game({ host = true })
+   switch(true)
+   W.handler:dm_resume_game({ host = true })
+   expect(last_engine() == 1 and info() and info().max_speed == 1, 'J: on while paused at 4x: the resume comes back capped at 1x')
+   -- off at load: a 4x save loads at 4x as stock; switching on later steps down
+   world({ mod = true, ace = ace or nil, ace_load_paused = false, pops = { player_1 = 200 }, sv = saved_4x() })
+   load_complete()
+   expect(table.concat(W.engine, ',') == '1,0,4' and info() == nil, 'J: off at load: 4x save loads at 4x (stock)')
+   switch(true); tick()
+   expect(last_engine() == 1 and info().stepdowns == 1 and info().population == 200, 'J: switched on later -> step-down to 1x')
+   -- a pause request while off -> on refreshes the widget field (the speed buttons follow without the game running)
+   world({ mod = true, ace = ace or nil, pops = { player_1 = 150 } })
+   expect(info() == nil, 'J: off: no field')
+   switch(true); req(0)
+   expect(info() and info().max_speed == 1 and last_engine() == 0, 'J: switched on, a pause request publishes the cap')
+end
+print('J ok (switch read live: off lifts at the next request / check, on caps again with one step-down, dialog pause / resume, off at load)')
 print('PASS')

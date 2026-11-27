@@ -1,6 +1,6 @@
--- Offline test for shperf_aifix appeal_noop_mark (exact; on by default since 2026-11-22; docs\ai_churn.md). Loads the REAL stock
+-- Offline test for stonehearth_expanded_aifix appeal_noop_mark (exact; on by default since 2026-11-22; docs\ai_churn.md). Loads the REAL stock
 -- appeal_component.lua (all of it) twice, each copy in its own environment (world S = stock, world F = with the REAL
--- shperf_aifix_server.lua loaded as the baked stonehearth/shperf/aifix_server.lua and the switch on), and drives both
+-- stonehearth_expanded_aifix_server.lua loaded as the baked stonehearth/stonehearth_expanded/aifix_server.lua and the switch on), and drives both
 -- with the same random operations on fake hearthlings, items, calendar, town, catalog and jobs.
 --  A. both switched off (= false): not applied, the class is untouched; default: both applied
 --  B. stand-downs: AOC, a moved stock function, a function the stock class does not have, no class
@@ -12,7 +12,7 @@
 --     reveals, the seen command, set_item_preferences / generate_item_preferences, thought calls, readers, timers,
 --     destroy (then late samples whose mark_changed throws), injected errors. Coverage check: skipped marks, and
 --     same-value samples that must mark after every writer, -0 after +0, NaN.
--- Usage: luarun.exe <lua dll> appeal_noop_mark_test.lua <stock appeal_component.lua> <shperf_aifix_server.lua>
+-- Usage: luarun.exe <lua dll> appeal_noop_mark_test.lua <stock appeal_component.lua> <stonehearth_expanded_aifix_server.lua>
 --        [seeds] [ops] [mutation]
 --   mutation: no_untouched | no_zero_sign | no_pending | gap_generate | gap_set_prefs (the test must FAIL with any of
 --   them; the gap_ ones drop a non-marking writer's wrapper effects - the marking writers are covered by their own mark,
@@ -266,11 +266,11 @@ local function new_world(seed, fixed, opts)
    W.AppealComponent = AppealComponent
    if fixed then
       env.aoc = opts.aoc and {} or nil
-      env.shperf_aifix = nil
-      setfenv(assert(loadstring(MOD_SRC, '@stonehearth/shperf/aifix_server.lua')), env)()
+      env.stonehearth_expanded_aifix = nil
+      setfenv(assert(loadstring(MOD_SRC, '@stonehearth/stonehearth_expanded/aifix_server.lua')), env)()
       W.required_loaded()
       env.aoc = nil
-      W.mod = env.shperf_aifix
+      W.mod = env.stonehearth_expanded_aifix
    end
    W.env = env
    return W
@@ -286,9 +286,9 @@ do
    for k, v in pairs(W.AppealComponent) do before[k] = v end
    local D = new_world(1, true)
    expect(has(D, 'appeal_noop_mark: applied') and has(D, 'appeal_seen_items: applied'), 'A: both applied by default', D)
-   local F = new_world(1, true, { cfg = { ['mods.shperf_aifix.appeal_noop_mark'] = false, ['mods.shperf_aifix.appeal_seen_items'] = false } })
-   expect(has(F, 'appeal_noop_mark: NOT applied (off (mods.shperf_aifix.appeal_noop_mark = false; default true))'), 'A: switched off', F)
-   expect(has(F, 'appeal_seen_items: NOT applied (off (mods.shperf_aifix.appeal_seen_items = false; default true))'), 'A: seen switched off', F)
+   local F = new_world(1, true, { cfg = { ['mods.stonehearth_expanded_aifix.appeal_noop_mark'] = false, ['mods.stonehearth_expanded_aifix.appeal_seen_items'] = false } })
+   expect(has(F, 'appeal_noop_mark: NOT applied (off (mods.stonehearth_expanded_aifix.appeal_noop_mark = false; default true))'), 'A: switched off', F)
+   expect(has(F, 'appeal_seen_items: NOT applied (off (mods.stonehearth_expanded_aifix.appeal_seen_items = false; default true))'), 'A: seen switched off', F)
    local n = 0
    for k, v in pairs(F.AppealComponent) do
       n = n + 1
@@ -302,9 +302,9 @@ end
 print('A ok')
 
 -- B: stand-downs
-local ON = { ['mods.shperf_aifix.appeal_noop_mark'] = true, ['mods.shperf_aifix.appeal_seen_items'] = false }   -- (both on by default)
-local SEEN = { ['mods.shperf_aifix.appeal_seen_items'] = true, ['mods.shperf_aifix.appeal_noop_mark'] = false }
-local BOTH = { ['mods.shperf_aifix.appeal_seen_items'] = true, ['mods.shperf_aifix.appeal_noop_mark'] = true }
+local ON = { ['mods.stonehearth_expanded_aifix.appeal_noop_mark'] = true, ['mods.stonehearth_expanded_aifix.appeal_seen_items'] = false }   -- (both on by default)
+local SEEN = { ['mods.stonehearth_expanded_aifix.appeal_seen_items'] = true, ['mods.stonehearth_expanded_aifix.appeal_noop_mark'] = false }
+local BOTH = { ['mods.stonehearth_expanded_aifix.appeal_seen_items'] = true, ['mods.stonehearth_expanded_aifix.appeal_noop_mark'] = true }
 do
    local W = new_world(1, true, { cfg = ON, aoc = true })
    expect(has(W, 'appeal_noop_mark: NOT applied (AOC is installed)'), 'B: AOC', W)
@@ -340,7 +340,7 @@ do
    for k, v in pairs(W.AppealComponent) do n = n + 1 end
    expect(n == 23, 'B: both: no new keys (' .. n .. ')')
    for _, name in ipairs({ '_check_and_reveal_preferences', '_sample_environment' }) do
-      expect(debug.getinfo(W.AppealComponent[name], 'S').source == '@stonehearth/shperf/aifix_server.lua', 'B: both: ' .. name .. ' replaced', W)
+      expect(debug.getinfo(W.AppealComponent[name], 'S').source == '@stonehearth/stonehearth_expanded/aifix_server.lua', 'B: both: ' .. name .. ' replaced', W)
    end
 end
 print('B ok')

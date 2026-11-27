@@ -1,7 +1,7 @@
 -- Offline test for stonehearth_expanded_ace food_choice_memory (PATCH 10, opt-in, gameplay above 1x; docs\hunger_combat.md 11).
 -- Loads the REAL stock find_best_reachable_entity_by_type.lua and mixes in the REAL workshop ACE 0.9.6.21b
 -- ace_find_best_reachable_entity_by_type.lua (as ACE's radiant.mixin does), twice: once as ACE, once patched by
--- stonehearth_expanded_ace with mods.stonehearth.shperf_food_choice_memory = 1. Fake item finder (the test feeds consider /
+-- stonehearth_expanded_ace with mods.stonehearth.stonehearth_expanded_food_choice_memory = 1. Fake item finder (the test feeds consider /
 -- exhausted), AI interface (logs set_think_output / clear / set_utility), leases, game speed and real clock.
 --  A. off by default; on at 1x and paused: 400 random searches (several thinks per hearthling, random items, ratings,
 --     1.0 hits, exhaustion with and without results): the same AI calls as ACE, in the same order
@@ -34,10 +34,10 @@ _G._radiant = { om = { Entity = {} } }
 _G.radiant = {
    class = class,
    log = { create_logger = function() return nolog end, write_ = function(_, _, m) W.log[#W.log + 1] = m end },
-   util = { get_global_config = function(k, d) if k == 'mods.stonehearth.shperf_food_choice_memory' and W.switch ~= nil then return W.switch end
+   util = { get_global_config = function(k, d) if k == 'mods.stonehearth.stonehearth_expanded_food_choice_memory' and W.switch ~= nil then return W.switch end
                -- PATCH 44 best_item_consistent wraps the same functions: off in A-D (they compare PATCH 10 alone with ACE),
                -- on by default in E (both)
-               if k == 'mods.stonehearth.shperf_best_item_consistent' then if W.bic == 'default' then return d end return W.bic or 0 end
+               if k == 'mods.stonehearth.stonehearth_expanded_best_item_consistent' then if W.bic == 'default' then return d end return W.bic or 0 end
                return d end },
    events = { listen = function(obj, ev, a, b) if obj == radiant and ev == 'stonehearth_ace:server:required_loaded' then W.required_loaded = function() (b or a)(a) end end
                  return { destroy = function() end } end },
@@ -122,7 +122,7 @@ apply(Def, nil)
 expect(has('food_choice_memory: applied'), 'A: applied by default')
 local Off = load_fb()
 apply(Off, 0)
-expect(has('food_choice_memory: NOT applied (off (mods.stonehearth.shperf_food_choice_memory = 0; default 1))'), 'A: off with 0')
+expect(has('food_choice_memory: NOT applied (off (mods.stonehearth.stonehearth_expanded_food_choice_memory = 0; default 1))'), 'A: off with 0')
 local seed = 777
 local function rnd(n) seed = (seed * 16807) % 2147483647; return seed % n + 1 end
 local cases = 0

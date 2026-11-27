@@ -1,4 +1,4 @@
-// churn_probe.h - two observe-only probes (docs\ai_churn.md), both off by default. Included by shperf_hook.cpp after
+// churn_probe.h - two observe-only probes (docs\ai_churn.md), both off by default. Included by stonehearth_expanded.cpp after
 // install_hook() / patch_iat(); nothing here changes engine state.
 //
 // churn_probe=1  AI re-think churn in the engine's execution frames (radiant::lua::ai, execution_frame.cpp):

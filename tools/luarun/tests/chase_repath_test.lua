@@ -1,4 +1,4 @@
--- Offline test for shperf_bugfix chase_repath (on by default, gameplay; play-test note 28; written from the stock file only).
+-- Offline test for stonehearth_expanded_bugfix chase_repath (on by default, gameplay; play-test note 28; written from the stock file only).
 -- Loads the REAL stock chase_entity_action.lua (stonehearth.smod 1.1.0.949) with a fake world: points, paths, a direct
 -- path finder (W.direct decides), A* path finders (recorded; the test solves them), a fake follow_path mover, target
 -- grid traces, and an AI thread (run inside a coroutine; ai:suspend yields, ai:resume is counted and the test resumes).
@@ -16,7 +16,7 @@
 --  H. on (pre-beta review item 9): a search that ends without a path (exhausted), fails to start, or neither solves
 --     nor exhausts within 10 s is stopped and dropped; the chase re-plans again 2 s later, and a late solve of the
 --     dropped search changes nothing
--- Usage: luarun.exe <lua dll> chase_repath_test.lua <stock chase_entity_action.lua> <shperf_bugfix_server.lua>
+-- Usage: luarun.exe <lua dll> chase_repath_test.lua <stock chase_entity_action.lua> <stonehearth_expanded_bugfix_server.lua>
 local ACT_PATH, MOD_PATH = arg[1], arg[2]
 local function read(p) local f = assert(io.open(p, 'rb')); local s = f:read('*a'); f:close(); return (s:gsub('\r', '')) end
 local ACT_SRC, MOD_SRC = read(ACT_PATH), read(MOD_PATH)
@@ -102,7 +102,7 @@ _G.radiant = {
    size = function(t) local n = 0 for _ in pairs(t) do n = n + 1 end return n end,
    log = { create_logger = function() return nolog end, write_ = function(_, _, m) W.log[#W.log + 1] = m end },
    gamestate = { now = function() return W.now end },
-   util = { get_global_config = function(k, d) if k == 'mods.shperf_bugfix.chase_repath' and W.switch ~= nil then return W.switch end return d end },
+   util = { get_global_config = function(k, d) if k == 'mods.stonehearth_expanded_bugfix.chase_repath' and W.switch ~= nil then return W.switch end return d end },
    events = { listen = function(obj, ev, a, b)
                  if obj == radiant and ev == 'radiant:required_loaded' then W.required_loaded = function() b(a) end end
                  return { destroy = function() end }
@@ -143,10 +143,10 @@ local function apply(cls, opts)
    opts = opts or {}
    W.log, W.switch = {}, opts.switch
    _G.aoc = opts.aoc and {} or nil
-   _G.shperf_bugfix = nil
+   _G.stonehearth_expanded_bugfix = nil
    radiant.mods = { load_script = function(p) if p:find('chase_entity_action', 1, true) then return cls end error('not stubbed ' .. p) end,
                     require = function() return nil end }
-   assert(loadstring(MOD_SRC, '@stonehearth/shperf/bugfix_server.lua'))()
+   assert(loadstring(MOD_SRC, '@stonehearth/stonehearth_expanded/bugfix_server.lua'))()
    W.required_loaded()
    _G.aoc = nil
 end
@@ -196,7 +196,7 @@ do
    local Stock = load_action()
    local f = Stock._try_recalculate_path
    apply(Stock, { switch = false })
-   expect(has('chase_repath: NOT applied (off (mods.shperf_bugfix.chase_repath = false; default true, or the distance in blocks, at least 2))') and Stock._try_recalculate_path == f, 'A: off when set false')
+   expect(has('chase_repath: NOT applied (off (mods.stonehearth_expanded_bugfix.chase_repath = false; default true, or the distance in blocks, at least 2))') and Stock._try_recalculate_path == f, 'A: off when set false')
    apply(Stock, { switch = true, aoc = true })
    expect(has('chase_repath: NOT applied (AOC is installed)') and Stock._try_recalculate_path == f, 'A: AOC')
    -- the switch rule of all our mods (pre-beta review 2026-11-22): 1 / "on" = on (4 blocks), "0" / "off" = off, a number
@@ -213,7 +213,7 @@ do
    end
    local S15 = load_action()
    apply(S15, { switch = 1.5 })
-   expect(has('setting mods.shperf_bugfix.chase_repath = 1.5 is not a switch value') and has('chase_repath: on (re-plan when the target is more than 4 blocks'),
+   expect(has('setting mods.stonehearth_expanded_bugfix.chase_repath = 1.5 is not a switch value') and has('chase_repath: on (re-plan when the target is more than 4 blocks'),
          'A: 1.5 (below 2) = the default with one log line')
    local moved = assert(loadstring('\n' .. ACT_SRC, ACT_NAME))()
    local fm = moved._try_recalculate_path
@@ -337,7 +337,7 @@ do
    expect(#W.astars == 2 and type(pf.ecb) == 'function', 'H1: the re-plan has an exhausted callback')
    W.now = 1500
    pf.ecb()
-   expect(pf.stopped and rawget(c.act, '_shperf_repath') == nil, 'H1: exhausted: stopped and dropped')
+   expect(pf.stopped and rawget(c.act, '_stonehearth_expanded_repath') == nil, 'H1: exhausted: stopped and dropped')
    expect(has('chase_repath: 1 background re-plans ended without a path (1 exhausted, 0 timed out after 10 s, 0 failed to start); the chase may re-plan again after 2 s'), 'H1: log line')
    W.now = 3000                                                -- 1.5 s after the exhaust (2 s after the start)
    c.move(P(10, 0, 14))
@@ -350,7 +350,7 @@ do
    W.astars[3].cb(path('P3', P(3, 0, 0), P(10, 0, 15)))
    expect(W.movers[1].stopped and W.resumed == 1 and c.act._path.tag == 'P3', 'H1: the new search switches the walker')
    W.astars[3].ecb()
-   expect(rawget(c.act, '_shperf_repath') == nil and W.resumed == 1, 'H1: an exhaust after the solve changes nothing')
+   expect(rawget(c.act, '_stonehearth_expanded_repath') == nil and W.resumed == 1, 'H1: an exhaust after the solve changes nothing')
 
    -- H2 neither solved nor exhausted: given up after 10 s (a fresh copy: the log counts are per applied guard)
    local ActH2 = load_action()
@@ -362,10 +362,10 @@ do
    pf = W.astars[2]
    W.now = 10900                                               -- 9.9 s
    c.move(P(10, 0, 14))
-   expect(#W.astars == 2 and not pf.stopped and rawget(c.act, '_shperf_repath') == pf, 'H2: still running at 9.9 s')
+   expect(#W.astars == 2 and not pf.stopped and rawget(c.act, '_stonehearth_expanded_repath') == pf, 'H2: still running at 9.9 s')
    W.now = 11000                                               -- 10 s
    c.move(P(10, 0, 15))
-   expect(pf.stopped and rawget(c.act, '_shperf_repath') == nil and #W.astars == 2, 'H2: given up at 10 s, no new start in the same call')
+   expect(pf.stopped and rawget(c.act, '_stonehearth_expanded_repath') == nil and #W.astars == 2, 'H2: given up at 10 s, no new start in the same call')
    expect(has('(0 exhausted, 1 timed out after 10 s, 0 failed to start)'), 'H2: log line')
    W.now = 12500
    c.move(P(10, 0, 16))
@@ -376,7 +376,7 @@ do
    pf.cb(path('late', P(3, 0, 0), P(10, 0, 12)))
    expect(not W.movers[1].stopped and W.resumed == 0, 'H2: a late solve of the given-up search changes nothing')
    pf.ecb()
-   expect(rawget(c.act, '_shperf_repath') == W.astars[3], 'H2: a late exhaust of the given-up search does not drop the new one')
+   expect(rawget(c.act, '_stonehearth_expanded_repath') == W.astars[3], 'H2: a late exhaust of the given-up search does not drop the new one')
 
    -- H3 the search fails to start
    local ActH3 = load_action()
@@ -387,7 +387,7 @@ do
    W.astar_fail = true
    c.move(P(10, 0, 12))
    pf = W.astars[2]
-   expect(pf.stopped and rawget(c.act, '_shperf_repath') == nil, 'H3: failed start: stopped and dropped')
+   expect(pf.stopped and rawget(c.act, '_stonehearth_expanded_repath') == nil, 'H3: failed start: stopped and dropped')
    expect(has('1 failed to start: add_destination failed (test)'), 'H3: log line with the error')
    W.now = 3000
    c.move(P(10, 0, 14))

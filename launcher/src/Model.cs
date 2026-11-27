@@ -6,7 +6,7 @@ using System.Linq;
 
 namespace ShExp {
 
-// ---- payload.json (in the release zip next to the launcher: payload\payload.json; installed: <game>\shperf\payload\)
+// ---- payload.json (in the release zip next to the launcher: payload\payload.json; installed: <game>\stonehearth_expanded\payload\)
 public class PayloadFile {
     public string File { get; set; }      // path inside the payload folder, '/' separated
     public string Target { get; set; }    // relative to the game folder, '\' separated
@@ -69,7 +69,7 @@ public class PayloadManifest {
     }
 }
 
-// ---- install.json (<game>\shperf\install.json)
+// ---- install.json (<game>\stonehearth_expanded\install.json)
 public class FileRec {
     public string Rel { get; set; }
     public string OursSha { get; set; }                       // what "ours" is now (payload file / patched smod / edited exe)
@@ -89,7 +89,7 @@ public class Journal {
     // turning ours again later is a switch, not a Steam Verify
     public bool SacStock { get; set; }
     // a mods\stonehearth_expanded_ace folder that was not ours (a dev deploy, a manual copy) was moved aside into
-    // shperf\backup\foreign_stonehearth_expanded_ace at install; the uninstall puts it back
+    // stonehearth_expanded\backup\foreign_stonehearth_expanded_ace at install; the uninstall puts it back
     public bool ForeignAceParked { get; set; }
     public List<FileRec> Files { get; set; } = new List<FileRec>();
     public List<string> Added { get; set; } = new List<string>();      // files we created (relative), payload "add" files
@@ -108,12 +108,11 @@ public class Journal {
     }
 }
 
-// ---- launcher.ini (<game>\shperf\launcher.ini), key=value
+// ---- launcher.ini (<game>\stonehearth_expanded\launcher.ini), key=value
 public class Settings {
     public bool AutoClose = true;
     public bool StartSteam = true;
     public string SegmentHeap = "auto";    // auto | on | off
-    public string LogDetail = "normal";    // normal | detailed
     public bool OpensslFixInStock = false;
     public bool LaunchOptionOffered = false;   // the after-Install question about Steam's Play button was asked (once)
     public string BackupDir = "";          // the save backups' folder the player chose ("" = Documents\Stonehearth Expanded\Save backups)
@@ -131,7 +130,7 @@ public class Settings {
                 case "auto_close": s.AutoClose = b; break;
                 case "start_steam": s.StartSteam = b; break;
                 case "segment_heap": s.SegmentHeap = v.ToLowerInvariant(); break;
-                case "log_detail": s.LogDetail = v.ToLowerInvariant(); break;
+                case "log_detail": break;   // the old "Detailed logs" switch (read nowhere; removed, user beta 3 L9): ignored, not written again
                 case "openssl_fix_in_stock": s.OpensslFixInStock = b; break;
                 case "launch_option_offered": s.LaunchOptionOffered = b; break;
                 case "backup_dir": s.BackupDir = v; break;
@@ -146,7 +145,6 @@ public class Settings {
             "auto_close=" + (AutoClose ? 1 : 0) + "\r\n" +
             "start_steam=" + (StartSteam ? 1 : 0) + "\r\n" +
             "segment_heap=" + SegmentHeap + "\r\n" +
-            "log_detail=" + LogDetail + "\r\n" +
             "openssl_fix_in_stock=" + (OpensslFixInStock ? 1 : 0) + "\r\n" +
             "launch_option_offered=" + (LaunchOptionOffered ? 1 : 0) + "\r\n" +
             "# the save backups' folder (Settings -> Saves... -> Change...); empty = Documents\\Stonehearth Expanded\\Save backups\r\n" +

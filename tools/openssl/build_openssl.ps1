@@ -16,7 +16,7 @@ set PATH=$Nasm;%PATH%;C:\Program Files\Git\usr\bin
 set PERL5LIB=$msysShim
 set PERL5OPT=-Mfwdslash
 cd /d "$Src" || exit /b 1
-perl Configure VC-WIN64A --prefix=C:/shperf_openssl_unused "--openssldir=C:/Program Files/Common Files/SSL" || exit /b 2
+perl Configure VC-WIN64A --prefix=C:/stonehearth_expanded_openssl_unused "--openssldir=C:/Program Files/Common Files/SSL" || exit /b 2
 call ms\do_win64a.bat || exit /b 3
 perl ms/uplink-x86_64.pl nasm > ms\uptable.asm || exit /b 4
 nasm -f win64 -o ms\uptable.obj ms\uptable.asm || exit /b 5
@@ -24,7 +24,7 @@ powershell -NoProfile -Command "(Get-Content ms\ntdll.mak) -replace '/MD\b','/MT
 nmake -f ms\ntdll.mak || exit /b 7
 echo OPENSSL BUILD OK
 "@
-$tmp = Join-Path $env:TEMP 'shperf_build_openssl.cmd'
+$tmp = Join-Path $env:TEMP 'stonehearth_expanded_build_openssl.cmd'
 [IO.File]::WriteAllText($tmp, $cmd, (New-Object Text.UTF8Encoding($false)))
 & cmd /c "`"$tmp`" 2>&1"
 if ($LASTEXITCODE) { throw "OpenSSL build failed ($LASTEXITCODE)" }

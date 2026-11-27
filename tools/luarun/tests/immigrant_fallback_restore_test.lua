@@ -1,6 +1,6 @@
--- Offline test for immigrant_fallback_restore (opt-in, exact; forum cross-check 2b #12): the stock part in shperf_bugfix
+-- Offline test for immigrant_fallback_restore (opt-in, exact; forum cross-check 2b #12): the stock part in stonehearth_expanded_bugfix
 -- and the ACE part, stonehearth_expanded_ace PATCH 54 wanderer_fallback_restore, one key
--- mods.shperf_bugfix.immigrant_fallback_restore. Loads the REAL stock (stonehearth.smod 1.1.0.949)
+-- mods.stonehearth_expanded_bugfix.immigrant_fallback_restore. Loads the REAL stock (stonehearth.smod 1.1.0.949)
 -- services/server/game_master/controllers/encounters/add_citizen_encounter.lua and the REAL Workshop ACE 0.9.6.21b
 -- data/gm/campaigns/game_events/arcs/trigger/game_events/encounters/add_lone_wanderer.lua. start() makes the searcher
 -- (choose_location_outside_town) with a bound callback; a save / load rebuilds the encounter from its _sv (plain fields
@@ -12,7 +12,7 @@
 --  S3/A3 after a load, abort: stock places the citizen at nil (throws); patched at the fallback spot
 --  S4/A4 on by default, off when set to false; moved stock / ACE functions: not applied
 -- Usage: luarun.exe <lua dll> immigrant_fallback_restore_test.lua <extracted stonehearth.smod root> <Workshop ACE
---        stonehearth_ace dir> <shperf_bugfix_server.lua> <stonehearth_expanded_ace_server.lua> [mutation]
+--        stonehearth_ace dir> <stonehearth_expanded_bugfix_server.lua> <stonehearth_expanded_ace_server.lua> [mutation]
 --   mutation = stock_no_recompute   the stock part never works the spot out: must FAIL
 --   mutation = ace_no_recompute     PATCH 54 never works the spot out: must FAIL
 local ROOT, ACE_ROOT, BUGFIX_PATH, ACEMOD_PATH, MUTATION = arg[1], arg[2], arg[3], arg[4], arg[5]
@@ -102,8 +102,8 @@ local function build(opts)
       require = function(p) if p == 'stonehearth.services.server.game_master.controllers.encounters.add_citizen_encounter' then return W.E end return nil end,
       load_script = function(p) if p == ACE_FILE then return W.A end error('not stubbed load_script ' .. tostring(p)) end,
    }
-   _G.aoc, _G.shperf_bugfix, _G.stonehearth_expanded_ace = nil, nil, nil
-   assert(loadstring(BUGFIX_SRC, '@stonehearth/shperf/bugfix_server.lua'))()
+   _G.aoc, _G.stonehearth_expanded_bugfix, _G.stonehearth_expanded_ace = nil, nil, nil
+   assert(loadstring(BUGFIX_SRC, '@stonehearth/stonehearth_expanded/bugfix_server.lua'))()
    for _, l in ipairs(W.rl) do if l.ev == 'radiant:required_loaded' then l.run() end end
    W.rl = {}
    assert(loadstring(ACEMOD_SRC, '@stonehearth_expanded_ace/stonehearth_expanded_ace_server.lua'))()
@@ -134,7 +134,7 @@ local LOC = Point3(90, 20, 90)
 
 for _, kind in ipairs({ 'stock', 'ace' }) do
    for _, on in ipairs({ false, true }) do
-      build({ cfg = { ['mods.shperf_bugfix.immigrant_fallback_restore'] = on } })   -- on by default: the stock runs set it false
+      build({ cfg = { ['mods.stonehearth_expanded_bugfix.immigrant_fallback_restore'] = on } })   -- on by default: the stock runs set it false
       local tag = kind .. (on and ' patched' or ' stock')
       if on then
          expect(has(kind == 'stock' and 'immigrant_fallback_restore: applied' or 'wanderer_fallback_restore: on'), tag .. ': applied')
@@ -177,10 +177,10 @@ print('S1-S3 / A1-A3 ok')
 build()
 expect(W.E._find_location_callback ~= W.stock_cb and W.A._find_location_callback ~= W.ace_cb
        and has('immigrant_fallback_restore: applied') and has('wanderer_fallback_restore: on'), '4: applied by default (both parts)')
-build({ cfg = { ['mods.shperf_bugfix.immigrant_fallback_restore'] = false } })
+build({ cfg = { ['mods.stonehearth_expanded_bugfix.immigrant_fallback_restore'] = false } })
 expect(W.E._find_location_callback == W.stock_cb and W.A._find_location_callback == W.ace_cb
-       and count('NOT applied (off (mods.shperf_bugfix.immigrant_fallback_restore = false; default true))') == 2, '4: off when set to false (both parts)')
-build({ cfg = { ['mods.shperf_bugfix.immigrant_fallback_restore'] = true }, stock_prefix = '\n', ace_prefix = '\n' })
+       and count('NOT applied (off (mods.stonehearth_expanded_bugfix.immigrant_fallback_restore = false; default true))') == 2, '4: off when set to false (both parts)')
+build({ cfg = { ['mods.stonehearth_expanded_bugfix.immigrant_fallback_restore'] = true }, stock_prefix = '\n', ace_prefix = '\n' })
 expect(has('immigrant_fallback_restore: NOT applied (AddCitizenEncounter is not the stock one') and has('wanderer_fallback_restore: NOT applied (AddLoneWanderer is not ACE 0.9.6.21b'), '4: moved files: not applied')
 print('S4 / A4 ok')
 print('PASS')

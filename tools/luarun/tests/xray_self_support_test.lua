@@ -132,7 +132,7 @@ for _, with_ace in ipairs({ false, true }) do
             local lines = 0
             for _, l in ipairs(LOG) do if l:find('depends on itself', 1, true) then lines = lines + 1 end end
             expect(lines == 1, 'A: ' .. label .. ': one log line')
-            expect(next(patched._shperf_visible_busy) == nil, 'A: ' .. label .. ': nothing left marked busy')
+            expect(next(patched._stonehearth_expanded_visible_busy) == nil, 'A: ' .. label .. ': nothing left marked busy')
             expect(ask(patched, scene.entities[2]) == false and ask(patched, scene.entities[1]) == false, 'A: later questions work')
             -- the same scene with the entity visible: stock and patched both true (no support search)
             scene.visible['0,5,0'] = true
@@ -187,7 +187,7 @@ for round = 1, 600 do
                expect(a == b, string.format('B: round %d entity %d (%s): stock %s, patched %s', round, e._id,
                      with_ace and 'ACE' or 'stock', tostring(a), tostring(b)))
             end
-            expect(next(patched._shperf_visible_busy or {}) == nil, 'B: nothing left marked busy')
+            expect(next(patched._stonehearth_expanded_visible_busy or {}) == nil, 'B: nothing left marked busy')
          end
       end
    end
@@ -202,6 +202,6 @@ local scene = make_scene(LOOP)
 local patched = service(PATCHED_SRC, false)
 local ignore = { [1] = true, [2] = true }
 expect(patched:_calculate_visible(scene.entities[1], ignore) == false, 'C: support search answers')
-expect(patched._shperf_visible_busy == nil, 'C: no bookkeeping for a support search started by the caller')
+expect(patched._stonehearth_expanded_visible_busy == nil, 'C: no bookkeeping for a support search started by the caller')
 
 print(string.format('PASS (%d entities asked: %d where stock overflows, %d answered the same)', stats.asked, stats.overflow, stats.same))

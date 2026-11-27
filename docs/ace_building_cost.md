@@ -31,8 +31,8 @@ of that is six single samples of 43-91 ms on one line (e.g. 87.5 ms on line 134,
 to cut Lua time ~3 % overall and ~6 % inside >= 50 ms updates; the count of updates >= 100 ms should drop only a little.
 AOC's README lists nothing for this check (README only; no AOC code read).
 
-## Fix: `shperf_acefix` PATCH 6 `building_cost_cache` (on by default since 2026-11-19, see the verdict below)
-`mods.stonehearth.shperf_building_cost_cache` = 1 on, 2 verify (bench_run `-StonehearthMods shperf_building_cost_cache=N`).
+## Fix: `stonehearth_expanded_acefix` PATCH 6 `building_cost_cache` (on by default since 2026-11-19, see the verdict below)
+`mods.stonehearth.stonehearth_expanded_building_cost_cache` = 1 on, 2 verify (bench_run `-StonehearthMods stonehearth_expanded_building_cost_cache=N`).
 Per building, the "everyone subtracted" amount per material is computed once (the same subtractions in the same pairs()
 order as ACE) and reused until something changes:
 - keyed on the identity of `_sv.resource_cost` and `_registered_materials_to_be_banked` (stock only ever assigns new
@@ -55,16 +55,16 @@ cost writes; fractional costs): **191,898 queries identical to ACE including pai
 its own registration, 5,603 empty); 300,000 queries without a change build the cache once; verify mode 47,671 queries,
 0 mismatches, and a registration written behind the wrappers' back is caught (MISMATCH logged, caller gets ACE's
 value); moved ACE function -> not applied. Per call with 12 materials x 720 registrations: plain Lua 18.8 -> 1.6 us,
-LuaJIT DLL 3.0 -> 0.7 us. skip_full_chunks_test (also loads shperf_acefix) still passes.
+LuaJIT DLL 3.0 -> 0.7 us. skip_full_chunks_test (also loads stonehearth_expanded_acefix) still passes.
 
 Not covered: an unknown writer of the registration tables outside ACE's four functions would leave the cache stale
 (verify mode is there to catch it in game). `currently_building` / check_fn overhead (~4.8 s whole run) stays: it is the
 number of listeners per event, not the sums.
 
 ## Game runs (to do, via the memory chat)
-1. verify: 200 save 15 min, `shperf_building_cost_cache=2` -> expect `building_cost_cache: applied`, `verify mode on`,
+1. verify: 200 save 15 min, `stonehearth_expanded_building_cost_cache=2` -> expect `building_cost_cache: applied`, `verify mode on`,
    `patched code is running`, counters, **0 MISMATCH**.
-2. on: 200 save 15 min, `shperf_building_cost_cache=1`, compare with night_final_200 (20261119_040633): ticks/s, Lua
+2. on: 200 save 15 min, `stonehearth_expanded_building_cost_cache=1`, compare with night_final_200 (20261119_040633): ticks/s, Lua
    updates >= 100 ms (110), Lua update total (265.1 s), loop lines 130-143 in `lua_stacks_all.tsv` (7.9 s).
 
 ## Game runs v1 (2026-11-19 morning, main's acefix deployed, door_frc active in both)
@@ -110,6 +110,6 @@ more building checks than night_final (2.2 M calls), which is why its raw total 
 night_final's volume the saving is ~4.5 s per 15-min run, ~0.25 ms/tick, ~1.7 % of Lua update time: real but below
 what one run can show at tick level (Lua update ms/tick spans 14.64-15.02 over these runs). Exact (0 mismatches in 3.8 M
 verified calls over v1 + v2, no errors), so per the rule for exact fixes it is **on by default** from now on:
-`mods.stonehearth.shperf_building_cost_cache` = 0 (or false) switches it off, 2 = verify. Lines left in the cached
+`mods.stonehearth.stonehearth_expanded_building_cost_cache` = 0 (or false) switches it off, 2 = verify. Lines left in the cached
 function (sampler, bcc2_on): the call counter / first-run check ~1.3 s, `next()` / `rawget` ~1.1 s, the result table
 fill ~0.8 s; trimming the counters would save ~1 s more per run - not worth another run pair on its own.

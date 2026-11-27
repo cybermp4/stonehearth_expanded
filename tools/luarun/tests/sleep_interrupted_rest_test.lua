@@ -1,4 +1,4 @@
--- Offline test for shperf_bugfix sleep_interrupted_rest (on by default, gameplay; AOC list V-958, catalogue E8).
+-- Offline test for stonehearth_expanded_bugfix sleep_interrupted_rest (on by default, gameplay; AOC list V-958, catalogue E8).
 -- Loads the real stock 1.1.0.949 ai/observers/sleepiness_observer.lua (start_sleeping, resume_sleeping, finish_sleeping,
 -- _update_sleepiness run as they are; bed, attribute and thought helpers stubbed), optionally with ACE 0.9.6.21b's
 -- mixin (monkey_patches/ace_sleepiness_observer.lua), then:
@@ -8,7 +8,7 @@
 --     new lie-down (the interrupted chain) changes nothing in the patched one, while stock rests from the old start
 --  C. AOC / moved: not applied
 -- Usage: luarun.exe <lua dll> sleep_interrupted_rest_test.lua <stock sleepiness_observer.lua> <ACE ace_sleepiness_observer.lua>
---        <shperf_bugfix_server.lua>
+--        <stonehearth_expanded_bugfix_server.lua>
 local STOCK_PATH, ACE_PATH, MOD_PATH = arg[1], arg[2], arg[3]
 local function read(p) local f = assert(io.open(p, 'rb')); local s = f:read('*a'); f:close(); return (s:gsub('\r', '')) end
 local STOCK_SRC, ACE_SRC, MOD_SRC = read(STOCK_PATH), read(ACE_PATH), read(MOD_PATH)
@@ -23,7 +23,7 @@ local function rec(...) local t = {} for i = 1, select('#', ...) do t[i] = tostr
 local function world(opts)
    opts = opts or {}
    W = { log = {}, listen = {}, calls = {}, config = opts.config or {}, now = 0 }
-   _G.shperf_bugfix = nil
+   _G.stonehearth_expanded_bugfix = nil
    _G.aoc = opts.aoc
    _G.class = class
    _G._radiant = { math = { get_default_rng = function() return { get_int = function() return 1 end } end }, csg = { Point3 = {}, Cube3 = {} } }
@@ -58,7 +58,7 @@ local function world(opts)
       for k, v in pairs(Ace) do if type(v) == 'function' then W.SO[k] = v end end
    end
    W.stock_update = W.SO._update_sleepiness
-   assert(loadstring(MOD_SRC, '@stonehearth/shperf/bugfix_server.lua'))()
+   assert(loadstring(MOD_SRC, '@stonehearth/stonehearth_expanded/bugfix_server.lua'))()
    for _, l in ipairs(W.listen) do if l.ev == 'radiant:required_loaded' then l.fn() end end
 end
 local function has(s) for _, l in ipairs(W.log) do if l:find(s, 1, true) then return true end end return false end
@@ -83,12 +83,12 @@ end
 -- A
 world()
 expect(has('sleep_interrupted_rest: applied') and W.SO._update_sleepiness ~= W.stock_update, 'A: applied by default')
-world({ config = { ['mods.shperf_bugfix.sleep_interrupted_rest'] = false } })
-expect(has('sleep_interrupted_rest: NOT applied (off (mods.shperf_bugfix.sleep_interrupted_rest = false; default true))'), 'A: off when set false')
+world({ config = { ['mods.stonehearth_expanded_bugfix.sleep_interrupted_rest'] = false } })
+expect(has('sleep_interrupted_rest: NOT applied (off (mods.stonehearth_expanded_bugfix.sleep_interrupted_rest = false; default true))'), 'A: off when set false')
 expect(W.SO._update_sleepiness == W.stock_update, 'A: untouched')
 
 -- B
-local ON = { ['mods.shperf_bugfix.sleep_interrupted_rest'] = true }
+local ON = { ['mods.stonehearth_expanded_bugfix.sleep_interrupted_rest'] = true }
 for _, with_ace in ipairs({ false, true }) do
    local seed = with_ace and 17 or 71
    local function rnd(k) seed = (seed * 16807) % 2147483647; return seed % k + 1 end
@@ -120,7 +120,7 @@ for _, with_ace in ipairs({ false, true }) do
       end
       return out
    end
-   local stock, patched = play({ ['mods.shperf_bugfix.sleep_interrupted_rest'] = false }), play(ON)
+   local stock, patched = play({ ['mods.stonehearth_expanded_bugfix.sleep_interrupted_rest'] = false }), play(ON)
    local same, refused, stale_rest = 0, 0, 0
    for i = 1, #ops do
       local a, b = stock[i], patched[i]
@@ -142,7 +142,7 @@ for _, with_ace in ipairs({ false, true }) do
    expect(same > 250 and refused > 250 and stale_rest > 100, string.format('B: cases covered (%d same, %d refused, stock rested %d times without lying down)',
          same, refused, stale_rest))
    expect(has('sleep_interrupted_rest: patched code is running'), 'B: first-run line')
-   local n = shperf_bugfix._sleep_interrupted_rest
+   local n = stonehearth_expanded_bugfix._sleep_interrupted_rest
    expect(n.not_rest == stale_rest, string.format('B: the counter matches the rests stock gave without lying down (%d / %d)',
          n.not_rest, stale_rest))
    expect(has('were not counted as rest'), 'B: counter line written')

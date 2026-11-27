@@ -1,8 +1,8 @@
 SHEXPDIFF 1
 base 5AC4663A2C26297979C95958E2326B21B906D429ED2170B472F669250FBAA9D8 1179
-result 1C9E312AFF0BF69CDF7BCCCC3FD24FD33B06D49F486B1395E9A7CDB3A15E7CB8 1191
+result 5076F8FA3FD30AD7102242758198C1776C55FDAC01F2578B7AC7D74EC29C9BAA 1191
 @ 1105 0 12
-						// SHPerf (Stonehearth Expanded; AOC list V-1151, catalogue B6 in docs\aoc_vanilla_bugs.md, our words): windows
+						// Stonehearth Expanded (Stonehearth Expanded; AOC list V-1151, catalogue B6 in docs\aoc_vanilla_bugs.md, our words): windows
 						// destroy their tooltips with $(...).find('.tooltipstered').tooltipster('destroy') when they close. An element
 						// that has the class but no tooltip any more (its data was already cleared, or the class was copied with the
 						// markup) made 'destroy' throw here, which stopped the rest of the close (the embark roster stayed half closed).

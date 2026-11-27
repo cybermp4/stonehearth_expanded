@@ -26,7 +26,7 @@ public sealed class GameAssets {
     // (the bottom with its ledge and notch); the atlas keeps the corners and FrameEdge pixels of each edge
     public static readonly Rectangle FrameSrc = new Rectangle(5, 70, 1906, 1003);
     public const int FrameTop = 28, FrameRight = 27, FrameBottom = 57, FrameLeft = 26, FrameEdge = 256;
-    public readonly Dictionary<string, Image> Buttons = new Dictionary<string, Image>();   // grey gold hover green red warn brown
+    public readonly Dictionary<string, Image> Buttons = new Dictionary<string, Image>();   // grey gold hover green red warn blue
     public FontFamily Grobold, Autour;
     // the game UI's own mouse cursors (user request 2026-11-22): base.less .arrowCursor / .handCursor
     public System.Windows.Forms.Cursor Arrow, Hand;
@@ -38,7 +38,7 @@ public sealed class GameAssets {
         var a = new GameAssets();
         a.Town = Embedded("banner_town.jpg");
         if (game == null) return a;
-        foreach (var smod in new[] { Path.Combine(game, "mods", "stonehearth.smod"), Path.Combine(game, "shperf", "smods", "original", "stonehearth.smod"), Path.Combine(game, "shperf", "smods", "patched", "stonehearth.smod") }) {
+        foreach (var smod in new[] { Path.Combine(game, "mods", "stonehearth.smod"), Path.Combine(game, "stonehearth_expanded", "smods", "original", "stonehearth.smod"), Path.Combine(game, "stonehearth_expanded", "smods", "patched", "stonehearth.smod") }) {
             if (!File.Exists(smod)) continue;
             try {
                 using (var z = ZipFile.OpenRead(smod)) {
@@ -55,8 +55,9 @@ public sealed class GameAssets {
                     a.Well = img("root/css/images/gui/well.png");
                     a.CheckOff = img("shell/title/images/checkbox.png");
                     a.CheckOn = img("shell/title/images/checkbox_checked.png");
-                    // brown: the game's button.brown (gui.less; its own border slices 5 5 9 5): the Bug report buttons (user 2026-11-23)
-                    foreach (var (k, f) in new[] { ("grey", "button.png"), ("gold", "button_gold.png"), ("hover", "button_hover.png"), ("green", "button_ok.png"), ("red", "button_red.png"), ("warn", "button_warn.png"), ("brown", "button_brown.png") }) {
+                    // blue: the game's button_blue.png, the same family and border slices as the others: the Bug report buttons
+                    // (user, beta 3 L4: "make it blue", consistent with the other buttons; it was the brown button_brown.png)
+                    foreach (var (k, f) in new[] { ("grey", "button.png"), ("gold", "button_gold.png"), ("hover", "button_hover.png"), ("green", "button_ok.png"), ("red", "button_red.png"), ("warn", "button_warn.png"), ("blue", "button_blue.png") }) {
                         var i = img("root/css/images/gui/" + f); if (i != null) a.Buttons[k] = i;
                     }
                     a.Grobold = a.Font(z, Ui + "root/css/fonts/grobold/GROBOLD.ttf");

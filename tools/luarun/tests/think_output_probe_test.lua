@@ -1,4 +1,4 @@
--- Offline test for shperf_aifix think_output_probe v2 (diagnostic, logging only). The game's `ai` object is a luabind
+-- Offline test for stonehearth_expanded_aifix think_output_probe v2 (diagnostic, logging only). The game's `ai` object is a luabind
 -- object (radiant::lua::ai::LuaAIContext / AIContext); here an `ai` is an object whose metatable answers member lookups
 -- through __index (a function, as luabind's, or a method table). A stand-in TaskAction module sits at the stock
 -- file's span (task_action.lua:168-177) so the probe's version check passes. Checks:
@@ -10,7 +10,7 @@
 --     arguments and results; a native error reaches the caller unchanged; other members untouched; exact counts in the
 --     5-min report (sets, same output, same tick, after a clear, clears, units, callers by file:line)
 --  E. a second object type (__index table) is patched too, and then the hook removes itself
--- Usage: luarun.exe <lua dll> think_output_probe_test.lua <shperf_aifix_server.lua>
+-- Usage: luarun.exe <lua dll> think_output_probe_test.lua <stonehearth_expanded_aifix_server.lua>
 local MOD_PATH = arg[1]
 local function read(p) local f = assert(io.open(p, 'rb')); local s = f:read('*a'); f:close(); return (s:gsub('\r', '')) end
 local MOD_SRC = read(MOD_PATH)
@@ -23,7 +23,7 @@ local function new_class() local c = {}; c.__index = c; return setmetatable(c, {
 _G.radiant = {
    class = new_class,
    log = { create_logger = function() return nolog end, write_ = function(_, _, f, ...) W.log[#W.log + 1] = string.format(f, ...) end },
-   util = { get_global_config = function(k, d) if k == 'mods.shperf_aifix.think_output_probe' and W.mode ~= nil then return W.mode end return d end },
+   util = { get_global_config = function(k, d) if k == 'mods.stonehearth_expanded_aifix.think_output_probe' and W.mode ~= nil then return W.mode end return d end },
    events = { listen = function(obj, ev, a, b) if obj == radiant and ev == 'radiant:required_loaded' then W.required_loaded = function() b(a) end end
                  return { destroy = function() end } end },
    get_realtime = function() return W.now end,
@@ -71,10 +71,10 @@ local function ai_type(opts)
 end
 local function load_mod(mode, TA)
    W.log, W.mode = {}, mode
-   _G.shperf_aifix = nil
+   _G.stonehearth_expanded_aifix = nil
    radiant.mods = { require = function(p) if p == 'stonehearth.services.server.tasks.task_action' then return TA end return nil end,
                     load_script = function() error('not stubbed') end }
-   assert(loadstring(MOD_SRC, '@stonehearth/shperf/aifix_server.lua'))()
+   assert(loadstring(MOD_SRC, '@stonehearth/stonehearth_expanded/aifix_server.lua'))()
    W.required_loaded()
 end
 local function has(s) for _, l in ipairs(W.log) do if l:find(s, 1, true) then return l end end return nil end
@@ -87,7 +87,7 @@ do
    local TA = task_action_module(168)
    local st = TA.start_thinking
    load_mod(nil, TA)
-   expect(has('think_output_probe: NOT applied (off (diagnostic, opt-in: mods.shperf_aifix.think_output_probe = true))') and TA.start_thinking == st, 'A: off by default')
+   expect(has('think_output_probe: NOT applied (off (diagnostic, opt-in: mods.stonehearth_expanded_aifix.think_output_probe = true))') and TA.start_thinking == st, 'A: off by default')
 end
 print('A ok')
 
@@ -162,7 +162,7 @@ expect(W.calls[#W.calls] == 'utility 0.5', 'D: other members untouched')
 expect(has('think_output_probe: patched code is running'), 'D: running line')
 W.now = W.now + 301
 W.log = {}
-shperf_aifix._think_output_report()
+stonehearth_expanded_aifix._think_output_report()
 local total = has('think_output_probe: last ')
 expect(total and total:find('sets 5 (same output 2, of them same tick 1; after a clear 1, of them same output 1), clears 1', 1, true)
        and total:find('units 2, callers 3', 1, true), 'D: totals: ' .. tostring(total))

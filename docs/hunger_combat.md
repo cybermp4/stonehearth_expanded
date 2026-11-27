@@ -7,9 +7,9 @@ Research only (2026-11-19). Nothing was changed. Sources read:
   `ace_*` list). The other Workshop mods that the 200 save loads were also checked (section 1.3).
 - Run data on the 200 save: `runs\20261119_040633` (night_final_200, 1x; `stonehearth.log` only, because this run had `astar_log=0` and
   wrote no A* files). For A*, the nearest 1x runs on the 200 save with `astar_log=2`: `20261119_021201` (dstregion_200) and
-  `20261118_210459` (pathprobe_200; its log also has the `shperf_pathprobe` lines, which tag each path search with the
+  `20261118_210459` (pathprobe_200; its log also has the `stonehearth_expanded_pathprobe` lines, which tag each path search with the
   hearthling's current activity).
-- Our docs: `perf_astar_findings.md`, `re_astar_waste.md` (A* cost bound), `builders_idle.md` / `shperf_buildprobe` (probe pattern).
+- Our docs: `perf_astar_findings.md`, `re_astar_waste.md` (A* cost bound), `builders_idle.md` / `stonehearth_expanded_buildprobe` (probe pattern).
 
 Guesses are marked **(unverified)**. "Vanilla" means stock 1.1.0.949 code; "ACE" means code that ACE adds or changes.
 
@@ -68,7 +68,7 @@ So these alerts point to a persistent failure to eat, not a short delay. Ranked 
    ACE lets hunter-role units target animals, and our own sight-sensor engine features could hide targets (our build only).
    Check that last one against a run with `-Vanilla`.
 
-**Probe:** a logging-only mod, `shperf_hcprobe`, built like `shperf_buildprobe`. It wraps about 15 action/component methods
+**Probe:** a logging-only mod, `stonehearth_expanded_hcprobe`, built like `stonehearth_expanded_buildprobe`. It wraps about 15 action/component methods
 and samples state (hungry hearthlings once a minute, archers every 10 s). Each hungry hearthling and each archer gets one
 "stuck at" class, which is what tells the causes apart. It also takes a food census (edible servings and calories by
 location, the share that is leased, and non-edible "food") and compares it with demand. Full spec in section 4.
@@ -351,20 +351,20 @@ restart, `stop_thinking` or the destination being destroyed.
 
 ---------------------------------------------------------------------------------------------------------------------------
 
-## 4. Probe spec: `mods\shperf_hcprobe` (logging only; do not write it before this spec is agreed)
+## 4. Probe spec: `mods\stonehearth_expanded_hcprobe` (logging only; do not write it before this spec is agreed)
 
-### 4.1 Form and installation (same pattern as `shperf_buildprobe`)
-- Manifest: namespace `shperf_hcprobe`, depends on `stonehearth`, `server_init_script`. Log with
-  `radiant.log.write_('shperf_hcprobe', 0, 'hcprobe: ' .. msg)`. Each wrapper is `before` / `after` around the original
+### 4.1 Form and installation (same pattern as `stonehearth_expanded_buildprobe`)
+- Manifest: namespace `stonehearth_expanded_hcprobe`, depends on `stonehearth`, `server_init_script`. Log with
+  `radiant.log.write_('stonehearth_expanded_hcprobe', 0, 'hcprobe: ' .. msg)`. Each wrapper is `before` / `after` around the original
   with `pcall`-protected bookkeeping, as in buildprobe `wrap()`. It never changes arguments, return values, think outputs or
   call order. Get classes the buildprobe way: `radiant.mods.load_script(alias)`, then `_base_action` for compound actions
-  (`compound_action_factory.lua:39`). Mark each class with `_shperf_hcprobe` against double wrapping. Respect the sandbox
+  (`compound_action_factory.lua:39`). Mark each class with `_stonehearth_expanded_hcprobe` against double wrapping. Respect the sandbox
   (no `debug.getupvalue`; memory note game-lua-sandbox).
 - Install times:
   - (1) In a **synchronous** `radiant:required_loaded` handler, wrap `StarvationComponent._adjust_status` (no mod patches
     it) so the alerts raised at `radiant:game_loaded` are seen.
   - (2) Wrap everything else in `stonehearth_ace:server:required_loaded` (fired by ACE right after its mixins,
-    `stonehearth_ace_server.lua:329-334`), deferred with `radiant.on_game_loop_once` so it runs after shperf_acefix,
+    `stonehearth_ace_server.lua:329-334`), deferred with `radiant.on_game_loop_once` so it runs after stonehearth_expanded_acefix,
     hunter and wizq.
   - (3) On `radiant:game_loaded`, take the "at load" census and hunger histogram.
   - (4) Timers: `radiant.set_realtime_interval` every 10 s (archer samples), 60 s (summary lines) and 300 s (food census;
@@ -468,11 +468,11 @@ up to 6 examples):**
 - Is ACE's `show_food_unfindable_notification` gameplay setting off on the user's machine? If it is off, the absence of
   "where is food" alerts means nothing.
 
-## 6. Probe built (2026-11-19, AI chat): `mods\shperf_hcprobe`
-Files: `shperf_hcprobe_server.lua` (shared helpers, install order, timers, hunger H1-H11) and `hcprobe_combat.lua`
-(R0-R9, loaded by the first with `radiant.mods.require('shperf_hcprobe.hcprobe_combat')` since 2026-11-19, see 7.3). Logging only: every wrapper is pcall-protected bookkeeping
+## 6. Probe built (2026-11-19, AI chat): `mods\stonehearth_expanded_hcprobe`
+Files: `stonehearth_expanded_hcprobe_server.lua` (shared helpers, install order, timers, hunger H1-H11) and `hcprobe_combat.lua`
+(R0-R9, loaded by the first with `radiant.mods.require('stonehearth_expanded_hcprobe.hcprobe_combat')` since 2026-11-19, see 7.3). Logging only: every wrapper is pcall-protected bookkeeping
 before / after the original and passes every argument and return value through. Never shipped or baked.
-- Deploy: copy the folder to `C:\Dev\Stonehearth\mods\shperf_hcprobe`, run, remove it afterwards. It stays deployed in a
+- Deploy: copy the folder to `C:\Dev\Stonehearth\mods\stonehearth_expanded_hcprobe`, run, remove it afterwards. It stays deployed in a
   `bench_run -Vanilla` run (that switch parks only our fix mods), so both runs of 4.5 carry it.
 - Lines (game log, `hcprobe:`): `installed (hunger: ...; combat: R1 n, R2 n, ...)` (what was hooked, or why not);
   `starve_on <id> calories= during_load= status=`; `load citizens= states s/n/h/f/st starve_on_during_load=`;
@@ -550,7 +550,7 @@ serve 7 vs 1.
 ### 7.3 Probe changes after the pair (logging only)
 - Combat half: `pcall(require, 'hcprobe_combat')` returned nil. The game's global require (radiant/lib/env.lua) takes the
   calling mod from its caller's source file (`debug.getinfo(3)` from inside); through pcall that caller is C, so it only
-  tried the bare name and `radiant.lib.hcprobe_combat`. Now `pcall(radiant.mods.require, 'shperf_hcprobe.hcprobe_combat')`
+  tried the bare name and `radiant.lib.hcprobe_combat`. Now `pcall(radiant.mods.require, 'stonehearth_expanded_hcprobe.hcprobe_combat')`
   (the engine loader with the full path), and hcprobe_combat.lua returns `{ make = fn(HC) }`. hcprobe_test.lua now loads
   modules the way env.lua does, so a `pcall(require, ...)` fails the test (checked against the old file).
 - H12 eat-run ends: each run records the furthest step reached (`start`, `walk_food`, `serve`, `served`, `walk_seat`,
@@ -613,7 +613,7 @@ time equal to the base game. The wasted eat runs are base-game behaviour (81 % h
 2.4 % of hearthling time, not meals.
 (b) Fixable:
 - B4 cooldown stall (vanilla bug, all combat units): when the timer fires a hair early, wait the rest instead of giving up.
-  BUILT 2026-11-19 as on by default `shperf_bugfix` guard `cooldown_stall` (`mods.shperf_bugfix.cooldown_stall = true`;
+  BUILT 2026-11-19 as on by default `stonehearth_expanded_bugfix` guard `cooldown_stall` (`mods.stonehearth_expanded_bugfix.cooldown_stall = true`;
   docsstock_bug_guards.md) for the play-test list.
   A small change in one stock file. It changes behaviour (units attack again instead of standing), so play test first.
   Rare here: 1 long stall in 40 min.
@@ -674,8 +674,8 @@ RECHOOSE (the largest hungry class) is the visible symptom: the same food found 
   gc_floor_ms=2; on the builders it raised builds 50 % at 4x). If it cuts starving, extend it toward "budget x game speed,
   up to a frame cap". The cost is a lower real speed on CPU-bound saves (4x runs below 4x), while the colony behaves as
   at 1x. Owner: engine / memory chat.
-- **F2 Lua, on by default since 2026-11-22 (was opt-in), gameplay above 1x: path-restart distance scaled with game speed** (BUILT 2026-11-19: shperf_buildfix
-  `path_restart_scaled`, `mods.shperf_buildfix.path_restart_scaled = true`; offline `path_restart_scaled_test.lua`: 1x and
+- **F2 Lua, on by default since 2026-11-22 (was opt-in), gameplay above 1x: path-restart distance scaled with game speed** (BUILT 2026-11-19: stonehearth_expanded_buildfix
+  `path_restart_scaled`, `mods.stonehearth_expanded_buildfix.path_restart_scaled = true`; offline `path_restart_scaled_test.lua`: 1x and
   paused identical to stock on 600 random walks; 2x / 4x restart only past 4 / 8 cells). Restart a running path search
   only when the mover has gone more than 2 x speed cells (8 at 4x) from its start, so restarts per unit of A* time stay as
   at 1x. Stock already uses paths whose start the hearthling has walked away from: the position trace is dropped as soon
@@ -753,9 +753,9 @@ another; 73 % of storage finds at 4x were the same food again). It skips the slo
 finder load for everyone. F2 stays opt-in; it may matter once the find step is fast. Suggested runs, after the user's
 play tests: F1 + F3, then F1 + F2 + F3.
 
-### 11.1 F3 built (2026-11-19): `shperf_acefix` PATCH 10 `food_choice_memory` (on by default, gameplay above 1x)
-Switch `mods.stonehearth.shperf_food_choice_memory = 1`. ACE overrides the food search action
-(`ace_find_best_reachable_entity_by_type.lua`), so the patch lives in shperf_acefix (spans 14-102, 104-142, 144-167
+### 11.1 F3 built (2026-11-19): `stonehearth_expanded_acefix` PATCH 10 `food_choice_memory` (on by default, gameplay above 1x)
+Switch `mods.stonehearth.stonehearth_expanded_food_choice_memory = 1`. ACE overrides the food search action
+(`ace_find_best_reachable_entity_by_type.lua`), so the patch lives in stonehearth_expanded_acefix (spans 14-102, 104-142, 144-167
 checked). Above 1x, a restarted eat search (`food container filter` / `find path to food container`) first offers the
 food or food storage this hearthling chose last time, if it is at most 60 real s old, still in the world, passes the same
 filter, is not reserved by this plan and can be leased. The search runs as before and has the last word if it finishes
@@ -769,7 +769,7 @@ at 1x / paused identical to ACE (every AI call in order); at 4x the offer comes 
 1.0 hit / storage branch behave as above; no offer when too old, gone, out of the world, filtered out, leased, another
 filter, a non-eat search or self-reserved; a moved ACE function is not applied.
 Suggested 4x runs (after the user's play tests): F1 + F3 (`job_trim_speed_max=2`, `gc_floor_ms=2`,
-`shperf_food_choice_memory=1`), then F1 + F2 + F3. Rows to compare: section 11's table, plus the offer counters.
+`stonehearth_expanded_food_choice_memory=1`), then F1 + F2 + F3. Rows to compare: section 11's table, plus the offer counters.
 
 ## 12. Ranged combat at 1x and 4x (combat half of the same probe runs; 2026-11-19)
 The probe's "archers" are every player citizen whose main weapon has a range (`weapon_data.range`), whatever the job:
@@ -788,7 +788,7 @@ cooldown stall below hits every combat unit, melee and enemies included.
 
 Reading:
 - At 1x ranged units shoot most of the time they fight. The only real defect is B4: the attack-recovery timer fires a
-  hair early and the unit stands until something re-thinks it. Fix built: on by default `shperf_bugfix` `cooldown_stall`.
+  hair early and the unit stands until something re-thinks it. Fix built: on by default `stonehearth_expanded_bugfix` `cooldown_stall`.
 - **At 4x ranged combat collapses: 5 % shooting, half the fight samples "chasing".** Example: an archer whose target is
   36 -> 300 cells away and 9-10 blocks below, with a chase path search that never solves, while its status says patrol /
   idle. Same root as eating and building: the chase A* gets the same real time per tick at every speed, while the
@@ -836,12 +836,12 @@ Data (citizens above 0 calories, from hmin samples):
   ACE drink loss ride the same timer.
 - Food balance has always shipped this way. A fix (first burn after 30-60 min, then hourly) is about 28 % less hunger at
   every speed: a gameplay change, so the user decides.
-- **Built 2026-11-20 (user: "include whatever is waiting" in the play test): `shperf_acefix` PATCH 24
-  `calorie_hourly_ace`, on by default (`mods.stonehearth.shperf_calorie_hourly_ace = 1`), play-test row 15.** ACE games only,
+- **Built 2026-11-20 (user: "include whatever is waiting" in the play test): `stonehearth_expanded_acefix` PATCH 24
+  `calorie_hourly_ace`, on by default (`mods.stonehearth.stonehearth_expanded_calorie_hourly_ace = 1`), play-test row 15.** ACE games only,
   since ACE's activate wraps the stock one and adds a camp-placed path that sets the same timer without the `'1h'`; it
   wraps ACE's activate and replaces both timers. Only this timer: the other stock 4-argument calls (eat_action
   `'10m+5m'` / `'20m'`, ACE's pasture eat actions, radiant listener) keep their stock timing, so no generic
-  set_interval change. A stock-game version would go into `shperf_bugfix` (baked; not built).
+  set_interval change. A stock-game version would go into `stonehearth_expanded_bugfix` (baked; not built).
   - Offline (`tools\luarun\tests\calorie_hourly_ace_test.lua`, real stock + ACE files): off 1.387 burns per hearthling
     per game hour; on 0.996, first burn 1801-3600 s after activate, then every 3600 s (+ at most one tick); the camp path
     waits for this player's camp; destroy before the first burn or inside a burn (a death) stops it.

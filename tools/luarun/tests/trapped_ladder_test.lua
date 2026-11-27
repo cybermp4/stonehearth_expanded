@@ -1,4 +1,4 @@
--- Offline test for shperf_buildfix trapped_ladder (docs\builders_idle.md): a tiny block world with stand-ins for the
+-- Offline test for stonehearth_expanded_buildfix trapped_ladder (docs\builders_idle.md): a tiny block world with stand-ins for the
 -- terrain, population, calendar, the two radiant clocks and the stock ladder manager / ladder builder / request handle
 -- (ladder_manager.lua:18-51, ladder_builder.lua:166-252, ladder_builder_destructor.lua, re-typed: points, the user
 -- extension and its Remove command, release_handle, the builder going away with its last request).
@@ -23,14 +23,14 @@
 --     multi-level block worlds with ladders: a fresh walk, and a hearthling standing still while the world changes
 --     around it between checks (blocks and ladders added / removed near it), the witness kept between checks;
 -- 11. open ground, standing still for 60 checks: engine queries (standable + entity) per check, first version vs new.
--- Usage: luarun.exe <lua dll> trapped_ladder_test.lua <shperf_buildfix_server.lua> [mutation]
+-- Usage: luarun.exe <lua dll> trapped_ladder_test.lua <stonehearth_expanded_buildfix_server.lua> [mutation]
 --   mutations (each must FAIL): rt (real-time clock), no_standdown, no_user_clear, no_hold, always_user,
 --   no_level_check, no_witness_target, no_ladder_small, witness_always
 local MOD, MUTATION = arg[1], arg[2]
 local function read(p) local f = assert(io.open(p, 'rb')); local s = f:read('*a'); f:close(); return s end
 local MSRC = read(MOD)
 local MUT = {
-   rt = { "radiant.gamestate.set_interval('shperf_buildfix trapped ladder'", "radiant.set_realtime_interval('shperf_buildfix trapped ladder'" },
+   rt = { "radiant.gamestate.set_interval('stonehearth_expanded_buildfix trapped ladder'", "radiant.set_realtime_interval('stonehearth_expanded_buildfix trapped ladder'" },
    no_standdown = { "      pcall(release_saved_rescues_at_load, 'trapped_ladder is switched off')\n", "" },
    no_user_clear = { "      bsv.user_extension_handle = nil\n", "      bsv.user_extension_handle = bsv.user_extension_handle\n" },
    no_hold = { "      if w.hold then ", "      if false then " },
@@ -148,7 +148,7 @@ local function world(opts)
    _G.radiant = {
       log = { create_logger = function() local lg = {}; local f = function() return lg end; lg.info, lg.debug = f, f; return lg end,
               write_ = function(_, _, m) W.log[#W.log + 1] = m end },
-      util = { get_global_config = function(key, d) local v = W.cfg[(key:gsub('^mods%.shperf_buildfix%.', ''))]; if v == nil then return d end return v end },
+      util = { get_global_config = function(key, d) local v = W.cfg[(key:gsub('^mods%.stonehearth_expanded_buildfix%.', ''))]; if v == nil then return d end return v end },
       events = { listen = function(o, ev, a, b) if ev == 'radiant:required_loaded' then W.required_loaded = function() b(a) end end end,
                  listen_once = function(o, ev, fn) W.once[ev] = W.once[ev] or {}; table.insert(W.once[ev], fn) end },
       terrain = {
@@ -188,11 +188,11 @@ local function world(opts)
       constants = {},
       _sv = opts.stonehearth_sv,
    }
-   _G.shperf_buildfix = nil
-   assert(loadstring(MSRC, opts.baked and '@stonehearth/shperf/buildfix_server.lua' or '@shperf_buildfix_server.lua'))()
+   _G.stonehearth_expanded_buildfix = nil
+   assert(loadstring(MSRC, opts.baked and '@stonehearth/stonehearth_expanded/buildfix_server.lua' or '@stonehearth_expanded_buildfix_server.lua'))()
    W.sv_data = opts.sv_data or {}
    if not opts.baked then
-      shperf_buildfix.__saved_variables = { get_data = function() return W.sv_data end, mark_changed = function() end }
+      stonehearth_expanded_buildfix.__saved_variables = { get_data = function() return W.sv_data end, mark_changed = function() end }
    end
    W.required_loaded()
    if not opts.not_applied then
@@ -384,11 +384,11 @@ do
    local root = {}
    local W2 = gap_world({ baked = true, stonehearth_sv = root, cfg = { trapped_ladder = false }, not_applied = true })
    W2.game_loaded()
-   expect(root.shperf_buildfix == nil, '9 baked: a datastore was created although nothing was saved')
+   expect(root.stonehearth_expanded_buildfix == nil, '9 baked: a datastore was created although nothing was saved')
    print('9. fix off / AOC: saved rescues released at load (log line); fix on: kept; nothing saved: nothing created')
 end
 
--- the first version's flood (shperf_buildfix_server.lua before 2026-11-22, re-typed): ladder query before each probe
+-- the first version's flood (stonehearth_expanded_buildfix_server.lua before 2026-11-22, re-typed): ladder query before each probe
 local function old_trapped_area(entity, start)
    local DIRS = { P3(1, 0, 0), P3(-1, 0, 0), P3(0, 0, 1), P3(0, 0, -1) }
    local LEVELS = { 0, 1, -1 }
@@ -432,7 +432,7 @@ end
 do
    math.randomseed(2211)
    local W = world()
-   local new_area = shperf_buildfix._trap_area
+   local new_area = stonehearth_expanded_buildfix._trap_area
    expect(type(new_area) == 'function', '10: _trap_area not exposed')
    local ent = { height = 2 }
    local cases, steps, small, ladder_hits, kept_before = 0, 0, 0, 0, 0
@@ -499,7 +499,7 @@ do
    local old_c = { standable = calls.standable, entities = calls.entities }
    calls.standable, calls.entities = 0, 0
    local w = {}
-   for _ = 1, 60 do expect(shperf_buildfix._trap_area(ent, s, w) == nil, '11: open ground is not trapped') end
+   for _ = 1, 60 do expect(stonehearth_expanded_buildfix._trap_area(ent, s, w) == nil, '11: open ground is not trapped') end
    radiant.terrain.is_standable, radiant.terrain.get_entities_at_point = st, ge
    print(string.format('11. open ground, 60 checks: first version %.1f standable + %.1f entity queries per check, new %.1f + %.1f',
       old_c.standable / 60, old_c.entities / 60, calls.standable / 60, calls.entities / 60))

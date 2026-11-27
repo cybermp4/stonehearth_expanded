@@ -1,0 +1,15 @@
+{
+   "info": {
+      "name": "Stonehearth Expanded settings (dev)",
+      "namespace": "stonehearth_expanded_settings",
+      "version": 3
+   },
+   "ui": {
+      "js": [
+         "file(ui/stonehearth_expanded_settings.js)"
+      ],
+      "less": [
+         "file(ui/stonehearth_expanded_settings.less)"
+      ]
+   }
+}

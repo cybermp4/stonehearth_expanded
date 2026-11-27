@@ -8,7 +8,7 @@
 //     level 9 = the stock bytes.
 //  3. refusals: any one-byte change of the stock bytes, levels 0 / 10 / -1.
 //  4. the choice: forced (features.ini 1..9), parse_choice (user_settings.json text), decide (features.ini > benchmark
-//     run > saved choice > the default Enhanced), the netcomp endpoint reply "z<level>".
+//     run > saved choice > the default Standard, user 2026-11-26), the netcomp endpoint reply "z<level>".
 // Usage: net_zlib_test.exe [stonehearthd.dll]   Exit code 0 = every check passed.
 #include <cstdio>
 #include <cstring>
@@ -69,18 +69,20 @@ int main(int argc, char** argv) {
     for (int v = -3; v <= 12; v++) CHECK(netz::forced(v) == (v >= 1 && v <= 9), "forced(%d)", v);
     struct P { const char* text; int want; } ps[] = {
         { "", -1 },
-        { "{\"mods\":{\"stonehearth\":{\"shperf_mem_mode\":1}}}", -1 },
-        { "{\"mods\":{\"stonehearth\":{\"shperf_net_compression\":9}}}", 9 },
-        { "{\"mods\":{\"stonehearth\":{\"shperf_net_compression\":6}}}", 6 },
-        { "{ \"shperf_net_compression\" :\r\n   9 ,", 9 },
-        { "\"shperf_net_compression\": 1", -1 },      // only the two values
-        { "\"shperf_net_compression\": 69", -1 },
-        { "\"shperf_net_compression\": \"6\"", -1 },  // a string is not saved by the page
-        { "\"shperf_net_compression\": true", -1 },
-        { "\"shperf_net_compression\"", -1 },
-        { "\"shperf_net_compression\":", -1 },
-        { "\"shperf_net_compression_x\": 9", -1 },    // another key
-        { "\"Shperf_net_compression\": 9", -1 },      // case matters, like the page's key
+        { "{\"mods\":{\"stonehearth\":{\"stonehearth_expanded_mem_mode\":1}}}", -1 },
+        { "{\"mods\":{\"stonehearth\":{\"stonehearth_expanded_net_compression\":9}}}", 9 },
+        { "{\"mods\":{\"stonehearth\":{\"stonehearth_expanded_net_compression\":6}}}", 6 },
+        { "{ \"stonehearth_expanded_net_compression\" :\r\n   9 ,", 9 },
+        { "\"stonehearth_expanded_net_compression\": 1", -1 },      // only the two values
+        { "\"stonehearth_expanded_net_compression\": 69", -1 },
+        { "\"stonehearth_expanded_net_compression\": \"6\"", -1 },  // a string is not saved by the page
+        { "\"stonehearth_expanded_net_compression\": true", -1 },
+        { "\"stonehearth_expanded_net_compression\"", -1 },
+        { "\"stonehearth_expanded_net_compression\":", -1 },
+        { "\"stonehearth_expanded_net_compression_x\": 9", -1 },    // another key
+        { "\"Stonehearth_expanded_net_compression\": 9", -1 },      // case matters, like the page's key
+        { "\"shperf_net_compression\": 9", 9 },                     // beta 1's key (the rename, 2026-11-23)  old-name-ok
+        { "\"stonehearth_expanded_net_compression\": 6, \"shperf_net_compression\": 9", 6 },   // the new key wins  old-name-ok
     };
     for (const P& p : ps) CHECK(netz::parse_choice(p.text) == p.want, "parse_choice(%s) = %d, want %d", p.text, netz::parse_choice(p.text), p.want);
     const char* from = nullptr;
@@ -90,16 +92,18 @@ int main(int argc, char** argv) {
         CHECK(netz::decide(f, nu != 0, s, &from) == f && from && !strcmp(from, "features.ini"), "decide(%d,%d,%d) forced", f, nu, s);
     }
     for (int f : { -1, 0, 10, -7 }) {
-        for (int s : { -1, 6, 9, 3 }) {   // a benchmark run: Enhanced whatever is saved
+        for (int s : { -1, 6, 9, 3 }) {   // a benchmark run: the default, Standard, whatever is saved
             from = nullptr;
-            CHECK(netz::decide(f, true, s, &from) == 6 && from && strstr(from, "benchmark"), "decide(%d,bench,%d) = 6", f, s);
+            CHECK(netz::decide(f, true, s, &from) == 9 && from && strstr(from, "benchmark"), "decide(%d,bench,%d) = 9", f, s);
         }
-        from = nullptr; CHECK(netz::decide(f, false, 9, &from) == 9 && from && strstr(from, "Standard"), "decide(%d,saved 9) = Standard", f);
-        from = nullptr; CHECK(netz::decide(f, false, 6, &from) == 6 && from && strstr(from, "Settings: Enhanced"), "decide(%d,saved 6) = Enhanced", f);
-        from = nullptr; CHECK(netz::decide(f, false, -1, &from) == 6 && from && strstr(from, "default"), "decide(%d,nothing saved) = the default", f);
-        from = nullptr; CHECK(netz::decide(f, false, 3, &from) == 6 && from && strstr(from, "default"), "decide(%d,bad saved) = the default", f);
+        // (exact reasons: with Standard as the default, a lost "saved Standard" branch would still return 9)
+        from = nullptr; CHECK(netz::decide(f, false, 9, &from) == 9 && from && !strcmp(from, "Settings: Standard"), "decide(%d,saved 9) = Standard", f);
+        from = nullptr; CHECK(netz::decide(f, false, 6, &from) == 6 && from && !strcmp(from, "Settings: Enhanced"), "decide(%d,saved 6) = Enhanced", f);
+        from = nullptr; CHECK(netz::decide(f, false, -1, &from) == 9 && from && strstr(from, "nothing saved, Standard (the default)"), "decide(%d,nothing saved) = the default", f);
+        from = nullptr; CHECK(netz::decide(f, false, 3, &from) == 9 && from && strstr(from, "nothing saved, Standard (the default)"), "decide(%d,bad saved) = the default", f);
     }
     CHECK(netz::kEnhanced == 6 && netz::kStandard == 9, "Enhanced = 6, Standard = 9 (the stock level)");
+    CHECK(netz::kDefault == netz::kStandard, "the default is Standard (user 2026-11-26)");
     // the endpoint reply the page parses with /^z(\d)$/
     for (int v = 1; v <= 9; v++) { char r[16] = {}; netz::reply(v, r, sizeof(r)); char want[4] = { 'z', (char)('0' + v), 0, 0 }; CHECK(!strcmp(r, want), "reply(%d) = %s", v, r); }
     { char r[2] = { 'x', 'x' }; netz::reply(6, r, sizeof(r)); CHECK(r[0] == 'z' && r[1] == 0, "reply truncates into a small buffer"); }

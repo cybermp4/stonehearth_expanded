@@ -1,8 +1,8 @@
--- Offline smoke test for mods\shperf_hcprobe (logging only): loads the probe (and hcprobe_combat.lua if given) against
+-- Offline smoke test for mods\stonehearth_expanded_hcprobe (logging only): loads the probe (and hcprobe_combat.lua if given) against
 -- fake game classes, drives every hunger hook through plausible sequences, fires the 60 s / 300 s timers and checks:
 -- wrappers pass every return value through (incl. nils and 4 values), no probe errors are logged, the load / hmin /
 -- food / hist lines appear with the expected classes and counters.
--- Usage: luarun.exe <lua dll> hcprobe_test.lua <shperf_hcprobe_server.lua> [hcprobe_combat.lua]
+-- Usage: luarun.exe <lua dll> hcprobe_test.lua <stonehearth_expanded_hcprobe_server.lua> [hcprobe_combat.lua]
 local MOD_PATH, COMBAT_PATH = arg[1], arg[2]
 local function read(p) local f = assert(io.open(p, 'rb')); local s = f:read('*a'); f:close(); return (s:gsub('\r', '')) end
 local MOD_SRC = read(MOD_PATH)
@@ -171,14 +171,14 @@ _G.stonehearth = {
 -- tries the bare name and 'radiant.lib.' .. name. The 2026-11-19 hcprobe2 runs lost the combat part to exactly that.
 local HOST = {}
 local function host_require(p)
-   if HOST[p] == nil and p == 'shperf_hcprobe.hcprobe_combat' and COMBAT_SRC then
-      HOST[p] = assert(loadstring(COMBAT_SRC, '@shperf_hcprobe/hcprobe_combat.lua'))()
+   if HOST[p] == nil and p == 'stonehearth_expanded_hcprobe.hcprobe_combat' and COMBAT_SRC then
+      HOST[p] = assert(loadstring(COMBAT_SRC, '@stonehearth_expanded_hcprobe/hcprobe_combat.lua'))()
    end
    if HOST[p] ~= nil then return HOST[p] end
    return classes[p]
 end
 radiant.mods.require = function(p)
-   if p:find('^shperf_hcprobe%.') then return host_require(p) end
+   if p:find('^stonehearth_expanded_hcprobe%.') then return host_require(p) end
    local c = classes[p]; if c == nil then error('no module ' .. p) end return c
 end
 local real_require = require
@@ -187,7 +187,7 @@ _G.require = function(s)
    local modname = info and info.source and info.source:match('^@([^/\\]*)')
    return (modname and host_require(modname .. '.' .. s)) or host_require(s) or host_require('radiant.lib.' .. s)
 end
-local probe = assert(loadstring(MOD_SRC, '@shperf_hcprobe/shperf_hcprobe_server.lua'))()
+local probe = assert(loadstring(MOD_SRC, '@stonehearth_expanded_hcprobe/stonehearth_expanded_hcprobe_server.lua'))()
 _G.require = real_require
 local function fire(ev) for _, l in ipairs(W.listen) do if l.ev == ev then l.fn() end end end
 local function loops() local fns = W.loop; W.loop = {}; for _, fn in ipairs(fns) do fn() end end

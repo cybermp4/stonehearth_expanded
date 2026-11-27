@@ -7,7 +7,7 @@
 //    two handlers, state reload) through the engine's algorithm (new closure per call) and through lc_pcall_reuse:
 //    same return code, same stack, same handler calls.
 // D. timings (not pass/fail): ns per call of each variant.
-// E. (with 4 more arguments: commons.lua filtered_trace.lua entities.lua shperf_tracefix_server.lua) the phase_diag
+// E. (with 4 more arguments: commons.lua filtered_trace.lua entities.lua stonehearth_expanded_tracefix_server.lua) the phase_diag
 //    grid-trace probe (lc_grid_probe / lc_grid_after) around the stock and the grid_trace wrappers: subscriber, stack,
 //    grid-location changes.
 // Build: cl /nologo /std:c++17 /O2 /EHsc /I ..\hook lua_cb_test.cpp
@@ -296,7 +296,7 @@ int main(int argc, char** argv) {
            tEng, tReuse, tArg);
 
     // ---- E. grid-trace census probe (needs the stock commons.lua, filtered_trace.lua, entities.lua and the mod file):
-    //      the stock wrapper (filtered_trace.lua:7) and the shperf_tracefix grid_trace wrapper are fired through the
+    //      the stock wrapper (filtered_trace.lua:7) and the stonehearth_expanded_tracefix grid_trace wrapper are fired through the
     //      engine's pcall with lc_grid_probe / lc_grid_after around it: the probe must name the subscriber callback, leave
     //      the stack as it was, and report a grid-location change exactly when the filter's rule says so.
     if (argc >= 6) {
@@ -318,7 +318,7 @@ end
 local H = {}
 local function world(patched)
    _G.radiant = { log = { write_ = function() end },
-      util = { get_global_config = function(k, d) if k == 'mods.shperf_tracefix.grid_trace' then return true end return d end },
+      util = { get_global_config = function(k, d) if k == 'mods.stonehearth_expanded_tracefix.grid_trace' then return true end return d end },
       events = { listen = function(o, ev, a, b) H._rl = function() b(a) end end } }
    assert(loadstring(span(COMMONS, 7, 43), '@radiant/modules/commons.lua'))()
    local FTc = assert(loadstring(read(FT), '@radiant/modules/filtered_trace.lua'))()
@@ -327,7 +327,7 @@ local function world(patched)
    radiant.entities = entities
    local stock = entities.trace_grid_location
    if patched then
-      shperf_tracefix = nil; assert(loadstring(read(MOD), '@shperf_tracefix_server.lua'))(); H._rl()
+      stonehearth_expanded_tracefix = nil; assert(loadstring(read(MOD), '@stonehearth_expanded_tracefix_server.lua'))(); H._rl()
       assert(entities.trace_grid_location ~= stock, 'grid_trace did not apply')
    end
    return entities.trace_grid_location

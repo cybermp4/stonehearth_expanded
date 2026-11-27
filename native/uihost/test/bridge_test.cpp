@@ -18,13 +18,20 @@
 //                                 window.open returns null, a later click still reaches the page
 //                   [--gaveuptest] (item 1) the host's page process is killed 4 times: after its 3 reloads the host
 //                                 reports kGaveUp
+//                   [--navtest]   (beta 2 feedback U2: no loading screen after Continue) the game's empty.html ->
+//                                 loading.html pair, empty.html answered 1.3 s late like a busy game: round 1 with the
+//                                 loading.html navigation dropped in the host (--test-drop-navigate=3, as Chromium lost
+//                                 it in a player's log), round 2 with loading.html sent right after empty.html's
+//                                 answer; PASS = loading.html is the last page loaded after each round
 #include <windows.h>
 #include <tlhelp32.h>
 #include <wincodec.h>
 
 #include <cstdio>
 #include <memory>
+#include <mutex>
 #include <string>
+#include <thread>
 #include <vector>
 
 #include "../ui_gpu_receiver.h"
@@ -55,6 +62,13 @@ volatile bool g_gave_up = false;
 DWORD g_kill_at = 0;
 int g_ticks_after_kill = 0;
 int g_kill_consume_ms = -1;
+// --navtest
+bool g_navtest = false;
+volatile int g_nav_round = 0;
+std::mutex g_nav_mu;
+std::string g_last_loaded;        // main-frame load ends (link reader thread)
+int g_loading_loads = 0, g_empty_requests = 0;
+std::string g_round1_last;        // the last page loaded when round 2 starts
 // --gpu: frames arrive as shared textures; this test plays the engine's part with its own GL context and texture
 // and reads the texture back into the DIB (so screenshots show exactly what the GPU path delivered).
 bool g_gpu = false;
@@ -415,6 +429,35 @@ LRESULT CALLBACK WndProc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
                     KillHostChildren(g_link.host_pid()));
           Log(b);
         }
+        // --navtest: the game's empty.html -> loading.html pair (Client load start), empty.html answered 1.3 s late
+        if (wp == 70) {
+          g_nav_round = 1;
+          Log("navtest round 1: empty.html, then loading.html while it loads (the host drops that navigation)");
+          g_link.Navigate("http://radiant/test/empty.html");
+        }
+        if (wp == 71) g_link.Navigate("http://radiant/test/loading.html");
+        if (wp == 72) {
+          {
+            std::lock_guard<std::mutex> l(g_nav_mu);
+            g_round1_last = g_last_loaded;
+          }
+          g_nav_round = 2;
+          Log("navtest round 2: empty.html, then loading.html right after empty.html's answer");
+          g_link.Navigate("http://radiant/test/empty.html");
+        }
+        if (wp == 73) {
+          std::lock_guard<std::mutex> l(g_nav_mu);
+          const bool r1 = g_round1_last.find("/test/loading.html") != std::string::npos;
+          const bool r2 = g_last_loaded.find("/test/loading.html") != std::string::npos;
+          const bool ok = r1 && r2 && g_loading_loads >= 2 && g_empty_requests >= 2 && g_link.connected();
+          char b[400];
+          sprintf_s(b, "navtest %s: round 1 last page %s (want loading.html), round 2 last page %s (want loading.html), "
+                       "loading.html loads %d (want >= 2), empty.html requests %d", ok ? "PASS" : "FAIL",
+                    g_round1_last.c_str(), g_last_loaded.c_str(), g_loading_loads, g_empty_requests);
+          Log(b);
+          g_exit_code = ok ? 0 : 2;
+          DestroyWindow(h);
+        }
         if (wp == 64) {
           const bool ok = g_gave_up && g_link.connected();
           char b[160];
@@ -499,6 +542,7 @@ int wmain() {
   g_killtest = !Arg(L"killtest", L"").empty();
   g_popuptest = !Arg(L"popuptest", L"").empty();
   g_gaveuptest = !Arg(L"gaveuptest", L"").empty();
+  g_navtest = !Arg(L"navtest", L"").empty();
   if (!Arg(L"readytest", L"").empty()) return ReadyTest(host, dir);
 
   WNDCLASSW wc = {};
@@ -515,6 +559,8 @@ int wmain() {
 
   g_link.log = [](const char* s) { Log(s); };
   g_link.extra_args = L" --log=\"" + dir + L"\\shuihost_bridge_test.log\"";  // never the game host's log
+  // --navtest: navigation 1 = the test page below, 2 = round 1's empty.html, 3 = its loading.html (dropped)
+  if (g_navtest) g_link.extra_args += L" --test-drop-navigate=3";
   g_gpu = !Arg(L"gpu", L"").empty();
   if (g_gpu) {
     if (!GlInit()) {
@@ -543,6 +589,15 @@ int wmain() {
     g_readies++;
   };
   g_link.on_disconnect = [] { g_disconnected = true; };
+  g_link.on_loaded = [](bool ok, int code, const std::string& url) {
+    if (!g_navtest) return;
+    std::lock_guard<std::mutex> l(g_nav_mu);
+    g_last_loaded = url;
+    if (ok && url.find("/test/loading.html") != std::string::npos) g_loading_loads++;
+    char b[300];
+    sprintf_s(b, "navtest: load end %s (ok %d, %d)", url.c_str(), ok ? 1 : 0, code);
+    Log(b);
+  };
   g_link.on_gave_up = [](uint32_t) { g_gave_up = true; };
   g_link.on_cursor = [](UiHostLink::Cursor&& c) {
     g_cursor = c.idc ? LoadCursorW(nullptr, MAKEINTRESOURCEW(c.idc)) : (c.bgra.empty() ? g_cursor : UiHostLink::MakeCursor(c));
@@ -569,6 +624,19 @@ int wmain() {
     } else if (q.path == "/test/index.html") {
       g_page_loads++;
       g_link.Respond(q.id, 200, "text/html", {}, kPage);
+    } else if (q.path == "/test/empty.html") {  // --navtest: answered 1.3 s late, like the game busy starting a load
+      g_empty_requests++;
+      const uint64_t id = q.id;
+      const int round = g_nav_round;
+      std::thread([id, round] {
+        Sleep(1300);
+        g_link.Respond(id, 200, "text/html", {}, "<!DOCTYPE html><html><body style=\"background:transparent\"></body></html>");
+        if (round == 2) g_link.Navigate("http://radiant/test/loading.html");  // right after the answer, as the game did
+      }).detach();
+    } else if (q.path == "/test/loading.html") {
+      g_link.Respond(q.id, 200, "text/html", {},
+                     "<!DOCTYPE html><html><body style=\"background:rgba(0,0,0,0.8);color:#fff;font:40px sans-serif\">"
+                     "loading screen</body></html>");
     } else if (q.path == "/r/call/") {
       if (q.query.find("fn=test:link") != std::string::npos) {
         if (q.body.find("popup blocked") != std::string::npos) g_popup_blocked++;
@@ -627,6 +695,12 @@ int wmain() {
     SetTimer(g_hwnd, 62, 8000, nullptr);
     SetTimer(g_hwnd, 63, 10000, nullptr);
     SetTimer(g_hwnd, 64, 12500, nullptr);
+  }
+  if (g_navtest) {
+    SetTimer(g_hwnd, 70, 4000, nullptr);
+    SetTimer(g_hwnd, 71, 4300, nullptr);   // while empty.html (answered at ~5.3 s) is still loading
+    SetTimer(g_hwnd, 72, 9000, nullptr);
+    SetTimer(g_hwnd, 73, 14000, nullptr);
   }
   if (!g_shot.empty()) SetTimer(g_hwnd, 2, _wtoi(Arg(L"shot-after", L"6").c_str()) * 1000, nullptr);
   const std::wstring ex = Arg(L"exit-after", L"");

@@ -7,19 +7,24 @@
        hotkeys_start_retry        patches/smod/stonehearth/ui/common/hotkey_manager/hotkey_manager.js (init)
        tutorial_highlight_unbind  patches/smod/stonehearth/ui/game/tutorial/element_highlight/element_highlight.js
        settlement_biome_trace     patches/smod/stonehearth/ui/shell/select_settlement/select_settlement.js
-     (the ACE halves of is_material_guard, promotion_tree_no_date and settlement_biome_trace: ace_ui_fixes_test.html).
+       appeal_missing_items       patches/smod/stonehearth/ui/game/character_sheets/citizen_character_sheet/citizen_character_sheet.js
+                                  (beta 2 feedback D4, beta 3)
+       dispatch_abandon_keep      patches/smod/stonehearth/ui/game/bulletin/bulletin_dialog/dispatch_quest_dialog/dispatch_quest_dialog.js
+                                  (AOC list V-547, the user 2026-11-26)
+     (the ACE halves of is_material_guard, promotion_tree_no_date, settlement_biome_trace and appeal_missing_items:
+     ace_ui_fixes_test.html).
      Serve /repo/ (this worktree) and /src/ (the extracted stock smods: stonehearth/..., radiant/...) over http and open
      /repo/tools/luarun/tests/stock_ui_batch4_test.html. Each run is a fresh iframe with jQuery, underscore,
      simple_class, the stock core.js, ui_fake_engine.js, the case's libraries and one copy of the file under test:
        stock      the stock file
-       off        our copy, switch mods.stonehearth.shperf_<case> = 0: every value must equal the stock run
+       off        our copy, switch mods.stonehearth.stonehearth_expanded_<case> = 0: every value must equal the stock run
        on         our copy, switch 1: the fixed checks
        default    our copy, switch unset (on by default): the fixed checks
        off_word / on_word / junk   " Off " (= off), "TRUE" (= on), "maybe" (not a switch value: on, with a console line)
-       standdown  (hotkeys_start_retry) our copy, switch on, without our app.js's App._shperfStartupCall: as stock
+       standdown  (hotkeys_start_retry) our copy, switch on, without our app.js's App._shexpStartupCall: as stock
        mutation:N our copy, switch on, with mutation N: the fixed checks must FAIL
      The stand-down of a baked copy itself is the shdiff's stock hash (the launcher refuses another stock entry); this
-     page tests what the copies do. hotkeys_start_retry runs with App._shperfStartupCall taken from our baked app.js and a
+     page tests what the copies do. hotkeys_start_retry runs with App._shexpStartupCall taken from our baked app.js and a
      clock run by hand (fakeClock: setTimeout, clearTimeout and Date.now), so its 15 s / 5 minute waits pass at once and
      in a fixed order.
      Shows PASS or the failed checks in #out; ?case=<name> runs only that case; ?run=... is one iframe run. -->
@@ -54,8 +59,8 @@ var CASES = {};
 CASES.is_material_guard = {
    entry: 'radiant/js/radiant/object.js', underTestIsObject: true,
    mutations: [
-      ['if (shperfIsMaterial.on && (materialInQuestion === undefined || materialInQuestion === null)) {', 'if (shperfIsMaterial.on && materialInQuestion === undefined) {'],
-      ['return false;   // SHPerf is_material_guard', 'void 0;   // SHPerf is_material_guard']
+      ['if (shexpIsMaterial.on && (materialInQuestion === undefined || materialInQuestion === null)) {', 'if (shexpIsMaterial.on && materialInQuestion === undefined) {'],
+      ['return false;   // Stonehearth Expanded is_material_guard', 'void 0;   // Stonehearth Expanded is_material_guard']
    ],
    run: async function () {
       var d = {};
@@ -69,7 +74,7 @@ CASES.is_material_guard = {
       d.afterUndef = attempt(function () { return radiant.isMaterial('undefined', 'undefined'); });   // the cache key "undefined"
       return d;
    },
-   counts: function () { return radiant._shperfIsMaterial ? radiant._shperfIsMaterial.counts : null; },
+   counts: function () { return radiant._shexpIsMaterial ? radiant._shexpIsMaterial.counts : null; },
    check: function (variant, d) {
       var f = [], want = function (ok, what) { if (!ok) { f.push(what + ' (' + JSON.stringify(d) + ')'); } };
       if (variant === 'fixed') {
@@ -88,7 +93,7 @@ CASES.is_material_guard = {
 CASES.promotion_tree_no_date = {
    entry: 'stonehearth/ui/game/promotion_tree/promotion_tree.js', ember: true,
    mutations: [
-      ['if (!dateObject && shperfPromotionNoDate.on) {', 'if (false) {'],
+      ['if (!dateObject && shexpPromotionNoDate.on) {', 'if (false) {'],
       ["         return '';\n      }\n      var od = this.ordinalSuffixOf(dateObject.day)", "      }\n      var od = this.ordinalSuffixOf(dateObject.day)"]
    ],
    run: async function () {
@@ -105,7 +110,7 @@ CASES.promotion_tree_no_date = {
       d.asked = asked.join(',');
       return d;
    },
-   counts: function () { return window.shperfPromotionNoDate ? shperfPromotionNoDate.counts : null; },
+   counts: function () { return window.shexpPromotionNoDate ? shexpPromotionNoDate.counts : null; },
    check: function (variant, d) {
       var f = [], want = function (ok, what) { if (!ok) { f.push(what + ' (' + JSON.stringify(d) + ')'); } };
       if (variant === 'fixed') {
@@ -120,26 +125,26 @@ CASES.promotion_tree_no_date = {
 };
 
 // ---- hotkeys_start_retry --------------------------------------------------------------------------------------------
-// App._shperfStartupCall, taken from our baked app.js (the method's text, braces matched)
+// App._shexpStartupCall, taken from our baked app.js (the method's text, braces matched)
 async function appStartupCall() {
    var t = (await fetchText('/repo/patches/smod/stonehearth/ui/root/js/app.js')).replace(/\r/g, '');
-   var head = '_shperfStartupCall: function(send, label, noAnswerMs) {';
+   var head = '_shexpStartupCall: function(send, label, noAnswerMs) {';
    var i = t.indexOf(head);
-   if (i < 0 || t.indexOf(head, i + 1) >= 0) { throw 'app.js: _shperfStartupCall not found exactly once'; }
+   if (i < 0 || t.indexOf(head, i + 1) >= 0) { throw 'app.js: _shexpStartupCall not found exactly once'; }
    var j = i + head.length, depth = 1;
    for (; j < t.length && depth > 0; j++) { if (t[j] === '{') { depth++; } else if (t[j] === '}') { depth--; } }
-   return (0, eval)('(' + t.substring(i + '_shperfStartupCall: '.length, j) + ')');
+   return (0, eval)('(' + t.substring(i + '_shexpStartupCall: '.length, j) + ')');
 }
 CASES.hotkeys_start_retry = {
    entry: 'stonehearth/ui/common/hotkey_manager/hotkey_manager.js', standdown: true,
    setup: async function (spec) {
-      window.App = { _shperfProgress: function () {} };
-      if (spec.variant !== 'standdown') { App._shperfStartupCall = await appStartupCall(); }
+      window.App = { _shexpProgress: function () {} };
+      if (spec.variant !== 'standdown') { App._shexpStartupCall = await appStartupCall(); }
    },
    mutations: [
-      ['if (shperfHotkeys.on && window.App && typeof App._shperfStartupCall === \'function\') {', 'if (false) {'],
+      ['if (shexpHotkeys.on && window.App && typeof App._shexpStartupCall === \'function\') {', 'if (false) {'],
       ['             .fail(function () {\n                clearTimeout(timer);\n                giveUp(', '             .fail(function () {\n                clearTimeout(timer);\n                void ('],
-      ["var timer = setTimeout(function () { giveUp('no answer to the start-up calls'); }, SHPERF_GIVE_UP_MS);", 'var timer = 0;']
+      ["var timer = setTimeout(function () { giveUp('no answer to the start-up calls'); }, SHEXP_GIVE_UP_MS);", 'var timer = 0;']
    ],
    run: async function () {
       var E = FakeEngine, d = {};
@@ -182,7 +187,7 @@ CASES.hotkeys_start_retry = {
       await scenario('silent', { 'radiant:get_hotkey_definitions': never, 'radiant:get_hotkey_categories': answer(cats), 'radiant:get_user_hotkey_bindings': answer(user) });
       return d;
    },
-   counts: function () { return StonehearthHotkeyManager._shperfStartRetry ? StonehearthHotkeyManager._shperfStartRetry.counts : null; },
+   counts: function () { return StonehearthHotkeyManager._shexpStartRetry ? StonehearthHotkeyManager._shexpStartRetry.counts : null; },
    check: function (variant, d) {
       var f = [], want = function (ok, what) { if (!ok) { f.push(what + ' (' + JSON.stringify(d) + ')'); } };
       var key = '{"combo1":"keyb"}';
@@ -206,8 +211,8 @@ CASES.tutorial_highlight_unbind = {
    entry: 'stonehearth/ui/game/tutorial/element_highlight/element_highlight.js', ember: true,
    mutations: [
       ['parent.off(this._event_type, this._click_fn);', 'void 0;'],
-      ['self._shperfUnbind(self._parent); // unbind click fn from old element', 'self._parent.off(self._event_type, self.elementToHighlight, self._click_fn);'],
-      ["this._shperfUnbind(this._parent);\n      }\n\n      this._hideTip();", "void 0;\n      }\n\n      this._hideTip();"]
+      ['self._shexpUnbind(self._parent); // unbind click fn from old element', 'self._parent.off(self._event_type, self.elementToHighlight, self._click_fn);'],
+      ["this._shexpUnbind(this._parent);\n      }\n\n      this._hideTip();", "void 0;\n      }\n\n      this._hideTip();"]
    ],
    run: async function () {
       var d = {}, runs = 0;
@@ -254,7 +259,7 @@ CASES.tutorial_highlight_unbind = {
       d.c_after = handlers('#moving', 'mousedown');
       return d;
    },
-   counts: function () { return window.shperfHighlightUnbind ? shperfHighlightUnbind.counts : null; },
+   counts: function () { return window.shexpHighlightUnbind ? shexpHighlightUnbind.counts : null; },
    check: function (variant, d) {
       var f = [], want = function (ok, what) { if (!ok) { f.push(what + ' (' + JSON.stringify(d) + ')'); } };
       want(d.a_destroyed === 3 && /^[1-9]/.test(d.a_runs.split(',')[2] || ''), 'a: each highlight cleared by its click');
@@ -279,12 +284,12 @@ CASES.settlement_biome_trace = {
    entry: 'stonehearth/ui/shell/select_settlement/select_settlement.js', ember: true,
    libs: ['/src/stock/stonehearth/ui/root/js/libs/jquery.tooltipster.js'],
    mutations: [
-      ['self._shperfEndBiomeTrace();   // SHPerf settlement_biome_trace: the trace of the biome shown before', 'void 0;'],
-      ['this._shperfEndBiomeTrace();   // SHPerf settlement_biome_trace\n', '\n'],
+      ['self._shexpEndBiomeTrace();   // Stonehearth Expanded settlement_biome_trace: the trace of the biome shown before', 'void 0;'],
+      ['this._shexpEndBiomeTrace();   // Stonehearth Expanded settlement_biome_trace\n', '\n'],
       ['this.trace.destroy();\n         this.trace = null;', 'this.trace = null;']
    ],
    run: async function () { return await settlementRun(); },
-   counts: function () { return window.shperfBiomeTrace ? shperfBiomeTrace.counts : null; },
+   counts: function () { return window.shexpBiomeTrace ? shexpBiomeTrace.counts : null; },
    check: function (variant, d) { return settlementCheck(variant, d, true); }
 };
 // shared with ace_ui_fixes_test.html's copy (the same steps): three biomes in turn, then the screen closes
@@ -377,10 +382,120 @@ function fakeClock() {
       restore: function () { window.setTimeout = realST; window.clearTimeout = realCT; Date.now = realNow; }
    };
 }
+
+// ---- appeal_missing_items (beta 2 feedback D4) ------------------------------------------------------------------------
+// The same steps as ace_ui_fixes_test.html's case of ACE's copy (PATCH 102): a hearthling with preferences of a loaded mod
+// and of a removed one (no catalog data), shown on the Appeal tab.
+CASES.appeal_missing_items = {
+   entry: 'stonehearth/ui/game/character_sheets/citizen_character_sheet/citizen_character_sheet.js', ember: true,
+   mutations: [
+      ['if (!catalogData && shexpAppealMissing.on) {', 'if (false) {']
+   ],
+   run: async function () {
+      var d = {};
+      var prefs = { 'stonehearth:food:berry_bowl': 'love', 'removed_mod:food:cake': 'love', 'stonehearth:furniture:chair': 'like',
+                    'removed_mod:furniture:stool': 'like', 'removed_mod:decoration:vase': 'dislike' };
+      var cat = { 'stonehearth:food:berry_bowl': { display_name: 'i18n(berry_bowl)', icon: 'berry.png' },
+                  'stonehearth:furniture:chair': { display_name: 'i18n(chair)', icon: 'chair.png' } };
+      App.tooltipHelper = { createDynamicTooltip: function () {} };
+      App.catalog = { getCatalogData: function (uri) { return cat[uri]; } };
+      var v = App.StonehearthCitizenCharacterSheetView.create({
+         template: Ember.Handlebars.compile('<div class="tab" tabPage="appealTab">appeal</div>'),
+         didInsertElement: function () {}, willDestroyElement: function () {} });
+      Ember.run(function () { v.appendTo('#area'); });
+      // the model stored without set() (the sheet's other model observers need the game)
+      Ember.meta(v).values.uri = 'object://game/h1';
+      Ember.meta(v).values.model = { 'stonehearth:appeal': { item_preferences: prefs,
+                                     item_discovered_flags: { 'stonehearth:food:berry_bowl': true, 'removed_mod:food:cake': true } } };
+      d.first = emberAttempt(function () { v._updateItemPreferences(); });
+      await FakeEngine.settle();
+      var list = v.get('itemPreferences') || [];
+      d.cats = list.length + '/' + list.filter(function (c) { return c !== undefined; }).length;
+      d.lists = list.map(function (c) { return c ? (c.sentimentClass + ':' + c.items.map(function (i) { return i.name + (i.icon ? '' : '(no icon)'); }).join(',')) : 'undefined'; }).join(' | ');
+      emberAttempt(function () { v._updateItemPreferences(); });   // the same data again: not set again (the no-change check)
+      d.same = v.get('itemPreferences') === list;
+      d.observers = (Ember.observersFor(v, 'model.stonehearth:appeal') || []).filter(function (o) { return o[1] === '_updateItemPreferences'; }).length;
+      Ember.run(function () { v.destroy(); });
+      return d;
+   },
+   counts: function () { return window.shexpAppealMissing ? shexpAppealMissing.counts : null; },
+   check: function (variant, d) {
+      var f = [], want = function (ok, what) { if (!ok) { f.push(what + ' (' + JSON.stringify(d) + ')'); } };
+      want(d.first === 'ok' && d.cats === '3/3', 'no error, three categories in the list');
+      want(d.same, 'unchanged data: the list is not set again');
+      want(d.observers === 1, 'one observer of the appeal data');
+      if (variant === 'fixed') {
+         want(d.lists === 'sentiment-love:i18n(berry_bowl) | sentiment-like:i18n(chair) | sentiment-dislike:', 'only the items of loaded mods are listed; the empty category keeps its title');
+      } else {
+         want(d.lists === 'sentiment-love:i18n(berry_bowl),removed_mod:food:cake(no icon) | sentiment-like:i18n(chair),removed_mod:furniture:stool(no icon) | ' +
+                          'sentiment-dislike:removed_mod:decoration:vase(no icon)', 'stock: the removed mod\'s items are listed by uri, without icon');
+      }
+      return f;
+   }
+};
+
+// ---- dispatch_abandon_keep (AOC list V-547, the user 2026-11-26) ------------------------------------------------------
+// our baked stock dispatch_quest_dialog.js on the stock base bulletin dialog: a quest without an abandon edge shows no
+// Abandon button; one with an edge keeps it (and its Abandon still calls the server); the button follows the data.
+// (ACE's copy of the dialog: ace_ui_fixes_test.html, PATCH 107.)
+CASES.dispatch_abandon_keep = {
+   entry: 'stonehearth/ui/game/bulletin/bulletin_dialog/dispatch_quest_dialog/dispatch_quest_dialog.js', ember: true,
+   libs: ['/src/stock/stonehearth/ui/game/bulletin/bulletin_dialog/base_bulletin_dialog.js'],
+   mutations: [
+      ['      self._shexpAbandonShown();   // [stonehearth_expanded] dispatch_abandon_keep\n', ''],
+      ["   }.observes('model.data'),\n\n   destroy:", "   },\n\n   destroy:"],
+      ["var hide = shexpDispatchAbandonKeep.on && !self.get('model.data.abandon_out_edge');", 'var hide = false;']
+   ],
+   run: async function () {
+      var d = {};
+      App.population = { getTrace: function () { var t = { progress: function () { return t; }, destroy: function () {} }; return t; } };
+      App.bulletinBoard = { markBulletinHandled: function () {}, onDialogViewDestroyed: function () {}, recreateDialogView: function () {} };
+      d.abandoned = 0;
+      FakeEngine.handlers['object://game/q1 _on_abandon'] = function () { d.abandoned++; return {}; };
+      var NO_EDGE = { on_abandon: '_on_abandon', on_try_dispatch: '_on_try_dispatch', requirements: [{}] };
+      var EDGE = { on_abandon: '_on_abandon', on_try_dispatch: '_on_try_dispatch', requirements: [{}], abandon_out_edge: 'abandoned' };
+      var make = function (data) {
+         var v = App.StonehearthDispatchQuestBulletinDialog.create({
+            template: Ember.Handlebars.compile('<div class="bulletinDialog window"><button id="dispatchButton">D</button><button id="abandonButton">A</button></div>') });
+         d.insert = emberAttempt(function () {
+            v.set('model', { callback_instance: 'object://game/q1', ui_view: 'StonehearthDispatchQuestBulletinDialog', data: $.extend({}, data) });
+            v.appendTo('#area');
+         });
+         return v;
+      };
+      var shown = function (v) { return v.$('#abandonButton').css('display') !== 'none'; };
+      var v1 = make(NO_EDGE), v2 = make(EDGE);
+      await FakeEngine.settle();
+      d.noEdge = shown(v1);
+      d.edge = shown(v2);
+      Ember.run(function () { v2.set('model.data', $.extend({}, NO_EDGE)); });
+      d.edgeLost = shown(v2);
+      Ember.run(function () { v1.set('model.data', $.extend({}, EDGE)); });
+      d.edgeGained = shown(v1);
+      v1.$('#abandonButton').click();
+      await FakeEngine.settle();
+      Ember.run(function () { v1.destroy(); v2.destroy(); });
+      return d;
+   },
+   check: function (variant, d) {
+      var f = [], want = function (ok, what) { if (!ok) { f.push(what + ' (' + JSON.stringify(d) + ')'); } };
+      want(d.insert === 'ok', 'the dialog is made without an error');
+      want(d.edge === true && d.edgeGained === true, 'a quest with an abandon edge shows Abandon');
+      want(d.abandoned === 1, 'its Abandon still sends the abandon request');
+      if (variant === 'fixed') {
+         want(d.noEdge === false, 'a quest without an abandon edge shows no Abandon');
+         want(d.edgeLost === false, 'the button follows the data (edge gone: hidden)');
+      } else {
+         want(d.noEdge === true && d.edgeLost === true, 'stock: Abandon on every quest');
+      }
+      return f;
+   }
+};
+
 async function runOne(spec) {
    var c = CASES[spec.case];
    for (var i = 0; i < BASE.length; i++) { await loadScript(BASE[i]); }
-   var key = 'mods.stonehearth.shperf_' + spec.case;
+   var key = 'mods.stonehearth.stonehearth_expanded_' + spec.case;
    var SET = { off: 0, off_word: ' Off ', on: 1, on_word: 'TRUE', junk: 'maybe', standdown: 1, mutation: 1 };
    FakeEngine.handlers['radiant:get_config'] = function (k) { var o = {}; o[k] = k === key && SET.hasOwnProperty(spec.variant) ? SET[spec.variant] : undefined; return o; };
    var logs = [], consoleLog = console.log;
@@ -446,7 +561,7 @@ if (RUN) {
                if (r.logs.length) { bad.push('console: ' + r.logs[0]); }
             } else if (s.variant === 'junk') {
                bad = c.check('fixed', r.data);
-               var want = 'setting mods.stonehearth.shperf_' + name + ' = maybe is not a switch value';
+               var want = 'setting mods.stonehearth.stonehearth_expanded_' + name + ' = maybe is not a switch value';
                if (!r.logs.some(function (l) { return l.indexOf(want) >= 0; })) { bad.push('no console line: ' + want); }
             } else {
                var mf = c.check('fixed', r.data);

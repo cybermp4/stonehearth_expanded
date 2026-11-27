@@ -1,4 +1,4 @@
--- Offline test: every shperf mod's log() helper writes its message unchanged, whatever '%' it contains.
+-- Offline test: every stonehearth_expanded mod's log() helper writes its message unchanged, whatever '%' it contains.
 -- radiant.log.write_ (radiant/modules/log.lua:28-38) uses its third argument as a string.format format, so a log()
 -- that passes the message there throws on a '%' (valid_100 / valid_200: aifix's "(%.2f %% reused)" subscription line
 -- -> "bad argument #2 to 'format' (no value)" inside task_listen_index subscribe). Each mod's log() is taken from its

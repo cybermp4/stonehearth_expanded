@@ -1,4 +1,4 @@
--- Offline test for shperf_aifix pet_friend_scan (exact; scaling study 2026-11-22). Runs the REAL stock
+-- Offline test for stonehearth_expanded_aifix pet_friend_scan (exact; scaling study 2026-11-22). Runs the REAL stock
 -- pet_lib.get_friends_nearby next to the fixed one in a fake town and compares every answer: the same friends, in the
 -- same order, the same count (or the same error). The suspended check is the REAL radiant entities.lua code (its two
 -- functions at their own lines) and the REAL BuffsComponent (stock alone with stock's class library, and stock + ACE
@@ -17,7 +17,7 @@
 --  G. check_if_busy goes to stock; invalid citizens: the same error (engine raising) or the same skip
 -- Usage: luarun.exe <lua dll> pet_friend_scan_test.lua <stock pet_lib.lua> <stock radiant/modules/entities.lua>
 --        <stock buffs_component.lua> <ACE monkey_patches/ace_buffs_component.lua> <stock radiant/lib/unclasslib.lua>
---        <ACE radiant/lib/unclasslib.lua> <shperf_aifix_server.lua>
+--        <ACE radiant/lib/unclasslib.lua> <stonehearth_expanded_aifix_server.lua>
 local PET_PATH, ENT_PATH, BUFFS_PATH, ACE_BUFFS_PATH, UCL_PATH, ACE_UCL_PATH, MOD_PATH = arg[1], arg[2], arg[3], arg[4], arg[5], arg[6], arg[7]
 local function read(p) local f = assert(io.open(p, 'rb')); local s = f:read('*a'); f:close(); return (s:gsub('\r', '')) end
 local PET_SRC, ENT_SRC, BUFFS_SRC, ACE_BUFFS_SRC = read(PET_PATH), read(ENT_PATH), read(BUFFS_PATH), read(ACE_BUFFS_PATH)
@@ -88,7 +88,7 @@ local function setup(variant, cfg)
       entities = E,
       log = { create_logger = function() return nolog end, write_ = function(_, _, m) W.log[#W.log + 1] = m end },
       util = { get_global_config = function(k, d)
-                  local v = cfg and cfg[k:gsub('^mods%.shperf_aifix%.', '')]
+                  local v = cfg and cfg[k:gsub('^mods%.stonehearth_expanded_aifix%.', '')]
                   if v == nil then return d end
                   return v
                end },
@@ -153,9 +153,9 @@ local function setup(variant, cfg)
    return pet_lib
 end
 local function apply(cfg_aoc)
-   _G.shperf_aifix = nil
+   _G.stonehearth_expanded_aifix = nil
    _G.aoc = cfg_aoc and {} or nil
-   assert(loadstring(MOD_SRC, '@stonehearth/shperf/aifix_server.lua'))()
+   assert(loadstring(MOD_SRC, '@stonehearth/stonehearth_expanded/aifix_server.lua'))()
    W.required_loaded()
    _G.aoc = nil
 end
@@ -264,7 +264,7 @@ local function random_run(variant, steps, label)
          end
       end
    end
-   local S = shperf_aifix._pet_friend_scan
+   local S = stonehearth_expanded_aifix._pet_friend_scan
    expect(bad == 0, label .. ': every answer equal (' .. bad .. ' of ' .. calls .. ' differ)')
    expect(has('pet_friend_scan: patched code is running'), label .. ': running log')
    expect(S.remembered > 0 and S.asked > 0 and S.dropped > 0, label .. ': memory used and dropped')
@@ -283,7 +283,7 @@ do
    setup('stock', { pet_friend_scan = false })
    f = W.pet_lib.get_friends_nearby
    apply()
-   expect(has('pet_friend_scan: NOT applied (off (mods.shperf_aifix.pet_friend_scan = false))') and W.pet_lib.get_friends_nearby == f, 'A: switch off')
+   expect(has('pet_friend_scan: NOT applied (off (mods.stonehearth_expanded_aifix.pet_friend_scan = false))') and W.pet_lib.get_friends_nearby == f, 'A: switch off')
    setup('stock', {})
    W.pet_lib.get_friends_nearby = assert(loadstring('\n' .. PET_SRC, '@stonehearth/ai/lib/pet_lib.lua'))().get_friends_nearby
    f = W.pet_lib.get_friends_nearby
@@ -308,7 +308,7 @@ do
       c.comps['stonehearth:buffs']:add_buff(SUSP)
       local ok2 = compare(pet, 30)
       expect(ok and ok2 and has('pet_friend_scan: stood down (' .. (case[1] == 'has_buff' and case[2] or 'BuffsComponent add_buff')) and has(case[2])
-            and shperf_aifix._pet_friend_scan.stock_calls == 2, 'A: ' .. case[1] .. ' changed: stood down at the first call, stock answers')
+            and stonehearth_expanded_aifix._pet_friend_scan.stock_calls == 2, 'A: ' .. case[1] .. ' changed: stood down at the first call, stock answers')
    end
 end
 print('A ok')
@@ -393,7 +393,7 @@ do
       c.comps['stonehearth:buffs']._sv.ref_counts[SUSP] = 1             -- past the writers
       local ok = compare(pet, 30)
       if v then
-         expect(ok and shperf_aifix._pet_friend_scan.mismatches == 1 and has('pet_friend_scan: VERIFY mismatch'), 'F: verify finds it and answers as stock')
+         expect(ok and stonehearth_expanded_aifix._pet_friend_scan.mismatches == 1 and has('pet_friend_scan: VERIFY mismatch'), 'F: verify finds it and answers as stock')
       else
          expect(not ok, 'F: without verify the write past the writers is not seen (the argument needs every write in a writer)')
       end
@@ -412,11 +412,11 @@ do
       local b = citizen(W.pops.player_1, 'player_1', P(2, 1, 1))
       local pet = setmetatable({ id = 1, player = 'player_1', loc = P(0, 1, 0), valid = true, comps = {} }, ENT)
       expect(compare(pet, 30), 'G: running')
-      local n0 = shperf_aifix._pet_friend_scan.stock_calls
+      local n0 = stonehearth_expanded_aifix._pet_friend_scan.stock_calls
       b.comps['stonehearth:conversation'] = { is_available = function() return false end }
       a.comps['stonehearth:conversation'] = { is_available = function() return true end }
       local okb = compare(pet, 30, true)
-      expect(okb and shperf_aifix._pet_friend_scan.stock_calls == n0 + 1, 'G: check_if_busy: stock')
+      expect(okb and stonehearth_expanded_aifix._pet_friend_scan.stock_calls == n0 + 1, 'G: check_if_busy: stock')
       W.invalid_raises = raises
       a.valid = false
       local ok, why = compare(pet, 30)

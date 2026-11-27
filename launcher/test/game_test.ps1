@@ -10,7 +10,7 @@
 # The launcher must already be installed in -Game (StonehearthExpanded.exe --cli install --game <Game> --payload <p>).
 #   -Modes (comma list) play        Play through the launcher: stages to "Ready", hook loaded, this run's hook.log
 #                                   (player paths, status channel, early install, /version + /ready), no pop-up
-#                       killswitch  x64\shperf\DISABLE: the launcher reports it; pop-up B shows in game
+#                       killswitch  x64\stonehearth_expanded\DISABLE: the launcher reports it; pop-up B shows in game
 #                       exitearly   the game is killed while starting: the launcher reports it
 #                       playstock   Play stock: every managed file stock, the game runs from -Game without the hook
 #                       popupB      Expanded files, game started without the hook (as Steam's Play would): pop-up B
@@ -50,7 +50,7 @@ function GatePath([string] $p) {
     $r = & $Cli --cli check $p 2>&1 | Out-String
     if ($LASTEXITCODE -ne 0) { throw "the launcher's guard refuses $p ($($r.Trim())): stopping before any write" }
 }
-foreach ($p in $Game, $Out, "$Out\result.txt", "$Game\user_settings.json", "$Game\x64\shperf\DISABLE", "$Game\mods\shexp_check_test\ui\launcher_check.js") { GatePath $p }
+foreach ($p in $Game, $Out, "$Out\result.txt", "$Game\user_settings.json", "$Game\x64\stonehearth_expanded\DISABLE", "$Game\mods\shexp_check_test\ui\launcher_check.js") { GatePath $p }
 if (-not $WindowOnly -and $Modes.Count -eq 0) { throw 'no modes given: nothing would be tested (FAIL)' }
 [void][IO.Directory]::CreateDirectory($Out)
 $t0 = Get-Date; $script:fails = 0
@@ -122,7 +122,7 @@ function Invoke-Eval([string] $expr) {
 # SINGLE-quoted: in a double-quoted PowerShell string $( ... ) is a subexpression, so $('#x') never reached the page
 # (the first dev-copy run, 17:02: every check came back empty)
 $TitleExpr = '(function(){ var t = $("#titlescreen"); return t.length > 0 && t.is(":visible"); })()'
-$PopupExpr = '(function(){ var t = $("#confirmView .title"); if (t.length) return t.first().text(); var b = $("#shperfLauncherWarning"); return b.length ? b.text() : ""; })()'
+$PopupExpr = '(function(){ var t = $("#confirmView .title"); if (t.length) return t.first().text(); var b = $("#shexpLauncherWarning"); return b.length ? b.text() : ""; })()'
 $PingExpr = '(function(){ return typeof $ === "function" && !!window.App; })()'   # the page answers and has jQuery + App
 function WaitTitle {   # the title screen is up (through this game's DevTools), or the game exited / timed out
     $end = (Get-Date).AddSeconds($TitleSeconds)
@@ -145,16 +145,23 @@ function PopupText([int] $wait = 15) {
     }
     return ''
 }
+# the game without the hook (beta 3 A2: no starter): the launcher's start check (the folder guard first: exit 3 stops the
+# test), then x64\Stonehearth.exe as Steam starts it, with the hook's kill switch SHEXP_NO_HOOK=1
 function StartNoHook {
     $exe = (Get-FileHash -Algorithm SHA256 "$Game\x64\Stonehearth.exe").Hash
-    & "$Bin\shexp_start.exe" --game $Game --exe-sha256 $exe --no-inject 2>&1 | ForEach-Object { Log "starter: $_" }
-    if ($LASTEXITCODE -eq 3) { throw 'the starter refused the folder (exit 3): stopping' }
+    & "$Bin\StonehearthExpanded.exe" --cli start-check $Game $exe 2>&1 | ForEach-Object { Log "start check: $_" }
+    if ($LASTEXITCODE -eq 3) { throw 'the start check refused the folder (exit 3): stopping' }
+    if ($LASTEXITCODE -ne 0) { throw "the start check refused the start (exit $LASTEXITCODE)" }
+    $psiNoHook = New-Object Diagnostics.ProcessStartInfo "$Game\x64\Stonehearth.exe"
+    $psiNoHook.UseShellExecute = $false; $psiNoHook.WorkingDirectory = $Game
+    foreach ($k in 'SHEXP_NO_HOOK', 'SteamAppId', 'SteamGameId') { $psiNoHook.EnvironmentVariables[$k] = $(if ($k -eq 'SHEXP_NO_HOOK') { '1' } else { '253250' }) }
+    $started = [Diagnostics.Process]::Start($psiNoHook); Log "started without the hook: pid $($started.Id)"
 }
 # this run's hook.log: newer than the mode start and naming the game's pid
 function RunHookLog([datetime] $since, [int] $gamePid) {
-    foreach ($d in @(Get-ChildItem "$Game\shperf\logs" -Directory -ErrorAction SilentlyContinue | Sort-Object Name -Descending)) {
+    foreach ($d in @(Get-ChildItem "$Game\stonehearth_expanded\logs" -Directory -ErrorAction SilentlyContinue | Sort-Object Name -Descending)) {
         $f = "$($d.FullName)\hook.log"
-        if ((Test-Path $f) -and (Get-Item $f).LastWriteTime -ge $since -and (Select-String -Path $f -Pattern "shperf_hook loaded into pid $gamePid\b" -Quiet)) { return $f }
+        if ((Test-Path $f) -and (Get-Item $f).LastWriteTime -ge $since -and (Select-String -Path $f -Pattern "stonehearth_expanded loaded into pid $gamePid\b" -Quiet)) { return $f }
     }
     return $null
 }
@@ -165,8 +172,8 @@ function ResetWarningSetting {   # a saved "Don't show again" would hide the pop
     # at the byte level (Latin-1: 1 byte = 1 char), every other byte stays; the whole file is restored at the end
     $l1 = [Text.Encoding]::GetEncoding(28591)
     $raw = $l1.GetString([IO.File]::ReadAllBytes($settings))
-    $new = ([regex]'"shperf_launcher_warning"(\s*:)').Replace($raw, '"shexp_test_launcher_warning_reset"$1')
-    if ($new -ne $raw) { [IO.File]::WriteAllBytes($settings, $l1.GetBytes($new)); Log 'shperf_launcher_warning renamed in the copy''s user_settings.json for this test' }
+    $new = ([regex]'"stonehearth_expanded_launcher_warning"(\s*:)').Replace($raw, '"shexp_test_launcher_warning_reset"$1')
+    if ($new -ne $raw) { [IO.File]::WriteAllBytes($settings, $l1.GetBytes($new)); Log 'stonehearth_expanded_launcher_warning renamed in the copy''s user_settings.json for this test' }
 }
 
 # ---- noace helpers
@@ -292,7 +299,7 @@ function NewWorld([int] $limit = 600) {
     }
     Log "noace: the new world did not reach the game within $limit s (last step: $last)"; return $false
 }
-$OursErrRe = 'shperf|stonehearth_expanded|launcher_check|title_corner|/shperf/'
+$OursErrRe = 'stonehearth_expanded|stonehearth_expanded|launcher_check|title_corner|/stonehearth_expanded/'
 # a picture of the game's own frame (3D + UI) through the hook (gfx_shot.req in this start's run folder -> <name>.bmp, saved
 # here as PNG): the screen capture (Shot) copies whatever is in front, and in the first no-ACE run that was the desktop
 function GameShot([string] $hookLog, [string] $name) {
@@ -339,7 +346,7 @@ try {
             Check ($lastExit -eq 0 -and $o -match 'Ready') "launcher reached Ready and exited 0 ($lastExit)"
             $g = MainGame
             $mods = if ($g) { $g.Modules | ForEach-Object ModuleName } else { @() }
-            Check ($mods -contains 'shperf_hook.dll') 'shperf_hook.dll loaded in the game'
+            Check ($mods -contains 'stonehearth_expanded.dll') 'stonehearth_expanded.dll loaded in the game'
             Log "info: Steam overlay (GameOverlayRenderer64.dll) loaded: $([bool]($mods -match 'GameOverlayRenderer'))"
             Log "info: Steam RunningAppID: $((Get-ItemProperty 'HKCU:\Software\Valve\Steam' -ErrorAction SilentlyContinue).RunningAppID)"
             $hl = if ($g) { RunHookLog $since $g.Id } else { $null }
@@ -358,7 +365,7 @@ try {
             CloseGame
         }
         'killswitch' {
-            $ks = "$Game\x64\shperf\DISABLE"
+            $ks = "$Game\x64\stonehearth_expanded\DISABLE"
             if (Test-Path -LiteralPath $ks) { Check $false 'killswitch: a DISABLE file already exists (not ours; left alone)'; break }
             ResetWarningSetting
             Set-Content -LiteralPath $ks -Value ''
@@ -387,7 +394,7 @@ try {
             $g = MainGame
             Check ($g -ne $null) 'the game runs from this folder'
             $mods = $null; try { $mods = @($g.Modules | ForEach-Object ModuleName) } catch { }
-            Check ($mods -ne $null -and $mods.Count -gt 0 -and -not ($mods -contains 'shperf_hook.dll')) "without the hook ($(if ($mods) { "$($mods.Count) modules read" } else { 'modules could not be read' }))"
+            Check ($mods -ne $null -and $mods.Count -gt 0 -and -not ($mods -contains 'stonehearth_expanded.dll')) "without the hook ($(if ($mods) { "$($mods.Count) modules read" } else { 'modules could not be read' }))"
             CloseGame
             Invoke-Launcher expanded, '--game', $Game | Out-Null
         }
@@ -405,7 +412,7 @@ try {
             Invoke-Launcher stock, '--game', $Game | Out-Null
             [void][IO.Directory]::CreateDirectory("$mod\ui")
             try {
-                Copy-Item -LiteralPath "$Repo\patches\smod_new\stonehearth\ui\shperf\launcher_check.js" -Destination "$mod\ui\launcher_check.js"
+                Copy-Item -LiteralPath "$Repo\patches\smod_new\stonehearth\ui\stonehearth_expanded\launcher_check.js" -Destination "$mod\ui\launcher_check.js"
                 Set-Content -LiteralPath "$mod\manifest.json" -Value '{ "info": { "name": "Launcher check test (Workshop copy simulation)", "namespace": "shexp_check_test", "version": 3 }, "ui": { "js": [ "file(ui/launcher_check.js)" ] } }'
                 StartNoHook
                 if (WaitTitle) { $t = PopupText; Check ($t -match 'needs its launcher') "pop-up A ('$t')"; Shot (MainGame) 'popupA' } else { Check $false 'title screen (popupA)' }
@@ -416,7 +423,7 @@ try {
             }
         }
         'noace' {
-            $fu = "$Game\x64\shperf\features.user.ini"; GatePath $fu
+            $fu = "$Game\x64\stonehearth_expanded\features.user.ini"; GatePath $fu
             $fuHad = Test-Path -LiteralPath $fu; $fuBytes = if ($fuHad) { [IO.File]::ReadAllBytes($fu) } else { $null }
             # gfx_diag=1 for these starts only: the hook writes the game-frame pictures (gfx_shot.req) only with it (the
             # second no-ACE run had none); the file is put back byte for byte in the finally below
@@ -434,7 +441,7 @@ try {
                 $wp = Start-Process $Cli -ArgumentList @('--game', "`"$Game`"") -PassThru; Start-Sleep 4; $wp.Refresh()
                 Shot $wp 'noace_launcher_window'
                 [void]$wp.CloseMainWindow(); if (-not $wp.WaitForExit(5000)) { Stop-Process -Id $wp.Id -Force }
-                $wl = Select-String -Path "$Game\shperf\launcher.log" -Pattern 'window ace: (.+)$' -ErrorAction SilentlyContinue | Select-Object -Last 1
+                $wl = Select-String -Path "$Game\stonehearth_expanded\launcher.log" -Pattern 'window ace: (.+)$' -ErrorAction SilentlyContinue | Select-Object -Last 1
                 Check ($wl -and $wl.Matches[0].Groups[1].Value -match 'switched off') "the window says it: '$(if ($wl) { $wl.Matches[0].Groups[1].Value })'"
                 foreach ($ui in 'Modern', 'Classic', 'World') {
                     & $setUi $(if ($ui -eq 'Classic') { 'Classic' } else { 'Modern' })
@@ -444,7 +451,7 @@ try {
                     Check (-not (Test-Path -LiteralPath "$Game\mods\stonehearth_expanded_ace")) "${ui}: the ACE fixes mod is not in mods\"
                     if (-not (WaitTitle)) { Check $false "${ui}: title screen"; CloseGame; continue }
                     Start-Sleep 8
-                    $corner = Invoke-Eval '(function(){ return "corner " + $("#shperfCorner").length + ", version link in it " + $("#shperfCornerVersion #shperfLauncherLink").length + ", ACE block " + $("#aceVersionInfo").length + ", ACE toggle " + $("#aceButton:visible").length; })()'
+                    $corner = Invoke-Eval '(function(){ return "corner " + $("#shexpCorner").length + ", version link in it " + $("#shexpCornerVersion #shexpLauncherLink").length + ", ACE block " + $("#aceVersionInfo").length + ", ACE toggle " + $("#aceButton:visible").length; })()'
                     Check ($corner -match 'corner 1, version link in it 1, ACE block 0') "${ui}: the title screen without ACE, our corner with the version link ($corner)"
                     $g = MainGame; $hl = if ($g) { RunHookLog $since $g.Id } else { $null }
                     Check ($hl -ne $null) "${ui}: this start's hook.log ($hl)"
@@ -479,13 +486,13 @@ try {
                     foreach ($e in ($ours | Select-Object -First 3)) { Log "  ours: $(($e -split "`n" | Select-Object -First 3) -join ' / ')" }
                     foreach ($tw in 'drop_all_once', 'level_cap_on_big_xp', 'food_quality_first') {
                         # the baked stock fix's own line (the ACE fixes mod logs the same names as "stonehearth_expanded_ace: ...")
-                        $twLine = [regex]::Match($all, "shperf_bugfix: $tw`: (NOT applied|applied)[^\r\n]*").Value
-                        Check ($all -match "shperf_bugfix: $tw`: applied" -and $all -notmatch "shperf_bugfix: $tw`: NOT applied") "the stock twin $tw is the one acting ('$(if ($twLine) { $twLine } else { "no shperf_bugfix: $tw line" })')"
+                        $twLine = [regex]::Match($all, "stonehearth_expanded_bugfix: $tw`: (NOT applied|applied)[^\r\n]*").Value
+                        Check ($all -match "stonehearth_expanded_bugfix: $tw`: applied" -and $all -notmatch "stonehearth_expanded_bugfix: $tw`: NOT applied") "the stock twin $tw is the one acting ('$(if ($twLine) { $twLine } else { "no stonehearth_expanded_bugfix: $tw line" })')"
                     }
                     Check ($all -notmatch 'stonehearth_expanded_ace[: ]') 'no line of the ACE fixes mod (it is not loaded)'
                     $hl2 = if (MainGame) { RunHookLog $since (MainGame).Id } else { $hl }
                     $ht = if ($hl2) { Get-Content -LiteralPath $hl2 -Raw } else { '' }
-                    Check ($ht -match 'shperf_hook loaded into pid' -and $ht -match 'player paths') 'the hook''s lines (loaded, player paths)'
+                    Check ($ht -match 'stonehearth_expanded loaded into pid' -and $ht -match 'player paths') 'the hook''s lines (loaded, player paths)'
                     $fixRe = '(?m)^.*\b\w+: (applied|on \()'
                     Log "info: baked fix lines: $([regex]::Matches($all, $fixRe).Count) in this start, $([regex]::Matches($sl, $fixRe).Count) of them from the new world on"
                     CloseGame

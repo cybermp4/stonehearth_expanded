@@ -1,11 +1,11 @@
 -- Offline test for two client fixes of AOC batch 2 (both on by default since 2026-11-22; the stock worlds set them off):
---  B9 V-519  shperf_bugfix_client stairs_rotate_left on the real stock stairs_tool.lua + stairs_data.lua: the rotate-left
+--  B9 V-519  stonehearth_expanded_bugfix_client stairs_rotate_left on the real stock stairs_tool.lua + stairs_data.lua: the rotate-left
 --            key turns the stairs the other way from rotate-right (stock: both the same way); the right key, the redraw
 --            and the consumed flag as stock
 --  B10 V-495 patches\smod building_client_service.lua save_building_command (our baked copy): the template picture is
 --            taken of the building the save was asked for (stock / switch off: the one selected when the answer comes;
 --            that building gone: stock's choice)
--- Usage: luarun.exe <lua dll> client_batch2_fixes_test.lua <stock stonehearth dir> <shperf_bugfix_client.lua>
+-- Usage: luarun.exe <lua dll> client_batch2_fixes_test.lua <stock stonehearth dir> <stonehearth_expanded_bugfix_client.lua>
 --        <patched building_client_service.lua> [mutation]
 --   mutation = rightway  the left key keeps +90: must FAIL
 local K, CLIENT_PATH, BCS_PATH, MUTATION = arg[1], arg[2], arg[3], arg[4]
@@ -24,7 +24,7 @@ local function expect(c, m) if not c then fails = fails + 1; print('FAIL: ' .. m
 local W
 local function stairs_world(on)
    W = { log = {}, listen = {}, active = nil }
-   _G.shperf_bugfix_client, _G.aoc = nil, nil
+   _G.stonehearth_expanded_bugfix_client, _G.aoc = nil, nil
    local points = {}
    local function Point2(x, y) local k = x .. ',' .. y; points[k] = points[k] or { x = x, y = y }; return points[k] end
    _G._radiant = { om = {}, csg = { Point2 = Point2, Point3 = function() return {} end, Color4 = function() return {} end, Cube3 = {}, Region3 = {}, Ray3 = {}, PolygonBuilder = {} },
@@ -33,7 +33,7 @@ local function stairs_world(on)
       class = function() local c = {}; c.__index = c; return c end,
       log = { write_ = function(_, _, m) W.log[#W.log + 1] = m end,
               create_logger = function() return setmetatable({}, { __index = function() return function() end end }) end },
-      util = { get_global_config = function(k, d) if on ~= nil and k == 'mods.shperf_bugfix.stairs_rotate_left' then return on end return d end },   -- on = nil: the default
+      util = { get_global_config = function(k, d) if on ~= nil and k == 'mods.stonehearth_expanded_bugfix.stairs_rotate_left' then return on end return d end },   -- on = nil: the default
       events = { listen = function(obj, ev, a, b) if obj == radiant then W.listen[#W.listen + 1] = function() (b or a)(a) end end return { destroy = function() end } end },
       mods = { require = function(p) return W.modules[p] end },
    }
@@ -49,7 +49,7 @@ local function stairs_world(on)
    local tool = assert(loadstring(read(K .. '/services/client/building/stairs_tool.lua'), '@stonehearth/services/client/building/stairs_tool.lua'))()
    W.modules = { ['stonehearth.services.client.building.stairs_tool'] = tool, ['stonehearth.lib.building.stairs_data'] = data }
    W.tool, W.data = tool, data
-   assert(loadstring(CLIENT_SRC, '@stonehearth/shperf/bugfix_client.lua'))()
+   assert(loadstring(CLIENT_SRC, '@stonehearth/stonehearth_expanded/bugfix_client.lua'))()
    for _, f in ipairs(W.listen) do f() end
 end
 local function press(key, disabled)
@@ -79,12 +79,12 @@ expect(table.concat(W.log, ' '):find('stairs_rotate_left: applied', 1, true), 'B
 local function extract(src)
    local s = assert(src:find('function BuildingService:save_building_command', 1, true))
    local head = src:sub(1, s - 1)
-   local c = head:match('.*\n(%-%- SHPerf[^\n]*\n[^\n]*\n[^\n]*\n%-%- Enable[^\n]*\n)$') or ''
+   local c = head:match('.*\n(%-%- Stonehearth Expanded[^\n]*\n[^\n]*\n[^\n]*\n%-%- Enable[^\n]*\n)$') or ''
    local e = assert(src:find('\nend\n', s, true))
-   -- our copy reads its switches with the file's shperf_switch helper (the switch rule, pre-beta review 2026-11-22)
-   local helper, h = '', src:find('local _shperf_warned = {}', 1, true)
+   -- our copy reads its switches with the file's stonehearth_expanded_switch helper (the switch rule, pre-beta review 2026-11-22)
+   local helper, h = '', src:find('local _stonehearth_expanded_warned = {}', 1, true)
    if h then
-      local he = assert(src:find('\nend\n', assert(src:find('local function shperf_switch', h, true)), true))
+      local he = assert(src:find('\nend\n', assert(src:find('local function stonehearth_expanded_switch', h, true)), true))
       helper = src:sub(h, he + 4)
    end
    return helper .. c .. src:sub(s, e + 4)
@@ -92,7 +92,7 @@ end
 local function save(src, on, a_gone)
    local shot
    local BuildingService = {}
-   _G.radiant = { util = { get_global_config = function(k, d) if k == 'mods.stonehearth.shperf_template_picture_fix' then return on end return d end } }   -- set explicitly (default on)
+   _G.radiant = { util = { get_global_config = function(k, d) if k == 'mods.stonehearth.stonehearth_expanded_template_picture_fix' then return on end return d end } }   -- set explicitly (default on)
    local done_cb
    _G._radiant = { call_obj = function() return { done = function(self, f) done_cb = f; return self end, fail = function(self) return self end } end,
                    res = { write_custom_building_template = function() end } }
@@ -102,7 +102,7 @@ local function save(src, on, a_gone)
    local buildings = { A = { name = 'A' }, B = { name = 'B' } }
    if a_gone then buildings.A = nil end
    local svc = setmetatable({ _current_building_id = 'A', _build_service = {}, _buildings = { get = function(_, id) return buildings[id] end },
-                              _collect_custom_templates = function() end, _shperf_refresh_saved_template = function() end }, { __index = BuildingService })
+                              _collect_custom_templates = function() end, _stonehearth_expanded_refresh_saved_template = function() end }, { __index = BuildingService })
    local resolved = false
    svc:save_building_command({}, { resolve = function() resolved = true end, reject = function() end }, false)
    svc._current_building_id = 'B'                                  -- the player selected another building meanwhile

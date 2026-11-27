@@ -1,7 +1,7 @@
--- Offline test for shperf_aifix subject_no_stream (exact, on by default; docs\net_stream.md cut 2). Loads the REAL stock
+-- Offline test for stonehearth_expanded_aifix subject_no_stream (exact, on by default; docs\net_stream.md cut 2). Loads the REAL stock
 -- subject_matter_component.lua twice, each copy in its own environment:
 --  - world S = stock;
---  - world F = with the REAL shperf_aifix_server.lua loaded as the baked stonehearth/shperf/aifix_server.lua, switch at
+--  - world F = with the REAL stonehearth_expanded_aifix_server.lua loaded as the baked stonehearth/stonehearth_expanded/aifix_server.lua, switch at
 --    its default.
 -- It then drives both with the same random operations on fake hearthlings.
 --  A. on by default: applied, exactly the five marking writers replaced; off with the switch; stand-downs (AOC, a moved
@@ -17,7 +17,7 @@
 --     sentiment transform, the event handlers (darkness, interaction, citizen killed, pet added), readers
 --     (get_actives, get_random_active, get_subject, get_override), time passing, destroy, then late writes (the
 --     engine's mark_changed on a destroyed datastore is a no-op).
--- Usage: luarun.exe <lua dll> subject_no_stream_test.lua <stock subject_matter_component.lua> <shperf_aifix_server.lua>
+-- Usage: luarun.exe <lua dll> subject_no_stream_test.lua <stock subject_matter_component.lua> <stonehearth_expanded_aifix_server.lua>
 --        [seeds] [ops] [mutation]
 --   mutation: keep_mark | drop_timestamp | drop_transform_loop | no_clear (the test must FAIL with any of them)
 local SM_PATH, MOD_PATH = arg[1], arg[2]
@@ -112,11 +112,11 @@ local function new_world(seed, fixed, opts)
    for k, v in pairs(SM) do W.stock_fns[k] = v end
    if fixed then
       env.aoc = opts.aoc and {} or nil
-      env.shperf_aifix = nil
-      setfenv(assert(loadstring(MOD_SRC, '@stonehearth/shperf/aifix_server.lua')), env)()
+      env.stonehearth_expanded_aifix = nil
+      setfenv(assert(loadstring(MOD_SRC, '@stonehearth/stonehearth_expanded/aifix_server.lua')), env)()
       W.required_loaded()
       env.aoc = nil
-      W.mod = env.shperf_aifix
+      W.mod = env.stonehearth_expanded_aifix
    end
    -- the transform functions an op can set (the same index in both worlds)
    W.fns = { function(s) return -s end, function(s) if s > 0 then return 1 elseif s < 0 then return -1 end return s end }
@@ -156,14 +156,14 @@ do
       n = n + 1
       if type(v) == 'function' then
          local src = debug.getinfo(v, 'S').source
-         if REPLACED[k] then expect(src == '@stonehearth/shperf/aifix_server.lua', 'A: ' .. k .. ' replaced', F)
+         if REPLACED[k] then expect(src == '@stonehearth/stonehearth_expanded/aifix_server.lua', 'A: ' .. k .. ' replaced', F)
          else expect(v == F.stock_fns[k], 'A: ' .. k .. ' untouched', F) end
       end
    end
    expect(n == 36, 'A: 34 functions + __index + __class (' .. n .. ')')
    for _, off in ipairs({ false, 0, '0', 'false', 'off' }) do
-      F = new_world(1, true, { cfg = { ['mods.shperf_aifix.subject_no_stream'] = off } })
-      expect(has(F, 'subject_no_stream: NOT applied (off (mods.shperf_aifix.subject_no_stream = false))'), 'A: off with ' .. tostring(off), F)
+      F = new_world(1, true, { cfg = { ['mods.stonehearth_expanded_aifix.subject_no_stream'] = off } })
+      expect(has(F, 'subject_no_stream: NOT applied (off (mods.stonehearth_expanded_aifix.subject_no_stream = false))'), 'A: off with ' .. tostring(off), F)
       for k, v in pairs(F.SM) do expect(v == F.stock_fns[k], 'A: off: ' .. k .. ' untouched', F) end
    end
    F = new_world(1, true, { aoc = true })

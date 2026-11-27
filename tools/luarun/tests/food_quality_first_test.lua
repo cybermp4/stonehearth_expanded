@@ -12,17 +12,17 @@
 --     finding orders (ACE: the first found)
 --  C. no player setting is read (client_state is never asked); a storage rating call (4 arguments, ACE's storage
 --     rating builder) passes through; a call without an entity gets the tie-break too
---  D. mods.stonehearth.shperf_food_quality_first = 0: not applied, ACE's function untouched; a moved ACE function: not
+--  D. mods.stonehearth.stonehearth_expanded_food_quality_first = 0: not applied, ACE's function untouched; a moved ACE function: not
 --     applied
 --  A2. every combination of the six meal-time / weather tags (64) x quality 1-6 x item quality (so every food of the
 --     appendix table of docs\food_choice.md), every meal time x weather x preference x intolerance: the lift is exact,
 --     a rating below 1 stays below 1, and different ACE ratings are further apart than the largest lift (so the order of
 --     different foods cannot change)
---  S. shperf_bugfix's stock twin on the REAL stock eating_lib (no ACE): the same order / tie / 1.0 checks for stock's
+--  S. stonehearth_expanded_bugfix's stock twin on the REAL stock eating_lib (no ACE): the same order / tie / 1.0 checks for stock's
 --     rater (quality 1-6, preference match or not); stands down with ACE loaded, with the switch false, with AOC, and
 --     for a moved stock function
 -- Usage: luarun.exe <lua dll> food_quality_first_test.lua <stock eating_lib.lua> <ACE ace_eating_lib.lua>
---        <stonehearth_expanded_ace_server.lua> <shperf_bugfix_server.lua>
+--        <stonehearth_expanded_ace_server.lua> <stonehearth_expanded_bugfix_server.lua>
 local STOCK_PATH, ACE_PATH, MOD_PATH, BF_PATH = arg[1], arg[2], arg[3], arg[4]
 local function read(p) local f = assert(io.open(p, 'rb')); local s = f:read('*a'); f:close(); return (s:gsub('\r', '')) end
 local STOCK_SRC, ACE_SRC, MOD_SRC, BF_SRC = read(STOCK_PATH), read(ACE_PATH), read(MOD_PATH), read(BF_PATH)
@@ -39,8 +39,8 @@ _G.radiant = {
    class = class,
    log = { create_logger = function() return nolog end, write_ = function(_, _, m) W.log[#W.log + 1] = m end },
    util = { get_global_config = function(k, d)
-               if k == 'mods.stonehearth.shperf_food_quality_first' and W.switch ~= nil then return W.switch end
-               if k == 'mods.shperf_bugfix.food_quality_first' and W.bf_switch ~= nil then return W.bf_switch end
+               if k == 'mods.stonehearth.stonehearth_expanded_food_quality_first' and W.switch ~= nil then return W.switch end
+               if k == 'mods.stonehearth_expanded_bugfix.food_quality_first' and W.bf_switch ~= nil then return W.bf_switch end
                return d end },
    events = { listen = function(obj, ev, a, b) if obj == radiant and ev == 'stonehearth_ace:server:required_loaded' then W.required_loaded = function() (b or a)(a) end end
                  return { destroy = function() end } end,
@@ -203,7 +203,7 @@ print('C ok (no player setting read; storage rating call; no entity)')
 local Off = load_el()
 local off_fn = Off.make_food_rater
 apply(Off, 0)
-expect(has('food_quality_first: NOT applied (off (mods.stonehearth.shperf_food_quality_first = 0; default 1))') and Off.make_food_rater == off_fn, 'D: off with 0')
+expect(has('food_quality_first: NOT applied (off (mods.stonehearth.stonehearth_expanded_food_quality_first = 0; default 1))') and Off.make_food_rater == off_fn, 'D: off with 0')
 local Moved = load_el('\n' .. ACE_SRC)
 local moved_fn = Moved.make_food_rater
 apply(Moved, nil)
@@ -257,7 +257,7 @@ end
 expect(a2_gap > 0.0003 + 1e-9, 'A2: the smallest gap between different ACE ratings is above the largest lift: ' .. a2_gap)
 print(string.format('A2 ok (%d foods x qualities rated in 36 contexts: lift exact, below 1 stays below 1, smallest gap %.4f > 0.0003)', a2_items, a2_gap))
 
--- S: shperf_bugfix's stock twin on the real stock eating_lib (no ACE)
+-- S: stonehearth_expanded_bugfix's stock twin on the real stock eating_lib (no ACE)
 local QUAL_STOCK = { UNPALATABLE = 0, MINIMUM_VIABLE = 1, RAW_BLAND = 1, RAW_AVERAGE = 2, RAW_TASTY = 3, COOKED_BLAND = 4,
                      COOKED_AVERAGE = 5, COOKED_TASTY = 6, MAXIMUM = 6 }        -- stock constants.json 417-427
 stonehearth.constants.food_qualities = QUAL_STOCK
@@ -281,12 +281,12 @@ end
 local function apply_bf(el, bf_switch, ace_loaded, aoc)
    W.log, W.bf_switch = {}, bf_switch
    EL = el
-   _G.shperf_bugfix, _G.aoc = nil, aoc and {} or nil
+   _G.stonehearth_expanded_bugfix, _G.aoc = nil, aoc and {} or nil
    _G.stonehearth_ace = ace_loaded and {} or nil
    radiant.mods = { require = function(p) if p == 'stonehearth.ai.lib.eating_lib' then return EL end return nil end,
                     load_script = function(p) error('not stubbed ' .. p) end }
-   assert(loadstring(BF_SRC, '@stonehearth/shperf/bugfix_server.lua'))()
-   local ok, why = pcall(shperf_bugfix._fixes.food_quality_first)
+   assert(loadstring(BF_SRC, '@stonehearth/stonehearth_expanded/bugfix_server.lua'))()
+   local ok, why = pcall(stonehearth_expanded_bugfix._fixes.food_quality_first)
    W.log[#W.log + 1] = 'BF food_quality_first: ' .. ((not ok and ('ERROR ' .. tostring(why))) or (why and ('NOT applied (' .. why .. ')')) or 'applied')
 end
 local Stock = load_stock()
@@ -329,7 +329,7 @@ expect(has('BF food_quality_first: NOT applied (ACE is loaded') and SA.make_food
 local SO = load_stock()
 local so_fn = SO.make_food_rater
 apply_bf(SO, false, false, false)
-expect(has('BF food_quality_first: NOT applied (off (mods.shperf_bugfix.food_quality_first = false; default true))') and SO.make_food_rater == so_fn, 'S: off with false')
+expect(has('BF food_quality_first: NOT applied (off (mods.stonehearth_expanded_bugfix.food_quality_first = false; default true))') and SO.make_food_rater == so_fn, 'S: off with false')
 local SC = load_stock()
 local sc_fn = SC.make_food_rater
 apply_bf(SC, nil, false, true)

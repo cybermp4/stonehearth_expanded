@@ -1,16 +1,16 @@
 # launcher\test\devcopy_game_test.ps1 - the launcher's game tests on the DEV COPY (user decision 2026-11-21), in one slot.
 # 1. claim game_slot.md (only on exactly -ExpectSlot); every path gated with the launcher's own guard (dev build only)
 # 2. back up the dev copy's managed files (x64\Stonehearth.exe, lua-5.1.5.dll, libeay32 / ssleay32, both smods) plus
-#    user_settings.json, stonehearth.log and shperf_cache\mod_hashes.tsv into -Work, with SHA-256s
+#    user_settings.json, stonehearth.log and stonehearth_expanded_cache\mod_hashes.tsv into -Work, with SHA-256s
 # 3. put the stock files in (from -Source, a scratch stock copy; each hash-checked)
 # 4. build a payload from MAIN's build (hook, Lua DLL, ShUiHost, features.ini, patches) and install the launcher
 # 5. turn the save auto-load off for the run (user_settings.json "load_game"), run game_test.ps1 (its slot hand-off goes
 #    through our busy line), keep the hook logs, uninstall
 # 6. ALWAYS (finally): put every backed-up file back and check its SHA-256 against the backup; nothing of the launcher may be
-#    left (shperf\, x64\shperf\); then write -ReleaseLine
-# The dev tools' own state (shperf_smods\state.txt, shperf_segheap, shperf_openssl) is never touched: the same bytes go back.
+#    left (stonehearth_expanded\, x64\stonehearth_expanded\); then write -ReleaseLine
+# The dev tools' own state (stonehearth_expanded_smods\state.txt, stonehearth_expanded_segheap, stonehearth_expanded_openssl) is never touched: the same bytes go back.
 # -Modes manual (alone): steps 1-4 and the auto-load switch as above, then instead of game_test.ps1 the INSTALLED launcher
-#    window (<game>\shperf\StonehearthExpanded.exe, as the desktop shortcut starts it) opens for the user. The script waits
+#    window (<game>\stonehearth_expanded\StonehearthExpanded.exe, as the desktop shortcut starts it) opens for the user. The script waits
 #    until the launcher, the starter and the dev copy's game have all closed (at most -ManualMinutes; after that the game is
 #    stopped for the restore), copies launcher.log (what the window showed: stages, messages, refusals) and the hook logs,
 #    uninstalls (or notes that the window already did) and restores as in step 6.
@@ -27,7 +27,7 @@ param([Parameter(Mandatory)] [string] $ReleaseLine,
       [string] $Game = 'C:\Dev\Stonehearth',
       [string] $Main = 'C:\Dev\StonehearthPerf',
       [string] $Native = '',              # the native parts' tree (hook, Lua DLL, ShUiHost); empty = -Main
-      [string] $OpenSsl = 'C:\Dev\Stonehearth\shperf_openssl\1.0.2u',
+      [string] $OpenSsl = 'C:\Dev\Stonehearth\stonehearth_expanded_openssl\1.0.2u',
       [string[]] $Modes = @('play', 'killswitch', 'exitearly', 'playstock', 'popupB', 'popupA'),
       [int] $ManualMinutes = 120,
       [switch] $Restore,
@@ -44,7 +44,7 @@ $Game = Norm $Game; $Work = Norm $Work; if ($Source) { $Source = Norm $Source }
 # into OneDrive Documents without it (removed).
 $env:SHEXP_TEST_BACKUP_DIR = "$Work\save_backups"
 $Managed = 'x64\Stonehearth.exe', 'x64\lua-5.1.5.dll', 'x64\libeay32.dll', 'x64\ssleay32.dll', 'mods\stonehearth.smod', 'mods\radiant.smod'
-$Extra = 'user_settings.json', 'stonehearth.log', 'shperf_cache\mod_hashes.tsv'
+$Extra = 'user_settings.json', 'stonehearth.log', 'stonehearth_expanded_cache\mod_hashes.tsv'
 $Stock = @{ 'x64\Stonehearth.exe' = 'A898EABBD1C0130A494F6C852C44BCE825831336E44D944AB3C57856AFC56E91'; 'x64\lua-5.1.5.dll' = 'B1B1B7BDACF2C1590AB2E6D2B13D67D83C182C79AEADD04FD45678610ABB823C'
             'x64\libeay32.dll' = 'B7AA6B1E4981B6EAFA452A2E351A322F3E44666860AC65D19741D7C47C1614E3'; 'x64\ssleay32.dll' = 'F1F9D015BB57B407ACF025BCA242A774FD1BC587F8EB531F13E13FEEE83AFCFA'
             'mods\stonehearth.smod' = '38B4726B75564586EC4BA473EB934D0284D42DA103CF911AA2D0DF3FCDFEE63E'; 'mods\radiant.smod' = '629C445B38AFC6CE0FFDCD99993F2D24B5F7B33470747671DB6A0F07937D9300' }
@@ -80,15 +80,15 @@ function WaitAllClosed([string] $who) {
 function Restore-DevCopy([bool] $releaseAlways) {
     Get-Process Stonehearth, Stonehearth_Expanded, ShUiHost, StonehearthExpanded, shexp_start -ErrorAction SilentlyContinue | Where-Object { "$($_.Path)" -like "$Game\*" } | Stop-Process -Force -ErrorAction SilentlyContinue
     Start-Sleep 1
-    if (Test-Path -LiteralPath "$Game\shperf\launcher.log") { try { Copy-Item -LiteralPath "$Game\shperf\launcher.log" -Destination "$Out\launcher.log" -Force } catch { } }
-    if (Test-Path -LiteralPath "$Game\shperf\logs") { try { Copy-Item -LiteralPath "$Game\shperf\logs" -Destination "$Out\hook_logs" -Recurse -Force } catch { } }
-    if (Test-Path -LiteralPath "$Game\shperf\install.json") { Log 'launcher still installed: uninstalling'; try { $r = Invoke-Launcher uninstall, '--game', $Game; if ($r.code -ne 0) { $script:fails++; Log 'FAIL  uninstall' } } catch { $script:fails++; Log "uninstall: $($_.Exception.Message)" } }
-    elseif (Test-Path -LiteralPath "$Game\shperf") {
-        # "keep logs" in the window's own uninstall leaves shperf\ with the logs (copied above); the dev copy must end clean
-        Gate "$Game\shperf"
-        if (@(Get-ChildItem -LiteralPath "$Game\shperf" -Recurse -Force -Attributes ReparsePoint -ErrorAction SilentlyContinue).Count -gt 0 -or
-            ((Get-Item -LiteralPath "$Game\shperf" -Force).Attributes -band [IO.FileAttributes]::ReparsePoint)) { $script:fails++; Log 'FAIL  shperf\ contains a link: not deleted' }
-        else { Remove-Item -LiteralPath "$Game\shperf" -Recurse -Force; Log 'removed the kept logs folder shperf\ (the launcher was uninstalled from its window; logs copied first)' }
+    if (Test-Path -LiteralPath "$Game\stonehearth_expanded\launcher.log") { try { Copy-Item -LiteralPath "$Game\stonehearth_expanded\launcher.log" -Destination "$Out\launcher.log" -Force } catch { } }
+    if (Test-Path -LiteralPath "$Game\stonehearth_expanded\logs") { try { Copy-Item -LiteralPath "$Game\stonehearth_expanded\logs" -Destination "$Out\hook_logs" -Recurse -Force } catch { } }
+    if (Test-Path -LiteralPath "$Game\stonehearth_expanded\install.json") { Log 'launcher still installed: uninstalling'; try { $r = Invoke-Launcher uninstall, '--game', $Game; if ($r.code -ne 0) { $script:fails++; Log 'FAIL  uninstall' } } catch { $script:fails++; Log "uninstall: $($_.Exception.Message)" } }
+    elseif (Test-Path -LiteralPath "$Game\stonehearth_expanded") {
+        # "keep logs" in the window's own uninstall leaves stonehearth_expanded\ with the logs (copied above); the dev copy must end clean
+        Gate "$Game\stonehearth_expanded"
+        if (@(Get-ChildItem -LiteralPath "$Game\stonehearth_expanded" -Recurse -Force -Attributes ReparsePoint -ErrorAction SilentlyContinue).Count -gt 0 -or
+            ((Get-Item -LiteralPath "$Game\stonehearth_expanded" -Force).Attributes -band [IO.FileAttributes]::ReparsePoint)) { $script:fails++; Log 'FAIL  stonehearth_expanded\ contains a link: not deleted' }
+        else { Remove-Item -LiteralPath "$Game\stonehearth_expanded" -Recurse -Force; Log 'removed the kept logs folder stonehearth_expanded\ (the launcher was uninstalled from its window; logs copied first)' }
     }
     if (Test-Path -LiteralPath "$Game\stonehearth.log") { try { Copy-Item -LiteralPath "$Game\stonehearth.log" -Destination "$Out\stonehearth_test.log" -Force } catch { } }
     if (Test-Path -LiteralPath "$Bk\manifest.tsv") {
@@ -101,7 +101,7 @@ function Restore-DevCopy([bool] $releaseAlways) {
         Log 'dev copy files restored (hash-checked); the backup stays in place until checked, then delete it by hand'
         Move-Item -LiteralPath "$Bk\manifest.tsv" -Destination "$Bk\manifest.restored.tsv" -Force   # -Force: an earlier run's file must not stop the release below
     }
-    foreach ($d in "$Game\shperf", "$Game\x64\shperf") { if (Test-Path -LiteralPath $d) { $script:fails++; Log "FAIL  left behind: $d" } }
+    foreach ($d in "$Game\stonehearth_expanded", "$Game\x64\stonehearth_expanded") { if (Test-Path -LiteralPath $d) { $script:fails++; Log "FAIL  left behind: $d" } }
     $slot = SlotText
     if ($releaseAlways -or $slot -like 'busy (launcher session*') { Set-Content -LiteralPath $Note -Encoding utf8 -Value $ReleaseLine; $rel = "slot released: $ReleaseLine" }
     else { $rel = "slot left alone (it says '$slot')" }
@@ -118,8 +118,8 @@ if ($Restore) {
         try { Wait-Process -Id $WaitPid -ErrorAction Stop } catch { }   # the test's own console
         if (-not (Test-Path -LiteralPath "$Bk\manifest.tsv")) { exit 0 }   # it finished its own restore: nothing to do
         Log "helper: the test's console (pid $WaitPid) ended before its restore; restoring once the launcher and the game have closed"
-    } elseif (-not (Test-Path -LiteralPath "$Bk\manifest.tsv") -and -not (Test-Path -LiteralPath "$Game\shperf")) {
-        Log "nothing to restore: no $Bk\manifest.tsv and no $Game\shperf"; exit 0
+    } elseif (-not (Test-Path -LiteralPath "$Bk\manifest.tsv") -and -not (Test-Path -LiteralPath "$Game\stonehearth_expanded")) {
+        Log "nothing to restore: no $Bk\manifest.tsv and no $Game\stonehearth_expanded"; exit 0
     }
     WaitAllClosed 'restore'
     Restore-DevCopy $false
@@ -135,8 +135,8 @@ if ($manual -and ($ManualMinutes -lt 5 -or $ManualMinutes -gt 480)) { throw "-Ma
 Assert-NotProtected @($Game, $Work, $Source)
 if ((& $Cli --version 2>&1 | Out-String).Trim() -notmatch ' dev$') { throw 'not a dev launcher build' }
 foreach ($p in @($Game, $Work, $Bk, $Out) + ($Managed + $Extra | ForEach-Object { "$Game\$_" })) { Gate $p }
-if (Test-Path -LiteralPath "$Game\shperf") { throw "$Game\shperf exists: not a clean dev copy for this test" }
-if (Test-Path -LiteralPath "$Game\x64\shperf") { throw "$Game\x64\shperf exists: not a clean dev copy for this test" }
+if (Test-Path -LiteralPath "$Game\stonehearth_expanded") { throw "$Game\stonehearth_expanded exists: not a clean dev copy for this test" }
+if (Test-Path -LiteralPath "$Game\x64\stonehearth_expanded") { throw "$Game\x64\stonehearth_expanded exists: not a clean dev copy for this test" }
 if (Test-Path -LiteralPath "$Bk\manifest.tsv") { throw "an earlier backup is still in $Bk (run this script with -Restore -Work $Work first)" }
 if (Get-Process Stonehearth, Stonehearth_Expanded -ErrorAction SilentlyContinue | Where-Object { $_.Path -like "$Game\*" }) { throw 'the dev copy is running' }
 if ($manual -and (Get-Process StonehearthExpanded -ErrorAction SilentlyContinue)) { throw 'a launcher window is already open: close it first' }
@@ -187,7 +187,7 @@ try {
     $Nat = if ($Native) { $Native } else { $Main }
     Log "payload: patches from $Main, native parts from $Nat"
     $o = & "$Bin\shexp_payload.exe" --out $P --version 1.0.0-devtest --stock-smods "$Source\mods" --repo $Main `
-        --hook "$Nat\native\build\shperf_hook.dll" --features "$Main\native\features.ini" --lua "$Nat\native\lua51\build\lua-5.1.5.dll" `
+        --hook "$Nat\native\build\stonehearth_expanded.dll" --features "$Main\native\features.ini" --lua "$Nat\native\lua51\build\lua-5.1.5.dll" `
         --openssl $OpenSsl --uihost "$Nat\native\build\uihost" --credits "$Nat\packaging\CREDITS.html" 2>&1 | Select-Object -Last 1
     Log "payload: $o"; if ($LASTEXITCODE -ne 0) { throw 'payload build failed' }
     $r = Invoke-Launcher install, '--game', $Game, '--payload', $P
@@ -205,7 +205,7 @@ try {
     if ($new -ne $raw) { [IO.File]::WriteAllBytes($us, $l1.GetBytes($new)); Log 'save auto-load off for the run ("load_game" renamed; the file is restored after)' }
     if ($manual) {
         # ---- 5m. the user drives the launcher window; we only watch the processes
-        $gui = "$Game\shperf\StonehearthExpanded.exe"; Gate $gui
+        $gui = "$Game\stonehearth_expanded\StonehearthExpanded.exe"; Gate $gui
         if (-not (Test-Path -LiteralPath $gui)) { throw "the installed launcher is missing: $gui" }
         try { $Host.UI.RawUI.WindowTitle = 'Stonehearth Expanded launcher test - LEAVE THIS WINDOW OPEN (it puts the dev copy back at the end)' } catch { }
         Write-Host ''
@@ -217,7 +217,7 @@ try {
         Write-Host "   $restoreCmd" -ForegroundColor Yellow
         Write-Host '  ==========================================================================================' -ForegroundColor Yellow
         Write-Host ''
-        $lp = Start-Process -FilePath $gui -WorkingDirectory "$Game\shperf" -PassThru
+        $lp = Start-Process -FilePath $gui -WorkingDirectory "$Game\stonehearth_expanded" -PassThru
         Log "manual: launcher window opened (pid $($lp.Id), $gui). Waiting until the launcher and the game have both closed (at most $ManualMinutes min; Ctrl+C restores too)"
         WaitAllClosed 'manual'
     } else {
@@ -226,12 +226,12 @@ try {
         $gt = $LASTEXITCODE; Log "game_test.ps1 exit $gt (failed checks)"; $script:fails += $gt
     }
     if ((SlotText) -ne $busy) { Log 'WARNING: the slot line changed during the run; our busy line is written back'; Set-Content -LiteralPath $Note -Encoding utf8 -Value $busy }
-    if (Test-Path -LiteralPath "$Game\shperf\logs") { Copy-Item -LiteralPath "$Game\shperf\logs" -Destination "$Out\hook_logs" -Recurse -Force; Log "hook logs kept in $Out\hook_logs" }
-    if (Test-Path -LiteralPath "$Game\shperf\launcher.log") {
-        Copy-Item -LiteralPath "$Game\shperf\launcher.log" -Destination "$Out\launcher.log" -Force
+    if (Test-Path -LiteralPath "$Game\stonehearth_expanded\logs") { Copy-Item -LiteralPath "$Game\stonehearth_expanded\logs" -Destination "$Out\hook_logs" -Recurse -Force; Log "hook logs kept in $Out\hook_logs" }
+    if (Test-Path -LiteralPath "$Game\stonehearth_expanded\launcher.log") {
+        Copy-Item -LiteralPath "$Game\stonehearth_expanded\launcher.log" -Destination "$Out\launcher.log" -Force
         if ($manual) { Get-Content -LiteralPath "$Out\launcher.log" | ForEach-Object { Log "launcher.log: $_" } }
     }
-    if (Test-Path -LiteralPath "$Game\shperf\install.json") {
+    if (Test-Path -LiteralPath "$Game\stonehearth_expanded\install.json") {
         $r = Invoke-Launcher uninstall, '--game', $Game
         if ($r.code -ne 0) { $script:fails++; Log 'FAIL  uninstall' }
     } elseif ($manual) { Log 'manual: the launcher was already uninstalled from its window' }

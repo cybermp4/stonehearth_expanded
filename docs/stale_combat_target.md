@@ -74,10 +74,10 @@ hearthling indoors or far away) keeps chasing it.
 ## Built (2026-11-20; commits 4bf76fc, 7bdbfab)
 | switch | where | games |
 |---|---|---|
-| `mods.stonehearth.shperf_stale_target_drop_ace` = 1, or the grace in seconds | shperf_acefix PATCH 23 | ACE (ACE's observer, spans 321-406, 494-540, 620-691) |
-| `mods.shperf_bugfix.stale_target_drop` = true, or the grace in seconds | shperf_bugfix | stock (stock observer, spans 147-226, 314-360, 439-506); stands down with AOC and under ACE |
+| `mods.stonehearth.stonehearth_expanded_stale_target_drop_ace` = 1, or the grace in seconds | stonehearth_expanded_acefix PATCH 23 | ACE (ACE's observer, spans 321-406, 494-540, 620-691) |
+| `mods.stonehearth_expanded_bugfix.stale_target_drop` = true, or the grace in seconds | stonehearth_expanded_bugfix | stock (stock observer, spans 147-226, 314-360, 439-506); stands down with AOC and under ACE |
 
-Both on by default since 2026-11-22 (user: every fix on); off: `shperf_stale_target_drop_ace = 0` / `stale_target_drop = false`.
+Both on by default since 2026-11-22 (user: every fix on); off: `stonehearth_expanded_stale_target_drop_ace = 0` / `stale_target_drop = false`.
 
 How it works (default grace: 10 s of game simulation, i.e. 10 real s at 1x, 2.5 at 4x; not calendar time, which runs
 about 100x faster):
@@ -104,7 +104,7 @@ hcprobe R10 (`cmelee` line a minute) samples footmen and knights the same way:
 - examples with the target uri@player#id, distance and running action.
 
 ## Opt-in fix (gameplay; play test): the design as proposed
-In shperf_acefix (ACE replaces this observer; a stock copy would go to bugfix for non-ACE games):
+In stonehearth_expanded_acefix (ACE replaces this observer; a stock copy would go to bugfix for non-ACE games):
 - Give the out-of-sight exception for the primary target a time limit.
   - When the primary target leaves the unit's sight, note the time and set a game timer (e.g. 10-20 game seconds).
   - If it is still out of sight then, its score becomes 0, and the observer re-scores all targets and checks again.
@@ -126,7 +126,7 @@ In-game check: hcprobe's cmin examples (target uri@player#id, distance, running 
 The stale far target is base-game behaviour with ACE loaded, not something our changes introduced. It is more frequent
 in the base game here: the same cougar ids as in rs4xh, held for half the run. stale4x_200 measures the fix.
 
-## stale4x_200: the fix in game (runs\20261120_111747; 4x, 40 min, `shperf_stale_target_drop_ace` = 1)
+## stale4x_200: the fix in game (runs\20261120_111747; 4x, 40 min, `stonehearth_expanded_stale_target_drop_ace` = 1)
 Clean: 18.18 t/s, 0 asserts, 0 script errors. One drop and one re-score were logged. The log line is written on the 1st
 and every 50th event, so there were 1-49 of each.
 

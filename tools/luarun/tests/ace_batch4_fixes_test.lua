@@ -30,6 +30,7 @@
 --        <stonehearth_expanded_ace_server.lua> [mutation]
 --   mutation = rain | delivery | eggdestroy | eggcap | wset | acealone | patrol | partyspan | population | bulletin |
 --              destroyedbulletin | reset | selflist | orderspan   (each removes one essential part of one fix): must FAIL
+--              | rain22 (only PATCH 98's 0.9.6.22 part: must FAIL with an ACE 0.9.6.22 extract, changes nothing on 0.9.6.21b)
 local K, A, MOD_PATH, MUTATION = arg[1], arg[2], arg[3], arg[4]
 local function read(p) local f = assert(io.open(p, 'rb')); local s = f:read('*a'); f:close(); return (s:gsub('\r', '')) end
 local MOD_SRC = read(MOD_PATH)
@@ -39,10 +40,12 @@ local function mutate(from, to)
    MOD_SRC = MOD_SRC:sub(1, s - 1) .. to .. MOD_SRC:sub(e + 1)
 end
 local MUTATIONS = {
-   rain = { '      if left == nil then\n         ran()\n         n.rain', '      if false then\n         ran()\n         n.rain' },
+   rain = { "      if left == nil or (left == 0 and stonehearth.weather:get_current_weather():is_rain()) then\n         ran()\n         n.rain",
+            '      if false then\n         ran()\n         n.rain' },
+   rain22 = { "left == nil or (left == 0 and stonehearth.weather:get_current_weather():is_rain()) then", 'left == nil then' },   -- (fails on ACE 0.9.6.22 only)
    delivery = { '         if not (container and container:is_valid()) then\n            ran()\n            n.aborted', '         if false then\n            ran()\n            n.aborted' },
-   eggdestroy = { '            radiant.entities.destroy_entity(egg)                      -- [shperf]\n', '' },
-   eggcap = { '            if tries_without_spot >= EGG_SPOT_TRIES then              -- [shperf]', '            if false then' },
+   eggdestroy = { '            radiant.entities.destroy_entity(egg)                      -- [stonehearth_expanded]\n', '' },
+   eggcap = { '            if tries_without_spot >= EGG_SPOT_TRIES then              -- [stonehearth_expanded]', '            if false then' },
    wset = { "   local WeightedSet = host_module('stonehearth.lib.algorithms.weighted_set')", "   local WeightedSet = host_module('lib.algorithms.weighted_set')" },
    acealone = { '   if ace_gets ~= nil then\n', '   if false then\n' },
    patrol = { '      local timers = {}\n      self._stop_patrolling_timers = timers\n', '      local timers = {}\n' },
@@ -53,6 +56,9 @@ local MUTATIONS = {
    reset = { '         destination = destination or (items and storage) or nil', '         destination = destination' },
    selflist = { '         sv.associated_orders = nil                                   -- ace_craft_order.lua:675', '         -- (mutated)' },
    orderspan = { "local ace_destroy = rawget(CO, '__user_destroy') or CO.destroy", 'local ace_destroy = CO.destroy' },
+   -- the ACE 0.9.6.22 stand-down of the double fix 101 (fails with the 0.9.6.22 extract / the 0.9.6.21b one only)
+   nostanddown = { "   if v and (compare_versions(v, '0.9.6.22') or -1) >= 0 then\n", "   if false then\n" },
+   alwaysstanddown = { "   if v and (compare_versions(v, '0.9.6.22') or -1) >= 0 then\n", "   if v then\n" },
 }
 if MUTATION then
    local m = MUTATIONS[MUTATION]
@@ -128,8 +134,15 @@ local function citizens_of(list)
       return { each = function() local i = 0; return function() i = i + 1; local c = list[i]; if c then return c:get_id(), c end end end }
    end }
 end
+-- ACE's own version (the extract's stonehearth_ace/version.json), served by radiant.resources.load_json: the double fix
+-- 101 stands down on 0.9.6.22 (ACE fixed it itself); NO_VERSION = true serves none (unreadable: ours applies)
+local ACE_VERSION = read(A .. '/version.json'):match('"version"%s*:%s*"([^"]+)"')
+assert(ACE_VERSION, 'no version in ' .. A .. '/version.json')
+local ACE22 = ACE_VERSION == '0.9.6.22'
+local NO_VERSION = false
 local function world(config)
-   W = { log = {}, modules = {}, made = {}, calls = {}, config = config or {}, n = 0, seq = {}, rng_calls = 0, json = {}, job_infos = {} }
+   W = { log = {}, modules = {}, made = {}, calls = {}, config = config or {}, n = 0, seq = {}, rng_calls = 0, job_infos = {},
+         json = { ['stonehearth_ace/version.json'] = (not NO_VERSION) and { version = ACE_VERSION } or nil } }
    _G.stonehearth_expanded_ace, _G.aoc = nil, nil
    _G.class = class
    local rng = {
@@ -217,7 +230,9 @@ local function world(config)
    end
 end
 local function load(path, name, src) return assert(loadstring(src or read(path), '@' .. name))() end
-local function shifted(path) return '\n' .. read(path) end          -- a changed ACE file: every function one line lower
+-- a changed ACE file: every function 7 lines lower (not one line: PATCH 83's functions are one line lower in ACE 0.9.6.22,
+-- and its pin lists those lines too)
+local function shifted(path) return string.rep('\n', 7) .. read(path) end
 local function load_mod()
    assert(loadstring(MOD_SRC, '@stonehearth_expanded_ace/stonehearth_expanded_ace_server.lua'))()
    return stonehearth_expanded_ace._fixes
@@ -264,15 +279,24 @@ local function water_case(config, ace_src)
    return r
 end
 do
-   local ace, fix = water_case(off('shperf_water_rain_evaporate')), water_case({})
+   local ace, fix = water_case(off('stonehearth_expanded_water_rain_evaporate')), water_case({})
    expect(ace.status and ace.status:find('off', 1, true) and fix.status == nil and fix.log:find('water_rain_evaporate: on', 1, true),
           '98: switch 0 off, on by default: ' .. tostring(ace.status) .. ' / ' .. tostring(fix.status))
-   expect(ace.rain_wet:find('^error') and ace.rain_dry:find('^error'), '98: ACE: a draw in rain raises in the sponge (' .. ace.rain_wet .. ' / ' .. ace.rain_dry .. ')')
+   -- ACE 0.9.6.22 returns 0 in rain itself (upstream 4870a491: no error, but 0 means "all taken": water from nothing);
+   -- ours answers "nothing taken" there too (user 2026-11-26: ACE's way only where ACE is right; docs\ace_0.9.6.22_audit.md)
+   local ace22 = ace.rain_wet == '0'
+   if ace22 then
+      expect(ace.rain_dry == '0', '98: ACE 0.9.6.22: a draw in rain answers 0 ("all taken") in both kinds (' .. ace.rain_wet .. ' / ' .. ace.rain_dry .. ')')
+   else
+      expect(ace.rain_wet:find('^error') and ace.rain_dry:find('^error'), '98: ACE: a draw in rain raises in the sponge (' .. ace.rain_wet .. ' / ' .. ace.rain_dry .. ')')
+   end
    expect(fix.rain_wet == '2' and fix.rain_dry == '2' and fix.n and fix.n.rain == 2, '98: fixed: in rain nothing is taken (' .. fix.rain_wet .. ' / ' .. fix.rain_dry .. ')')
    expect(ace.dry_wet == '1.5' and fix.dry_wet == '1.5' and ace.dry_dry == '2' and fix.dry_dry == '2',
           '98: without rain as ACE (' .. ace.dry_wet .. ' ' .. fix.dry_wet .. ' / ' .. ace.dry_dry .. ' ' .. fix.dry_dry .. ')')
-   expect(ace.no_amount == 0 and fix.no_amount == 0 and ace.stamp == 100 and fix.stamp == 100, '98: a call without an amount in rain: no value back in both, time stamped')
-   local word = water_case({ ['mods.stonehearth.shperf_water_rain_evaporate'] = 'off' })
+   local values = ace22 and 1 or 0                                    -- (0.9.6.22: its 0 comes back)
+   expect(ace.no_amount == values and fix.no_amount == values and ace.stamp == 100 and fix.stamp == 100,
+          '98: a call without an amount in rain: the same values back in both (' .. ace.no_amount .. ' / ' .. fix.no_amount .. '), time stamped')
+   local word = water_case({ ['mods.stonehearth.stonehearth_expanded_water_rain_evaporate'] = 'off' })
    expect(word.status and word.status:find('off', 1, true), '98: "off" also turns it off: ' .. tostring(word.status))
    local sd = water_case({}, shifted(A .. '/monkey_patches/ace_water_component.lua'))
    expect(stood_down(sd.status), '98: a changed ACE file stands it down: ' .. tostring(sd.status))
@@ -301,12 +325,12 @@ local function drop_case(config, delivery, ace_src)                  -- delivery
    return { status = status, result = outcome(ok, err), banked = banked, item_kept = item:is_valid() and W.carrying == item, calls = table.concat(W.calls, ','), log = logs() }
 end
 do
-   local ace_t, fix_t = drop_case(off('shperf_drop_off_delivery_gone'), 'there'), drop_case({}, 'there')
+   local ace_t, fix_t = drop_case(off('stonehearth_expanded_drop_off_delivery_gone'), 'there'), drop_case({}, 'there')
    expect(ace_t.status and ace_t.status:find('off', 1, true) and fix_t.status == nil, '99: switch 0 off, on by default: ' .. tostring(ace_t.status) .. ' / ' .. tostring(fix_t.status))
    expect(ace_t.result == 'ok' and fix_t.result == 'ok' and ace_t.calls == fix_t.calls and ace_t.banked == 4 and fix_t.banked == 4 and not fix_t.item_kept,
           '99: a normal drop-off: the same calls, banked, item used\n   ACE: ' .. ace_t.calls .. '\n   fix: ' .. fix_t.calls)
    for _, what in ipairs({ 'nil', 'invalid' }) do
-      local ace, fix = drop_case(off('shperf_drop_off_delivery_gone'), what), drop_case({}, what)
+      local ace, fix = drop_case(off('stonehearth_expanded_drop_off_delivery_gone'), what), drop_case({}, what)
       expect(ace.result:find('^error') and ace.banked == 4 and ace.item_kept,
              '99 (' .. what .. '): ACE: banked, then a script error, the item still carried (counted twice): ' .. ace.result)
       expect(fix.result == 'abort: building has no resource delivery entity' and fix.banked == 0 and fix.item_kept,
@@ -342,18 +366,27 @@ local function egg_case(config, seq, landing, ace_src)
 end
 do
    local WILD = { 6, 1, 10, 20 }                                      -- placement 6 (wild), egg kind 1, x 10, z 20
-   local ace_n, fix_n = egg_case(off('shperf_egg_hunt_nil_spot'), WILD), egg_case({}, WILD)
+   local ace_n, fix_n = egg_case(off('stonehearth_expanded_egg_hunt_nil_spot'), WILD), egg_case({}, WILD)
    expect(ace_n.status and ace_n.status:find('off', 1, true) and fix_n.status == nil, '100: switch 0 off, on by default: ' .. tostring(ace_n.status) .. ' / ' .. tostring(fix_n.status))
    expect(ace_n.result == 'egg:wild at (10,5,20)' and fix_n.result == ace_n.result and fix_n.calls == ace_n.calls,
           '100: a spot found at once: the same calls (' .. ace_n.result .. ' / ' .. fix_n.result .. ')')
+   -- ACE 0.9.6.21b raises on a try without a spot; 0.9.6.22 skips the try, but the egg made for it is neither placed nor
+   -- destroyed, and with no spot ever found it keeps trying without end (the test stops it after 5000 rng calls). Ours
+   -- applies on both: that egg destroyed, at most 60 tries.
    for _, c in ipairs({ { 'hearthling not in the world', { 1, 1, 6, 1, 10, 20 } }, { 'no landing location', { 4, 1, 6, 1, 10, 20 } } }) do
-      local ace, fix = egg_case(off('shperf_egg_hunt_nil_spot'), c[2]), egg_case({}, c[2])
-      expect(ace.result:find('No matching overload', 1, true), '100 (' .. c[1] .. '): ACE raises: ' .. ace.result)
+      local ace, fix = egg_case(off('stonehearth_expanded_egg_hunt_nil_spot'), c[2]), egg_case({}, c[2])
+      if ace.result:find('No matching overload', 1, true) then
+         expect(true, '100 (' .. c[1] .. '): ACE raises: ' .. ace.result)
+      else
+         expect(ace.result == 'egg:wild at (10,5,20)' and ace.orphans == 1,
+                '100 (' .. c[1] .. '): ACE 0.9.6.22: no error, the next try placed, the failed try\'s egg left unplaced (' .. ace.result .. '; orphans ' .. ace.orphans .. ')')
+      end
       expect(fix.result == 'egg:wild at (10,5,20)' and fix.made == 2 and fix.placed == 1 and fix.orphans == 0 and fix.n.no_spot == 1,
              '100 (' .. c[1] .. '): fixed: that egg destroyed, the next try placed (' .. fix.result .. '; made ' .. fix.made .. ', orphans ' .. fix.orphans .. ')')
    end
-   local ace_x, fix_x = egg_case(off('shperf_egg_hunt_nil_spot'), {}), egg_case({}, {})   -- every try: the hearthling away
-   expect(ace_x.result:find('No matching overload', 1, true), '100 (never a spot): ACE raises: ' .. ace_x.result)
+   local ace_x, fix_x = egg_case(off('stonehearth_expanded_egg_hunt_nil_spot'), {}), egg_case({}, {})   -- every try: the hearthling away
+   expect(ace_x.result:find('No matching overload', 1, true) or ace_x.result:find('runaway loop', 1, true),
+          '100 (never a spot): ACE raises (0.9.6.21b) or keeps trying without end, an unplaced egg per try (0.9.6.22): ' .. ace_x.result .. '; orphans ' .. ace_x.orphans)
    expect(fix_x.result == 'no egg' and fix_x.made == 60 and fix_x.placed == 0 and fix_x.orphans == 0 and fix_x.n.given_up == 1
           and fix_x.log:find('this hunt has one egg less', 1, true),
           '100 (never a spot): fixed: no egg after 60 tries, none left unplaced (' .. fix_x.result .. '; made ' .. fix_x.made .. ', orphans ' .. fix_x.orphans .. ')')
@@ -385,10 +418,21 @@ local function tentacle_case(config, ace_resolves, ace_src)
             target = script._sv.target == hearthling, calls = table.concat(W.calls, ','), log = logs() }
 end
 do
-   local ace, fix = tentacle_case(off('shperf_tentacle_trap_require')), tentacle_case({})
-   expect(ace.status and ace.status:find('off', 1, true) and fix.status == nil and fix.log:find('tentacle_trap_require: on', 1, true),
-          '101: switch 0 off, on by default: ' .. tostring(ace.status) .. ' / ' .. tostring(fix.status))
-   expect(ace.result:find("attempt to call upvalue 'WeightedSet'", 1, true) and ace.tentacle == 'none', '101: ACE: start raises, no tentacle: ' .. ace.result)
+   local ace = tentacle_case(off('stonehearth_expanded_tentacle_trap_require'))
+   expect(ace.status and ace.status:find('off', 1, true), '101: switch 0 off: ' .. tostring(ace.status))
+   if ace.result == 'ok' then   -- ACE 0.9.6.22 requires the weighted set by its full name itself: ours stands down there
+      expect(ACE22, '101: ACE spawns the tentacle itself only in 0.9.6.22 (extract ' .. ACE_VERSION .. ')')
+      expect(ace.tentacle == '(4,1,4)' and ace.state == 'spawning', '101: ACE 0.9.6.22 spawns the tentacle itself (' .. ace.tentacle .. ')')
+      local own = tentacle_case({})
+      expect(own.status == 'stands down: ACE 0.9.6.22 fixed it (ACE version 0.9.6.22)' and own.result == 'ok' and own.tentacle == '(4,1,4)',
+             '101: ACE 0.9.6.22: ours stands down by default, ACE\'s start spawns: ' .. tostring(own.status) .. ' / ' .. own.result)
+      NO_VERSION = true   -- the cases below test our code: on 0.9.6.22 only with ACE's version unreadable (ours applies)
+   else
+      expect(not ACE22, '101: ACE 0.9.6.22 spawns the tentacle itself')
+      expect(ace.result:find("attempt to call upvalue 'WeightedSet'", 1, true) and ace.tentacle == 'none', '101: ACE: start raises, no tentacle: ' .. ace.result)
+   end
+   local fix = tentacle_case({})
+   expect(fix.status == nil and fix.log:find('tentacle_trap_require: on', 1, true), '101: on by default: ' .. tostring(fix.status))
    expect(fix.result == 'ok' and fix.tentacle == '(4,1,4)' and fix.state == 'spawning' and fix.target
           and fix.calls:find('add_buff hearthling stonehearth:buffs:tentacle_snared', 1, true)
           and fix.calls:find('stonehearth_ace:buffs:invulnerability', 1, true) and fix.calls:find('run_effect made:stonehearth:monsters:titan:tentacle spawn', 1, true),
@@ -398,6 +442,7 @@ do
           '101: ACE\'s require resolving: ACE left alone and working: ' .. tostring(works.status) .. ' / ' .. works.result)
    local sd = tentacle_case({}, false, shifted(A .. '/monkey_patches/ace_tentacle_trap_spawn_script.lua'))
    expect(stood_down(sd.status), '101: a changed ACE file stands it down: ' .. tostring(sd.status))
+   NO_VERSION = false
 end
 
 -- 80 ----------------------------------------------------------------------------------------------------------------------
@@ -431,7 +476,7 @@ local function party_case(config, ace_src)
    return r
 end
 do
-   local ace, fix = party_case(off('shperf_party_destroy_patrol')), party_case({})
+   local ace, fix = party_case(off('stonehearth_expanded_party_destroy_patrol')), party_case({})
    expect(ace.wrapped and fix.wrapped, '80: the emulation has ACE\'s class library wrapper at destroy')
    expect(ace.status and ace.status:find('off', 1, true) and fix.status == nil, '80: switch 0 off, on by default: ' .. tostring(ace.status) .. ' / ' .. tostring(fix.status))
    expect(ace.result:find('_stop_patrolling_timers', 1, true) and ace.members == 2 and ace.disbanded == 0 and ace.tg == 0,
@@ -467,13 +512,13 @@ local function crafter_case(config, with_population, ace_src)
    return r
 end
 do
-   local ace, fix = crafter_case(off('shperf_crafter_info_no_population')), crafter_case({})
+   local ace, fix = crafter_case(off('stonehearth_expanded_crafter_info_no_population')), crafter_case({})
    expect(ace.status and ace.status:find('off', 1, true) and fix.status == nil, '81: switch 0 off, on by default: ' .. tostring(ace.status) .. ' / ' .. tostring(fix.status))
    expect(ace.load:find('^error') and ace.kingdom:find('^error') and ace.cleared == 2 and ace.lists == '',
           '81: ACE: post_activate and the kingdom change raise (maps cleared first): ' .. ace.load)
    expect(fix.load == 'ok' and fix.kingdom == 'ok' and fix.cleared == 2 and fix.lists == '' and fix.lists2 == '' and fix.listener,
           '81: fixed: no error, the maps cleared as ACE leaves them (' .. fix.load .. ' / ' .. fix.kingdom .. ')')
-   local ace_p, fix_p = crafter_case(off('shperf_crafter_info_no_population'), true), crafter_case({}, true)
+   local ace_p, fix_p = crafter_case(off('stonehearth_expanded_crafter_info_no_population'), true), crafter_case({}, true)
    expect(ace_p.load == 'ok' and fix_p.load == 'ok' and ace_p.lists == 'carpenter_orders' and fix_p.lists == ace_p.lists and fix_p.lists2 == ace_p.lists2,
           '81: with a population as ACE (' .. ace_p.lists .. ' / ' .. fix_p.lists .. ')')
    local sd = crafter_case({}, false, shifted(A .. '/services/server/crafter_info/crafter_info_controller.lua'))
@@ -507,20 +552,26 @@ local function quest_case(config, kind, ace_src)
    return { status = status, result = result, quantity = s.quantity, satisfied = s.satisfied, rows = table.concat(rows, ','), events = events }
 end
 do
-   local ace_l, fix_l = quest_case(off('shperf_quest_storage_bulletin_gone'), 'live'), quest_case({}, 'live')
+   local ace_l, fix_l = quest_case(off('stonehearth_expanded_quest_storage_bulletin_gone'), 'live'), quest_case({}, 'live')
    expect(ace_l.status and ace_l.status:find('off', 1, true) and fix_l.status == nil, '82: switch 0 off, on by default: ' .. tostring(ace_l.status) .. ' / ' .. tostring(fix_l.status))
    expect(ace_l.result == 'ok' and fix_l.result == 'ok' and ace_l.rows == 'req_1=fullyCached' and fix_l.rows == ace_l.rows and fix_l.events == 1 and ace_l.events == 1,
           '82: a live bulletin: the same row and event (' .. ace_l.rows .. ' / ' .. fix_l.rows .. ')')
-   local ace_0, fix_0 = quest_case(off('shperf_quest_storage_bulletin_gone'), 'none'), quest_case({}, 'none')
+   local ace_0, fix_0 = quest_case(off('stonehearth_expanded_quest_storage_bulletin_gone'), 'none'), quest_case({}, 'none')
    expect(ace_0.result == 'ok' and fix_0.result == 'ok' and fix_0.events == ace_0.events and fix_0.rows == '', '82: no bulletin: as ACE')
    for _, kind in ipairs({ 'data', 'dead_tracked' }) do
-      local ace, fix = quest_case(off('shperf_quest_storage_bulletin_gone'), kind), quest_case({}, kind)
-      expect(ace.result:find('^error') and ace.quantity == 2 and ace.satisfied and ace.events == 0,
-             '82 (' .. kind .. '): ACE raises after counting, no all-requirements event: ' .. ace.result)
+      local ace, fix = quest_case(off('stonehearth_expanded_quest_storage_bulletin_gone'), kind), quest_case({}, kind)
+      if kind == 'data' and ace.result == 'ok' then
+         -- ACE 0.9.6.22 checks bulletin.add_i18n_data itself, so a plain data table is skipped; a destroyed (tracked)
+         -- bulletin still raises there (below), so the fix stays needed
+         expect(ace.quantity == 2 and ace.satisfied and ace.events == 1 and ace.rows == '', '82 (data): ACE 0.9.6.22 skips it itself (events ' .. ace.events .. ')')
+      else
+         expect(ace.result:find('^error') and ace.quantity == 2 and ace.satisfied and ace.events == 0,
+                '82 (' .. kind .. '): ACE raises after counting, no all-requirements event: ' .. ace.result)
+      end
       expect(fix.result == 'ok' and fix.quantity == 2 and fix.satisfied and fix.events == 1 and fix.rows == '',
              '82 (' .. kind .. '): fixed: no row, quantity / satisfied / event as ACE (' .. fix.result .. ', events ' .. fix.events .. ')')
    end
-   local ace_d, fix_d = quest_case(off('shperf_quest_storage_bulletin_gone'), 'destroyed'), quest_case({}, 'destroyed')
+   local ace_d, fix_d = quest_case(off('stonehearth_expanded_quest_storage_bulletin_gone'), 'destroyed'), quest_case({}, 'destroyed')
    expect(ace_d.result == 'ok' and ace_d.rows == 'req_1' and fix_d.result == 'ok' and fix_d.rows == '' and fix_d.events == 1,
           '82 (destroyed bulletin): ACE writes into it; fixed: not (' .. ace_d.rows .. ' / ' .. fix_d.rows .. ')')
    local sd = quest_case({}, 'live', shifted(A .. '/components/quest_storage/quest_storage_component.lua'))
@@ -553,7 +604,7 @@ local function transfer_case(config, also67, ace_src)
             queues = next(us._queued_items) == nil and next(us._queued_destination_storage) == nil }
 end
 do
-   local ace, fix = transfer_case(off('shperf_universal_storage_transfer_typo')), transfer_case({})
+   local ace, fix = transfer_case(off('stonehearth_expanded_universal_storage_transfer_typo')), transfer_case({})
    expect(ace.status and ace.status:find('off', 1, true) and fix.status == nil, '83: switch 0 off, on by default: ' .. tostring(ace.status) .. ' / ' .. tostring(fix.status))
    local ADDED = 'us_a:log1!,us_a:log2!,us_a:stone!,us_b:clay!'
    expect(ace.result == 'ok' and ace.added == ADDED and ace.resets == '' and ace.queues,
@@ -605,7 +656,7 @@ local function order_case(config, ace_src)
    return r
 end
 do
-   local ace, fix = order_case(off('shperf_craft_order_self_list')), order_case({})
+   local ace, fix = order_case(off('stonehearth_expanded_craft_order_self_list')), order_case({})
    expect(ace.status and ace.status:find('off', 1, true) and fix.status == nil, '84: switch 0 off, on by default: ' .. tostring(ace.status) .. ' / ' .. tostring(fix.status))
    expect(ace.first == 'ok' and ace.second == 'ok' and ace.c1 == 'planks,pegs,fence' and ace.c1_self and ace.p == 'pegs,fence' and ace.p_self,
           '84: ACE: each destroyed order keeps its own list, itself included (' .. ace.c1 .. ' / ' .. ace.p .. ')')

@@ -1,5 +1,5 @@
--- Offline test for shperf_bugfix death_effect_unplaced (default on; written from the stock file only). Loads the REAL stock
--- run_death_effect_action.lua (stonehearth.smod 1.1.0.949) twice: once as stock, once patched by shperf_bugfix_server.lua.
+-- Offline test for stonehearth_expanded_bugfix death_effect_unplaced (default on; written from the stock file only). Loads the REAL stock
+-- run_death_effect_action.lua (stonehearth.smod 1.1.0.949) twice: once as stock, once patched by stonehearth_expanded_bugfix_server.lua.
 -- Fake radiant entities / terrain / effects: place_entity with a nil location throws like the engine's get_standable_point
 -- ("No matching overload found"); ai:abort unwinds (throws) like the engine's abort.
 --  A. 1,000 deaths in the world at random locations: stock and patched make the same calls in the same order (create the
@@ -9,7 +9,7 @@
 --     leak); patched makes no entity at all and aborts; one log line for the 1st and every 100th
 --  C. the same unit back in the world: patched plays the death as stock
 --  D. switched off (= false) / AOC installed / moved stock function: not applied, stock untouched
--- Usage: luarun.exe <lua dll> death_effect_unplaced_test.lua <stock run_death_effect_action.lua> <shperf_bugfix_server.lua>
+-- Usage: luarun.exe <lua dll> death_effect_unplaced_test.lua <stock run_death_effect_action.lua> <stonehearth_expanded_bugfix_server.lua>
 local ACT_PATH, MOD_PATH = arg[1], arg[2]
 local function read(p) local f = assert(io.open(p, 'rb')); local s = f:read('*a'); f:close(); return (s:gsub('\r', '')) end
 local ACT_SRC, MOD_SRC = read(ACT_PATH), read(MOD_PATH)
@@ -24,7 +24,7 @@ local function loc_str(p) return p and string.format('(%d,%d,%d)', p.x, p.y, p.z
 _G.radiant = {
    class = class,
    log = { create_logger = function() return {} end, write_ = function(_, _, m) W.log[#W.log + 1] = m end },
-   util = { get_global_config = function(k, d) if k == 'mods.shperf_bugfix.death_effect_unplaced' and W.switch ~= nil then return W.switch end return d end },
+   util = { get_global_config = function(k, d) if k == 'mods.stonehearth_expanded_bugfix.death_effect_unplaced' and W.switch ~= nil then return W.switch end return d end },
    events = { listen = function(obj, ev, a, b) if obj == radiant and ev == 'radiant:required_loaded' then W.required_loaded = function() b(a) end end end },
    entities = {
       create_entity = function(uri, opts)
@@ -57,10 +57,10 @@ local function apply(cls, opts)
    opts = opts or {}
    W.log, W.switch = {}, opts.switch
    _G.aoc = opts.aoc and {} or nil
-   _G.shperf_bugfix = nil
+   _G.stonehearth_expanded_bugfix = nil
    radiant.mods = { load_script = function(p) if p:find('run_death_effect_action', 1, true) then return cls end error('not stubbed ' .. p) end,
                     require = function() return nil end }
-   assert(loadstring(MOD_SRC, '@stonehearth/shperf/bugfix_server.lua'))()
+   assert(loadstring(MOD_SRC, '@stonehearth/stonehearth_expanded/bugfix_server.lua'))()
    W.required_loaded()
    _G.aoc = nil
 end
@@ -110,7 +110,7 @@ W.live = {}
 W.log = {}
 local tp, ep = die(Patched, outside)
 expect(ep == ABORT, 'B: patched aborts (no engine error): ' .. tostring(ep))
-expect(tp == 'abort shperf_bugfix: dying entity is not in the world', 'B: patched makes no entity: ' .. tp)
+expect(tp == 'abort stonehearth_expanded_bugfix: dying entity is not in the world', 'B: patched makes no entity: ' .. tp)
 expect(next(W.live) == nil, 'B: nothing leaked')
 expect(count('death_effect_unplaced:') == 1 and has('died outside the world') and has('(1 times)'), 'B: one log line')
 for _ = 2, 99 do die(Patched, outside) end
@@ -131,7 +131,7 @@ print('C ok')
 local Off = load_action()
 local off_run = Off.run
 apply(Off, { switch = false })
-expect(has('death_effect_unplaced: NOT applied (off (mods.shperf_bugfix.death_effect_unplaced = false))') and Off.run == off_run, 'D: off')
+expect(has('death_effect_unplaced: NOT applied (off (mods.stonehearth_expanded_bugfix.death_effect_unplaced = false))') and Off.run == off_run, 'D: off')
 local A2 = load_action()
 local a2_run = A2.run
 apply(A2, { aoc = true })

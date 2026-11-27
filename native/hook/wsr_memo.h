@@ -8,7 +8,7 @@
 //                answer and counts mismatches (a mismatch empties that slot).
 // Server thread only; other threads and nested calls go straight to the engine. RAM: the slot array (16384 x ~0.25 KB)
 // plus the cube vectors the slots hold, capped at WSR_BUDGET (64 MB; past it misses are not stored).
-// Included by shperf_hook.cpp after engine_survey.h (uses install_hook via instTo, shared_release, logf, g_feat,
+// Included by stonehearth_expanded.cpp after engine_survey.h (uses install_hook via instTo, shared_release, logf, g_feat,
 // g_engBase, g_serverTid, g_qpf, g_phase).
 #pragma once
 #include "wsr_memo_core.h"

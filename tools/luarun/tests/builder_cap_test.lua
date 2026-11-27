@@ -1,4 +1,4 @@
--- Offline test for shperf_buildfix builder_cap (on by default since 2026-11-22): the per-piece builder cap in stock chunk.lua.
+-- Offline test for stonehearth_expanded_buildfix builder_cap (on by default since 2026-11-22): the per-piece builder cap in stock chunk.lua.
 -- Loads the real stock chunk.lua (1.1.0.949) with stubs for its file-level requires, then:
 --  A. builder_cap = false: off, Chunk._update_max_workers untouched (still the stock function); default settings: applied
 --     (one builder per 4 blocks)
@@ -9,7 +9,7 @@
 --  E. a chunk.lua whose _update_max_workers moved (one line added above it): not applied
 --  F. the cap reaches the real stock ChunkPermits: raising it on a full piece triggers stock's "reconsider" (a waiting
 --     builder is told a spot is free), and a builder refused under the stock cap is let in under the raised one
--- Usage: luarun.exe <lua dll> builder_cap_test.lua <stock chunk.lua> <stock chunk_permits.lua> <shperf_buildfix_server.lua>
+-- Usage: luarun.exe <lua dll> builder_cap_test.lua <stock chunk.lua> <stock chunk_permits.lua> <stonehearth_expanded_buildfix_server.lua>
 local CHUNK_PATH, CP_PATH, MOD_PATH = arg[1], arg[2], arg[3]
 local function read(p) local f = assert(io.open(p, 'rb')); local s = f:read('*a'); f:close(); return (s:gsub('\r', '')) end
 local CHUNK_SRC, CP_SRC, MOD_SRC = read(CHUNK_PATH), read(CP_PATH), read(MOD_PATH)
@@ -27,7 +27,7 @@ for _, k in ipairs({ 'info', 'debug', 'detail', 'spam', 'warning', 'error' }) do
 
 local function world(settings, chunk_src, with_aoc)
    W = { log = {}, listen = {}, reconsider = 0 }
-   _G.shperf_buildfix = nil
+   _G.stonehearth_expanded_buildfix = nil
    _G.aoc = with_aoc and {} or nil
    _G.class = class
    _G._radiant = { csg = { Point3 = function(x, y, z) return { x = x, y = y, z = z } end, Color4 = {}, Cube3 = {}, Region3 = {},
@@ -37,7 +37,7 @@ local function world(settings, chunk_src, with_aoc)
       class = class,
       log = { create_logger = function() return nolog end, write_ = function(_, _, m) W.log[#W.log + 1] = m end },
       util = { get_global_config = function(k, d)
-         local v = settings[k:gsub('^mods%.shperf_buildfix%.', '')]
+         local v = settings[k:gsub('^mods%.stonehearth_expanded_buildfix%.', '')]
          if v == nil then return d end
          return v
       end },
@@ -74,7 +74,7 @@ local function world(settings, chunk_src, with_aoc)
       return nil
    end, load_script = function() error('not stubbed') end }
    W.Chunk, W.CP, W.stock_fn = Chunk, CP, Chunk._update_max_workers
-   assert(loadstring(MOD_SRC, '@shperf_buildfix/shperf_buildfix_server.lua'))()
+   assert(loadstring(MOD_SRC, '@stonehearth_expanded_buildfix/stonehearth_expanded_buildfix_server.lua'))()
    for _, l in ipairs(W.listen) do if l.ev == 'radiant:required_loaded' then l.fn() end end
 end
 local function has(s) for _, l in ipairs(W.log) do if l:find(s, 1, true) then return true end end return false end
@@ -101,11 +101,11 @@ end
 
 -- A
 world({ builder_cap = false })
-expect(has('builder_cap: NOT applied (off (default on; off: mods.shperf_buildfix.builder_cap = false; on: mods.shperf_buildfix.builder_cap = <blocks per builder 2-64, stock 8>; true / 1 = 4))'), 'A: switch off: not applied')
+expect(has('builder_cap: NOT applied (off (default on; off: mods.stonehearth_expanded_buildfix.builder_cap = false; on: mods.stonehearth_expanded_buildfix.builder_cap = <blocks per builder 2-64, stock 8>; true / 1 = 4))'), 'A: switch off: not applied')
 expect(W.Chunk._update_max_workers == W.stock_fn, 'A: stock function untouched')
 for v = 0, 100 do expect(cap_of(W.stock_fn, v) == math.ceil(v / 8), 'A: stock is ceil(volume / 8) at ' .. v) end
 world({})
-expect(has('builder_cap: applied') and W.Chunk._update_max_workers ~= W.stock_fn and shperf_buildfix._builder_cap_per == 4, 'A: applied by default (4 blocks per builder)')
+expect(has('builder_cap: applied') and W.Chunk._update_max_workers ~= W.stock_fn and stonehearth_expanded_buildfix._builder_cap_per == 4, 'A: applied by default (4 blocks per builder)')
 print('A ok')
 
 -- B
@@ -120,14 +120,14 @@ for _, case in ipairs({ { 8, 'builder_cap = 8 is stock, nothing to change' }, { 
 end
 for _, v in ipairs({ 1, '1', 'on', ' TRUE ' }) do
    world({ builder_cap = v })
-   expect(has('builder_cap: applied') and shperf_buildfix._builder_cap_per == 4 and not has('is not a switch value'), 'B: ' .. tostring(v) .. ' = on (4 blocks)')
+   expect(has('builder_cap: applied') and stonehearth_expanded_buildfix._builder_cap_per == 4 and not has('is not a switch value'), 'B: ' .. tostring(v) .. ' = on (4 blocks)')
 end
 world({ builder_cap = '6' })
-expect(has('builder_cap: applied') and shperf_buildfix._builder_cap_per == 6, 'B: "6" = 6 blocks per builder')
+expect(has('builder_cap: applied') and stonehearth_expanded_buildfix._builder_cap_per == 6, 'B: "6" = 6 blocks per builder')
 for _, bad in ipairs({ 65, -3, 1.5, 'abc', 'yes' }) do
    world({ builder_cap = bad })
-   expect(has('setting mods.shperf_buildfix.builder_cap = ' .. tostring(bad) .. ' is not a switch value'), 'B: ' .. tostring(bad) .. ': one log line')
-   expect(has('builder_cap: applied') and shperf_buildfix._builder_cap_per == 4, 'B: ' .. tostring(bad) .. ' = the default (on, 4 blocks)')
+   expect(has('setting mods.stonehearth_expanded_buildfix.builder_cap = ' .. tostring(bad) .. ' is not a switch value'), 'B: ' .. tostring(bad) .. ': one log line')
+   expect(has('builder_cap: applied') and stonehearth_expanded_buildfix._builder_cap_per == 4, 'B: ' .. tostring(bad) .. ' = the default (on, 4 blocks)')
 end
 world({ builder_cap = true }, nil, true)
 expect(has('builder_cap: NOT applied (AOC is installed'), 'B: AOC')
@@ -137,7 +137,7 @@ print('B ok')
 -- C
 world({ builder_cap = true })
 expect(has('builder_cap: applied'), 'C: applied')
-expect(W.Chunk._update_max_workers ~= W.stock_fn and shperf_buildfix._builder_cap_per == 4, 'C: patched, 4 blocks per builder')
+expect(W.Chunk._update_max_workers ~= W.stock_fn and stonehearth_expanded_buildfix._builder_cap_per == 4, 'C: patched, 4 blocks per builder')
 local more = 0
 for v = 0, 2000 do
    local new, old = cap_of(W.Chunk._update_max_workers, v), cap_of(W.stock_fn, v)

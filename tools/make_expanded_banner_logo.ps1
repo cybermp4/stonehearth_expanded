@@ -6,8 +6,8 @@
 # 3 px steel-blue drop under them (#556d91, last row #4a5f7e); no outline. This erases "BETA" (plate colour per row,
 # taken from a clean column, rows 129-176; the H's foot ends at row 128) and draws "EXPANDED" the same way in the game's Grobold
 # font, centred on the plate, with the lower colour -BottomColor.
-# Output: %TEMP%\shperf_banner_logo\stonehearth_logo_expanded.png, for previews only. The game builds the same picture at
-# run time from the player's own file (app.js App._shperfBannerLogo), so no Radiant art is shipped; keep the two in step.
+# Output: %TEMP%\stonehearth_expanded_banner_logo\stonehearth_logo_expanded.png, for previews only. The game builds the same picture at
+# run time from the player's own file (app.js App._shexpBannerLogo), so no Radiant art is shipped; keep the two in step.
 # -Preview <png>: the logo on the title screen's sky colour, 1x and 2x.
 # Usage: powershell -File make_expanded_banner_logo.ps1 -Smod <original stonehearth.smod> [-Preview out.png]
 param([Parameter(Mandatory = $true)] [string] $Smod, [string] $Text = 'EXPANDED', [string] $BottomColor = '#97ffdc',
@@ -16,7 +16,7 @@ $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Drawing
 Add-Type -AssemblyName System.IO.Compression.FileSystem
 $repo = Split-Path $PSScriptRoot -Parent
-$tmp = Join-Path $env:TEMP 'shperf_banner_logo'; New-Item -ItemType Directory -Force $tmp | Out-Null
+$tmp = Join-Path $env:TEMP 'stonehearth_expanded_banner_logo'; New-Item -ItemType Directory -Force $tmp | Out-Null
 $out = Join-Path $tmp 'stonehearth_logo_expanded.png'
 
 $zip = [IO.Compression.ZipFile]::OpenRead($Smod)

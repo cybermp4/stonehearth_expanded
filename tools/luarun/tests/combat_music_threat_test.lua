@@ -1,4 +1,4 @@
--- Offline test for shperf_bugfix combat_music_threat (opt-in, audio; catalogue B11 / V-926 / the ACE "combat music
+-- Offline test for stonehearth_expanded_bugfix combat_music_threat (opt-in, audio; catalogue B11 / V-926 / the ACE "combat music
 -- without a fight" report). Loads the REAL stock population_faction.lua (1.1.0.949) and, for the ACE runs, mixes in the
 -- REAL ACE 0.9.6.21b ace_population_faction.lua (its _on_combat_started), with stand-in entities, events and timers. The
 -- combat music follows the threat datastore: stock client plays it while in_combat and threat > 0, ACE while in_combat
@@ -18,7 +18,7 @@
 --  I. fixed: a monster whose tuning sets no job (the monster mixin's empty job component: zombies, wolves, ogres) counts
 --     while idle and between targets, is not watched, and in_combat goes off when it dies
 -- Usage: luarun.exe <lua dll> combat_music_threat_test.lua <stock population_faction.lua> <ACE ace_population_faction.lua>
---        <shperf_bugfix_server.lua>
+--        <stonehearth_expanded_bugfix_server.lua>
 local L = dofile((arg[0]:match('^(.*[\\/])') or '') .. 'music_test_lib.lua')
 local PF_SRC, ACE_SRC, MOD_SRC = L.read(arg[1]), L.read(arg[2]), L.read(arg[3])
 debug.getupvalue, debug.setupvalue, debug.sethook, debug.getregistry, debug.setlocal = nil, nil, nil, nil, nil
@@ -45,7 +45,7 @@ local function world(mode)
    _G.radiant = {
       events = { listen = W.E.listen, trigger = W.E.trigger, trigger_async = W.E.trigger_async, UNLISTEN = W.E.UNLISTEN },
       log = { write_ = function(_, _, m) W.log[#W.log + 1] = m end, create_logger = function() return L.nolog() end },
-      util = { get_global_config = function(k, d) if k == 'mods.shperf_bugfix.combat_music_threat' then return W.mode end return d end },
+      util = { get_global_config = function(k, d) if k == 'mods.stonehearth_expanded_bugfix.combat_music_threat' then return W.mode end return d end },
       mods = { require = function(p) assert(p == 'stonehearth.services.server.population.population_faction'); return W.PF end },
       entities = {
          get_player_id = function(e) return e.player end,
@@ -65,9 +65,9 @@ local function load_pf(with_ace)
    end
 end
 local function apply_mod()
-   _G.shperf_bugfix = nil
-   assert(loadstring(MOD_SRC, '@shperf_bugfix/shperf_bugfix_server.lua'))()
-   return shperf_bugfix._fixes.combat_music_threat()
+   _G.stonehearth_expanded_bugfix = nil
+   assert(loadstring(MOD_SRC, '@stonehearth_expanded_bugfix/stonehearth_expanded_bugfix_server.lua'))()
+   return stonehearth_expanded_bugfix._fixes.combat_music_threat()
 end
 local next_id = 100
 local function entity(uri, player, opts)
@@ -239,7 +239,7 @@ local r = apply_mod()
 L.expect(r == nil, 'G: applied by default: ' .. tostring(r), W.log)
 world(false); load_pf(false)
 r = apply_mod()
-L.expect(type(r) == 'string' and r:find('off (mods.shperf_bugfix.combat_music_threat = false; default true', 1, true), 'G: off when set to false: ' .. tostring(r))
+L.expect(type(r) == 'string' and r:find('off (mods.stonehearth_expanded_bugfix.combat_music_threat = false; default true', 1, true), 'G: off when set to false: ' .. tostring(r))
 world(true); load_pf(false)
 local moved = W.PF._update_threat_level
 W.PF._update_threat_level = assert(loadstring('return function(self) end', '@stonehearth/services/server/population/population_faction.lua'))()

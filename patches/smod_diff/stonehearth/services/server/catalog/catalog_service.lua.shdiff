@@ -1,19 +1,19 @@
 SHEXPDIFF 1
 base 33B26BAE9ACD6F23917A8EED9CBE4968CE270FB20FE021516446099443456808 114
-result 546E2EE45687EB2A74FB67860806EF48F8275570AC22422593C073C46813DFCE 240
+result CBAFB8483A882C3AB51D670C3C7243D00159803C3C858F19DD0D545858D7D87E 240
 @ 5 0 99
--- [shperf] lazy material id -> uris map (AOC V-1220 memory; StonehearthPerf docs\material_memory.md; exact, on by
+-- [stonehearth_expanded] lazy material id -> uris map (AOC V-1220 memory; StonehearthPerf docs\material_memory.md; exact, on by
 -- default). The stock initialize below made, for EVERY subset id of every catalog entry's material tags (2^n - 1 per
 -- entry), a table of the entry's iconic uri and alias. The map is read only by key (craft_order.lua:218), one id's uris,
 -- for an order-free result. With the switch on, each entry with materials is recorded (alias, iconic uri, Material
 -- object) in load order instead, and an id's uri table is built the first time it is looked up, from the same Material
 -- subset tables, entry by entry in load order (iconic uri first, as below), and kept; an id no entry has stays nil. Same
 -- uris, inserted in the same order. ACE games use ACE's own catalog_service (stonehearth_expanded_ace PATCH 77 does the
--- same there). Switch in user_settings.json: "mods" : { "stonehearth" : { "shperf_catalog_lazy_materials" : 0 } } =
+-- same there). Switch in user_settings.json: "mods" : { "stonehearth" : { "stonehearth_expanded_catalog_lazy_materials" : 0 } } =
 -- stock, 2 = verify (the stock map is built too, every lookup is answered from it and compared; mismatches logged).
 -- A census line at the end of initialize gives the mode, the entries and the time it took.
-local function shperf_lazy_mode()
-   local v = radiant.util.get_global_config('mods.stonehearth.shperf_catalog_lazy_materials', nil)
+local function stonehearth_expanded_lazy_mode()
+   local v = radiant.util.get_global_config('mods.stonehearth.stonehearth_expanded_catalog_lazy_materials', nil)
    local s = type(v) == 'string' and v:lower():match('^%s*(.-)%s*$') or v
    if v == nil then
       return 1
@@ -24,15 +24,15 @@ local function shperf_lazy_mode()
    elseif s == 2 or s == '2' then
       return 2
    end
-   radiant.log.write_('stonehearth', 0, '%s', 'setting mods.stonehearth.shperf_catalog_lazy_materials = ' .. tostring(v) ..
+   radiant.log.write_('stonehearth', 0, '%s', 'setting mods.stonehearth.stonehearth_expanded_catalog_lazy_materials = ' .. tostring(v) ..
          ' is not a switch value (off: false / 0 / "0" / "false" / "off"; on: true / 1 / "1" / "true" / "on"; 2 = verify); its default (1) is used')
    return 1
 end
-local function shperf_now_us()
+local function stonehearth_expanded_now_us()
    local ok, t = pcall(function() return _host:get_realtime_us() end)
    return ok and type(t) == 'number' and t or nil
 end
-local function shperf_same_keys(a, b)
+local function stonehearth_expanded_same_keys(a, b)
    if a == nil or b == nil then
       return a == nil and b == nil
    end
@@ -44,7 +44,7 @@ local function shperf_same_keys(a, b)
    end
    return true
 end
-local function shperf_lazy_map(count, rec_alias, rec_iconic, rec_material, full)
+local function stonehearth_expanded_lazy_map(count, rec_alias, rec_iconic, rec_material, full)
    local built, misses = {}, {}
    local checked, bad = 0, 0
    local function build(material_id)
@@ -80,14 +80,14 @@ local function shperf_lazy_map(count, rec_alias, rec_iconic, rec_material, full)
       return setmetatable({}, { __index = function(_, material_id)
             local mine, ref = lookup(material_id), full[material_id]
             checked = checked + 1
-            if not shperf_same_keys(mine, ref) then
+            if not stonehearth_expanded_same_keys(mine, ref) then
                bad = bad + 1
                if bad <= 20 then
-                  radiant.log.write_('stonehearth', 0, '%s', 'shperf_catalog_lazy_materials: VERIFY mismatch for material id ' .. tostring(material_id))
+                  radiant.log.write_('stonehearth', 0, '%s', 'stonehearth_expanded_catalog_lazy_materials: VERIFY mismatch for material id ' .. tostring(material_id))
                end
             end
             if checked % 1000 == 0 then
-               radiant.log.write_('stonehearth', 0, '%s', 'shperf_catalog_lazy_materials: verify ' .. checked .. ' lookups compared, ' .. bad .. ' mismatches')
+               radiant.log.write_('stonehearth', 0, '%s', 'stonehearth_expanded_catalog_lazy_materials: verify ' .. checked .. ' lookups compared, ' .. bad .. ' mismatches')
             end
             return ref
          end })
@@ -102,23 +102,23 @@ local function shperf_lazy_map(count, rec_alias, rec_iconic, rec_material, full)
 end
 
 @ 6 0 3
-   local shperf_mode = shperf_lazy_mode()
-   local shperf_t0 = shperf_now_us()
+   local stonehearth_expanded_mode = stonehearth_expanded_lazy_mode()
+   local stonehearth_expanded_t0 = stonehearth_expanded_now_us()
    local rec_alias, rec_iconic, rec_material, rec_count = {}, {}, {}, 0
 @ 24 0 7
             rec_count = rec_count + 1
-            if shperf_mode >= 1 then
+            if stonehearth_expanded_mode >= 1 then
                rec_alias[rec_count] = full_alias
                rec_iconic[rec_count] = result.catalog_data.iconic_uri or false
                rec_material[rec_count] = material_object
             end
-            if shperf_mode ~= 1 then
+            if stonehearth_expanded_mode ~= 1 then
 @ 37 0 1
             end
 @ 43 0 16
    local census = ''
-   if shperf_mode >= 1 then
-      local full = shperf_mode == 2 and self._materials_to_matching_uris or nil
+   if stonehearth_expanded_mode >= 1 then
+      local full = stonehearth_expanded_mode == 2 and self._materials_to_matching_uris or nil
       if full then
          local ids, uris = 0, 0
          for _, e in pairs(full) do
@@ -127,8 +127,8 @@ end
          end
          census = string.format('; verify: the stock map has %d ids, %d uri entries', ids, uris)
       end
-      self._materials_to_matching_uris = shperf_lazy_map(rec_count, rec_alias, rec_iconic, rec_material, full)
+      self._materials_to_matching_uris = stonehearth_expanded_lazy_map(rec_count, rec_alias, rec_iconic, rec_material, full)
    end
-   local t1 = shperf_now_us()
-   radiant.log.write_('stonehearth', 0, '%s', string.format('shperf_catalog_lazy_materials: mode %d; %d catalog entries with materials; initialize %s%s',
-         shperf_mode, rec_count, (shperf_t0 and t1) and string.format('%.0f ms', (t1 - shperf_t0) / 1000) or '(no clock)', census))
+   local t1 = stonehearth_expanded_now_us()
+   radiant.log.write_('stonehearth', 0, '%s', string.format('stonehearth_expanded_catalog_lazy_materials: mode %d; %d catalog entries with materials; initialize %s%s',
+         stonehearth_expanded_mode, rec_count, (stonehearth_expanded_t0 and t1) and string.format('%.0f ms', (t1 - stonehearth_expanded_t0) / 1000) or '(no clock)', census))

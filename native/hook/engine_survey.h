@@ -18,8 +18,8 @@
 //                     another region - and whether the key had been evicted by another key before (hk_dst_filter).
 //   tex_reload_probe=1  #4: names releaseUnusedResources 0x123EE60 frees that addResource 0x123C3F0 asks for again, by
 //                     resource type and time since the free -> tex_reload.tsv. Count only, no keep-alive.
-// Included by shperf_hook.cpp after the native sampler's NpFrame / np_walk_seh (uses install_hook, alloc_near, the relay
-// pools, suspend_others, logf, open_run_file, g_feat, g_engBase, g_serverTid, g_renderTid, g_phaseNow).
+// Included by stonehearth_expanded.cpp after the native sampler's NpFrame / np_walk_seh (uses install_hook, codemem.h's relay
+// pages, write_code, suspend_others, logf, open_run_file, g_feat, g_engBase, g_serverTid, g_renderTid, g_phaseNow).
 #pragma once
 #include "engine_survey_core.h"
 
@@ -28,27 +28,17 @@
 // patch_call: only the 4 displacement bytes change, with every other thread suspended outside them.
 static bool es_patch_jmp(uint8_t* site, uint8_t* expectTarget, void* detour, const char* name) {
     if (site[0] != 0xE9 || site + 5 + *(const int32_t*)(site + 1) != expectTarget) { logf("REFUSED %s: jump bytes differ", name); return false; }
-    RelayPool* pool = nullptr;
-    for (int i = 0; i < g_poolN && !pool; i++)
-        if (g_pools[i].used + 64 <= kPoolSize && fits_rel32(site + 5, g_pools[i].p) && fits_rel32(site + 5, g_pools[i].p + kPoolSize)) pool = &g_pools[i];
-    if (!pool && g_poolN < 8) {
-        uint8_t* p = alloc_near(site);
-        if (p) { g_pools[g_poolN] = RelayPool{ p, 0 }; pool = &g_pools[g_poolN++]; }
-    }
-    if (!pool) { logf("REFUSED %s: no near memory", name); return false; }
-    uint8_t* relay = pool->p + pool->used; pool->used += 64;
+    uint8_t* relay = cm::page_near(site + 5);              // codemem.h: written, sealed, then the site (W^X)
+    if (!relay) { logf("REFUSED %s: no near memory", name); return false; }
     write_abs_jmp(relay, detour);
-    FlushInstructionCache(GetCurrentProcess(), relay, 64);
+    if (!cm::seal(relay, cm::kPage)) { logf("REFUSED %s: the relay page could not be made executable", name); return false; }
     const int32_t rel = (int32_t)(relay - (site + 5));
-    DWORD oldProt;
     for (int attempt = 0; attempt < 20; attempt++) {
         ThreadSet ts;
         if (suspend_others(ts, site + 1, 4)) {
-            VirtualProtect(site, 8, PAGE_EXECUTE_READWRITE, &oldProt);
-            memcpy(site + 1, &rel, 4);
-            VirtualProtect(site, 8, oldProt, &oldProt);
-            FlushInstructionCache(GetCurrentProcess(), site, 5);
+            const bool wrote = write_code(site + 1, &rel, 4);
             resume_all(ts);
+            if (!wrote) { logf("REFUSED %s: the jump's page could not be made writable", name); return false; }
             logf("patched jump %-30s at %p (relay %p)", name, site, relay);
             return true;
         }

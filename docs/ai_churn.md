@@ -2,7 +2,7 @@
 
 Worktree `C:\Dev\StonehearthPerf-churn`. Goal: less work per tick from (A) the AI re-thinking and (B) encoding remoted
 server data for the client. Status (2026-11-22): **probe v2 runs done - churn_200 rerun (15 min) and the slow-start run
-(section 5); ranking in section 6; one exact cut built: shperf_aifix `appeal_noop_mark` (section 7, on by default, offline
+(section 5); ranking in section 6; one exact cut built: stonehearth_expanded_aifix `appeal_noop_mark` (section 7, on by default, offline
 tests pass, timing run: no regression, 55.6 % of marks skipped in game). The stock appeal bug of section 9 is built as
 the on by default gameplay switch `appeal_seen_items` (section 10, the user's decision 2026-11-22; offline tests pass; cost
 estimate there; perf run after the play test).** Sections 2-3 are from the code and decompile; section 4 is the cut-short
@@ -14,7 +14,7 @@ first run (one minute, superseded by section 5).
 |---|---|---|---|
 | hook `native\hook\churn_probe.h` | `churn_probe=1` | `churn_ai.tsv` (+ `churn_ai_mNNN.tsv` per minute) | RestartThinking 0x103A7E0 per (frame activity, reason), self / incl time; the priority cull 0x1029810 per (caller, activity, candidate) with the class of each pass; IsUnitBetter 0x102C830 outcomes by the unit's last cull class; slow start 0x101FB20 and StartThinkingOnPotentiallyBetterUnits 0x1059F00 calls; engine-vs-probe mismatch counts for both checks (validates the reading below) |
 | hook | `remote_probe=1` | `remote_probe.tsv` (+ per minute) | DataObject::SaveValue mode 2 encodes per DataStore controller (count, time, bytes = ByteSizeLong of the cache, same size as the object's previous encode); DataStore modify 0xAB7290 (every Lua `mark_changed` / `modify`) per controller and per Lua call site |
-| Lua mod `mods\shperf_churnprobe` (dev only) | deployed by `tools\churn_probe_run.ps1` for the run | `churnprobe:` lines in stonehearth.log every 60 s | per Lua action type: think sessions, start_thinking / stop_thinking / TaskAction `_start_stop_thinking` real time, sessions thrown away without a start ("wasted"), re-thinks after a wasted session, their time |
+| Lua mod `mods\stonehearth_expanded_churnprobe` (dev only) | deployed by `tools\churn_probe_run.ps1` for the run | `churnprobe:` lines in stonehearth.log every 60 s | per Lua action type: think sessions, start_thinking / stop_thinking / TaskAction `_start_stop_thinking` real time, sessions thrown away without a start ("wasted"), re-thinks after a wasted session, their time |
 
 Run: `tools\churn_probe_run.ps1 -Name churn_200` (200 save, 1x, 15 min; adds the wasted-searches probe `astar_waste_probe`
 so the A* searches cancelled by AI stops come from the same run). Summary: `tools\churn_sum.ps1 -Run <run>`
@@ -139,7 +139,7 @@ inclusive times). `churn_sum.ps1 -Run ...\20261121_202912 -FromCopy 1 -ToCopy 2`
 - **churn_slow_200** `runs\20261122_004057` (00:41-00:57), same plus `mods.stonehearth.enable_ai_slow_start = true`
   (active: 1.28 `slow_starting_unit` calls per tick for simple_labor; user_settings restored after the run, save files
   untouched - autosave is off in the dev copy).
-- Between the two runs main gained only shperf_bugfix `territory_batch`, off by default (7253b43 switches it on in the
+- Between the two runs main gained only stonehearth_expanded_bugfix `territory_batch`, off by default (7253b43 switches it on in the
   play-test script only), so the code that ran is the same.
 - `churn_sum.ps1 -Run <run>` (863 s Lua / hook window, 16,465 ticks). All numbers per tick.
 
@@ -169,7 +169,7 @@ inclusive times). `churn_sum.ps1 -Run ...\20261121_202912 -FromCopy 1 -ToCopy 2`
   - **28.2 % (4,917 / 12,570 ms, 3.9 s old, 2,387 nodes closed) `find_path_to_reachable_entity:95 < :111 <
     stonehearth_expanded_ace_server:408 < :426 < :429 < timer`: ACE's 5 s fabricate-chunk failsafe
     (`ai:reject('fail safe timeout hit')`) stopping a builder whose path search is still running.** That is exactly what
-    PATCH 52 `shperf_fabricate_failsafe_wait` (on by default, play-test row 38) waits for; it was off in these runs. ~0.7 ms per
+    PATCH 52 `stonehearth_expanded_fabricate_failsafe_wait` (on by default, play-test row 38) waits for; it was off in these runs. ~0.7 ms per
     tick of search work the patch can save;
   - 8.5 % + 8.2 % native stops (no Lua caller / engine-only stack).
 
@@ -214,10 +214,10 @@ behaviour change (it biases the AI to its previous choice): dropped, no play tes
 4. Dropped: narrower priority ranges (~0), spin_count mark (0.009 ms), slow start, TaskAction-while-full, the other
    remote sites (real changes or client-read).
 
-## 7. shperf_aifix `appeal_noop_mark` (exact; on by default since 2026-11-22 (was opt-in until measured))
-Switch `"mods.shperf_aifix.appeal_noop_mark": true` (bench_run `-AiFixMods "appeal_noop_mark=true"`); baked with
-shperf_aifix into stonehearth.smod (the dev mod copy works too). Code and the full argument:
-`mods\shperf_aifix\shperf_aifix_server.lua` (FIX appeal_noop_mark).
+## 7. stonehearth_expanded_aifix `appeal_noop_mark` (exact; on by default since 2026-11-22 (was opt-in until measured))
+Switch `"mods.stonehearth_expanded_aifix.appeal_noop_mark": true` (bench_run `-AiFixMods "appeal_noop_mark=true"`); baked with
+stonehearth_expanded_aifix into stonehearth.smod (the dev mod copy works too). Code and the full argument:
+`mods\stonehearth_expanded_aifix\stonehearth_expanded_aifix_server.lua` (FIX appeal_noop_mark).
 - The stock `_sample_environment` (appeal_component.lua:294-309) with one change: its `mark_changed()` is skipped when
   (a) the new sample is the same number as `last_sample` (and the same sign of zero; NaN never equal) and (b) no other
   class function ran on the instance since this function's last mark (the 8 class functions that write `_sv` or mark
@@ -235,7 +235,7 @@ shperf_aifix into stonehearth.smod (the dev mod copy works too). Code and the fu
   Logs `appeal_noop_mark: N samples, M marks skipped (x %), P pending marks` every 50,000 samples.
 - Found on the way: the open stock bug in section 9 (not changed).
 - **Offline test** `tools\luarun\tests\appeal_noop_mark_test.lua` (real stock appeal_component.lua twice, each in its
-  own environment; the real shperf_aifix_server.lua as the baked copy): A off by default; B stand-downs (AOC, moved
+  own environment; the real stonehearth_expanded_aifix_server.lua as the baked copy): A off by default; B stand-downs (AOC, moved
   file, extra function, no class); C every seed twice - C1 with the game's call pattern (client copies EQUAL at every
   tick end, 0 pending marks), C2 with any call pattern (a copy may be ahead of stock's, never behind) - after every op
   the server `_sv`, every side effect and the op's result are the same. Ops: moves, items (ids 1-4 too, so the ipairs
@@ -247,9 +247,9 @@ shperf_aifix into stonehearth.smod (the dev mod copy works too). Code and the fu
   effective update 8,409, seen command 4,298, initialize / activate 8,253), 142 -0 after +0, 28,674 NaN; C2: 1,359
   pending marks, 460 tick ends ahead, none behind. Mutations no_untouched (751 failures), no_zero_sign (23), no_pending
   (82), gap_generate (36), gap_set_prefs (129) all FAIL.
-  Usage: `luarun.exe <dll> appeal_noop_mark_test.lua <stock appeal_component.lua> <shperf_aifix_server.lua> [seeds]
+  Usage: `luarun.exe <dll> appeal_noop_mark_test.lua <stock appeal_component.lua> <stonehearth_expanded_aifix_server.lua> [seeds]
   [ops] [mutation]` (stock file from the game's stonehearth.smod).
-- The other shperf_aifix tests pass on the changed file (ai_position_check, door_frc_guard, ipf_lease_index,
+- The other stonehearth_expanded_aifix tests pass on the changed file (ai_position_check, door_frc_guard, ipf_lease_index,
   task_listen_index, task_wait_wake, think_output_probe, path_tostring_cut).
 
 ### Timing run, 2026-11-22 01:56 (`runs\20261122_015603`, main ace0ccd, aifix re-baked)
@@ -307,8 +307,8 @@ AppealComponent, so the game runs this code with ACE too).
   not in `self._recently_seen_entities` (:304), but `get_local_appeal` has already run `_get_aggregate_appeal_of_items`,
   which puts every item into that cache (:418). The new items must be noted before the aggregate runs.
 
-## 10. shperf_aifix `appeal_seen_items` (on by default since 2026-11-22, GAMEPLAY; first built opt-in on the user's decision 2026-11-22: "Build it, opt-in")
-Switch: `mods.shperf_aifix.appeal_seen_items = true` (default off). Stock bug fix for section 9; stands down with AOC and
+## 10. stonehearth_expanded_aifix `appeal_seen_items` (on by default since 2026-11-22, GAMEPLAY; first built opt-in on the user's decision 2026-11-22: "Build it, opt-in")
+Switch: `mods.stonehearth_expanded_aifix.appeal_seen_items = true` (default off). Stock bug fix for section 9; stands down with AOC and
 unless all 21 AppealComponent functions are the stock ones (names and line spans).
 - `_check_and_reveal_preferences` (stock :458-478) walks the whole item map (`pairs` instead of `ipairs` at :465). Of
   several items of the highest rank (love > like; a dislike never gives a bubble) the one with the **lowest entity id**
@@ -322,7 +322,7 @@ unless all 21 AppealComponent functions are the stock ones (names and line spans
   shared replacement `_sample_environment`, appeal_seen_items is applied first, and appeal_noop_mark accepts exactly its
   two functions (anyone else's replacement still makes both stand down). appeal_noop_mark's exactness argument holds
   unchanged: the new reveals go through `_reveal_item_preference` (a marking writer), the subjects are another datastore.
-- Counters in `shperf_aifix._appeal_seen_items`, logged every 50,000 samples: samples, subjects added (and in how many
+- Counters in `stonehearth_expanded_aifix._appeal_seen_items`, logged every 50,000 samples: samples, subjects added (and in how many
   samples), preferences revealed by sight, samples with a liked / loved item in view.
 - Visible in game: the "new preference" dot and the revealed likes / loves on the character sheet (stock and ACE sheets
   read `item_discovered_flags` / `item_discovery_unseen_flag`), the like / love thought bubble (10 h cooldown), and
@@ -407,7 +407,7 @@ remove the notification in the character sheet when opening it not when clicking
   (grep 2026-11-22), so its remote encodes may be cut exactly. That needs the proof for every loaded mod and a check that
   saving does not depend on the marks.
 - The pip: built as ACE UI PATCH 72 `appeal_seen_on_open` in stonehearth_expanded_ace (`ui\expanded_ace_ui.js`;
-  switch `mods.stonehearth.shperf_appeal_seen_on_open = 1`, default off). The game uses ACE's character sheet (ACE
+  switch `mods.stonehearth.stonehearth_expanded_appeal_seen_on_open = 1`, default off). The game uses ACE's character sheet (ACE
   overrides stock's file), so the fix lives there; without ACE (stock sheet) it is not covered. When the sheet shows a
   hearthling (opened, or switched to another one) and the pip is on, the sheet sends the same "seen" call as the tab
   click. Updates of the hearthling shown do not clear it, so a preference revealed while the sheet stays open keeps its

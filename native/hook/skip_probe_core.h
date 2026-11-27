@@ -1,5 +1,5 @@
 // astar_skip_probe core (observe only): would continuing an A* search instead of restarting it have been exact?
-// Shared by shperf_hook.cpp (engine memory, SEH-guarded by the caller) and native\test\skip_probe_test.cpp (a mini A* with
+// Shared by stonehearth_expanded.cpp (engine memory, SEH-guarded by the caller) and native\test\skip_probe_test.cpp (a mini A* with
 // the engine's field layout). Layout used (stonehearthd 1.1.0.949, docs\re_astar_waste.md / re_astar_hotloop.md):
 //   pathfinder: +0x13C max cost (float), +0x144 steps (u32, reset to 0 by RestartSearch), +0x14C heap dirty, +0x14F
 //               heuristics stale, +0x1A0 / +0x1A8 open heap vector<Node*> begin / end, +0x2D8 node popped last

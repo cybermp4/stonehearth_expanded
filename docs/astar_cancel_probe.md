@@ -1,4 +1,4 @@
-# A* cancellation probe (`mods\shperf_pathprobe`, dev diagnostic) - 2026-11-18
+# A* cancellation probe (`mods\stonehearth_expanded_pathprobe`, dev diagnostic) - 2026-11-18
 
 Question (memory chat, from the MT chat's astar_log=2 run 20261118_195820, perf_astar_findings.md "Idle swings = A*
 cancellation storms"): in busy 10-s windows 42 % of A* work is cancelled, mostly searches made by
@@ -19,7 +19,7 @@ A* search), `FindPathToEntity._start_pathfinder / _on_position_changed / stop_th
 and each cancel (handle destroyed before solved / exhausted) with its cause: `position`, `stop_thinking`, `dest_gone`,
 `other`; "stopped" = that cancel removed the last destination of the shared A* search, so the engine search stopped.
 
-Game log (category `shperf_pathprobe`):
+Game log (category `stonehearth_expanded_pathprobe`):
 - every 10 s: `pathprobe: win starts N (fpte now / future / restart; fpre; other) solved exhausted | cancelled: position
   N (search-seconds, stopped) stop_thinking ... dest_gone ... other ... | stop_before_start pos_events pos_restarts
   repeat5 live` (repeat5 = the same hearthling searches the same destination again within 5 s of a cancel, restarts
@@ -38,7 +38,7 @@ Game log (category `shperf_pathprobe`):
   callback functions (by address: unspecified and different between any two game runs anyway); the probe's wrapper
   functions have other addresses, so that order can differ; every callback still runs.
 Run: `luarun.exe <lua-5.1.5.dll> pathprobe_test.lua <extracted stonehearth.smod root> <extracted radiant.smod root>
-<mods\shperf_pathprobe\shperf_pathprobe_server.lua> [ops] [seed]`.
+<mods\stonehearth_expanded_pathprobe\stonehearth_expanded_pathprobe_server.lua> [ops] [seed]`.
 
 ## Result: run 20261118_204044 (pathprobe_100, 100 save, 15 min, astar_log=2, 19.39 t/s, 0 errors)
 `tools\pathprobe_sum.ps1 -Run <run>`: 93 probe windows of 10 s joined with the hook timeline, thirds by server idle %.
@@ -67,7 +67,7 @@ cancels older searches (0.82 s average age vs 0.36 s), so by search-seconds it i
   22 %, resource_delivery 7 %) and `find_path_to_entity` to storage (25 %); activity fabricate_structure 55 %, idle
   23 %: the material item finders re-selecting / abandoning candidates upstream, which stops the path search below.
 - Note for astar_log: with the probe deployed the hook attributes every search to the probe's wrapper
-  (`shperf_pathprobe_server.lua:161`), so the hook's per-action split is lost in this run; the probe's own split
+  (`stonehearth_expanded_pathprobe_server.lua:161`), so the hook's per-action split is lost in this run; the probe's own split
   replaces it.
 
 **Exact fix: none found.** A restart is what gives a path from the hearthling's current cell, and stop_thinking is
@@ -100,5 +100,5 @@ cancelled; ~3 s old on average when stopped) and material candidates.
 
 ## Run needed (done: 20261118_204044)
 100 save, 15 min hands-off, the usual build plus `astar_log=2` (so the A* windows join the probe's 10-s lines by wall
-clock), with `mods\shperf_pathprobe` copied into the dev copy for that run only and removed afterwards (logging only,
+clock), with `mods\stonehearth_expanded_pathprobe` copied into the dev copy for that run only and removed afterwards (logging only,
 ~22 log lines a minute).

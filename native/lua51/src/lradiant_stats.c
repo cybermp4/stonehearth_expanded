@@ -1,5 +1,5 @@
 /*
-** [perf] GC pause statistics for the shperf hook (RADIANT_LUA_GCSTATS).
+** [perf] GC pause statistics for the stonehearth_expanded hook (RADIANT_LUA_GCSTATS).
 ** Times every atomic() (the stop-the-world end of Lua 5.1's mark phase: the game's GC stalls) per global_State, so a
 ** source build can be measured the same way the hook measured the original dll (whose atomic() it wraps). Read-only for
 ** the reader: the hook calls radiant_gcstats() and reads the counters; nothing here changes what Lua does.
@@ -66,7 +66,7 @@ extern "C" const RadiantGCStats *radiant_gcstats (void) {
 }
 
 /* generational-mode switch: the live process environment (GetEnvironmentVariable, not the CRT's startup copy), so a
-** value set in-process before the Lua state is created (by the shperf hook from features.ini) is seen. */
+** value set in-process before the Lua state is created (by the stonehearth_expanded hook from features.ini) is seen. */
 extern int luai_gcmode_wanted (void);
 int luai_gcmode_wanted (void) {
   char v[16];
@@ -75,7 +75,7 @@ int luai_gcmode_wanted (void) {
 }
 
 
-/* gen-mode entry permission: the shperf hook calls radiant_gc_allowgen(1) once the game is loaded and running, so the
+/* gen-mode entry permission: the stonehearth_expanded hook calls radiant_gc_allowgen(1) once the game is loaded and running, so the
 ** switch (a full mark) happens at a cycle boundary in play, not during loading. Tests use RADIANT_LUA_GCGEN_MINKB instead. */
 static volatile LONG s_genallowed = 0;
 extern "C" void radiant_gc_allowgen (int on) {
@@ -86,7 +86,7 @@ int luai_gcgen_allowed (void) {
   return s_genallowed != 0;
 }
 
-/* save_gc_lazy: the shperf hook sets this around the full GC of Simulation::Save (lgc.c luaC_fullgc). Returns the old value. */
+/* save_gc_lazy: the stonehearth_expanded hook sets this around the full GC of Simulation::Save (lgc.c luaC_fullgc). Returns the old value. */
 extern int luai_fullgc_lazy;
 extern "C" int radiant_fullgc_lazy (int on) {
   int o = luai_fullgc_lazy;
@@ -94,7 +94,7 @@ extern "C" int radiant_fullgc_lazy (int on) {
   return o;
 }
 
-/* fast_ref: luaL_ref / luaL_unref without the API round trips (lapi.c luaA_ref; same refs, same table). The shperf hook
+/* fast_ref: luaL_ref / luaL_unref without the API round trips (lapi.c luaA_ref; same refs, same table). The stonehearth_expanded hook
 ** sets it once at start when the feature fast_ref is on. Returns the old value. */
 extern int luai_fastref;
 extern "C" int radiant_fastref (int on) {

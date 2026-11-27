@@ -23,7 +23,17 @@ public class FileStatus {
 }
 
 public class Manager {
-    public readonly string Game, Sh;
+    public readonly string Game, NewSh, OldSh;
+    // <game>\stonehearth_expanded; a beta 1 install keeps its old folder (OldSh, OldNames.cs) until Install or Uninstall
+    // moves it (MoveOldLayout). Until then everything reads the old layout as it is.
+    public string Sh { get; private set; }
+    public bool OldLayout { get { return !string.Equals(Sh, NewSh, StringComparison.OrdinalIgnoreCase); } }
+    // the installed payload is beta 1's (its hook files under the old folder name): only Install may go on from it
+    public bool PayloadIsOld { get { return P != null && P.Files.Any(f => f.Kind == "add" && OldNames.NewRel(f.Target) != null); } }
+    public bool UpdateNeeded { get { return J != null && (OldLayout || PayloadIsOld); } }
+    // (versions as players see them: this build's by its display name, "Public Beta 1"; an older one as it is)
+    public string UpdateNeededText { get { return Product.Name + " " + (J != null && J.Version != null ? Product.Display(J.Version) + " " : "") + "is installed. Press Update to update it to " +
+                                                  Product.Display(Product.Version) + " (your settings, saves and backups are kept)."; } }
     public Journal J;
     public PayloadManifest P;
     public string PayloadDir;
@@ -42,7 +52,9 @@ public class Manager {
     public bool PayloadMissing { get { return J != null && P == null; } }
 
     public Manager(string game) {
-        Game = Fs.Full(game); Sh = Path.Combine(Game, "shperf");
+        Game = Fs.Full(game); NewSh = Path.Combine(Game, Product.ShDir); OldSh = Path.Combine(Game, OldNames.ShDir);
+        Sh = !Directory.Exists(NewSh) && OldNames.HasInstall(OldSh) ? OldSh : NewSh;
+        if (OldLayout) Log.W("beta 1 layout: " + OldSh + " (moved to " + NewSh + " by the next Install or Uninstall)");
         Fs.SetGameRoot(Game);   // L1: no write or delete under it goes through a link
         Reload();
     }
@@ -61,13 +73,14 @@ public class Manager {
             try { Fs.Check(old); Directory.Move(old, installedPayload); Log.W("restored the previous payload folder"); } catch (Exception e) { Log.W("payload restore: " + e.Message); }
         }
         if (File.Exists(Path.Combine(installedPayload, "payload.json"))) {
-            try { UsePayload(installedPayload); }
+            try { UsePayload(installedPayload, true); }
             catch (Exception e) { Log.W("installed payload unreadable: " + e.Message); P = null; PayloadDir = null; }
         }
     }
-    public void UsePayload(string dir) {
+    // installed: the payload we installed earlier (beta 1's adds its hook under the old folder name)
+    public void UsePayload(string dir, bool installed = false) {
         var p = PayloadManifest.Load(Fs.Full(dir));
-        Validate(p);
+        Validate(p, installed);
         PayloadDir = Fs.Full(dir); P = p;
     }
     // the save backups' folder (user 2026-11-23; Settings -> Saves… -> Change… / Default, --cli backup-dir): `dir`, or the
@@ -92,14 +105,18 @@ public class Manager {
               (string.Equals(c.Effective, c.Now, StringComparison.OrdinalIgnoreCase) ? "" : "; dev build: SHEXP_TEST_BACKUP_DIR wins, backups go to " + c.Effective));
         return c;
     }
-    // a payload may only add files under x64\shperf\ and replace the stock files this launcher manages
+    // a payload may only add files under x64\stonehearth_expanded\ and replace the stock files this launcher manages
     static bool SafeRel(string r) {
         return !string.IsNullOrEmpty(r) && !Path.IsPathRooted(r) && r.IndexOf(':') < 0 && !r.Split('/', '\\').Any(s => s == ".." || s == "." || s.Length == 0);
     }
-    static void Validate(PayloadManifest p) {
+    static void Validate(PayloadManifest p, bool installed) {
         foreach (var f in p.Files) {
             if (!SafeRel(f.File) || !SafeRel(f.Target)) throw new StopException("The payload lists an unsafe path: " + f.File + " -> " + f.Target);
-            if (f.Kind == "add") { if (!f.Target.StartsWith(@"x64\shperf\", StringComparison.OrdinalIgnoreCase)) throw new StopException("The payload adds a file outside x64\\shperf: " + f.Target); }
+            if (f.Kind == "add") {
+                bool ok = f.Target.StartsWith(Product.HookDirRel + @"\", StringComparison.OrdinalIgnoreCase) ||
+                          (installed && f.Target.StartsWith(OldNames.HookDirRel + @"\", StringComparison.OrdinalIgnoreCase));
+                if (!ok) throw new StopException("The payload adds a file outside " + Product.HookDirRel + ": " + f.Target);
+            }
             else if (f.Kind == "replace") { if (Known.ByRel(f.Target)?.Kind != Kind.Replace) throw new StopException("The payload replaces a file this launcher does not manage: " + f.Target); }
             else if (f.Kind == "mod") { if (!f.Target.StartsWith(Product.AceModRel, StringComparison.OrdinalIgnoreCase) || f.Target.Length <= Product.AceModRel.Length) throw new StopException("The payload puts a mod file outside " + Product.AceModRel + ": " + f.Target); }
             else throw new StopException("The payload has an unknown file kind: " + f.Kind);
@@ -118,7 +135,7 @@ public class Manager {
     // temp files of an operation that was killed (verified copies, smod builds, the write test)
     void SweepTemps() {
         foreach (var (dir, deep) in new[] { (Path.Combine(Game, "x64"), false), (Path.Combine(Game, "mods"), false), (Path.Combine(Sh, "backup"), true),
-                                            (Path.Combine(Sh, "smods"), true), (Path.Combine(Game, "x64", "shperf"), true), (Sh, false) }) {
+                                            (Path.Combine(Sh, "smods"), true), (Path.Combine(Game, Product.HookDirRel), true), (Sh, false) }) {
             if (!Directory.Exists(dir)) continue;
             foreach (var pat in new[] { "*.shexp_new", "*.shexp_tmp" })
                 foreach (var f in Fs.Files(dir, pat, deep)) { Fs.Delete(f); Log.W("removed the leftover " + f); }
@@ -136,7 +153,7 @@ public class Manager {
 #endif
     }
     void SaveJournal() { if (J != null) Json.Save(JournalPath, J); }
-    const string PayloadMissingText = "Stonehearth Expanded's own files (shperf\\payload) are missing or damaged. Start the downloaded StonehearthExpanded.exe (the release folder) and press Install to repair it, or use Settings → Uninstall.";
+    const string PayloadMissingText = "Stonehearth Expanded's own files (stonehearth_expanded\\payload) are missing or damaged. Start the downloaded StonehearthExpanded.exe (the release folder) and press Install to repair it, or use Settings → Uninstall.";
 
     // ---------------------------------------------------------------- checks
     [DllImport("kernel32.dll", SetLastError = true)] static extern IntPtr OpenProcess(uint access, bool inherit, int pid);
@@ -169,11 +186,37 @@ public class Manager {
     // engine: only when our files go in (install / repair); going back to stock works on any build (an unknown build's
     // files classify as Unknown and stop the operation anyway, so old stock copies never go over a newer game)
     void Preconditions(bool engine) {
+        CheckNotNewer();
         if (GameRunning()) throw new StopException("Stonehearth is running. Close the game first.");
         if (engine) EngineCheck();
         // run as administrator ONLY for this (security review M2: an elevated launcher installs, repairs and uninstalls, never plays)
         if (!Fs.CanWrite(Game)) throw new StopException("The game folder is not writable: " + Game + ". If Windows protects that folder, start the launcher once " +
                                                         "with \"Run as administrator\" for this step only, then close it and start it normally to play.");
+    }
+
+    // ---- versions (beta 3: updating an install of the same layout, docs\launcher_design.md section 34)
+    // Install over an older install updates it in place (journaled; the stock backups, launcher.ini, features.user.ini and
+    // the save backups stay). An install NEWER than this launcher (an older download started again) is left alone: this
+    // launcher does not know its files or records, so it refuses every change and every start (CheckNotNewer); the
+    // launcher that came with that install does them. A journal format newer than this launcher's counts as newer too.
+    public const int JournalFormatKnown = 1;
+    public bool NewerInstalled { get { return J != null && (J.Format > JournalFormatKnown || Versions.Compare(J.Version, Product.Version) > 0); } }
+    public string NewerInstalledText {
+        get {
+            return Product.Name + " " + (J != null ? J.Version : "?") + " is installed in this game, newer than this launcher (" + Product.Version + "), so this launcher " +
+                   "changes nothing and starts nothing. Use the launcher that came with it: the desktop shortcut \"" + Product.Name + "\", or " +
+                   Path.Combine(Sh, "StonehearthExpanded.exe") + ". Or download " + Product.Name + " " + (J != null ? J.Version : "") + " or newer.";
+        }
+    }
+    void CheckNotNewer() {
+        if (!NewerInstalled) return;
+        Log.W("refused: the installed " + J.Version + " (journal format " + J.Format + ") is newer than this launcher " + Product.Version);
+        throw new StopException(NewerInstalledText);
+    }
+    // the window's UPDATE: the release payload next to this launcher is newer than the installed version (not while an
+    // operation is pending: an interrupted update shows "The install was interrupted" and INSTALL finishes it)
+    public bool UpdateOffered(string payloadVersion) {
+        return J != null && J.Pending == null && P != null && !NewerInstalled && Versions.Compare(payloadVersion, J.Version) > 0;
     }
 
     // sha of a file inside the game folder, using the fingerprint cache unless forced
@@ -360,7 +403,7 @@ public class Manager {
 
     // ---- patched smods: diffs from the payload applied to the player's own stock entries
     bool PatchedMatchesPayload(Managed m, FileRec rec) { return rec.OursVersion != null && rec.OursVersion == SpecId(m); }
-    // patched copy of the stock archive `orig` (the stock copy or the stock depot file) into shperf\smods\patched
+    // patched copy of the stock archive `orig` (the stock copy or the stock depot file) into stonehearth_expanded\smods\patched
     void BuildSmod(Managed m, string orig) {
         var spec = P.ForMod(m.Mod);
         string pat = SmodPatched(m), tmp = pat + ".shexp_tmp";
@@ -414,7 +457,7 @@ public class Manager {
         Log.W("built " + pat + " sha256 " + sha);
     }
 
-    // ---- payload "add" files (x64\shperf\...)
+    // ---- payload "add" files (x64\stonehearth_expanded\...)
     // returns how many files were (re)copied
     int SyncAdded(bool force) {
         var want = P.Files.Where(f => f.Kind == "add").ToList();
@@ -623,17 +666,32 @@ public class Manager {
     }
     void InstallInner(string payloadDir, string launcherDir) {
         Preconditions(true);
+        CheckOldLayoutMove();
+        // an install that beta 1 made (old folders, or its payload / install.json naming the old hook folder)
+        bool fromBeta1 = OldLayout || PayloadIsOld || (J != null && (J.Added.Any(x => OldNames.NewRel(x) != null) || Directory.Exists(Path.Combine(Game, OldNames.HookDirRel)) ||
+                                                                     J.Cache.Keys.Any(x => OldNames.NewRel(x) != null) || OldLaunchOption()));
         SweepTemps();
         UsePayload(payloadDir);   // also validates every path in it
         Progress("Checking the payload");
         P.VerifyAll(PayloadDir, Progress);
         bool fresh = J == null;
+        // an older payload over a newer install (a downgrade) is refused before anything changes; the same version
+        // reinstalls, a newer one updates in place (section 34)
+        if (!fresh && Versions.Compare(P.Version, J.Version) < 0) {
+            Log.W("install refused: payload " + P.Version + " is older than the installed " + J.Version);
+            throw new StopException("This release (" + Product.Name + " " + P.Version + ") is older than the installed " + J.Version + ". Nothing was changed. " +
+                                    "Use the launcher that came with " + J.Version + " (the desktop shortcut), or Settings → Uninstall there first.");
+        }
         if (fresh) J = new Journal { InstalledAt = DateTime.Now.ToString("s") };   // not saved until the checks pass
         var st0 = Status("expanded", force: fresh);
         try { ThrowIfBlocked(st0); } catch { if (fresh) J = null; throw; }
         if (fresh) { Progress("Recording the game folder before install"); WriteSnapshot(); }
         J.Pending = "install"; SaveJournal();
-        // the payload and the launcher move into <game>\shperf (so the downloaded folder can be deleted)
+        MoveOldLayout();       // beta 1's folders get their new names (after every check, with the install marked pending)
+        if (fromBeta1) FixOldReferences(true);
+        try { OldNames.MigrateSettings(Game, Path.Combine(Sh, "backup", "user_settings.before_rename.json")); }
+        catch (Exception e) { Log.W("user_settings.json: the beta 1 keys were not renamed: " + e.Message); }
+        // the payload and the launcher move into <game>\stonehearth_expanded (so the downloaded folder can be deleted)
         string dstPayload = Path.Combine(Sh, "payload");
         if (!string.Equals(Fs.Full(PayloadDir), Fs.Full(dstPayload), StringComparison.OrdinalIgnoreCase)) {
             Progress("Copying the payload");
@@ -651,11 +709,16 @@ public class Manager {
             Fault("install-payload");
         }
         if (launcherDir != null && !string.Equals(Fs.Full(launcherDir), Sh, StringComparison.OrdinalIgnoreCase))
-            foreach (var n in new[] { "StonehearthExpanded.exe", "shexp_start.exe", "StonehearthExpanded.exe.config" }) {
+            foreach (var n in LauncherFiles) {
                 string s = Path.Combine(launcherDir, n);
                 if (File.Exists(s)) { Progress("Installing " + n); Fs.Copy(s, Path.Combine(Sh, n)); }
             }
+        RemoveOldLauncherFiles();
         SyncAdded(false);
+        if (fromBeta1) {
+            RemoveOldHookDir();                     // beta 1's x64 hook folder: its payload files went in SyncAdded, the rest here
+            RemoveCache(OldNames.CacheDir, null);   // beta 1's mod hash cache (the hook rebuilds it under its new name)
+        }
         Reconcile("expanded");   // patched smods built from other diffs classify as OldOurs (SpecId) and are rebuilt
         J.Version = P.Version;
         J.Pending = null;
@@ -668,14 +731,14 @@ public class Manager {
     void CopyPayload(string src, string dst) {
         var all = P.Files.Select(f => f.File).Concat(P.Smods.SelectMany(s => s.Replace.Select(r => r.Diff).Concat(s.Add.Where(a => a.File != null).Select(a => a.File)))).Concat(new[] { "payload.json" });
         foreach (var rel in all) Fs.Copy(Paths.Join(src, rel), Paths.Join(dst, rel));
-        // the licence texts travel with the binaries into shperf\payload
+        // the licence texts travel with the binaries into stonehearth_expanded\payload
         foreach (var n in new[] { Product.NoticesFile, Product.LicenseFile, Product.CreditsFile })
             if (File.Exists(Path.Combine(src, n))) Fs.Copy(Path.Combine(src, n), Path.Combine(dst, n));
     }
 
     // full hash pass, then put everything back
-    // launcherDir: the running launcher's folder; when that is the release folder (not shperf\), missing launcher files
-    // (an antivirus quarantining shexp_start.exe) are copied back from it
+    // launcherDir: the running launcher's folder; when that is the release folder (not stonehearth_expanded\), missing launcher files
+    // (an antivirus quarantining one) are copied back from it
     public string Repair(string launcherDir = null) {
         Busy = true;
         try { return RepairInner(launcherDir); } finally { Busy = false; }
@@ -685,6 +748,7 @@ public class Manager {
         if (J == null) throw new StopException("Stonehearth Expanded is not installed in this game folder.");
         if (P == null) throw new StopException(PayloadMissingText);
         if (J.Pending == "uninstall") throw new StopException("The last uninstall was interrupted. Use Settings → Uninstall to finish it.");
+        if (UpdateNeeded) throw new StopException(UpdateNeededText);   // beta 1's files: Install updates them (the rename)
         SweepTemps();
         J.Pending = "repair"; SaveJournal();
         J.Cache.Clear();
@@ -694,7 +758,8 @@ public class Manager {
         if (J.ExeCopyFormat >= ExeCopyFormatNow && File.Exists(ExeCopyPath) && !ExeIcon.HasOurs(ExeCopyPath)) { J.ExeCopyFormat = 1; Log.W("repair: the lower-memory copy has no icon of ours: made again"); }
         var (changed, reverted) = Reconcile(J.Mode);
         changed += recopied;
-        // the launcher's own files in shperf\ (pre-beta review item 4: Repair said "Everything is in place." while a
+        changed += RemoveOldLauncherFiles();
+        // the launcher's own files in stonehearth_expanded\ (pre-beta review item 4: Repair said "Everything is in place." while a
         // quarantined shexp_start.exe kept Play from starting). Only MISSING ones are copied (from the release folder when
         // Repair runs from there): a different version stays, Install updates the launcher and the payload together
         var missing = new List<string>();
@@ -711,7 +776,7 @@ public class Manager {
         string done = changed == 0 ? "Everything is in place." : "Repaired " + Plural(changed, "file") + ".";
         if (missing.Count == 0) return done;
         Log.W("repair: still missing " + string.Join(", ", missing));
-        return (changed == 0 ? "" : done + " ") + "Missing: " + string.Join(", ", missing.Select(x => "shperf\\" + x)) +
+        return (changed == 0 ? "" : done + " ") + "Missing: " + string.Join(", ", missing.Select(x => "stonehearth_expanded\\" + x)) +
                ". Windows Security or your antivirus may have removed it: restore it from its protection history, or start the downloaded StonehearthExpanded.exe and press Repair there.";
     }
 
@@ -733,12 +798,14 @@ public class Manager {
     string PrepareStartInner(string mode) {
         Notice = null; StartUnmodded = false;
         if (J == null) throw new StopException("Stonehearth Expanded is not installed yet.");
+        CheckNotNewer();   // (also Play without Expanded: switching the files to stock is a change)
         if (GameRunning()) throw new StopException("Stonehearth is already running.");
         if (mode == "expanded") {
             EngineCheck();
             if (P == null) throw new StopException(PayloadMissingText);   // never "play Expanded" on a silently stock game
             if (J.Pending == "uninstall") throw new StopException("The last uninstall was interrupted. Use Settings → Uninstall to finish it, or Play without Expanded.");
             if (J.Pending == "install") throw new StopException("The install was interrupted. Press Install to finish it (or Play without Expanded / Uninstall).");
+            if (UpdateNeeded) throw new StopException(UpdateNeededText);   // beta 1's files under the old names (the rename)
         }
         SweepTemps();
         string note = null;
@@ -771,7 +838,22 @@ public class Manager {
     public class UninstallReport { public List<string> Lines = new List<string>(); public List<string> Leftovers = new List<string>(); public bool Ok = true; }
 
     // everything back to stock (hash-checked), our files removed; the launcher's own exe is removed by the caller
-    public static readonly string[] LauncherFiles = { "StonehearthExpanded.exe", "shexp_start.exe", "StonehearthExpanded.exe.config" };
+    public static readonly string[] LauncherFiles = { "StonehearthExpanded.exe", "StonehearthExpanded.exe.config" };
+    // launcher files of earlier versions that are no longer used: removed by Install, Repair and Uninstall.
+    // shexp_start.exe: the beta 1 / 2 starter that injected the hook (Defender removed it as
+    // Behavior:Win32/DefenseEvasion.A!ml); since beta 3 the launcher starts the game itself and our Lua DLL loads the hook
+    // (docs\distribution_architecture.md sections 1, 4)
+    public static readonly string[] OldLauncherFiles = { "shexp_start.exe" };
+    int RemoveOldLauncherFiles() {
+        int removed = 0;
+        foreach (var f in OldLauncherFiles) {
+            string p = Path.Combine(Sh, f);
+            if (!File.Exists(p)) continue;
+            try { Fs.Delete(p); removed++; Log.W("removed stonehearth_expanded\\" + f + " (no longer used: the launcher starts the game itself since beta 3)"); }
+            catch (Exception e) { Log.W("could not remove stonehearth_expanded\\" + f + ": " + e.Message); }
+        }
+        return removed;
+    }
     // runningFromSh: this process is the installed launcher (it cannot delete itself; App schedules that)
     public UninstallReport Uninstall(bool keepLogs, bool runningFromSh) {
         Busy = true;
@@ -784,6 +866,8 @@ public class Manager {
         if (J == null) throw new StopException("Stonehearth Expanded is not installed in this game folder.");
         ThrowIfBlocked(Status("stock"));   // a refused uninstall must not leave the journal saying "uninstall" (review item 9)
         J.Pending = "uninstall"; SaveJournal();
+        MoveOldLayout();        // beta 1's folders first get their new names, so the rest of the uninstall knows one layout
+        FixOldReferences(false);
         Reconcile("stock");
         Progress("Checking every restored file");
         foreach (var m in Known.Files) {
@@ -802,28 +886,25 @@ public class Manager {
             else rep.Lines.Add("left " + Product.ExeCopyRel + ": not a copy Stonehearth Expanded made");
         }
         foreach (var rel in J.Added) { if (AddedOk(rel)) Fs.Delete(Paths.Join(Game, rel)); else Log.W("skipped a bad install.json entry: " + rel); }
-        // x64\shperf\ is entirely ours: besides the payload files it holds the player's switch changes (features.user.ini),
+        // x64\stonehearth_expanded\ is entirely ours: besides the payload files it holds the player's switch changes (features.user.ini),
         // the kill switch (DISABLE) and what our components write there (ShUiHost's cef.log / shuihost.log: the first
         // dev-copy test left those behind). The whole folder goes; links inside are removed as links, never followed.
-        string ours = Path.Combine(Game, "x64", "shperf");
+        // (beta 1's x64\shperf too, when it is still there: RemoveOldHookDir; OldNames.cs)   (old-name-ok)
+        RemoveOldHookDir(rep);
+        string ours = Path.Combine(Game, Product.HookDirRel);
         if (Directory.Exists(ours)) {
             var extra = Fs.Files(ours, "*", true);
-            if (extra.Count > 0) rep.Lines.Add("removed " + extra.Count + " more file(s) our components wrote in x64\\shperf (" + string.Join(", ", extra.Take(4).Select(f => Path.GetFileName(f))) + (extra.Count > 4 ? ", ..." : "") + ")");
+            if (extra.Count > 0) rep.Lines.Add("removed " + extra.Count + " more file(s) our components wrote in " + Product.HookDirRel + " (" + string.Join(", ", extra.Take(4).Select(f => Path.GetFileName(f))) + (extra.Count > 4 ? ", ..." : "") + ")");
             Fs.DeleteTree(ours);
         }
-        // <game>\shperf_cache\mod_hashes.tsv is the hook's mod hash cache (mod_hash_cache=1, on by default; the hook's only
-        // file outside x64\shperf and shperf\): ours unless the pre-install list has it. The folder goes when it is empty
+        // <game>\stonehearth_expanded_cache\mod_hashes.tsv is the hook's mod hash cache (mod_hash_cache=1, on by default; the hook's only
+        // file outside x64\stonehearth_expanded and stonehearth_expanded\): ours unless the pre-install list has it. The folder goes when it is empty
         // and held nothing before. (The clean-install test 2026-11-22: it was left behind, and hidden from the report.)
-        string cache = Path.Combine(Game, "shperf_cache"), cacheFile = Path.Combine(cache, "mod_hashes.tsv");
-        var pre = File.Exists(SnapshotPath) ? new HashSet<string>(File.ReadAllLines(SnapshotPath), StringComparer.OrdinalIgnoreCase) : null;
-        if (Directory.Exists(cache) && (File.GetAttributes(cache) & FileAttributes.ReparsePoint) == 0) {
-            if (File.Exists(cacheFile) && (pre == null || !pre.Contains(@"shperf_cache\mod_hashes.tsv"))) {
-                Fs.Delete(cacheFile);
-                rep.Lines.Add("removed shperf_cache\\mod_hashes.tsv (the hook's mod hash cache)");
-            }
-            if (pre == null || !pre.Any(r => r.StartsWith(@"shperf_cache\", StringComparison.OrdinalIgnoreCase))) Fs.DeleteDirIfEmpty(cache);
-        }
-        RestoreForeignAce();   // before shperf\backup goes
+        // Beta 1's cache folder (OldNames.CacheDir) the same way.
+        RemoveCache(Product.CacheDir, rep);
+        RemoveCache(OldNames.CacheDir, rep);
+        RestoreForeignAce();   // before stonehearth_expanded\backup goes
+        RemoveOldLauncherFiles();   // (an old starter is not a leftover)
         foreach (var d in new[] { "smods", "backup", "payload", "payload.shexp_new", "payload.shexp_old", "ui_cache" }) Fs.DeleteTree(Path.Combine(Sh, d));
         if (!keepLogs) Fs.DeleteTree(Path.Combine(Sh, "logs"));
         rep.Leftovers = Leftovers();
@@ -837,20 +918,116 @@ public class Manager {
             Fs.Delete(Path.Combine(Sh, "launcher.log"));
         }
         if (!runningFromSh) Fs.DeleteEmptyDirs(Sh);
-        rep.Lines.Add("removed x64\\shperf, shperf\\smods, shperf\\backup, shperf\\payload" + (keepLogs ? " (logs kept in shperf\\logs)" : ", shperf\\logs"));
+        rep.Lines.Add("removed x64\\stonehearth_expanded, stonehearth_expanded\\smods, stonehearth_expanded\\backup, stonehearth_expanded\\payload" + (keepLogs ? " (logs kept in stonehearth_expanded\\logs)" : ", stonehearth_expanded\\logs"));
         var saveBackups = SaveBackup.Backups();   // outside the game folder: never removed here (docs\launcher_design.md section 19)
         if (saveBackups.Count > 0) rep.Lines.Add("your save backups stay in " + SaveBackup.Dir + " (" + saveBackups.Count + " zip file(s); the uninstall never removes them)");
         return rep;
     }
-    // an install.json "Added" entry we may delete: relative, no "..", under x64\shperf\ (as a payload add)
-    static bool AddedOk(string rel) { return SafeRel(rel) && (rel.StartsWith(@"x64\shperf\", StringComparison.OrdinalIgnoreCase) || rel.StartsWith(Product.AceModRel, StringComparison.OrdinalIgnoreCase)); }
+    // an install.json "Added" entry we may delete: relative, no "..", under x64\stonehearth_expanded\ (as a payload add)
+    // (or beta 1's x64\shperf\: an install that beta 1 made, being updated or uninstalled)   (old-name-ok)
+    static bool AddedOk(string rel) {
+        return SafeRel(rel) && (rel.StartsWith(Product.HookDirRel + @"\", StringComparison.OrdinalIgnoreCase) || rel.StartsWith(OldNames.HookDirRel + @"\", StringComparison.OrdinalIgnoreCase) ||
+                                rel.StartsWith(Product.AceModRel, StringComparison.OrdinalIgnoreCase));
+    }
+
+    // ---- beta 1's folders (OldNames.cs: <game>\shperf, x64\shperf, shperf_cache), renamed for beta 2 (user 2026-11-23)   (old-name-ok)
+    // Install with Steam's launch option from "Set it for me" set: Steam must be closed, because that option names the
+    // launcher in the old folder and is pointed at the moved one (Steam writes its settings back when it exits)
+    void CheckOldLayoutMove() {
+        if (!OldLayout && !OldLaunchOption()) return;
+        if (SteamConfig.Load(Sh).Changes.Count > 0 && SteamConfig.Running())
+            throw new StopException("Steam is running. Close Steam first: this update gives Stonehearth Expanded's folder its new name, and Steam's launch option " +
+                                    "(from \"Set it for me\") is changed to match. Steam must be closed while its settings are changed.");
+    }
+    // Steam's launch option as beta 1's "Set it for me" wrote it: naming the launcher in the old folder
+    string OldLauncherExe { get { return Path.Combine(OldSh, "StonehearthExpanded.exe"); } }
+    bool OldLaunchOption() {
+        try { return SteamConfig.Load(Sh).Changes.Any(c => c.Ours != null && c.Ours.IndexOf(OldLauncherExe, StringComparison.OrdinalIgnoreCase) >= 0); }
+        catch { return false; }
+    }
+    // the lines the window shows after the install (Steam's launch option moved, the desktop shortcut)
+    public List<string> MoveLines = new List<string>();
+    // <game>\shperf -> <game>\stonehearth_expanded in one rename (install record, backups, patched smods, payload, logs,   (old-name-ok)
+    // launcher, Steam record). What named the old folder is fixed by FixOldReferences (also after an interrupted run);
+    // the old hook folder goes after the new payload is in (RemoveOldHookDir).
+    void MoveOldLayout() {
+        if (!OldLayout) return;
+        Progress("Giving Stonehearth Expanded's folder its new name");
+        if (Directory.Exists(NewSh)) throw new StopException("Both " + OldSh + " and " + NewSh + " exist. Move one of them away, then try again.");
+        try { Fs.MoveDir(OldSh, NewSh); }
+        catch (GuardException) { throw; }
+        catch (Exception e) {
+            throw new StopException("Could not rename " + OldSh + " to " + NewSh + " (" + e.Message + "). Close every other Stonehearth Expanded window " +
+                                    "(an older one may still be open) and anything showing that folder, then try again.");
+        }
+        Sh = NewSh;
+        if (PayloadDir != null && PayloadDir.StartsWith(OldSh + @"\", StringComparison.OrdinalIgnoreCase)) PayloadDir = NewSh + PayloadDir.Substring(OldSh.Length);
+        Log.SetFile(Path.Combine(Sh, "launcher.log"));
+        Log.W("beta 1 layout: moved " + OldSh + " to " + NewSh);
+        Fault("old-layout-moved");
+    }
+    // after the move (or a run killed after it): the fingerprint keys of the moved folder get its new name (the old hook
+    // and cache folders' keys go: those files are removed), Steam's launch option (steam: Install; the uninstall puts it
+    // back from the record instead) and the desktop shortcut start the moved launcher. Each step is a no-op once done.
+    void FixOldReferences(bool steam) {
+        if (OldLayout) return;
+        var cache = new Dictionary<string, Fingerprint>(StringComparer.OrdinalIgnoreCase);
+        int changed = 0;
+        foreach (var kv in J.Cache) {
+            string nr = OldNames.NewRel(kv.Key);
+            if (nr == null) { cache[kv.Key] = kv.Value; continue; }
+            changed++;
+            if (kv.Key.StartsWith(OldNames.ShDir + @"\", StringComparison.OrdinalIgnoreCase)) cache[nr] = kv.Value;   // the moved folder: same files
+        }
+        if (changed > 0) { J.Cache = cache; SaveJournal(); }
+        if (steam && OldLaunchOption()) {
+            foreach (var l in SteamConfig.Repoint(Sh, OldLauncherExe, Path.Combine(Sh, "StonehearthExpanded.exe"))) { MoveLines.Add(l); Log.W("steam launch option: " + l); }
+        }
+        try {
+            if (AppContext_.ShortcutPointsInto(OldSh)) { AppContext_.CreateShortcut(this); MoveLines.Add("The desktop shortcut now starts the launcher in " + Sh + "."); Log.W("desktop shortcut: pointed at " + Sh); }
+        } catch (Exception e) { Log.W("desktop shortcut: " + e.Message); }
+    }
+    // beta 1's x64\shperf: entirely ours (payload files, features.user.ini, DISABLE, what ShUiHost wrote). Its install.json   (old-name-ok)
+    // entries go with it. Install (rep null) first keeps features.user.ini (the player's switch changes) and DISABLE (the
+    // kill switch) in the new hook folder.
+    void RemoveOldHookDir(UninstallReport rep = null) {
+        string oldHook = Path.Combine(Game, OldNames.HookDirRel), newHook = Path.Combine(Game, Product.HookDirRel);
+        if (rep == null && Directory.Exists(oldHook) && !Fs.IsLink(oldHook))
+            foreach (var n in new[] { "features.user.ini", "DISABLE" }) {
+                string s = Path.Combine(oldHook, n), d = Path.Combine(newHook, n);
+                if (!File.Exists(s) || Fs.IsLink(s) || File.Exists(d)) continue;
+                Fs.CreateDir(newHook); Fs.Copy(s, d);
+                Log.W("beta 1 layout: kept " + n + " (now in " + Product.HookDirRel + ")");
+            }
+        if (J != null) {
+            int before = J.Added.Count;
+            J.Added.RemoveAll(x => x.StartsWith(OldNames.HookDirRel + @"\", StringComparison.OrdinalIgnoreCase));
+            if (J.Added.Count != before) SaveJournal();
+        }
+        if (!Directory.Exists(oldHook) || Fs.IsLink(oldHook)) return;
+        int files = Fs.Files(oldHook, "*", true).Count;
+        Fs.DeleteTree(oldHook);
+        Log.W("beta 1 layout: removed " + OldNames.HookDirRel + " (" + files + " file(s))");
+        if (rep != null) rep.Lines.Add("removed " + OldNames.HookDirRel + " (beta 1's hook folder, " + files + " file(s))");
+    }
+    // the hook's mod hash cache folder (`dir`: the current name or beta 1's): ours unless the pre-install list has it
+    void RemoveCache(string dir, UninstallReport rep) {
+        string cache = Path.Combine(Game, dir), cacheFile = Path.Combine(cache, "mod_hashes.tsv");
+        if (!Directory.Exists(cache) || (File.GetAttributes(cache) & FileAttributes.ReparsePoint) != 0) return;
+        var pre = File.Exists(SnapshotPath) ? new HashSet<string>(File.ReadAllLines(SnapshotPath), StringComparer.OrdinalIgnoreCase) : null;
+        if (File.Exists(cacheFile) && (pre == null || !pre.Contains(dir + @"\mod_hashes.tsv"))) {
+            Fs.Delete(cacheFile);
+            if (rep != null) rep.Lines.Add("removed " + dir + "\\mod_hashes.tsv (the hook's mod hash cache)");
+        }
+        if (pre == null || !pre.Any(r => r.StartsWith(dir + @"\", StringComparison.OrdinalIgnoreCase))) Fs.DeleteDirIfEmpty(cache);
+    }
 
     // ---- pre-install path list (what was there before), for the uninstall leftover report and the byte-for-byte test
     string SnapshotPath { get { return Path.Combine(Sh, "preinstall_paths.txt"); } }
-    // shperf_cache\ is not here: the hook's cache file is removed by the uninstall, anything else in it is reported.
+    // stonehearth_expanded_cache\ is not here: the hook's cache file is removed by the uninstall, anything else in it is reported.
     // animations\ (the engine's animation cache) and user_settings.json are the game's own: the clean-install test
     // (2026-11-22) showed them as "not there before the install" to a new player, with 12 hashed file names
-    static readonly string[] GameWritten = { @"saved_games\", @"saved_objects\", @"profiler_output\", @"steam_uploads\", @"shperf\", @"animations\" };
+    static readonly string[] GameWritten = { @"saved_games\", @"saved_objects\", @"profiler_output\", @"steam_uploads\", @"stonehearth_expanded\", @"animations\" };
     static readonly string[] GameWrittenFiles = { "user_settings.json", "stonehearth.log" };
     // said in the "Uninstalled" message and by --cli uninstall (coordinator decision 2026-11-22: in plain words)
     public const string GameFilesText = "The game's own files stay as they are: your saves, your settings (user_settings.json), the game's log " +

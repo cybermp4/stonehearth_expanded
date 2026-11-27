@@ -11,4 +11,4 @@ To upload (the user, when ready):
 3. Title: Stonehearth Expanded. Description: workshop_description.txt (Steam BBCode). A preview image is not made
    here: choose one (no Radiant artwork unless that is fine for you).
 4. For an update: run make_workshop_item.ps1 again (it copies the current pop-up script), then upload again.
-   The Nexus link goes into LINKS in patches\smod_new\stonehearth\ui\shperf\launcher_check.js (one place).
+   The Nexus link goes into LINKS in patches\smod_new\stonehearth\ui\stonehearth_expanded\launcher_check.js (one place).

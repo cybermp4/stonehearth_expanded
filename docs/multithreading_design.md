@@ -989,7 +989,7 @@ anatomy of the combined run 20261118_123634 (200 save, 18.0 ticks/s).
   work; cancelled / destroyed searches (24 %) are Lua behaviour (roadmap section 2).
 
 ### Job-budget experiment: trim 8 ms, single thread vs 4 workers (2026-11-18, 200 save, 15 min each) [MEASURED]
-User OK "Yes, run it". Main 48af08d (shperf_aifix + shperf_tracefix built into stonehearth.smod; the dev copies the runner
+User OK "Yes, run it". Main 48af08d (stonehearth_expanded_aifix + stonehearth_expanded_tracefix built into stonehearth.smod; the dev copies the runner
 deploys log "already loaded (baked copy), this copy does nothing"). Same switches as final_speed_200 except
 `job_budget_trim_ms=8` (was 5). Same fix state in all three runs: aifix ai_position_check / ipf_lease_index /
 task_listen_index applied and running; tracefix grid_trace stood down ("FilteredTrace is not the stock one") in all of them.

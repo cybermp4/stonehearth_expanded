@@ -20,19 +20,19 @@
 //                         new folder now has a non-empty metadata.json, that old folder is deleted (the copy stock had
 //                         already deleted at the start of the save). Otherwise nothing is deleted.
 // The rules (save_keep_rules; offline test native\test\save_keep_test.cpp covers every leftover combination):
-//   - the folder has metadata.json (a complete, listed save): rename to <id>_shperf_prev, or _shperf_prev2 ... 99 if
+//   - the folder has metadata.json (a complete, listed save): rename to <id>_stonehearth_expanded_prev, or _stonehearth_expanded_prev2 ... 99 if
 //     those exist (a leftover from an earlier crash is never touched). All taken: stock.
 //   - no metadata.json (a save that crashed before it was finished, or a folder someone made): rename to
-//     <id>_shperf_incomplete_<yyyymmdd_hhmmss> (_2, _3 ... if taken) and KEEP it (it may still hold a complete
+//     <id>_stonehearth_expanded_incomplete_<yyyymmdd_hhmmss> (_2, _3 ... if taken) and KEEP it (it may still hold a complete
 //     server_state.bin; option B can list it).
 //   - NO '.' in the added names: the load list (radiant:client:get_save_games) stores each folder under its name
 //     through the JSON path setter 0x1DC4D0, which splits the name at the first '.' (0x7ACA10). A folder
-//     auto_save.shperf_prev became list["auto_save"]["shperf_prev"], an entry without gameinfo, and the save view's
+//     auto_save.stonehearth_expanded_prev became list["auto_save"]["stonehearth_expanded_prev"], an entry without gameinfo, and the save view's
 //     _formatSaves (stock and ACE: v.gameinfo.save_version) throws on it: the whole list breaks. Seen in the in-game
 //     check 2026-11-22 (runs\_savekeep\20261122_212310); the first version used '.'.
 //   - a rename that fails (a file held by antivirus, a backup tool, an Explorer preview) is retried 10 x 100 ms, then
 //     stock.
-//   - deleted, ever: only the folder this same save renamed to _shperf_prev*, and only after the new metadata.json is
+//   - deleted, ever: only the folder this same save renamed to _stonehearth_expanded_prev*, and only after the new metadata.json is
 //     written. Nothing else (the delete helper refuses any path that is not that recorded folder).
 //   - links are never followed: a junction / symbolic link (that folder itself, or anything inside it) is removed as a
 //     link, never entered (win_remove_tree; security review of beta1, L5).
@@ -83,8 +83,8 @@ class Rules {
 public:
    static constexpr int kMaxPrev = 99;
    // the names added to the folder's own (no '.', see the rules above)
-   static constexpr const wchar_t* kPrevSuffix = L"_shperf_prev";
-   static constexpr const wchar_t* kIncompleteSuffix = L"_shperf_incomplete_";
+   static constexpr const wchar_t* kPrevSuffix = L"_stonehearth_expanded_prev";
+   static constexpr const wchar_t* kIncompleteSuffix = L"_stonehearth_expanded_incomplete_";
    static constexpr int kRetries = 10;
    static constexpr int kRetryMs = 100;
 
@@ -99,12 +99,12 @@ public:
             std::wstring t = dir + kPrevSuffix + (k == 1 ? std::wstring() : std::to_wstring(k));
             if (!fs.exists(t)) target = t;
          }
-         if (target.empty()) { fs.log("save_keep_old: " + narrow(dir) + ": all " + std::to_string(kMaxPrev) + " _shperf_prev names are taken; stock"); return Action::Stock; }
+         if (target.empty()) { fs.log("save_keep_old: " + narrow(dir) + ": all " + std::to_string(kMaxPrev) + " _stonehearth_expanded_prev names are taken; stock"); return Action::Stock; }
       } else {
          std::wstring base = dir + kIncompleteSuffix + fs.stamp();
          target = base;
          for (int k = 2; fs.exists(target) && k <= 99; k++) target = base + L"_" + std::to_wstring(k);
-         if (fs.exists(target)) { fs.log("save_keep_old: " + narrow(dir) + ": no free _shperf_incomplete name; stock"); return Action::Stock; }
+         if (fs.exists(target)) { fs.log("save_keep_old: " + narrow(dir) + ": no free _stonehearth_expanded_incomplete name; stock"); return Action::Stock; }
       }
       bool ok = false;
       for (int i = 0; i < kRetries && !ok; i++) {
@@ -152,7 +152,7 @@ public:
 
    size_t pending_count() { std::lock_guard<std::mutex> g(mu_); return pending_.size(); }
 
-   // `prev` must be exactly <dir>_shperf_prev or <dir>_shperf_prev<2..99>
+   // `prev` must be exactly <dir>_stonehearth_expanded_prev or <dir>_stonehearth_expanded_prev<2..99>
    static bool is_our_prev(const std::wstring& dir, const std::wstring& prev) {
       const std::wstring base = key_of(dir) + kPrevSuffix;
       const std::wstring p = key_of(prev);

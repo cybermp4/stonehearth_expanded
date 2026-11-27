@@ -13,7 +13,7 @@
 //   repair                     full hash pass, then put everything back
 //   uninstall [--keep-logs]    everything back to stock, our files removed (prints the report)
 //   report [--dumps] [--out d] bug-report zip
-//   set <key> <value>          launcher.ini setting (auto_close, start_steam, segment_heap, log_detail, openssl_fix_in_stock)
+//   set <key> <value>          launcher.ini setting (auto_close, start_steam, segment_heap, openssl_fix_in_stock)
 //   backup-dir [<folder> | --default]   the save backups' folder: shown, or checked and set (as Settings → Saves… →
 //                              Change… / Default); earlier backups are not moved (printed: where they stay)
 //   launch-option status|set|remove [--steam <dir>]   Steam's launch option for Stonehearth ("Set it for me", SteamConfig.cs;
@@ -57,6 +57,20 @@ public static class Cli {
                 if (Fs.Protected(a[1])) { Console.WriteLine("GUARD: protected, a network path or unresolvable: " + a[1]); return 3; }
                 Console.WriteLine("ok " + Fs.RealPath(a[1])); return 0;
             }
+            // start-check <game dir> <exe sha256>[,<sha256>...] [--exe <name in x64>]: the checks PLAY makes before it starts the
+            // game (the folder guard, the files, the exe's hash, the engine build), nothing started; exit 0 ok, 3 guard,
+            // 2 a file missing, 10 not a supported version (the old starter's codes; tests)
+            if (cmd == "start-check") {
+                string exeName = Opt(a, "--exe") ?? "Stonehearth.exe";
+                if (a.Count < 3) { Console.WriteLine("usage: start-check <game dir> <exe sha256>[,...] [--exe <name>]"); return 2; }
+                string sgGame;
+                try { sgGame = Fs.Full(a[1]); } catch (Exception e) { Console.WriteLine("GUARD: unresolvable: " + a[1] + " (" + e.Message + ")"); return 3; }
+                var sg = new GameStarter { Game = sgGame, Exe = exeName };
+                sg.ExeHashes.AddRange(a[2].Split(','));
+                var (code, why) = sg.CheckStart();
+                Console.WriteLine(code == 0 ? "ok: x64\\" + exeName + " can be started" : why);
+                return code;
+            }
             if (cmd == "discord") {   // discord <card text> [--hold <ms>] [--game <dir>]: the window's Discord card (tests)
                 string text = a.Count >= 2 ? a[1] : Presence.LauncherText; int hold = int.TryParse(Opt(a, "--hold"), out int hv) ? hv : 300;
                 var sw = System.Diagnostics.Stopwatch.StartNew();
@@ -89,6 +103,11 @@ public static class Cli {
             var m = new Manager(ctx.Game);
             Log.SetFile(Path.Combine(m.Sh, "launcher.log"));
             m.Progress = p => Console.WriteLine("  " + p);
+            // an install newer than this launcher: its settings, its records and Steam's launch option are left alone too
+            // (section 34; install, repair, the starts and uninstall refuse in the Manager)
+            if (m.NewerInstalled && (cmd == "set" || (cmd == "backup-dir" && a.Count >= 2) || (cmd == "launch-option" && a.Count >= 2 && a[1] != "status"))) {
+                Console.WriteLine(m.NewerInstalledText); return 1;
+            }
             switch (cmd) {
                 case "launch-option": {   // launch-option status|set|remove [--steam <dir>]: Steam's Play button (SteamConfig.cs)
                     string sub = a.Count >= 2 ? a[1] : "status";
@@ -111,11 +130,14 @@ public static class Cli {
                 case "status": {
                     Console.WriteLine("game: " + m.Game);
                     Console.WriteLine("installed: " + (m.Installed ? m.J.Version + ", mode " + m.J.Mode + (m.J.Pending != null ? ", PENDING " + m.J.Pending : "") : "no"));
+                    Console.WriteLine("folder: " + m.Sh + (m.OldLayout ? " (the old name, beta 1 and beta 2: the next Install or Uninstall renames it)" : ""));
+                    if (m.UpdateNeeded) Console.WriteLine("update needed: " + m.UpdateNeededText);
                     if (payload != null) m.UsePayload(payload);
                     Console.WriteLine("payload: " + (m.P != null ? m.P.Version + " (" + m.PayloadDir + ")" : "none"));
                     Console.WriteLine("running: " + m.GameRunning());
                     string note; m.S.SegmentHeapWanted(out note);
                     Console.WriteLine("segment heap: " + m.S.SegmentHeap + (note != null ? " - " + note : ""));
+                    if (m.NewerInstalled) Console.WriteLine("newer than this launcher: " + m.NewerInstalledText);   // (section 34: it changes nothing)
                     // ACE (the ACE fixes mod needs it: Reconcile keeps it in mods\ only while ACE is installed and enabled)
                     var ace = m.Ace();
                     Console.WriteLine("ace: " + (ace.Active ? "on" : !ace.Installed ? "not found" : "switched off") + (ace.Where.Length > 0 ? " (" + ace.Where + ")" : "") +
@@ -143,6 +165,7 @@ public static class Cli {
                     }
                     m.Install(p, ctx.ExeDir);
                     Console.WriteLine("installed " + m.J.Version);
+                    foreach (var l in m.MoveLines) Console.WriteLine("beta 1 layout: " + l);
                     if (m.InstallNotice != null) Console.WriteLine(m.InstallNotice);
                     return 0;
                 }
@@ -160,7 +183,7 @@ public static class Cli {
                     return g == StartOutcome.Ready ? 0 : g == StartOutcome.Guard ? 3 : 1;
                 }
                 case "uninstall": {
-                    // Steam's launch option that "Set it for me" wrote goes back first (its record lives in shperf\)
+                    // Steam's launch option that "Set it for me" wrote goes back first (its record lives in stonehearth_expanded\)
                     var lo = SteamConfig.Load(m.Sh);
                     if (lo.Changes.Count > 0) {
                         if (SteamConfig.Running()) Console.WriteLine("steam launch option: Steam is running, so it was left as set. By hand (Steam: Stonehearth -> Properties -> General -> Launch options):\n" + SteamConfig.ManualUndo(lo));

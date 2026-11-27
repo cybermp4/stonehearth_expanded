@@ -50,7 +50,7 @@ _G._radiant = {
 _G.radiant = {
    class = class,
    log = { create_logger = function() return nolog end, write_ = function(_, _, m) W.log[#W.log + 1] = m end },
-   util = { get_global_config = function(k, d) if k == 'mods.stonehearth.shperf_restock_sync_search' and W.fix ~= nil then return W.fix end if k == 'mods.stonehearth.shperf_restock_uncover' and W.uncover ~= nil then return W.uncover end return d end },
+   util = { get_global_config = function(k, d) if k == 'mods.stonehearth.stonehearth_expanded_restock_sync_search' and W.fix ~= nil then return W.fix end if k == 'mods.stonehearth.stonehearth_expanded_restock_uncover' and W.uncover ~= nil then return W.uncover end return d end },
    events = { listen = function(src, ev, a, b)
                  if src == radiant and ev == 'stonehearth_ace:server:required_loaded' then W.required_loaded = function() (b or a)(a) end end
                  return { destroy = function() end } end,
@@ -126,10 +126,10 @@ local inventory = { get_player_id = function() return 'player_1' end, get_item_t
    container_for = function(_, item) return CONTAINER[item] end }
 local function director(RD, target)
    local d = RD(inventory, false, function(s) return s ~= nil end)
-   d._shperf_picks = 0
+   d._stonehearth_expanded_picks = 0
    d._rate_errand = function() return 0.5 end                    -- ACE errand rating: not under test
    d._get_next_restockable_item = function(self)
-      self._shperf_picks = self._shperf_picks + 1
+      self._stonehearth_expanded_picks = self._stonehearth_expanded_picks + 1
       return target, dest, function() return true end
    end
    return d
@@ -146,17 +146,17 @@ for _, fix in ipairs({ false, true }) do
    CONTAINER[target] = crate
    local d = director(RD, target)
    d:_generate_next_errand()
-   expect(d._shperf_picks == 1, 'A: first call picks the target')
+   expect(d._stonehearth_expanded_picks == 1, 'A: first call picks the target')
    expect(d._failed_items[target:get_id()] == target, 'A: ACE marked the out-of-world target failed')
    expect(has('restock_sync_search: a nearby-item search finished inside its constructor (1 times)'), 'A: count logged')
    if fix then
       expect(d._active_nearby_item_search == nil, 'A fix on: no finished search stored')
       d:_generate_next_errand()
-      expect(d._shperf_picks == 2, 'A fix on: the next call chooses again')
+      expect(d._stonehearth_expanded_picks == 2, 'A fix on: the next call chooses again')
    else
       expect(d._active_nearby_item_search ~= nil and d._active_nearby_item_search._done_cb == nil, 'A fix off: the finished search is stored (as ACE)')
       d:_generate_next_errand()
-      expect(d._shperf_picks == 1, 'A fix off: the next call returns before choosing (stuck, as ACE)')
+      expect(d._stonehearth_expanded_picks == 1, 'A fix off: the next call returns before choosing (stuck, as ACE)')
    end
 end
 print('A ok (out-of-world target: off = ACE stuck + counted; on = the director goes on)')

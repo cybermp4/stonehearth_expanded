@@ -1,4 +1,4 @@
-// ai_fast.h - exact speed-ups of the engine's Lua AI framework (radiant::lua::ai). Included by shperf_hook.cpp after
+// ai_fast.h - exact speed-ups of the engine's Lua AI framework (radiant::lua::ai). Included by stonehearth_expanded.cpp after
 // install_hook(); everything here is off unless features.ini switches it on. Design + measurements: docs\ai_cost.md.
 //
 // ai_rp = 1 | 2   compound-action placeholder replacement, native `_radiant_ai_replace_placeholders` (0x1810BD290).

@@ -1,5 +1,5 @@
--- Offline test for shperf_bugfix clock_repair (AOC README V-995, our words; written from the stock files only).
--- Loads the REAL radiant time_tracker_controller.lua (radiant.smod 1.1.0.949) and shperf_bugfix_server.lua, drives the
+-- Offline test for stonehearth_expanded_bugfix clock_repair (AOC README V-995, our words; written from the stock files only).
+-- Loads the REAL radiant time_tracker_controller.lua (radiant.smod 1.1.0.949) and stonehearth_expanded_bugfix_server.lua, drives the
 -- real-time tracker the way radiant.tick_realtime does (radiant/modules/timer.lua, copied minus its log line) with a fake
 -- engine clock: _host:get_realtime() = (ms of uptime mod 2^32) / 1000, as the engine computes it.
 --  A. no wrap: random timer workloads with random frame lengths: stock and patched give the identical fire log
@@ -8,7 +8,7 @@
 --  C. a save made after the wrap (stalled tracker), loaded with the repair: resumes once at its last processed bucket,
 --     the backoff chain fires again at once, and a 120 s timer set 30 s before the wrap fires 90 s after the resume
 --  D. guard off / AOC installed / moved stock function: not applied
--- Usage: luarun.exe <lua dll> clock_repair_test.lua <stock time_tracker_controller.lua> <shperf_bugfix_server.lua>
+-- Usage: luarun.exe <lua dll> clock_repair_test.lua <stock time_tracker_controller.lua> <stonehearth_expanded_bugfix_server.lua>
 local TT_PATH, MOD_PATH = arg[1], arg[2]
 local function read(p) local f = assert(io.open(p, 'rb')); local s = f:read('*a'); f:close(); return (s:gsub('\r', '')) end
 local TT_SRC, MOD_SRC = read(TT_PATH), read(MOD_PATH)
@@ -24,7 +24,7 @@ local W
 local function world(opts)
    opts = opts or {}
    W = { log = {}, ev = {}, fires = {} }
-   _G.shperf_bugfix = nil
+   _G.stonehearth_expanded_bugfix = nil
    _G.aoc = opts.aoc and {} or nil
    _G.class = function()
       local c = {}; c.__index = c
@@ -39,7 +39,7 @@ local function world(opts)
    _G._radiant = { sim = { NonPersistentTimer = NPT } }
    _G.radiant = {
       log = { write_ = function(_, _, m) W.log[#W.log + 1] = m end },
-      util = { get_global_config = function(k, d) if k == 'mods.shperf_bugfix.clock_repair' and opts.off then return false end return d end },
+      util = { get_global_config = function(k, d) if k == 'mods.stonehearth_expanded_bugfix.clock_repair' and opts.off then return false end return d end },
       xpcall = function(f) local ok, e = pcall(f); if not ok then error(e) end end,
       inc2d = function() end,
       events = { listen = function(obj, ev, a, b) if obj == radiant then W.required_loaded = function() b(a) end end end },
@@ -47,7 +47,7 @@ local function world(opts)
    local TT = assert(loadstring(opts.moved and ('-- moved\n' .. TT_SRC) or TT_SRC, '@radiant/controllers/time_tracker_controller.lua'))()
    radiant.mods = { require = function(p) if p == 'radiant.controllers.time_tracker_controller' then return TT end return nil end }
    W.TT, W.stock_inc = TT, TT.increment_now
-   function W.apply() assert(loadstring(MOD_SRC, '@stonehearth/shperf/bugfix_server.lua'))(); W.required_loaded() end
+   function W.apply() assert(loadstring(MOD_SRC, '@stonehearth/stonehearth_expanded/bugfix_server.lua'))(); W.required_loaded() end
    if opts.patched then W.apply() end
    W.tt = setmetatable({ _sv = {} }, TT); W.tt:initialize(); W.tt:create('realtime', 0.05)   -- radiant/server.lua:79
 end
@@ -92,7 +92,7 @@ for seed = 1, 40 do
    local s, n = run_a(false, seed)
    local p = run_a(true, seed)
    expect(s == p, 'A: stock and patched fire logs differ (seed ' .. seed .. ')')
-   expect(shperf_bugfix._clock_held == nil and shperf_bugfix._clock_repaired == nil, 'A: no hold / repair on a consistent tracker')
+   expect(stonehearth_expanded_bugfix._clock_held == nil and stonehearth_expanded_bugfix._clock_repaired == nil, 'A: no hold / repair on a consistent tracker')
    events = events + n
 end
 print(string.format('A ok: 40 random workloads without a wrap, %d timer fires, stock = patched', events))
@@ -115,7 +115,7 @@ print(string.format('B stock:   chain %d before the wrap, %d after (9 min); inte
 print(string.format('B patched: chain %d before the wrap, %d after (9 min); interval %d / %d', pb.chain, pa.chain, pb.interval, pa.interval))
 expect(sa.chain == 0 and sa.interval == 0, 'B: stock should stall')
 expect(pb.chain == sb.chain and pa.chain > 1600 and pa.interval > 480, 'B: patched should keep firing')
-expect(shperf_bugfix._clock_held == 1 and shperf_bugfix._clock_repaired == nil, 'B: one hold, no repair')
+expect(stonehearth_expanded_bugfix._clock_held == 1 and stonehearth_expanded_bugfix._clock_repaired == nil, 'B: one hold, no repair')
 local holdLines = 0
 for _, l in ipairs(W.log) do if l:find('clock_repair: real time stepped back 4294967', 1, true) then holdLines = holdLines + 1 end end
 expect(holdLines == 1, 'B: one hold log line')
@@ -146,7 +146,7 @@ for i = 2400, 11999 do
 end
 print(string.format('C: chain resumed at frame %s (repair at 2400), fired %d times after; the 120 s timer set 30 s before the wrap fired at frame %s (expected ~%d)',
       tostring(firstChainAfter), W.fires.chain - stalledChain, tostring(longFrame), 2400 + 90 * 20))
-expect(shperf_bugfix._clock_repaired == 1 and shperf_bugfix._clock_held == nil, 'C: repaired once, nothing held')
+expect(stonehearth_expanded_bugfix._clock_repaired == 1 and stonehearth_expanded_bugfix._clock_held == nil, 'C: repaired once, nothing held')
 expect(firstChainAfter and firstChainAfter <= 2400 + 6, 'C: the chain fires again at once')
 expect(W.fires.chain - stalledChain > 1800, 'C: the chain keeps firing')
 expect(longFrame and math.abs(longFrame - (2400 + 1800)) <= 3, 'C: the pre-wrap 120 s timer fires 90 s after the resume')
@@ -161,6 +161,6 @@ local found = false; for _, l in ipairs(W.log) do if l:find('clock_repair: NOT a
 world({ patched = true, aoc = true }); expect(W.TT.increment_now == W.stock_inc, 'D: AOC')
 world({ patched = true, moved = true }); expect(W.TT.increment_now == W.stock_inc, 'D: moved')
 found = false; for _, l in ipairs(W.log) do if l:find('clock_repair: NOT applied (TimeTracker is not the stock one', 1, true) then found = true end end; expect(found, 'D: moved logged')
-world({ patched = true }); found = false; for _, l in ipairs(W.log) do if l == 'shperf_bugfix: clock_repair: applied' then found = true end end; expect(found, 'D: applied logged')
+world({ patched = true }); found = false; for _, l in ipairs(W.log) do if l == 'stonehearth_expanded_bugfix: clock_repair: applied' then found = true end end; expect(found, 'D: applied logged')
 print('D ok')
 print('PASS')

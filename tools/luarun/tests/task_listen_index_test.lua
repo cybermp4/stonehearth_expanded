@@ -1,10 +1,10 @@
--- Offline equivalence test for shperf_aifix task_listen_index (written from the stock files only; no AOC code read).
+-- Offline equivalence test for stonehearth_expanded_aifix task_listen_index (written from the stock files only; no AOC code read).
 -- Runs the same random scenario twice on the REAL stock task_action.lua and task.lua (loaded under their real file
 -- names, so the fix's span guard sees the stock code), with an emulation of the engine's EventManager:
 --   listeners keyed by a global listener id, dispatched in a hash order of that id (unspecified, as in the engine),
 --   snapshot at dispatch, a listener destroyed meanwhile is skipped, each call protected, UNLISTEN removes,
 --   trigger_async queued until update(), on_game_loop_once = listen_once on radiant:gameloop.
--- World A = stock (three engine listeners per thinking TaskAction), world B = the same files with shperf_aifix applied.
+-- World A = stock (three engine listeners per thinking TaskAction), world B = the same files with stonehearth_expanded_aifix applied.
 -- Scenario ops: tasks created / started / destroyed (times nil or 1-4), TaskActions created / start_thinking /
 -- stop_thinking / start / run / stop / destroy, workers removed and re-added, the execution frame's think-progress and
 -- utility callbacks (ready / unready / rejected / bogus), injected errors in start_thinking / stop_thinking, async
@@ -14,7 +14,7 @@
 -- errors raised (op errors and errors reported from dispatched handlers, file:line stripped). The ORDER in which
 -- different actions are called within one dispatch is NOT compared: stock uses the engine's hash order; it differs
 -- between the worlds anyway because the fix creates fewer engine listeners (other listeners' ids shift).
--- Usage: luarun.exe <lua dll> task_listen_index_test.lua <stock task_action.lua> <stock task.lua> <shperf_aifix_server.lua>
+-- Usage: luarun.exe <lua dll> task_listen_index_test.lua <stock task_action.lua> <stock task.lua> <stonehearth_expanded_aifix_server.lua>
 --        [seeds] [steps] [mutation] [mode]
 --   mode = wake         both worlds also switch task_wait_wake on: world A = stock + task_wait_wake (its own copy of the
 --                       function), world B = task_listen_index carrying task_wait_wake; the two copies must agree
@@ -166,8 +166,8 @@ local function run_world(patched, seed)
       W.errors[#W.errors + 1] = 'dispatch: ' .. norm(err)
       return err
    end
-   local CONF = { ['mods.shperf_aifix.task_listen_index'] = patched or nil,         -- opt-in since 2026-11-20
-                  ['mods.shperf_aifix.task_wait_wake'] = (MODE == 'wake') }   -- set off explicitly otherwise: on by default since 2026-11-22
+   local CONF = { ['mods.stonehearth_expanded_aifix.task_listen_index'] = patched or nil,         -- opt-in since 2026-11-20
+                  ['mods.stonehearth_expanded_aifix.task_wait_wake'] = (MODE == 'wake') }   -- set off explicitly otherwise: on by default since 2026-11-22
    radiant.util = { get_global_config = function(k, d) local v = CONF[k]; if v == nil then return d end return v end }
    radiant.get_realtime = function() return 0 end
    local ids = 0
@@ -185,8 +185,8 @@ local function run_world(patched, seed)
       return nil
    end }
    if patched or MODE == 'wake' then
-      _G.shperf_aifix = nil
-      assert(loadstring(MOD_SRC, '@shperf_aifix_server.lua'))()
+      _G.stonehearth_expanded_aifix = nil
+      assert(loadstring(MOD_SRC, '@stonehearth_expanded_aifix_server.lua'))()
       dispatch(radiant, 'radiant:required_loaded', {}, 0)
       local ok = false
       for _, l in ipairs(W.modlog) do if l:find('task_listen_index: applied', 1, true) then ok = true end end
@@ -383,7 +383,7 @@ for seed = 1, SEEDS do
    stats[5] = stats[5] + #A.errors
    stats[6] = stats[6] + #B.errors
    stats[7] = stats[7] + A.stops_in_dispatch
-   local ts = rawget(_G, "shperf_aifix") and shperf_aifix._task_listen_stats
+   local ts = rawget(_G, "stonehearth_expanded_aifix") and stonehearth_expanded_aifix._task_listen_stats
    if ts then stats[8] = (stats[8] or 0) + ts.subscribed; stats[9] = (stats[9] or 0) + (ts.made or ts.subscribed) end
 end
 print(string.format('%d seeds x %d ops, %d frame/AI calls compared per action, errors raised: stock %d, fixed %d',

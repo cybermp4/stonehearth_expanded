@@ -1,13 +1,13 @@
--- Offline test for shperf_bugfix drop_all_once (stock games; on by default since 2026-11-22, off = false; AOC list V-1058, catalogue C12).
+-- Offline test for stonehearth_expanded_bugfix drop_all_once (stock games; on by default since 2026-11-22, off = false; AOC list V-1058, catalogue C12).
 -- Loads the real stock 1.1.0.949 stonehearth/components/storage/storage_component.lua (its drop_all, remove_item and
--- _on_contents_changed run as they are; the rest of the component is not used), loads shperf_bugfix, then:
+-- _on_contents_changed run as they are; the rest of the component is not used), loads stonehearth_expanded_bugfix, then:
 --  A. off by default; AOC installed; ACE loaded (its own drop_all has the ACE fix); moved stock function: not applied
 --  B. on, a storage marked to be restocked (the nesting case), n = 1..32: stock places n(n+1)/2 times and every item's
 --     last placement comes from the outermost loop; patched: each item placed exactly once, by the outermost call, in
 --     stock's list order; same return value; storage empty; each item removed from the tracker once
 --  C. not marked to be restocked, 300 random storages: patched and stock make the same calls in the same order
 --  D. an error inside drop_all: the same message is raised, the flag is cleared, the next drop_all works
--- Usage: luarun.exe <lua dll> drop_all_once_stock_test.lua <stock storage_component.lua> <shperf_bugfix_server.lua>
+-- Usage: luarun.exe <lua dll> drop_all_once_stock_test.lua <stock storage_component.lua> <stonehearth_expanded_bugfix_server.lua>
 local STOCK_PATH, MOD_PATH = arg[1], arg[2]
 local function read(p) local f = assert(io.open(p, 'rb')); local s = f:read('*a'); f:close(); return (s:gsub('\r', '')) end
 local STOCK_SRC, MOD_SRC = read(STOCK_PATH), read(MOD_PATH)
@@ -23,7 +23,7 @@ local function rec(...) W.calls[#W.calls + 1] = table.concat({ ... }, ' ') end
 local function world(opts)
    opts = opts or {}
    W = { log = {}, listen = {}, calls = {}, places = {}, config = opts.config or {}, fail_place = false, pt = 0 }
-   _G.shperf_bugfix = nil
+   _G.stonehearth_expanded_bugfix = nil
    _G.aoc = opts.aoc
    _G.stonehearth_ace = opts.ace_loaded
    _G.class = class
@@ -69,7 +69,7 @@ local function world(opts)
    W.SC = assert(loadstring(opts.stock_src or STOCK_SRC, STOCK_NAME))()
    function W.SC:_update_cancellable() end                       -- not under test
    W.stock_drop_all = W.SC.drop_all
-   assert(loadstring(MOD_SRC, '@stonehearth/shperf/bugfix_server.lua'))()
+   assert(loadstring(MOD_SRC, '@stonehearth/stonehearth_expanded/bugfix_server.lua'))()
    for _, l in ipairs(W.listen) do if l.ev == 'radiant:required_loaded' then l.fn() end end
 end
 local function has(s) for _, l in ipairs(W.log) do if l:find(s, 1, true) then return true end end return false end
@@ -104,13 +104,13 @@ local function sorted(t) local c = {} for i, v in ipairs(t) do c[i] = v end tabl
 local function names(items) local c = {} for i, v in ipairs(items) do c[i] = v._name end return c end
 
 -- A (on by default since 2026-11-22; the stock worlds below set it off explicitly)
-local OFF = { ['mods.shperf_bugfix.drop_all_once'] = false }
+local OFF = { ['mods.stonehearth_expanded_bugfix.drop_all_once'] = false }
 world()
 expect(has('drop_all_once: applied') and W.SC.drop_all ~= W.stock_drop_all, 'A: applied by default')
 world({ config = OFF })
-expect(has('drop_all_once: NOT applied (off (mods.shperf_bugfix.drop_all_once = false; default true)'), 'A: off when set false')
+expect(has('drop_all_once: NOT applied (off (mods.stonehearth_expanded_bugfix.drop_all_once = false; default true)'), 'A: off when set false')
 expect(W.SC.drop_all == W.stock_drop_all, 'A: untouched')
-local ON = { ['mods.shperf_bugfix.drop_all_once'] = true }
+local ON = { ['mods.stonehearth_expanded_bugfix.drop_all_once'] = true }
 world({ config = ON, aoc = {} })
 expect(has('drop_all_once: NOT applied (AOC is installed)'), 'A: AOC')
 world({ config = ON, ace_loaded = {} })
@@ -143,7 +143,7 @@ for n = 1, 32 do
    local removes = 0
    for _, c in ipairs(W.calls) do if c == 'tracker_remove' then removes = removes + 1 end end
    expect(removes == n, 'B: tracker removals once each')
-   expect(rawget(s2, '_shperf_in_drop_all') == nil, 'B: flag cleared')
+   expect(rawget(s2, '_stonehearth_expanded_in_drop_all') == nil, 'B: flag cleared')
    expect(count('a storage asked to drop all again') == (n > 1 and 1 or 0), 'B: one log line')
 end
 
@@ -176,7 +176,7 @@ local s = storage(4, true)
 W.fail_place = true
 local ok, err = pcall(s.drop_all, s)
 expect(not ok and tostring(err):find('place failed (test)', 1, true), 'D: same error: ' .. tostring(err))
-expect(rawget(s, '_shperf_in_drop_all') == nil, 'D: flag cleared')
+expect(rawget(s, '_stonehearth_expanded_in_drop_all') == nil, 'D: flag cleared')
 W.fail_place = false
 local s3 = storage(3, true)
 expect(#s3:drop_all() == 3, 'D: next drop_all works')

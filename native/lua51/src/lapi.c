@@ -1134,7 +1134,7 @@ LUA_API const char *lua_setupvalue (lua_State *L, int funcindex, int n) {
 
 
 /*
-** [perf] fast_ref (lauxlib.c luaL_ref / luaL_unref when luai_fastref is set; export radiant_fastref, shperf feature
+** [perf] fast_ref (lauxlib.c luaL_ref / luaL_unref when luai_fastref is set; export radiant_fastref, stonehearth_expanded feature
 ** fast_ref): the same reference algorithm without the API round trips. The original does 4 (ref) / 3 (unref) table
 ** lookups through lua_rawgeti / lua_rawseti / lua_tointeger / lua_objlen, two of them for the free-list key 0 in the
 ** hash part. Here every slot is looked up once and written through the pointer the lookup returned: luaH_getnum has no

@@ -1,6 +1,6 @@
 // PayloadTool.cs - dev tool (not shipped): builds a launcher payload folder from the repo and the build outputs.
 //   shexp_payload.exe --out <dir> [--version <v>] --stock-smods <dir with stock stonehearth.smod + radiant.smod>
-//                     --repo <repo root> --hook <shperf_hook.dll> --features <features.ini>
+//                     --repo <repo root> --hook <stonehearth_expanded.dll> --features <features.ini>
 //                     [--lua <lua-5.1.5.dll>] [--openssl <dir with libeay32.dll + ssleay32.dll>] [--uihost <dir>]
 //                     [--notices <file>]   (default <repo>\packaging\THIRD_PARTY_NOTICES.txt; required)
 //                     [--release]   (refuses: a dev features.ini, a missing ACE fixes mod, a version that is not the one
@@ -139,13 +139,13 @@ static class PayloadTool {
                 p.Files.Add(new PayloadFile { File = rel, Target = target, Kind = kind, Size = new FileInfo(src).Length, Sha256 = Hash.Sha256File(src) });
                 Console.WriteLine(kind + " " + target);
             };
-            addFile(hook, @"x64\shperf\shperf_hook.dll", "add");
-            addFile(features, @"x64\shperf\features.ini", "add");
+            addFile(hook, @"x64\stonehearth_expanded\stonehearth_expanded.dll", "add");
+            addFile(features, @"x64\stonehearth_expanded\features.ini", "add");
             // the game window's icon (user, beta 2; the CEF chat's hook part, window_icon=1): the hook sets it (WM_SETICON)
             // from stonehearth_expanded.ico next to itself; without the file the window keeps the stock icon. From the
             // repo's assets\logo; a release needs it
             string winIco = Path.Combine(repo, "assets", "logo", "stonehearth_expanded.ico");
-            if (File.Exists(winIco)) addFile(winIco, @"x64\shperf\stonehearth_expanded.ico", "add");
+            if (File.Exists(winIco)) addFile(winIco, @"x64\stonehearth_expanded\stonehearth_expanded.ico", "add");
             else if (release) { Console.WriteLine("refused: no " + winIco + " (the game window's icon)"); return 1; }
             else Console.WriteLine("note: no " + winIco + ": the game window keeps the stock icon");
             if (lua != null) addFile(lua, @"x64\lua-5.1.5.dll", "replace");
@@ -164,7 +164,7 @@ static class PayloadTool {
                     bool allowed = (allowExt.Contains(Path.GetExtension(f).ToLowerInvariant()) || allowName.Contains(n, StringComparer.OrdinalIgnoreCase))
                                    && !n.StartsWith("bridge_test", StringComparison.OrdinalIgnoreCase) && !r.StartsWith(@"wrapper\", StringComparison.OrdinalIgnoreCase);
                     if (!allowed) { leftOut.Add(r); continue; }
-                    addFile(f, @"x64\shperf\uihost\" + r, "add");
+                    addFile(f, @"x64\stonehearth_expanded\uihost\" + r, "add");
                 }
                 if (leftOut.Count > 0) Console.WriteLine("uihost: " + leftOut.Count + " build file(s) left out (not run-time files), e.g. " + string.Join(", ", leftOut.Where(x => !x.StartsWith(@"wrapper\", StringComparison.OrdinalIgnoreCase)).Take(6)));
             }
@@ -191,7 +191,7 @@ static class PayloadTool {
                 Console.WriteLine("ACE fixes mod: " + nMod + " file(s), manifest ok");
             } else if (release) throw new Exception("--release needs the ACE fixes mod: " + aceMod);
             // the licence notices of the third-party code in the binaries above (packaging\THIRD_PARTY_NOTICES.txt):
-            // shipped with them, installed into shperf\payload (pre-beta packaging review); a payload without them is refused
+            // shipped with them, installed into stonehearth_expanded\payload (pre-beta packaging review); a payload without them is refused
             string notices = Opt(a, "--notices") ?? Path.Combine(repo, "packaging", "THIRD_PARTY_NOTICES.txt");
             if (!File.Exists(notices)) throw new Exception("no licence notices: " + notices + " (--notices <file>)");
             Fs.Copy(notices, Path.Combine(outDir, Product.NoticesFile));
@@ -283,7 +283,7 @@ static class PayloadTool {
             byte[] dll = File.ReadAllBytes(hook), want = System.Text.Encoding.ASCII.GetBytes(Product.Version + "\0");
             if (Personal.IndexOf(dll, want, 0) < 0) r.Add("the hook " + Path.GetFileName(hook) + " does not carry the version " + Product.Version + " (native\\hook\\launcher_status.h SHEXP_HOOK_VERSION; rebuild it)");
         } catch (Exception e) { r.Add("the hook could not be read: " + e.Message); }
-        string js = Path.Combine(repo, "patches", "smod_new", "stonehearth", "ui", "shperf", "launcher_check.js");
+        string js = Path.Combine(repo, "patches", "smod_new", "stonehearth", "ui", "stonehearth_expanded", "launcher_check.js");
         var m = File.Exists(js) ? Regex.Match(File.ReadAllText(js), @"var EXPECTS = '([^']*)'") : Match.Empty;
         if (!m.Success) r.Add("no EXPECTS in " + js);
         else if (m.Groups[1].Value != Product.Version) r.Add("launcher_check.js EXPECTS '" + m.Groups[1].Value + "' is not " + Product.Version);

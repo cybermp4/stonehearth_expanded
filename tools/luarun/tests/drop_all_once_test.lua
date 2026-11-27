@@ -129,13 +129,13 @@ local function names_of(items) local c = {} for i, v in ipairs(items) do c[i] = 
 world()
 expect(has('drop_all_once: applied'), 'A: applied by default')
 expect(W.SC.drop_all ~= W.ace_drop_all, 'A: default -> patched')
-local OFF = { ['mods.stonehearth.shperf_drop_all_once'] = 0 }
+local OFF = { ['mods.stonehearth.stonehearth_expanded_drop_all_once'] = 0 }
 world({ config = OFF })
 expect(has('drop_all_once: NOT applied (off'), 'A: 0 -> off')
 expect(W.SC.drop_all == W.ace_drop_all, 'A: 0 -> ACE drop_all untouched')
 
 -- B: the nesting case
-local ON = { ['mods.stonehearth.shperf_drop_all_once'] = 1 }
+local ON = { ['mods.stonehearth.stonehearth_expanded_drop_all_once'] = 1 }
 for n = 1, 32 do
    -- ACE
    world({ config = OFF })
@@ -161,7 +161,7 @@ for n = 1, 32 do
    local removes = 0
    for _, c in ipairs(W.calls) do if c:find('^tracker_remove') then removes = removes + 1 end end
    expect(removes == n, 'B: each item removed from the tracker once')
-   expect(rawget(s2, '_shperf_in_drop_all') == nil, 'B: flag cleared')
+   expect(rawget(s2, '_stonehearth_expanded_in_drop_all') == nil, 'B: flag cleared')
    if n > 1 then
       expect(stonehearth_expanded_ace._drop_all_once.nested == n - 1, string.format('B: n=%d: %d nested calls skipped', n, n - 1))
    end
@@ -202,7 +202,7 @@ local s = storage(5, true)
 W.fail_output = true
 local ok, err = pcall(s.drop_all, s)
 expect(not ok and tostring(err):find('output failed (test)', 1, true), 'D: the same error is raised: ' .. tostring(err))
-expect(rawget(s, '_shperf_in_drop_all') == nil, 'D: flag cleared after the error')
+expect(rawget(s, '_stonehearth_expanded_in_drop_all') == nil, 'D: flag cleared after the error')
 W.fail_output = false
 local s3 = storage(3, true)
 local r3 = s3:drop_all()

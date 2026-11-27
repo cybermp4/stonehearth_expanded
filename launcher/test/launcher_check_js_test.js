@@ -1,7 +1,7 @@
 // launcher\test\launcher_check_js_test.js - offline test of the title-screen pop-up scripts, run by offline_test.ps1 under
 // Windows' own script engine (cscript, Chakra): the Steam Workshop copy (packaging\workshop\stonehearth_expanded\ui\
 // stonehearth_expanded_check.js, made by launcher\tools\make_workshop_item.ps1) and the launcher's baked copy
-// (patches\smod_new\stonehearth\ui\shperf\launcher_check.js), loaded in the game's order (mod scripts first, then the
+// (patches\smod_new\stonehearth\ui\stonehearth_expanded\launcher_check.js), loaded in the game's order (mod scripts first, then the
 // baked one) against stubbed game objects, on a fake clock. No game, no network.
 // Args: <workshop.js> <baked.js> <case>
 //   stock      no launcher install (stock app.js, no hook), the Workshop item subscribed: pop-up A, the "Get" link
@@ -41,6 +41,7 @@ G.console = { log: function (m) { logs.push(String(m)); } };
 var store = {}; G.sessionStorage = { getItem: function (k) { return store.hasOwnProperty(k) ? store[k] : null; }, setItem: function (k, v) { store[k] = String(v); } };
 function promise(ok, value) { var p = { done: function (f) { if (ok) { f(value); } return p; }, fail: function (f) { if (!ok) { f(); } return p; }, always: function (f) { f(); return p; } }; return p; }
 var expects = (/var EXPECTS = '([^']*)'/.exec(bakedSrc) || [])[1] || "?";   // the hook version the scripts ship with
+var display = (/var DISPLAY = '([^']*)'/.exec(bakedSrc) || [])[1] || "";   // its name for players ("Beta 3"; "" = the version)
 var base = mode === "reload" || mode === "quickload" ? "nohook" : mode;
 var hook = base === "stock" || base === "nohook" ? null : base === "older" ? "0.9.0" : expects;
 var titleShown = false, titleAt = -1;
@@ -57,14 +58,14 @@ var controlsColumn = { length: 1, id: "controls" };   // the title screen's butt
 G.$ = function (sel) {
    if (sel === "#titlescreen #controls") { return titleShown ? controlsColumn : { length: 0 }; }
    if (sel === "#titlescreen") { return { length: 1, is: function () { return titleShown; }, width: function () { return titleShown ? 800 : 0; }, height: function () { return titleShown ? 600 : 0; } }; }
-   if (sel === "#shperfLauncherLink") { return { length: links.length }; }
-   if (typeof sel === "string" && sel.indexOf('<a id="shperfLauncherLink"') === 0) { return el("link"); }
+   if (sel === "#shexpLauncherLink") { return { length: links.length }; }
+   if (typeof sel === "string" && sel.indexOf('<a id="shexpLauncherLink"') === 0) { return el("link"); }
    if (sel === "<div></div>") { return el("div"); }
    return { length: 0 };
 };
 G.$.ajax = function (o) {
    calls.push({ what: o.url, at: now });
-   if (o.url.indexOf("/stonehearth/ui/shperf_hook_only/version") === 0) { return promise(hook !== null, hook); }
+   if (o.url.indexOf("/stonehearth/ui/stonehearth_expanded_hook/version") === 0) { return promise(hook !== null, hook); }
    return promise(hook !== null, "ok");
 };
 G.$.Deferred = function () {
@@ -95,11 +96,11 @@ function newApp() {
             html: function (h) { if (sel === "p") { opts.shownHtml = String(h); } } }; } };
       } };
    } } };
-   if (base !== "stock") { G.App._shperfBakedUi = { js: ["/stonehearth/ui/shperf/launcher_check.js"] }; }   // the launcher's patched app.js
+   if (base !== "stock") { G.App._shexpBakedUi = { js: ["/stonehearth/ui/stonehearth_expanded/launcher_check.js"] }; }   // the launcher's patched app.js
 }
 function kinds() { var r = []; for (var i = 0; i < logs.length; i++) { var m = /launcher check: (\w)/.exec(logs[i]); if (m) { r.push(m[1]); } } return r.join(","); }
 function count(pred) { var n = 0; for (var i = 0; i < calls.length; i++) { if (pred(calls[i])) { n++; } } return n; }
-function isVersion(c) { return c.what.indexOf("/shperf_hook_only/version") >= 0; }
+function isVersion(c) { return c.what.indexOf("/stonehearth_expanded_hook/version") >= 0; }
 function isReady(c) { return c.what.indexOf("/ready") > 0; }
 function isGetConfig(c) { return c.what === "radiant:get_config"; }
 
@@ -109,7 +110,7 @@ function pageLoad(leaveAfterMs) {
    newApp(); showTitle(false);
    var startCalls = calls.length;
    eval(workshopSrc);
-   var workshopFlag = !!G.App._shperfLauncherCheck;
+   var workshopFlag = !!G.App._shexpLauncherCheck;
    if (base !== "stock") { eval(bakedSrc); }
    runUntil(now + 8000);
    var beforeTitle = calls.length - startCalls;
@@ -143,7 +144,12 @@ if (mode === "stock") {
    check(kinds() === want, "the baked copy: " + (want ? "pop-up " + want + " once" : "no pop-up") + " (got '" + kinds() + "')");
    check(links.length === 1, "one menu link (" + links.length + ")");
    check(readies === (hook ? 1 : 0), "the ready signal " + (hook ? "once" : "not sent (no hook)") + " (" + readies + ")");
-   if (hook) { check(links.length === 1 && links[0]._text === "Stonehearth Expanded " + hook, "the link shows the hook version ('" + (links.length ? links[0]._text : "") + "')"); }
+   // the matching hook by the display name, an older one by its version (a mismatch stays visible)
+   var shown = hook === expects && display ? display : hook;
+   if (hook) { check(links.length === 1 && links[0]._text === "Stonehearth Expanded " + shown, "the link shows the hook version as players know it ('" + (links.length ? links[0]._text : "") + "', want '" + shown + "')"); }
+   else {   // installed but started without the hook (Steam's plain Play; beta 2 play test L10): not "Get Stonehearth Expanded"
+      check(links.length === 1 && links[0]._text === "Stonehearth Expanded is installed but not running", "the link says it is installed but not running ('" + (links.length ? links[0]._text : "") + "')");
+   }
    // C (3 buttons) may wrap its button row like A; B (2 buttons) keeps the game's row (2026-11-23)
    if (want && popups.length) {
       var pc = popups[0], lc = []; for (var k = 0; k < (pc.buttons || []).length; k++) { lc.push(pc.buttons[k].label); }

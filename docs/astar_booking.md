@@ -141,7 +141,7 @@ so none of this appeared in `lua_funcs_all.tsv`.
 
 | group | share of sampled |
 |---|---|
-| AI framework: shperf aifix `destroy` / `_start_stop_thinking` / `compact`, `ai_service` `is_compound_action`, tasks, ai_component | ~27 % |
+| AI framework: stonehearth_expanded aifix `destroy` / `_start_stop_thinking` / `compact`, `ai_service` `is_compound_action`, tasks, ai_component | ~27 % |
 | actions: stock (`pickup_item_type_from_storage`, `find_path_to_reachable_entity`, `goto_entity_in_storage`, ...) and ACE (`restockable_item_into_backpack`, `pickup_item_type`, follow_path patch) | ~25 % |
 | radiant helpers: class creation `commons.lua:15`, effects, log-level checks, `util.size`, entity queries | 12 % |
 | pathfinder plumbing: `remove_destination` (one call 17 ms), `set_current_path`, new searches | 10 % |

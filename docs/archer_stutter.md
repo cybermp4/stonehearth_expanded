@@ -1,7 +1,7 @@
 # Archers "stutter step" in range at 1x (play-test note 27; reading 2026-11-21, corrected the same night)
 
 The user said: "The archers do seem to stutter step a little even in range combat on 1x maybe just a little". That was
-run 20261120_234143, on main 871fd38. shperf_acefix was not loaded, so `stale_target_drop_ace` was off. Our
+run 20261120_234143, on main 871fd38. stonehearth_expanded_acefix was not loaded, so `stale_target_drop_ace` was off. Our
 `cooldown_stall` (bugfix, play-test row 4) was on. The user has accepted it as stock behaviour.
 
 **Correction.** The first version of this note named stock's combat idle *shuffle* as the step. That is wrong for
@@ -63,7 +63,7 @@ If what the user saw is jerky animation rather than real small moves, the off-sc
 candidate. A short 1x look with `anim_offscreen_skip` off settles that.
 
 ## Measure (built, logging only): hcprobe R11 (+ R8)
-`mods/shperf_hcprobe/hcprobe_combat.lua` R11 wraps stock shuffle and ready `run` / `stop`.
+`mods/stonehearth_expanded_hcprobe/hcprobe_combat.lua` R11 wraps stock shuffle and ready `run` / `stop`.
 - Stock defines no `stop()` on them, so R11 adds an empty one; the AI calls `stop()` when present.
 - Counters in the `cmin` line, for archers `idle_*` and melee units `midle_*`:
   - `<kind>_run` / `_done` / `_cut`;

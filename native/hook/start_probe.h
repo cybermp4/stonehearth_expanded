@@ -1,6 +1,6 @@
 // start_probe.h - start_probe=1 (docs\startup_stall.md): what is the game's main thread waiting on during the start-up
 // stall (some launches sit 55-92 s between "Initializing crash reporter" and the first mod hash; normal is ~2 s)?
-// Included by shperf_hook.cpp after load_prof.h and before load_fixes.h (which reports the first mod hash).
+// Included by stonehearth_expanded.cpp after load_prof.h and before load_fixes.h (which reports the first mod hash).
 //
 // From hook init until 2 s after the resource manager hashes its first mod (the load_fixes.h hash hooks; without them:
 // the first game tick; hard cap 300 s) a probe thread samples the MAIN thread (the process's oldest thread, which is the

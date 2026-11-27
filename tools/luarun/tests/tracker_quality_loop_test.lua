@@ -1,8 +1,8 @@
--- Offline test for shperf_bugfix tracker_quality_loop (forum_dev_notes.md 2b #19: inventory tracker "invalid key to 'next'"
+-- Offline test for stonehearth_expanded_bugfix tracker_quality_loop (forum_dev_notes.md 2b #19: inventory tracker "invalid key to 'next'"
 -- after an item's quality changes). Loads the REAL stock 1.1.0.949 files:
 --   stonehearth/services/server/inventory/inventory_tracker.lua (whole file; _on_item_quality_added = 163-197)
 --   stonehearth/services/server/inventory/basic_inventory_tracker_controller.lua (the controller the basic tracker uses)
--- on a small model (a string map, entities with a quality, the async quality event), then loads shperf_bugfix.
+-- on a small model (a string map, entities with a quality, the async quality event), then loads stonehearth_expanded_bugfix.
 --  A. applied at load by default; off with false; AOC in the mod list; a moved function -> stands down
 --  B. 4000 random trackers (1-12 items of one uri, qualities 1-4), each item's quality changed at random, one event per
 --     change: stock raises "invalid key to 'next'" in some of them and leaves the tracker half done; fixed never raises
@@ -10,7 +10,7 @@
 --     stock did not raise, stock == fixed
 --  C. the event for an item destroyed before it arrives: skipped (stock: whatever the engine does with a dead entity)
 -- Usage: luarun.exe <lua dll> tracker_quality_loop_test.lua <stock inventory_tracker.lua>
---        <stock basic_inventory_tracker_controller.lua> <shperf_bugfix_server.lua> [mutation]
+--        <stock basic_inventory_tracker_controller.lua> <stonehearth_expanded_bugfix_server.lua> [mutation]
 --   mutation 'nobreak': the fix without its break must FAIL
 local IT_PATH, BASIC_PATH, MOD_PATH, MUTATION = arg[1], arg[2], arg[3], arg[4]
 local function read(p) local f = assert(io.open(p, 'rb')); local s = f:read('*a'); f:close(); return (s:gsub('\r', '')) end
@@ -47,7 +47,7 @@ end
 local function world(opts)
    opts = opts or {}
    W = { log = {}, listen = {}, config = opts.config or {}, mods = opts.mods }
-   _G.shperf_bugfix = nil
+   _G.stonehearth_expanded_bugfix = nil
    _G.aoc = nil
    local function class() local c = {}; c.__index = c; return c end
    _G.class = class
@@ -87,7 +87,7 @@ local function world(opts)
    W.stock_fn = W.IT._on_item_quality_added
    W.Basic = assert(loadstring(BASIC_SRC, '@stonehearth/services/server/inventory/basic_inventory_tracker_controller.lua'))()
    local ok, err = pcall(function()
-      assert(loadstring(MOD_SRC, '@stonehearth/shperf/bugfix_server.lua'))()
+      assert(loadstring(MOD_SRC, '@stonehearth/stonehearth_expanded/bugfix_server.lua'))()
       for _, l in ipairs(W.listen) do if l.ev == 'radiant:required_loaded' then l.fn() end end
    end)
    if not ok then print('(mod load: ' .. tostring(err) .. ')') end
@@ -122,8 +122,8 @@ end
 -- A ------------------------------------------------------------------------------------------------------------------------
 world()
 expect(has('tracker_quality_loop: applied at load') and W.IT._on_item_quality_added ~= W.stock_fn, 'A: applied at load by default')
-world({ config = { ['mods.shperf_bugfix.tracker_quality_loop'] = false } })
-expect(has('tracker_quality_loop: NOT applied (off (mods.shperf_bugfix.tracker_quality_loop = false; default true))')
+world({ config = { ['mods.stonehearth_expanded_bugfix.tracker_quality_loop'] = false } })
+expect(has('tracker_quality_loop: NOT applied (off (mods.stonehearth_expanded_bugfix.tracker_quality_loop = false; default true))')
        and W.IT._on_item_quality_added == W.stock_fn, 'A: off when set false')
 world({ mods = { 'radiant', 'stonehearth', 'aoc' } })
 expect(has('tracker_quality_loop: NOT applied (AOC is installed)') and W.IT._on_item_quality_added == W.stock_fn, 'A: AOC')
@@ -135,7 +135,7 @@ print('A ok (applied at load; off; AOC; moved)')
 -- B ------------------------------------------------------------------------------------------------------------------------
 local URI = 'test:thing'
 local function run_case(seed, fixed)
-   world(fixed and {} or { config = { ['mods.shperf_bugfix.tracker_quality_loop'] = false } })
+   world(fixed and {} or { config = { ['mods.stonehearth_expanded_bugfix.tracker_quality_loop'] = false } })
    math.randomseed(seed)
    next_id = 0
    local t = tracker()
@@ -188,7 +188,7 @@ local before = dump(t, URI)
 it._dead = true
 it._quality = 3
 local ok = pcall(t._on_item_quality_added, t, { entity = it, item_quality = 3, uri = URI })
-expect(ok and dump(t, URI) == before and shperf_bugfix._tracker_quality_loop.gone == 1, 'C: a destroyed item\'s event is skipped')
+expect(ok and dump(t, URI) == before and stonehearth_expanded_bugfix._tracker_quality_loop.gone == 1, 'C: a destroyed item\'s event is skipped')
 print('C ok (destroyed before the event: skipped)')
 
 if fails > 0 then print('FAIL: ' .. fails .. (MUTATION and (' (mutation ' .. MUTATION .. ')') or '')) else print('PASS' .. (MUTATION and (' (mutation ' .. MUTATION .. ')') or '')) end

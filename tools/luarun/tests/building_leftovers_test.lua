@@ -136,7 +136,7 @@ end
 world()
 expect(has('building_leftovers: applied'), 'A: applied by default')
 expect(W.B._on_plan_complete ~= W.ace_complete, 'A: default -> patched')
-world({ config = { ['mods.stonehearth.shperf_building_leftovers'] = 0 } })
+world({ config = { ['mods.stonehearth.stonehearth_expanded_building_leftovers'] = 0 } })
 expect(has('building_leftovers: NOT applied (off'), 'A: 0 -> off')
 expect(has('building_cost_cache: applied'), 'A: PATCH 6 applies (on by default)')
 local b0 = building({ wood = 100 }, true)
@@ -145,7 +145,7 @@ W.B._on_plan_complete(b0)
 expect(next(b0._sv._banked_resources) == nil and #W.spilled == 0, 'A: ACE clears the bank, nothing dropped')
 
 -- B
-local ON = { ['mods.stonehearth.shperf_building_leftovers'] = 1 }
+local ON = { ['mods.stonehearth.stonehearth_expanded_building_leftovers'] = 1 }
 world({ config = ON })
 expect(has('building_cost_cache: applied') and has('building_leftovers: applied'), 'B: PATCH 6 and PATCH 36 both applied')
 local seed = 2718

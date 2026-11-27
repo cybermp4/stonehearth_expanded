@@ -1,4 +1,4 @@
-// session.h - session_file=1 (default on; player mode only): <game>\shperf\session.json, the game side of the launcher's
+// session.h - session_file=1 (default on; player mode only): <game>\stonehearth_expanded\session.json, the game side of the launcher's
 // "the last game ended unexpectedly" check (docs\launcher_design.md section 17; launcher\src\ReportData.cs
 // LastRun.Check reads it at the next start and matches "pid" with its own last_run.json):
 //   {"pid":N,"state":"running|exited|crashed","heartbeat":<unix s>,"phase":"menu|world","code":null|"0xXXXXXXXX"}
@@ -158,7 +158,7 @@ static DWORD WINAPI beat_thread(LPVOID) {
     }
 }
 
-// dir = <game>\shperf (exists). Writes "running", installs the filter, starts the heartbeat thread.
+// dir = <game>\stonehearth_expanded (exists). Writes "running", installs the filter, starts the heartbeat thread.
 static bool start(const wchar_t* dir) {
     HMODULE nt = GetModuleHandleW(L"ntdll.dll");
     if (!nt) return false;

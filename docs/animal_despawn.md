@@ -1,6 +1,6 @@
 # Leftover animals: despawn for hunt spawns, released pets and freed trap critters
 
-Status: design + on by default implementation (`mods\shperf_bugfix` guard `animal_despawn`, off by default until the user's
+Status: design + on by default implementation (`mods\stonehearth_expanded_bugfix` guard `animal_despawn`, off by default until the user's
 play test). Branch `animal-despawn`. Reference: the user's own mod `hunting_for_all_v2` (steam_uploads, read-only copy in
 scratch), whose despawn part is one line: every animal a game-master mission creates for npc player `animals` gets the
 stock buff `stonehearth:buffs:despawn:after_day`. Its archer part is not used. No AOC code (AOC's V-502 "Northern
@@ -41,13 +41,22 @@ trapping critters (plain `despawn` at once, `trapping_grounds_component.lua:580`
   world on destroy". Members get `raid_timeout_minutes` attributes, but only thieves and wolf riders carry the
   `raid_timeout_observer` that reads them. Crop raiders that reach a field smash one item and `depart_visible_area`
   (walk out, puff, destroyed); `spawn_enemies` hunt animals get no orders at all, so **every hunt animal that is not
-  hunted stays for good.** The same pattern (game-master `create_mission`, npc `animals`) is used by the workshop
-  `hunter` mod's hunts (in the benchmark saves) and by the user's `hunting_for_all_v2` (ASC / RC kingdoms).
+  hunted stays for good.** The same pattern (npc `animals`, members made by `create_citizens`) is used by the Workshop
+  `hunter` mod's hunts (The Hunter, 2232330782, in the benchmark saves: `script` encounters running its
+  `wild_game_spawn_script.lua`) and by the user's `hunting_for_all_v2` (ASC / RC kingdoms).
 - **Tag (at spawn).** `game_master_lib.create_citizens` (stock `lib/game_master/game_master_lib.lua:235-364`, the one
   call every mission uses to make its members) is wrapped: when `ctx.npc_player_id == 'animals'`, each member that has
-  neither despawn buff gets `stonehearth:buffs:despawn:after_day` - the user's mod's rule. In stock, NA, ACE and the
-  mods on this machine only these hunting campaigns create game-master members for `animals` (grep of every
-  `npc_player_id`), so nothing else is caught. With `hunting_for_all_v2` installed both tag: that mod wraps outside
+  neither despawn buff gets `stonehearth:buffs:despawn:after_day` - the user's mod's rule. **Not tagged: the citizens
+  of a `create_camp` encounter** (G1, the user 2026-11-26; the type is read from `ctx.encounter`'s saved info,
+  `encounter.lua:153-155`). Recheck 2026-11-26 over stock, ACE 0.9.6.21b and all 54 Workshop mods on this machine
+  (`npc_player_id` with any spacing; the first grep missed tab-indented JSON): 2 `create_mission` and 9 `script`
+  encounters make `animals` members (hunts), and one `create_camp`: **care_cats** (Workshop 2976091472, Felines town
+  progression) `spawn_lost_pit`. Its `little_rabbit` marks the lost pit; the next letter
+  (`dialog_retrieve_dragon_treasure`) zooms to it, and care_cats removes it itself after 72 h
+  (`wait_to_despawn_little_rabbit`, `destroy_little_rabbit`). With the tag it could go after about 24 h, and a destroyed
+  zoom target takes an unopened letter off the board (`bulletin.lua:119-126`), so the quest line (dragon treasure, then
+  the Amberstone pedestal) stalled with a 1-day window instead of 3. Camp citizens are in no party, so the old-save pass
+  (section 4) never touched them. With `hunting_for_all_v2` installed both tag: that mod wraps outside
   ours (it applies after ACE) and adds a second stack; harmless, because `radiant.entities.remove_buff` removes all
   stacks unless told otherwise (`entities.lua:814-821`), which is how taming and pasturing call it.
 - **Despawn.** 24 game hours after spawning, at the animal's next idle moment (the stock chain, with the guard in
@@ -97,7 +106,12 @@ offer to despawn while:
 - it is a pet (`stonehearth:pet` with `is_pet()`);
 - it wears a pasture tag (`stonehearth:pasture_equipment:tag`: in a pasture or trailing a shepherd);
 - it is not directly in the world (parent is not the root entity: in a trap, carried, mounted);
-- it has a combat target (`stonehearth.combat:get_primary_target`).
+- it has a combat target (`stonehearth.combat:get_primary_target`);
+- a town task is requested on it (G2, the user 2026-11-26: stock `TaskTrackerComponent:has_any_task`,
+  `task_tracker_component.lua:128-130`). That is how a hunt mark works: ACE's `stonehearth_ace:hunt` and The Hunter's
+  `hunter:hunt_animal` (its box hunt, and the auto-mark for animals spawned near a hunting camp) both go through
+  `request_task`. So a marked animal stays until it is hunted or the mark is cancelled. Without this the mark was
+  simply lost (the task tracker's destroy cancels the town task, so nothing was left behind).
 Then the other bored actions run as usual and the check repeats at the next idle moment. Non-animals (the user's
 `cy_expedition` returning citizens, anything else that uses the buff) run stock unchanged. "In combat" and "fleeing"
 need no check: the action only runs when the animal is idle. Deliberately **not** "owned by a player": pasture animals
@@ -112,7 +126,14 @@ Not done, and why:
   in-place despawn. The user's mod uses the in-place despawn; so do we.
 - **Never while a hunter is walking at it.** Who targets an idle animal is not cheap to know; an animal gets at least
   24 h (hunts) before it can go, and a hunter whose target disappears simply drops the task (stock behaviour for
-  released pets today).
+  released pets today). A marked animal is held (G2 above); an unmarked one a hunter picked on its own is not.
+
+Hunter and pet mods (check 2026-11-26, beta 2 question D5): The Hunter's daily hunts are tagged as designed; its
+`cleanup_*` encounters are only 4-day timers on a hunt counter and its weekly hunts are dispatch quests, so neither
+depends on the animals. `cy_hunter_changes` adds the same `despawn:after_day` to those animals (a second stack,
+harmless) and to a released dog companion. The dog companion is a pet while owned (held); `cy_pet_expansion` and
+`mammoths_friends` animals are not mission or party members, so they are untouched. The trapping mods (cm,
+serene_league, swamp_goblins) only add trapping-ground data for stock traps.
 
 ## 4. Saves
 
@@ -120,14 +141,14 @@ Not done, and why:
   ours; removing the fix leaves only stock buffs, which stock handles the same way (minus the guard).
 - **Existing leftovers in old saves are cleaned up too, on by default since 2026-11-22** (the user approved it; before
   that they were left alone by the rule never to auto-delete save content without asking; `= false` turns it off). With `animal_despawn` on, the load logs a count of untagged hunt animals (members of `animals` npc parties).
-  `mods.shperf_bugfix.animal_despawn_old_saves` (on by default since 2026-11-22, user; `= false` reports only) tags them at load with `despawn:after_day` (they go
+  `mods.stonehearth_expanded_bugfix.animal_despawn_old_saves` (on by default since 2026-11-22, user; `= false` reports only) tags them at load with `despawn:after_day` (they go
   24 h later, by the same path), and tags free trap critters (player `critters`, in the world, not owned) with the
   plain `despawn`. The save file changes only when the player saves; the previous save stays as it was. Caveat
   written down: saves from before the `animals` player id existed used `critters` for wild animals
   (`lib/player/relations.lua:19`); in such a save the trap-critter cleanup would also tag wild animals, which is one
   more reason it is opt-in.
 
-## 5. Switches (`user_settings.json`, `mods.shperf_bugfix.*`)
+## 5. Switches (`user_settings.json`, `mods.stonehearth_expanded_bugfix.*`)
 
 | key | default | effect |
 |---|---|---|
@@ -169,18 +190,23 @@ moment the way `idle:bored` does.
 - A hunt: 200 NA rabbit hunts - every member tagged once, otherwise the same calls as stock (placement, leash); alive at
   23 h, plain despawn at 24 h, held while it has a combat target, gone at the next idle; stock: still there after
   1,000 h; goblin npc / no ctx untouched; an animal stock already buffed (game-mode `add_buffs`) keeps one stack.
+  G1: a `create_camp` encounter's `animals` citizen (care_cats' rabbit) is not tagged and is still there after 100 h,
+  while `create_mission` and `script` hunts are tagged and gone.
 - B trap: caught (stock trigger + the stock listener's strip) and freed: stock roams for good, patched gone at the next
   idle; tamed then released: no tag, stays; caught after a load: held in the trap, and once tamed stock's new pet
   vanishes while ours keeps it.
 - C released pet: stock's 24 h path, same in both; re-tamed after the 24 h: stock vanishes, ours stays.
 - D guard: pasture-tagged held (stock: vanishes); freed pasture animal and never-claimed pasture spawn (player-owned)
   still go after 24 h; cy_expedition's citizen (non-animal) despawns as stock even with a target; carried held.
+  G2: an animal with a hunt mark (the real stock `task_tracker_component.lua` `has_any_task`) is held (stock: gone),
+  and goes at the next idle once the mark is cleared.
+- Mutations `no_camp_skip` and `no_task_hold` (third argument) each fail it.
 - E old saves: report only when `animal_despawn_old_saves = false` (3 untagged of 4); on (the default since 2026-11-22) tags the 3 and the free critter, never the 5 wild
   animals, the trapped critter or the pet; census counts before and after.
 - F one part off; AOC in the mod list; AOC's global showing up only at `required_loaded` turns every part into a plain
   pass-through to stock (the functions are not put back: ACE may have wrapped ours by then, and putting stock's back
   would drop ACE's wrapper); each moved stock function stops only its own part.
-The other `shperf_bugfix` tests (clock_repair, cooldown_stall, death_effect_unplaced, missing_effect,
+The other `stonehearth_expanded_bugfix` tests (clock_repair, cooldown_stall, death_effect_unplaced, missing_effect,
 ai_destroyed_task_group, stale_target_drop) still pass with the new file.
 
 In game (`tools\animal_despawn_game_test.ps1`, main's bake abc9713 with ACE; `animal_despawn = true`,

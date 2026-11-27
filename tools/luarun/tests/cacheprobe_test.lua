@@ -1,4 +1,4 @@
--- Offline test for mods\shperf_cacheprobe (spatial cache probe). Loads the REAL stock
+-- Offline test for mods\stonehearth_expanded_cacheprobe (spatial cache probe). Loads the REAL stock
 --   stonehearth/services/server/ai/ai_service.lua (stonehearth.smod 1.1.0.949)
 -- against a fake engine (_radiant.sim.create_spatial_cache / reconsider_entities record every call, FilterResultCache
 -- stub, inventory with containers, real-time intervals) and drives the AiService methods the probe wraps.
@@ -8,7 +8,7 @@
 --     filter functions and destructors, listener calls, errors) must be identical.
 --  2. Counts: a scripted scenario with known answers (caches, use buckets, filters, namespaces, reconsidered entities,
 --     reasons, checks pushed).
--- Usage: luarun.exe <lua dll> cacheprobe_test.lua <stonehearth dir> <shperf_cacheprobe_server.lua> [ops] [seed]
+-- Usage: luarun.exe <lua dll> cacheprobe_test.lua <stonehearth dir> <stonehearth_expanded_cacheprobe_server.lua> [ops] [seed]
 --   <stonehearth dir>: the extracted stonehearth.smod root (contains stonehearth\services\server\ai\ai_service.lua)
 local SH, PROBE = arg[1], arg[2]
 local OPS, SEED = tonumber(arg[3] or '20000'), tonumber(arg[4] or '11')
@@ -50,7 +50,7 @@ local function new_world(with_probe)
       c.__index = c
       return c
    end
-   _G.shperf_cacheprobe = nil
+   _G.stonehearth_expanded_cacheprobe = nil
    _G.radiant = {
       log = { create_logger = function() return nolog end, write_ = function(_, _, m) W.log[#W.log + 1] = m end },
       util = { get_config = function(_, d) return d end },
@@ -98,7 +98,7 @@ local function new_world(with_probe)
    _G.stonehearth.ai = ai
    W.ai = ai
    if with_probe then
-      assert(loadstring(PROBE_SRC, '@shperf_cacheprobe/shperf_cacheprobe_server.lua'))()
+      assert(loadstring(PROBE_SRC, '@stonehearth_expanded_cacheprobe/stonehearth_expanded_cacheprobe_server.lua'))()
       W.required_loaded()
       W.loop_once()                                         -- the first game loop
    end

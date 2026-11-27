@@ -72,7 +72,7 @@ local function world(mode, opts, no_sound)
       W.rec[#W.rec + 1] = { requestor = requestor, screen = screen, channel = channel, info = info } end } }
    _G.radiant = {
       log = { write_ = function(_, _, m) W.log[#W.log + 1] = m end },
-      util = { get_global_config = function(k, d) if k == 'mods.stonehearth.shperf_event_menu_music' then return mode end return d end },
+      util = { get_global_config = function(k, d) if k == 'mods.stonehearth.stonehearth_expanded_event_menu_music' then return mode end return d end },
       resources = { load_json = function(...) return W.load(...) end },
       events = { listen = function(obj, ev, a, b) if obj == radiant then W.listen[#W.listen + 1] = { ev = ev, fn = function() (b or a)(a) end } end end },
    }
@@ -84,7 +84,7 @@ local function expect(c, m) L.expect(c, m, W and W.log) end
 local function one_rec(label)
    expect(#W.rec == 1, label .. ': one recommendation (' .. #W.rec .. ')')
    local r = W.rec[1]
-   expect(r.requestor == 'shperf_event_menu_music' and r.screen == 'title_screen' and r.channel == 'music', label .. ': title screen music channel')
+   expect(r.requestor == 'stonehearth_expanded_event_menu_music' and r.screen == 'title_screen' and r.channel == 'music', label .. ': title screen music channel')
    expect(r.info.loop == true and r.info.priority == 10, label .. ': loops, priority 10')
    return r.info
 end
@@ -165,7 +165,7 @@ expect(i.track[1] == SONG and has('firstbloom (preview)'), 'H: preview')
 -- the switch rule of all our mods (pre-beta review 2026-11-22): a word that is neither on / off nor an event name is the
 -- default (1), with one log line
 world('easter', {})
-expect(has('setting mods.stonehearth.shperf_event_menu_music = easter is not a switch value') and not has('unknown event to preview')
+expect(has('setting mods.stonehearth.stonehearth_expanded_event_menu_music = easter is not a switch value') and not has('unknown event to preview')
        and has('firstbloom (switched on by ACE)'), 'H: unknown preview = the default (1: the event ACE switched on), one log line')
 world(' FrostFeast ', { ace = no_firstbloom })
 expect(not has('is not a switch value'), 'H: " FrostFeast " is the event name')
@@ -194,7 +194,7 @@ local self = setmetatable({ _log = nolog }, { __index = Sound })
 world(1, { addon = true })
 local ours = W.rec[1].info
 local title = DATA.music.title
-expect(Sound._choose_best_track(self, { default = title, shperf_event_menu_music = ours }) == ours, 'J: ours wins over the title track')
+expect(Sound._choose_best_track(self, { default = title, stonehearth_expanded_event_menu_music = ours }) == ours, 'J: ours wins over the title track')
 expect(Sound._choose_best_track(self, { default = title }) == title, 'J: title track alone')
 print('J ok (stock _choose_best_track: ours over the title track; title again without ours)')
 print('PASS')

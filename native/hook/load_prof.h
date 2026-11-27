@@ -1,4 +1,4 @@
-// load_prof.h - load-time profiler (load_prof=N; docs\load_time.md). Included by shperf_hook.cpp after the native sampler.
+// load_prof.h - load-time profiler (load_prof=N; docs\load_time.md). Included by stonehearth_expanded.cpp after the native sampler.
 //
 // From hook init until N seconds after the first game tick (hard cap 900 s) the profiler thread wakes every ~2 ms and,
 // one thread at a time, suspends each selected thread, walks its native stack (own .pdata lookup over every loaded module:

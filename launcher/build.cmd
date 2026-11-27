@@ -1,7 +1,6 @@
 @echo off
 rem Build the Stonehearth Expanded launcher into launcher\build\ (docs\launcher_design.md):
 rem   StonehearthExpanded.exe  C# / .NET Framework 4.8 WinForms (Roslyn csc from VS 18, 4.8 reference assemblies)
-rem   shexp_start.exe          native x64 starter (MSVC, static CRT)
 rem   shexp_payload.exe        dev tool: builds a payload folder (not shipped)
 rem Default: DEV build: refuses the folders named in launcher\dev_local.ini (protect=: this PC's live Steam library; the
 rem file is not in the repo, see dev_local.example.ini; without it there is no dev build). "build.cmd release" defines
@@ -34,12 +33,7 @@ rem and ShExp.app.ico (ExeIcon.cs: the window's icon, the lower-memory copy's ic
 %CSC% %CSOPT% /target:winexe /win32manifest:"%ROOT%src\app.manifest" /win32icon:"%ROOT%..\assets\logo\stonehearth_expanded.ico" /resource:"%ROOT%..\assets\launcher\banner_town.jpg",ShExp.banner_town.jpg /resource:"%ROOT%..\assets\logo\stonehearth_expanded.ico",ShExp.app.ico /out:"%OUT%\StonehearthExpanded.exe" %REFS% "%ROOT%src\*.cs" "%OUT%\gen\DevProtect.cs" || exit /b 1
 copy /y "%ROOT%src\App.config" "%OUT%\StonehearthExpanded.exe.config" >nul
 %CSC% %CSOPT% /target:exe /out:"%OUT%\shexp_payload.exe" %REFS% "%ROOT%tools\PayloadTool.cs" "%ROOT%src\Util.cs" "%ROOT%src\Known.cs" "%ROOT%src\LineDiff.cs" "%ROOT%src\SmodPatcher.cs" "%ROOT%src\Model.cs" "%ROOT%src\SegHeap.cs" "%ROOT%src\SmodGen.cs" "%OUT%\gen\DevProtect.cs" || exit /b 1
-
-call "C:\Program Files\Microsoft Visual Studio\18\Community\VC\Auxiliary\Build\vcvars64.bat" >nul || exit /b 1
-pushd "%OUT%"
-rem the starter's icon (user, beta 2): starter\shexp_start.rc names assets\logo\stonehearth_expanded.ico
-rc /nologo /i "%ROOT%..\assets\logo" /fo shexp_start.res "%ROOT%starter\shexp_start.rc" || (popd & exit /b 1)
-cl /nologo /std:c++17 /EHsc /MT /O2 /W4 /Brepro %CDEF% /I "%OUT%\gen" "%ROOT%starter\shexp_start.cpp" shexp_start.res /Fe:shexp_start.exe /link /Brepro /DEPENDENTLOADFLAG:0x800 psapi.lib bcrypt.lib || (popd & exit /b 1)
-del /q shexp_start.obj shexp_start.res 2>nul
-popd
+rem (no native starter since beta 3, A2: the launcher starts the game itself, our Lua DLL loads the hook; a stale
+rem shexp_start.exe from an older build is removed so no test or package picks it up)
+if exist "%OUT%\shexp_start.exe" del /q "%OUT%\shexp_start.exe"
 echo built: %OUT%

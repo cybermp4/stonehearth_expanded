@@ -1,4 +1,4 @@
--- Offline test for combat_music_hold (shperf_bugfix client, stock games) and combat_music_hold_ace (stonehearth_expanded_ace client
+-- Offline test for combat_music_hold (stonehearth_expanded_bugfix client, stock games) and combat_music_hold_ace (stonehearth_expanded_ace client
 -- PATCH 27, ACE games); opt-in, audio; catalogue B11 / AOC README V-804. Loads the REAL stock client sound_service.lua
 -- (1.1.0.949) and the REAL ACE 0.9.6.21b ace_sound_service.lua, with the game's real sound constants (stock JSON, plus
 -- ACE's mixinto for the ACE runs); _radiant.audio is recorded, frames (_change_music) and real time are driven by hand.
@@ -16,9 +16,11 @@
 --     before the hold runs out: the music still fades out at the end of the hold (unfixed stock / ACE had faded out at
 --     once); also the hold values (true / 1 = 20 s, 30 = 30 s, 0.5 / 0 / text = off)
 -- Usage: luarun.exe <lua dll> combat_music_hold_test.lua <stock sound_service.lua> <ACE ace_sound_service.lua>
---        <stock sound_constants.json> <ACE sound_constants.json> <shperf_bugfix_client.lua> <stonehearth_expanded_ace_client.lua>
+--        <stock sound_constants.json> <ACE sound_constants.json> <stonehearth_expanded_bugfix_client.lua> <stonehearth_expanded_ace_client.lua>
 local L = dofile((arg[0]:match('^(.*[\\/])') or '') .. 'music_test_lib.lua')
 local SOUND_SRC, ACE_SRC = L.read(arg[1]), L.read(arg[2])
+-- ACE 0.9.6.22's fade timer has its own _combat_started check (a fight resumed in the 0.5 s fade keeps its music there)
+local ACE_RESUME_FIXED = ACE_SRC:find('if self._combat_started then', 1, true) ~= nil
 local STOCK_JSON, ACE_JSON = L.read(arg[3]), L.read(arg[4])
 local BUGFIX_SRC, ACEFIX_SRC = L.read(arg[5]), L.read(arg[6])
 debug.getupvalue, debug.setupvalue, debug.sethook, debug.getregistry, debug.setlocal = nil, nil, nil, nil, nil
@@ -33,7 +35,7 @@ local function world(opts)
    end
    _G.class = L.class
    _G.stonehearth_ace = opts.ace and {} or nil
-   _G.shperf_bugfix_client, _G.stonehearth_expanded_ace_client = nil, nil
+   _G.stonehearth_expanded_bugfix_client, _G.stonehearth_expanded_ace_client = nil, nil
    _G._host = { get_realtime = function() return W.C.now / 1000 end }
    _G._radiant = {
       math = { get_default_rng = function() return { get_int = function(_, a) return a end } end },
@@ -84,8 +86,8 @@ local function world(opts)
    end
    W.Sound = Sound
    if opts.fix == 'stock' then
-      assert(loadstring(BUGFIX_SRC, '@shperf_bugfix/shperf_bugfix_client.lua'))()
-      W.applied = shperf_bugfix_client._fixes.combat_music_hold()
+      assert(loadstring(BUGFIX_SRC, '@stonehearth_expanded_bugfix/stonehearth_expanded_bugfix_client.lua'))()
+      W.applied = stonehearth_expanded_bugfix_client._fixes.combat_music_hold()
    elseif opts.fix == 'ace' then
       assert(loadstring(ACEFIX_SRC, '@stonehearth_expanded_ace/stonehearth_expanded_ace_client.lua'))()
       W.applied = stonehearth_expanded_ace_client.combat_music_hold_ace()
@@ -153,7 +155,7 @@ L.expect(last_play() == 'town:day_track', 'A: the town music is back at the end'
 print('A ok (stock: a 5 s pause in a raid -> combat_start twice, stinger in the pause)')
 
 -- B: fixed, stock game
-world({ fix = 'stock', cfg = { ['mods.shperf_bugfix.combat_music_hold'] = true } })
+world({ fix = 'stock', cfg = { ['mods.stonehearth_expanded_bugfix.combat_music_hold'] = true } })
 L.expect(W.applied == nil, 'B: applied: ' .. tostring(W.applied), W.log)
 raid(60, 0, 5000)
 L.expect(count(COMBAT_START) == 1, 'B: one start of the playlist (' .. count(COMBAT_START) .. ')')
@@ -171,7 +173,7 @@ threat(60, true); wait(5000)
 threat(0, false); wait(200)
 threat(60, true); wait(1000)
 L.expect(not current_is_combat(), 'C: stock: the fade timer took the combat music away during the fight')
-world({ fix = 'stock', cfg = { ['mods.shperf_bugfix.combat_music_hold'] = 1 } })
+world({ fix = 'stock', cfg = { ['mods.stonehearth_expanded_bugfix.combat_music_hold'] = 1 } })
 threat(60, true); wait(5000)
 threat(0, false); wait(20000)                -- the hold runs out: fade-out starts
 L.expect(count('') >= 1, 'C: fade-out started (silent track)')
@@ -181,7 +183,7 @@ L.expect(current_is_combat() and stingers() == 0, 'C: fixed: the resumed fight k
 print('C ok (stock: a fight resumed in the 0.5 s fade loses its music; fixed: kept)')
 
 -- D: hold 5 s
-world({ fix = 'stock', cfg = { ['mods.shperf_bugfix.combat_music_hold'] = 5 } })
+world({ fix = 'stock', cfg = { ['mods.stonehearth_expanded_bugfix.combat_music_hold'] = 5 } })
 raid(60, 0, 10000)
 L.expect(count(COMBAT_START) == 2 and stingers() == 1, 'D: a 10 s pause with a 5 s hold fades and restarts as stock')
 print('D ok (hold in seconds)')
@@ -195,7 +197,7 @@ L.expect(L.has(W.errors, 'recommend_combat_music: nil; in_combat = true, threat_
 print('E ok (ACE: the same restart)')
 
 -- F: ACE fixed
-world({ ace = true, fix = 'ace', cfg = { ['mods.stonehearth.shperf_combat_music_hold'] = 1 } })
+world({ ace = true, fix = 'ace', cfg = { ['mods.stonehearth.stonehearth_expanded_combat_music_hold'] = 1 } })
 L.expect(W.applied == nil, 'F: applied: ' .. tostring(W.applied), W.log)
 raid(60, 0, 5000)
 L.expect(count(COMBAT_START) == 1 and current_is_combat(), 'F: one start (' .. count(COMBAT_START) .. ')')
@@ -204,7 +206,7 @@ L.expect(stingers() == 1 and last_play() == 'town:day_track', 'F: ACE fade-out a
 L.expect(L.has(W.errors, 'recommend_combat_music: nil; in_combat = true, threat_level = 60, combat_started = nil'), 'F: ACE log line kept', W.errors)
 L.expect(L.has(W.log, 'combat_music_hold_ace: the fight resumed within 20 s'), 'F: resume logged', W.log)
 -- an encounter's combat track (ACE's override), and threat between the marks: 0.1 keeps holding, then fades
-world({ ace = true, fix = 'ace', cfg = { ['mods.stonehearth.shperf_combat_music_hold'] = 1 } })
+world({ ace = true, fix = 'ace', cfg = { ['mods.stonehearth.stonehearth_expanded_combat_music_hold'] = 1 } })
 local special = W.constants.music.combat.special.something_banging
 W.s:recommend_combat_music(special)
 threat(20, true); wait(3000)
@@ -219,30 +221,34 @@ world({ ace = true })
 threat(60, true); wait(5000)
 threat(0, false); wait(200)
 threat(60, true); wait(1000)
-L.expect(not current_is_combat(), 'G: ACE: the fade timer took the combat music away during the fight')
-world({ ace = true, fix = 'ace', cfg = { ['mods.stonehearth.shperf_combat_music_hold'] = 1 } })
+if ACE_RESUME_FIXED then
+   L.expect(current_is_combat(), 'G: ACE 0.9.6.22: its own check keeps the music of a fight resumed in the fade')
+else
+   L.expect(not current_is_combat(), 'G: ACE: the fade timer took the combat music away during the fight')
+end
+world({ ace = true, fix = 'ace', cfg = { ['mods.stonehearth.stonehearth_expanded_combat_music_hold'] = 1 } })
 threat(60, true); wait(5000)
 threat(0, false); wait(20000); wait(200)
 threat(60, true); wait(1000)
 L.expect(current_is_combat(), 'G: ACE fixed: kept')
-print('G ok (ACE: fight resumed in the fade keeps its music when fixed)')
+print('G ok (ACE: fight resumed in the fade keeps its music when fixed' .. (ACE_RESUME_FIXED and '; ACE 0.9.6.22 keeps it on its own' or '') .. ')')
 
 -- H: off / stands down
 world({ fix = 'stock' })
 L.expect(W.applied == nil, 'H: stock applied by default (since 2026-11-22): ' .. tostring(W.applied), W.log)
-world({ fix = 'stock', cfg = { ['mods.shperf_bugfix.combat_music_hold'] = false } })
-L.expect(type(W.applied) == 'string' and W.applied:find('off (mods.shperf_bugfix.combat_music_hold = false; default true', 1, true), 'H: stock off when set false: ' .. tostring(W.applied))
+world({ fix = 'stock', cfg = { ['mods.stonehearth_expanded_bugfix.combat_music_hold'] = false } })
+L.expect(type(W.applied) == 'string' and W.applied:find('off (mods.stonehearth_expanded_bugfix.combat_music_hold = false; default true', 1, true), 'H: stock off when set false: ' .. tostring(W.applied))
 world({ fix = 'ace', ace = true })
 L.expect(W.applied == nil, 'H: ACE applied by default: ' .. tostring(W.applied), W.log)
-world({ fix = 'ace', ace = true, cfg = { ['mods.stonehearth.shperf_combat_music_hold'] = 0 } })
-L.expect(type(W.applied) == 'string' and W.applied:find('off (mods.stonehearth.shperf_combat_music_hold = 0; default 1', 1, true), 'H: ACE off when set to 0: ' .. tostring(W.applied))
-world({ ace = true, fix = 'stock', cfg = { ['mods.shperf_bugfix.combat_music_hold'] = true } })
+world({ fix = 'ace', ace = true, cfg = { ['mods.stonehearth.stonehearth_expanded_combat_music_hold'] = 0 } })
+L.expect(type(W.applied) == 'string' and W.applied:find('off (mods.stonehearth.stonehearth_expanded_combat_music_hold = 0; default 1', 1, true), 'H: ACE off when set to 0: ' .. tostring(W.applied))
+world({ ace = true, fix = 'stock', cfg = { ['mods.stonehearth_expanded_bugfix.combat_music_hold'] = true } })
 L.expect(type(W.applied) == 'string' and W.applied:find('ACE is installed', 1, true), 'H: the stock fix stands down under ACE: ' .. tostring(W.applied))
-world({ fix = 'ace', cfg = { ['mods.stonehearth.shperf_combat_music_hold'] = 1 } })   -- no ACE functions
+world({ fix = 'ace', cfg = { ['mods.stonehearth.stonehearth_expanded_combat_music_hold'] = 1 } })   -- no ACE functions
 L.expect(type(W.applied) == 'string' and W.applied:find('not the ACE 0.9.6.21b one', 1, true), 'H: ACE fix without ACE: ' .. tostring(W.applied))
-world({ fix = 'stock', sound_src = '\n' .. SOUND_SRC, cfg = { ['mods.shperf_bugfix.combat_music_hold'] = true } })
+world({ fix = 'stock', sound_src = '\n' .. SOUND_SRC, cfg = { ['mods.stonehearth_expanded_bugfix.combat_music_hold'] = true } })
 L.expect(type(W.applied) == 'string' and W.applied:find('not the stock one', 1, true), 'H: moved stock function: ' .. tostring(W.applied))
-world({ ace = true, fix = 'ace', ace_src = '\n' .. ACE_SRC, cfg = { ['mods.stonehearth.shperf_combat_music_hold'] = 1 } })
+world({ ace = true, fix = 'ace', ace_src = '\n' .. ACE_SRC, cfg = { ['mods.stonehearth.stonehearth_expanded_combat_music_hold'] = 1 } })
 L.expect(type(W.applied) == 'string' and W.applied:find('not the ACE 0.9.6.21b one', 1, true), 'H: moved ACE function: ' .. tostring(W.applied))
 print('H ok (stock off by default, ACE on by default / off when set to 0; stands down under ACE and on moved functions)')
 
@@ -256,14 +262,14 @@ local function hostile_in_view_case(opts, label)
 end
 local st, lp = hostile_in_view_case({}, 'stock')
 L.expect(st == 1 and lp == 'town:day_track', 'I: unfixed stock faded at once and stays faded (' .. st .. ', ' .. tostring(lp) .. ')')
-st, lp = hostile_in_view_case({ fix = 'stock', cfg = { ['mods.shperf_bugfix.combat_music_hold'] = true } }, 'stock fixed')
+st, lp = hostile_in_view_case({ fix = 'stock', cfg = { ['mods.stonehearth_expanded_bugfix.combat_music_hold'] = true } }, 'stock fixed')
 L.expect(st == 1 and lp == 'town:day_track' and not current_is_combat(), 'I: stock fixed: fades at the end of the hold although a hostile is in view (' .. st .. ', ' .. tostring(lp) .. ')')
 st, lp = hostile_in_view_case({ ace = true }, 'ace')
 L.expect(st == 1 and lp == 'town:day_track', 'I: unfixed ACE faded at once (' .. st .. ')')
-st, lp = hostile_in_view_case({ ace = true, fix = 'ace', cfg = { ['mods.stonehearth.shperf_combat_music_hold'] = 1 } }, 'ace fixed')
+st, lp = hostile_in_view_case({ ace = true, fix = 'ace', cfg = { ['mods.stonehearth.stonehearth_expanded_combat_music_hold'] = 1 } }, 'ace fixed')
 L.expect(st == 1 and lp == 'town:day_track' and not current_is_combat(), 'I: ACE fixed: fades at the end of the hold although a hostile is in view (' .. st .. ', ' .. tostring(lp) .. ')')
 world({ fix = 'stock' })
-local hs = shperf_bugfix_client._hold_seconds
+local hs = stonehearth_expanded_bugfix_client._hold_seconds
 L.expect(hs(true) == 20 and hs(1) == 20 and hs(30) == 30 and hs(0.5) == nil and hs(0) == nil and hs('x') == nil and hs(false) == nil, 'I: stock hold values')
 world({ ace = true, fix = 'ace' })
 hs = stonehearth_expanded_ace_client._hold_seconds

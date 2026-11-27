@@ -1,6 +1,6 @@
 # Idle builders and removed ladders (roadmap section 10) - 2026-11-18
 
-Status: code analysis done, in-game evidence pending (probe `mods\shperf_buildprobe` rides along in the combined
+Status: code analysis done, in-game evidence pending (probe `mods\stonehearth_expanded_buildprobe` rides along in the combined
 100 / 200 runs). Nothing here changes behaviour yet; every fix below needs the user's play test before it is on.
 Sources: stock 1.1.0.949 (`stonehearth.smod`), ACE 0.9.6.21b, AOC 0.97.1 notes (read only, `references\aoc.zip`).
 
@@ -26,7 +26,7 @@ decision away (the chunk it tried is skipped on the next try, or after 5 s by a 
 Dead code noticed: the "evict a farther builder" path never stops anyone (`self._started` is never set in the vanilla or
 ACE fabricate action), so an evicting builder just joins over the cap (AOC v907 changes the comparison).
 
-How the probe tells them apart (snapshot every 10 s, histograms every 60 s, game log category `shperf_buildprobe`):
+How the probe tells them apart (snapshot every 10 s, histograms every 60 s, game log category `stonehearth_expanded_buildprobe`):
 idle builders at `permit_denied` with `denied_only_held` > 0 and long `held_until_reaped` -> A; at `permit_denied` on
 chunks without held spots -> B; at `mat_wait ... NOTbanked` -> D; at `find_chunk` / `path` for seconds with free slots
 (`used < slots`) -> F.
@@ -71,9 +71,9 @@ item search and an A* search. Cause A (reap timer) is under 1 % of the denials; 
 Next fix, built (`skip_full_chunks`, below): check right after a piece is found whether this builder could get a spot
 at all, before the material wait and the path search.
 
-## Fix `skip_full_chunks` (ACE, behaviour change: play test first; in shperf_acefix PATCH 7 since 2026-11-19)
-**Moved 2026-11-19** from shperf_buildfix to shperf_acefix (user rule: every ACE-specific change in that one mod;
-nothing ACE-specific baked into stonehearth.smod). Switch now: `mods.stonehearth.shperf_skip_full_chunks = 1`. Same check,
+## Fix `skip_full_chunks` (ACE, behaviour change: play test first; in stonehearth_expanded_acefix PATCH 7 since 2026-11-19)
+**Moved 2026-11-19** from stonehearth_expanded_buildfix to stonehearth_expanded_acefix (user rule: every ACE-specific change in that one mod;
+nothing ACE-specific baked into stonehearth.smod). Switch now: `mods.stonehearth.stonehearth_expanded_skip_full_chunks = 1`. Same check,
 same offline results (skip_full_chunks_test.lua: 47,710 of 200,000 cases skipped, 0 that a path would get; 50,000 found
 callbacks 0 bad). Text below describes the buildfix version.
 Written from the stock / ACE files and the probe data only. The chunk finder's found callback (ACE
@@ -91,20 +91,20 @@ Offline test `tools\luarun\tests\skip_full_chunks_test.lua`: A) 200,000 random p
 paths with the real stock `chunk_permits.lua`: 47,710 skipped, 190,840 paths checked, **0 that would have got the
 permit**; 99 % of the attempts stock refuses for the shortest path are caught before the path search. B) the real ACE
 file patched through the mod vs unpatched: 38,017 found callbacks identical to stock, 11,983 skipped without side
-effects, 0 bad, 0 errors. Switch: `mods.shperf_buildfix.skip_full_chunks = false`. Log lines: `skip_full_chunks:
-installed (N through shperf_acefix's hook, N own copy)`, `... patched code is running`, a counter line every 2,000 skips.
+effects, 0 bad, 0 errors. Switch: `mods.stonehearth_expanded_buildfix.skip_full_chunks = false`. Log lines: `skip_full_chunks:
+installed (N through stonehearth_expanded_acefix's hook, N own copy)`, `... patched code is running`, a counter line every 2,000 skips.
 
 **First play test (2026-11-18, 200 save): it stood down** (`skip_full_chunks: NOT installed (FabricateChunk is not the
-ACE 0.9.6.21b one)`). Our own `shperf_acefix` (PATCH 4, `fabricate_chunk_once`, always deployed in the dev copy) already
+ACE 0.9.6.21b one)`). Our own `stonehearth_expanded_acefix` (PATCH 4, `fabricate_chunk_once`, always deployed in the dev copy) already
 replaces the same ACE function at ACE's required_loaded, so the span guard saw that mod's function and correctly refused
-to overwrite it; the offline test had not loaded shperf_acefix. Fix: shperf_acefix's found callback now asks an optional
-class hook `_shperf_skip_chunk(action, chunk, entity)` right after its found-chunk check (nil unless shperf_buildfix sets
-it, so shperf_acefix alone behaves exactly as before; `_shperf_skip_hook = true` marks the version that has it).
-skip_full_chunks sets only that hook when shperf_acefix patched the class, and keeps its own verbatim copy for a plain ACE.
-Same check, same counters. Offline test part C (real shperf_acefix loaded): install goes through the hook; shperf_acefix
+to overwrite it; the offline test had not loaded stonehearth_expanded_acefix. Fix: stonehearth_expanded_acefix's found callback now asks an optional
+class hook `_stonehearth_expanded_skip_chunk(action, chunk, entity)` right after its found-chunk check (nil unless stonehearth_expanded_buildfix sets
+it, so stonehearth_expanded_acefix alone behaves exactly as before; `_stonehearth_expanded_skip_hook = true` marks the version that has it).
+skip_full_chunks sets only that hook when stonehearth_expanded_acefix patched the class, and keeps its own verbatim copy for a plain ACE.
+Same check, same counters. Offline test part C (real stonehearth_expanded_acefix loaded): install goes through the hook; stonehearth_expanded_acefix
 without the hook = stock for a found chunk; with it, 50,000 found callbacks give exactly the own copy's answers (38,172
-taken, 11,828 skipped), a skipped chunk leaves shperf_acefix's think-once flag unset, 0 bad, 0 errors. Needs the new
-shperf_acefix deployed in the dev copy for the second play test.
+taken, 11,828 skipped), a skipped chunk leaves stonehearth_expanded_acefix's think-once flag unset, 0 bad, 0 errors. Needs the new
+stonehearth_expanded_acefix deployed in the dev copy for the second play test.
 
 ## Ladder removed while still needed (second section-10 item)
 `scaffolding.lua:290-345` `_update_required_ladders` runs after every change of the scaffolding's collision shape (every
@@ -123,7 +123,7 @@ hours while idle. A builder in the gap left for a window (wall on both sides, a 
 stands there until something else changes. Nothing in vanilla or ACE builds a ladder for it (AOC V-906 does after an
 hour without a way home).
 
-Fix `trapped_ladder` (shperf_buildfix, NEW behaviour, play test first): every 10 s of game time (real time at 1x; the check stands still while paused, pre-beta review 2026-11-22), each citizen that has not
+Fix `trapped_ladder` (stonehearth_expanded_buildfix, NEW behaviour, play test first): every 10 s of game time (real time at 1x; the check stands still while paused, pre-beta review 2026-11-22), each citizen that has not
 moved since the last check gets a small walk test (flood fill over spots it can step to, up / down at most one block,
 stop at 12 spots or at any ladder in reach). Walled in after 2 checks at the same spot (idle; 6 checks = a minute for a
 hearthling showing another status) -> a `common`-category ladder request in the free column next to it with the top
@@ -226,11 +226,11 @@ No AOC code was opened for this section; only lines of AOC's `README.md` (its li
 ## Fix plan (each one off until the user's play test)
 - **trapped_ladder** (above): what the user asked for.
 - A: per-builder release deadline (each stepped-off spot freed 0.75 s after ITS release; same 0.75 s grace for the
-  builder who stepped off). Small, stock file `chunk_permits.lua`, runtime patch in a gameplay mod (`shperf_buildfix`,
+  builder who stepped off). Small, stock file `chunk_permits.lua`, runtime patch in a gameplay mod (`stonehearth_expanded_buildfix`,
   separate from the perf mods so benchmarks stay clean) + patch text for the ACE dev. Offline test
   `permit_reap_test.lua` (stock delay reproduced; exact timing; identical to stock when releases do not overlap).
 - D, E: only if the probe shows them; ACE-side patches.
-- Scaffolding ladders (`ladder_keep`, parked, opt-in `mods.shperf_buildfix.ladder_keep = true`): keep an existing ladder
+- Scaffolding ladders (`ladder_keep`, parked, opt-in `mods.stonehearth_expanded_buildfix.ladder_keep = true`): keep an existing ladder
   that still reaches the top of its walkable section; only sections without one get a new ladder. Offline test
   `ladder_keep_test.lua`: same ladders as stock on fresh scaffolding, always exactly one ladder per section, 20,851 vs
   497,487 ladders torn down / flipped over 60,000 shape changes. Not what the user asked for; kept for later.
@@ -238,22 +238,22 @@ No AOC code was opened for this section; only lines of AOC's `README.md` (its li
   **Done 2026-11-19** (branch buildfix-bake; user: "if the tests are good you can default them and then just run a
   test afterwards"): trapped_ladder + permit_reap on by default (both play tests: 0 errors, every rescue ladder
   released), skip_full_chunks opt-in like ladder_keep (play test 2: no gain for players). Baked as
-  `stonehearth/shperf/buildfix_server.lua` (patches\smod_add.txt + the require list in the patched
+  `stonehearth/stonehearth_expanded/buildfix_server.lua` (patches\smod_add.txt + the require list in the patched
   stonehearth_server.lua). The baked copy is no mod, so trapped_ladder keeps its saved rescues in a datastore at
-  `stonehearth._sv.shperf_buildfix` (as stonehearth's services do); a deployed dev copy does nothing next to it.
+  `stonehearth._sv.stonehearth_expanded_buildfix` (as stonehearth's services do); a deployed dev copy does nothing next to it.
   Offline: `tools\luarun\tests\buildfix_bake_test.lua` (defaults, saved data, dev copy next to the baked one, dev mod
   alone, reloaded save, before radiant:init) + the four fix tests.
-  Save compatibility: `stonehearth._sv.shperf_buildfix` is a plain datastore (`radiant.create_datastore()`, no
+  Save compatibility: `stonehearth._sv.stonehearth_expanded_buildfix` is a plain datastore (`radiant.create_datastore()`, no
   controller, no URI) holding plain tables, numbers, Point3 and the stock `stonehearth:build:ladder_builder:destructor`
-  controllers (stonehearth/services/server/build/ladder_builder_destructor.lua) - nothing under stonehearth/shperf/.
+  controllers (stonehearth/services/server/build/ladder_builder_destructor.lua) - nothing under stonehearth/stonehearth_expanded/.
   Stock stonehearth_server.lua / stonehearth_client.lua only read `stonehearth._sv[name]` for their own services, and no
   stock or ACE code loops over `stonehearth._sv`, so a stock install carries the key along and ignores it; plain
   datastores in saved variables are a stock pattern (bulletin_board_service.lua keeps one per player). Only effect
   without our package: a rescue ladder still requested at save time stays standing (nothing releases its request).
 
 ## Play test 1 (2026-11-18, 200 save, `runs\playtest_20261118_184300`)
-Dev copy at main 06d93f0 (aifix + tracefix baked in), shperf_buildfix + probe deployed; trapped_ladder and permit_reap
-on, ladder_keep off, **skip_full_chunks NOT active** (stood down, see its section: the old shperf_acefix had no hook
+Dev copy at main 06d93f0 (aifix + tracefix baked in), stonehearth_expanded_buildfix + probe deployed; trapped_ladder and permit_reap
+on, ladder_keep off, **skip_full_chunks NOT active** (stood down, see its section: the old stonehearth_expanded_acefix had no hook
 yet). The save loaded at 17:21 but sat paused; the real play window is 18:26:45-18:42:38 (94 probe snapshots), about
 the same length as a benchmark. Night fell from ~18:38 (asleep 34 -> 140), same save start as the benchmark runs.
 0 script errors.
@@ -286,7 +286,7 @@ Reading: the idle-builder picture is the same as without the fixes (within the r
 benchmark runs), as expected: the fix aimed at it (skip_full_chunks) was not running, and permit_reap addresses cause
 A, under 1 % of the refusals. Builders still stand in the find / path loop and 4 of 5 attempts are refused at the
 permit. The game clock moved at the benchmark pace, so the lag the user saw is the 200 save's normal load, not the
-fixes. Next: a second play test with skip_full_chunks active (shperf_acefix with the hook is now in the dev copy),
+fixes. Next: a second play test with skip_full_chunks active (stonehearth_expanded_acefix with the hook is now in the dev copy),
 only if the user wants one.
 
 ## Why free pieces sit empty: probe v4, run 20261118_231703 (200 save, 15 min hands-off, no buildfix, 19.02 t/s)
@@ -339,7 +339,7 @@ ceil(volume / 8)) behind the refusals; the fixed 2.5 s retry wait (wake on a fre
 (cancellation storms, nested ipf A*) for the slow-search share. Nothing exact.
 
 ## Play test 2 (2026-11-18, 200 save, `runs\playtest_20261118_191450`, hook run 20261118_190315)
-Same as test 1 plus **skip_full_chunks active** (`installed (1 through shperf_acefix's hook, 0 own copy)`, running from
+Same as test 1 plus **skip_full_chunks active** (`installed (1 through stonehearth_expanded_acefix's hook, 0 own copy)`, running from
 19:06:05, last counter 11,376 offered / 6,913 full / 6,000 skipped / 0 errors); dev copy at main 561bfd1 (grid_trace now
 applies at load). About 9.5 minutes of play (the user stepped away near the end, no visual verdict). trapped_ladder
 fired once (released after 20 s). 0 CHECKs, 0 script errors.
@@ -371,12 +371,12 @@ tests (0 errors, every rescue released) and are the bake candidates.
 ## Fix `builder_cap` (on by default, prepared 2026-11-19 for play test 3; user: "Raise builder cap")
 What it changes: `chunk.lua:552-556 Chunk:_update_max_workers` sets how many builders one building piece takes at once:
 one per 8 blocks still to build in the piece's current layer band (`build_height` rows: 3 / 6 / 7 by city tier), rounded
-up, recomputed after every block. A wall's band mostly allows 1-2. `mods.shperf_buildfix.builder_cap = N` makes it one
+up, recomputed after every block. A wall's band mostly allows 1-2. `mods.stonehearth_expanded_buildfix.builder_cap = N` makes it one
 per N blocks (`true` = 4, double stock; 8 = stock, nothing patched). Same formula, same callers, stock `ChunkPermits`
 unchanged: raising the cap on a full piece fires stock's "reconsider" so a waiting builder hears a spot is free.
 Standing spots still limit a piece with 16+ blocks left in its band (each builder reserves its spot); below 16 stock
 reserves no spots, so there the cap is the only limit. Off by default (a behaviour change), stands down with AOC, and
-patches only if the function is exactly the stock one (source file + line span). Code: `shperf_buildfix_server.lua`
+patches only if the function is exactly the stock one (source file + line span). Code: `stonehearth_expanded_buildfix_server.lua`
 `fix_builder_cap`; log lines `builder_cap: applied`, `patched code is running (one builder per N blocks)`, every 5,000
 cap updates `N cap updates, M differ from stock`.
 
@@ -426,12 +426,12 @@ it looks right (crowding on walls, builders blocking each other) needs the user'
 The 4x builder probe pair (runs 20261119_053658 / 055339) showed builds per game hour 3.5-6x below 1x: each tick covers 4x
 the game time while the job budget per tick stays the same, and the builder chain waits in REAL time - ACE's 2.5 s finder
 retry and 5 s failsafe (`fabricate_chunk_action.lua:11-12`) and the stock 0.75 s permit hold (`chunk_permits.lua:5`). At 4x
-each of those costs a builder 4x the game time. `mods.stonehearth.shperf_speed_scaled_waits = 1` divides all three by the
+each of those costs a builder 4x the game time. `mods.stonehearth.stonehearth_expanded_speed_scaled_waits = 1` divides all three by the
 current game speed when it is above 1x, so they last the same game time as at 1x (4x: retry 625 ms, failsafe 1.25 s, hold
-187.5 ms). At 1x, paused, or with the switch off: unchanged (stock values). ACE parts in `shperf_acefix` PATCH 8 (the timers
-inside PATCH 4's FabricateChunk), the hold in `shperf_buildfix` permit_reap (stock code; only when permit_reap is on).
-Log: `shperf_acefix: speed_scaled_waits: applied` / `patched code is running (speed 4: 5000 ms -> 1250 ms)`,
-`shperf_buildfix: permit_reap: speed_scaled_waits on`. Offline `speed_scaled_waits_test.lua` (real ACE fabricate action +
+187.5 ms). At 1x, paused, or with the switch off: unchanged (stock values). ACE parts in `stonehearth_expanded_acefix` PATCH 8 (the timers
+inside PATCH 4's FabricateChunk), the hold in `stonehearth_expanded_buildfix` permit_reap (stock code; only when permit_reap is on).
+Log: `stonehearth_expanded_acefix: speed_scaled_waits: applied` / `patched code is running (speed 4: 5000 ms -> 1250 ms)`,
+`stonehearth_expanded_buildfix: permit_reap: speed_scaled_waits on`. Offline `speed_scaled_waits_test.lua` (real ACE fabricate action +
 stock chunk_permits, both Lua DLLs): off / 1x / paused stock, 2x halves, 4x quarters. Behaviour change above 1x only (a
 shorter failsafe drops a slow think chain sooner in real time - the same game time as at 1x): play test at 4x first.
 
@@ -452,7 +452,7 @@ so builders dropped the piece, searched again and doubled the finder load. The p
 after each piece (finder + path, also real time); spots denied only because of held spots stayed at ~145 either way, so
 scaling it had nothing to win. **v2 (same switch): only the 2.5 s retry scales** - a pure wait for the world to change
 (materials arriving, pieces freeing up), which at 4x does happen 4x faster in real time. The failsafe and the permit hold
-stay in real time at every speed (`shperf_buildfix` permit_reap no longer reads the switch). Log at 4x:
+stay in real time at every speed (`stonehearth_expanded_buildfix` permit_reap no longer reads the switch). Log at 4x:
 `speed_scaled_waits: patched code is running (speed 4: 2500 ms -> 625 ms)`. Offline `speed_scaled_waits_test.lua`
 updated (failsafe 5000 at every speed; hold 750 with the switch on at 4x). Cost to watch in the rerun: idle builders
 re-search 4x as often in real time (the item finder ms/tick). Rerun: probe4x_retry_200 against probe4x_floor_200.
@@ -475,7 +475,7 @@ paths drop by a third. Both run as jobs: the jobs time per tick rose only ~2 ms 
 finder work came largely out of A*'s share (A* -1.5 ms per tick), i.e. the extra finder searches take
 budget from the path searches builders need. The builds follow paths: 2,646 builds is the trim8 level. One run per setup,
 so the spread at 4x is unknown, but both switched-on runs show the same finder cost, which is the mechanism, not noise.
-Verdict: **parked**. The code stays in shperf_acefix PATCH 8, off by default; don't switch it on for play tests. A repeat of
+Verdict: **parked**. The code stays in stonehearth_expanded_acefix PATCH 8, off by default; don't switch it on for play tests. A repeat of
 probe4x_floor_200 would measure the 4x spread; it is not needed for this decision, only if 4x builder work continues.
 Lesson for 4x: anything that adds item-finder or A* work per real second at 4x competes for the same job budget, so a
 "same game time" wait can still cost builds.

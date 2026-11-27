@@ -1,7 +1,7 @@
--- Offline test for shperf_bugfix animal_despawn (on by default, old-save tagging opt-in; docs\animal_despawn.md; written from the stock files only).
+-- Offline test for stonehearth_expanded_bugfix animal_despawn (on by default, old-save tagging opt-in; docs\animal_despawn.md; written from the stock files only).
 -- Loads the REAL stock files (stonehearth.smod 1.1.0.949): game_master_lib.lua (create_citizens), bait_trap_component.lua
 -- (trigger / release), pet_component.lua (convert_to_pet / release_pet), despawn_action.lua and the despawn chain's
--- add_buff_on_expire.lua, once as stock and once patched by shperf_bugfix_server.lua (applied at file load). Engine
+-- add_buff_on_expire.lua, once as stock and once patched by stonehearth_expanded_bugfix_server.lua (applied at file load). Engine
 -- stand-ins: entities with a buff count per uri, a game clock that expires despawn:after_day after 24 h and then runs the
 -- real add_buff_on_expire script, and an idle step that offers the injected despawn action like idle:bored does.
 --  A. hunt: an NA rabbit hunt (npc 'animals', from_population 2-3, leash 50) - every member tagged once, same calls as
@@ -16,8 +16,14 @@
 --  E. old saves: report only by default; opt-in tags the untagged hunt party members and free critters, never a wild
 --     animal, a trapped critter or a pet; the census counts each kind
 --  F. master switch off / one part off / AOC in the mod list / AOC global at required_loaded / moved stock function
--- Usage: luarun.exe <lua dll> animal_despawn_test.lua <extracted stonehearth.smod root> <shperf_bugfix_server.lua>
-local ROOT, MOD_PATH = arg[1], arg[2]
+--  G1 (in A): a create_camp encounter's citizens for npc 'animals' (care_cats' lost pit rabbit) are not tagged and stay;
+--     create_mission / script hunts are still tagged
+--  G2 (in D): an animal with a town task requested on it (a hunt mark; the REAL stock task_tracker_component.lua
+--     has_any_task) is held until the mark goes; stock despawns it under the mark
+-- Usage: luarun.exe <lua dll> animal_despawn_test.lua <extracted stonehearth.smod root> <stonehearth_expanded_bugfix_server.lua> [mutation]
+--   mutation = no_camp_skip   create_camp citizens tagged again: must FAIL
+--   mutation = no_task_hold   the guard ignores town tasks: must FAIL
+local ROOT, MOD_PATH, MUTATION = arg[1], arg[2], arg[3]
 local function read(p) local f = assert(io.open(p, 'rb')); local s = f:read('*a'); f:close(); return (s:gsub('\r', '')) end
 local FILES = {
    G = 'stonehearth/lib/game_master/game_master_lib.lua',
@@ -25,10 +31,26 @@ local FILES = {
    P = 'stonehearth/components/pet/pet_component.lua',
    D = 'stonehearth/ai/actions/trapping/despawn_action.lua',
    X = 'stonehearth/data/buffs/scripts/add_buff_on_expire.lua',
+   T = 'stonehearth/components/task_tracker/task_tracker_component.lua',
 }
 local SRC = {}
 for k, p in pairs(FILES) do SRC[k] = read(ROOT .. '/' .. p) end
 local MOD_SRC = read(MOD_PATH)
+do
+   local pat, rep
+   if MUTATION == 'no_camp_skip' then
+      pat, rep = " and not ad_camp_member%(ctx%) then", ' then'
+   elseif MUTATION == 'no_task_hold' then
+      pat, rep = 'if okt and marked then', 'if false then'
+   elseif MUTATION then
+      error('unknown mutation ' .. MUTATION)
+   end
+   if pat then
+      local n
+      MOD_SRC, n = MOD_SRC:gsub(pat, rep)
+      assert(n == 1, MUTATION .. ' mutation did not apply (' .. n .. ')')
+   end
+end
 debug.getupvalue, debug.setupvalue, debug.sethook, debug.getregistry, debug.setlocal = nil, nil, nil, nil, nil
 
 local AFTER_DAY, DESPAWN = 'stonehearth:buffs:despawn:after_day', 'stonehearth:buffs:despawn'
@@ -112,7 +134,7 @@ _G.radiant = {
            write_ = function(_, _, m) W.log[#W.log + 1] = m end, write = noop },
    assert = function(c, msg) if not c then error(msg, 2) end return c end,
    util = { table_tostring = tostring, get_global_config = function(k, d)
-         local v = W.cfg[k:gsub('^mods%.shperf_bugfix%.', '')]
+         local v = W.cfg[k:gsub('^mods%.stonehearth_expanded_bugfix%.', '')]
          if v == nil then return d end
          return v
       end },
@@ -202,9 +224,9 @@ local function apply(opts)
       load_script = function(p) if p == FILES.D then return m.D end error('not stubbed ' .. p) end,
    }
    _G.aoc = nil
-   _G.shperf_bugfix = nil
-   assert(loadstring(MOD_SRC, '@stonehearth/shperf/bugfix_server.lua'))()
-   m.AD = shperf_bugfix._animal_despawn
+   _G.stonehearth_expanded_bugfix = nil
+   assert(loadstring(MOD_SRC, '@stonehearth/stonehearth_expanded/bugfix_server.lua'))()
+   m.AD = stonehearth_expanded_bugfix._animal_despawn
    if opts.aoc_global then _G.aoc = {} end
    if W.required_loaded then W.required_loaded() end
    _G.aoc = nil
@@ -257,7 +279,7 @@ local D0 = apply({ cfg = {} })                                       -- no setti
 expect(hasl('animal_despawn: applied at load (hunt applied; trap applied; pet applied; guard applied)')
        and D0.G.create_citizens ~= D0.stock.cc and D0.D.start_thinking ~= D0.stock.st, 'A: applied by default')
 local S = apply({ cfg = { animal_despawn = false } })                -- master switch off: the stock functions
-expect(hasl('animal_despawn: NOT applied (off (mods.shperf_bugfix.animal_despawn = false; default true))'), 'A: off when set false')
+expect(hasl('animal_despawn: NOT applied (off (mods.stonehearth_expanded_bugfix.animal_despawn = false; default true))'), 'A: off when set false')
 expect(S.G.create_citizens == S.stock.cc and S.B.release == S.stock.rel and S.P.convert_to_pet == S.stock.ctp
        and S.D.start_thinking == S.stock.st and S.D.run == S.stock.run, 'A: off = nothing replaced')
 local M = apply()
@@ -295,6 +317,21 @@ expect(idle(S, sm[1]) == 'no despawn action' and sm[1].valid, 'A: stock hunt ani
 local g = hunt(M, { npc_player_id = 'goblins' })
 local n = hunt(M, nil)
 expect(not has(g[1], AFTER_DAY) and not has(n[1], AFTER_DAY), 'A: other npc / no ctx untouched')
+-- G1: care_cats' (Workshop 2976091472) spawn_lost_pit is "encounter_type": "create_camp" with "npc_player_id": "animals";
+-- create_camp_encounter.lua:51 sets ctx.npc_player_id and the arc puts the encounter in ctx.encounter (arc.lua:394), whose
+-- saved info holds the type (encounter.lua:153-155). Its rabbit is not tagged; hunts (create_mission, The Hunter's script)
+-- still are.
+do
+   local function enc(etype) return { _sv = { _info = { encounter_type = etype } } } end
+   local camp = hunt(M, { npc_player_id = 'animals', encounter_name = 'spawn_lost_pit', encounter = enc('create_camp') })
+   local mission = hunt(M, { npc_player_id = 'animals', encounter_name = 'rabbit_hunt', encounter = enc('create_mission') })
+   local script = hunt(M, { npc_player_id = 'animals', encounter_name = 'boar_hunt', encounter = enc('script') })
+   expect(not has(camp[1], AFTER_DAY) and not has(camp[1], DESPAWN), 'A (G1): create_camp citizens not tagged')
+   expect(has(mission[1], AFTER_DAY) and has(script[1], AFTER_DAY), 'A (G1): create_mission / script hunts still tagged')
+   advance(100)
+   expect(idle(M, camp[1]) == 'no despawn action' and camp[1].valid, 'A (G1): the camp rabbit stays (the mod removes it itself)')
+   expect(idle(M, mission[1]) == 'despawned' and idle(M, script[1]) == 'despawned', 'A (G1): the hunt animals go after 24 h')
+end
 -- an animal that already carries the buff when stock returns it (stock's own game-mode add_buffs override, lines
 -- 352-358, run on a tuning file): not added a second time
 do
@@ -439,6 +476,22 @@ do
    expect(idle(M, c) == 'held', 'D: not directly in the world: held')
    c.parent = ROOT_ENTITY
    expect(idle(M, c) == 'despawned', 'D: back in the world: despawned')
+   -- G2: marked for hunting (ACE's / The Hunter's hunt_entity -> TaskTracker:request_task sets task_player_id); the REAL
+   -- stock has_any_task reads it
+   local TT = load_stock('T')
+   local function marked()
+      local r = new_entity('stonehearth:deer', 'animals')
+      radiant.terrain.place_entity(r, Point3(20, 5, 20))
+      r.comps['stonehearth:task_tracker'] = setmetatable({ _sv = { task_player_id = 'player_1', task_category = 'hunt',
+                                                                   task_activity_name = 'hunter:hunt_animal' } }, TT)
+      radiant.entities.add_buff(r, DESPAWN)
+      return r
+   end
+   local r, rs = marked(), marked()
+   expect(idle(S, rs) == 'despawned', 'D (G2): stock: despawned under the hunt mark')
+   expect(idle(M, r) == 'held' and r.valid, 'D (G2): marked for hunting: held')
+   r.comps['stonehearth:task_tracker']._sv.task_player_id = nil  -- the mark cancelled or the hunt done (cancel_current_task)
+   expect(idle(M, r) == 'despawned', 'D (G2): the mark gone: despawned at its next idle')
 end
 expect(hasl('not despawned (') and hasl('(1 holds)'), 'D: hold log line')
 print('D ok')
@@ -480,7 +533,7 @@ do   -- the old-save cleanup is on by default since 2026-11-22 (user); off (= fa
    local m = apply({ cfg = { animal_despawn_old_saves = false } })
    local members, wild, free, intrap, pet = world_for_old_save()
    W.game_loaded()
-   expect(hasl('this save holds 3 untagged hunt animals from before the fix; left alone (off: mods.shperf_bugfix.animal_despawn_old_saves = false; default true)'), 'E: report only when off')
+   expect(hasl('this save holds 3 untagged hunt animals from before the fix; left alone (off: mods.stonehearth_expanded_bugfix.animal_despawn_old_saves = false; default true)'), 'E: report only when off')
    local n = 0
    for _, entry in pairs(members) do n = n + (has(entry.entity, AFTER_DAY) and 1 or 0) end
    expect(n == 1 and not has(free, DESPAWN), 'E: nothing tagged when off')
@@ -517,7 +570,7 @@ print('E ok')
 -- F. switches and stand-downs -----------------------------------------------------------------------------------------
 do
    local m = apply({ cfg = { animal_despawn = true, animal_despawn_trap = false } })
-   expect(hasl('trap off (mods.shperf_bugfix.animal_despawn_trap = false)') and m.B.release == m.stock.rel
+   expect(hasl('trap off (mods.stonehearth_expanded_bugfix.animal_despawn_trap = false)') and m.B.release == m.stock.rel
           and m.G.create_citizens ~= m.stock.cc, 'F: one part off')
    m = apply({ mods = { 'radiant', 'stonehearth', 'aoc' } })
    expect(hasl('animal_despawn: NOT applied (AOC is installed)') and m.G.create_citizens == m.stock.cc

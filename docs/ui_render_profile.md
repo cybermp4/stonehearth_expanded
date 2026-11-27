@@ -37,7 +37,7 @@ Run 2026-11-18 23:51, `runs\ui_profile_200_20261118_235144`. Setup: `tools\uihos
   (`allJobData` = `App.jobConstants`) is the same for every hearthling and never changes. ACE keeps the sheet
   after the first open (stock destroys and rebuilds it every time), so with ACE it is the first open.
 
-## Fixed: the perk lists as plain HTML (`app.js` `_shperfStaticPerks`)
+## Fixed: the perk lists as plain HTML (`app.js` `_shexpStaticPerks`)
 The character sheet's Abilities tab and the job promotion menu (user: "sometimes has that issue too"; ACE builds it
 every time it opens) both loop `{{#each view.allJobData}}` over every job x level x perk. Now Ember gets an empty
 `allJobData` and the same markup is inserted as plain HTML (built once per session; the job data never changes).
@@ -80,7 +80,7 @@ parsing (`buildFragment` 181 ms, `parseJSON` 80 ms) and i18next (163 ms): someth
 every update. No freeze (one 66 ms task, run loops up to 58 ms), but it keeps the menu's rendering going until 4.2 s
 after the click. Fixed below.
 
-## Fixed: the promotion menu rebuilt itself on every inventory change (`app.js` `_shperfPromotionSkip`)
+## Fixed: the promotion menu rebuilt itself on every inventory change (`app.js` `_shexpPromotionSkip`)
 Profile: 901 ms of the promotion phase's 20 s sit under `promotion_tree.js:46`, the progress callback of the menu's
 trace on the whole basic inventory (`stonehearth:basic_inventory_tracker`, `tracking_data: {*}`): every inventory
 change sets `inventory_data`, and its observer `_updateTalismanData` (stock and ACE alike) empties `#content`,

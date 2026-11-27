@@ -12,7 +12,7 @@
 //     log "Installed mods and saved mods list have different hashes for X" and reason "different_mods". Only that one
 //     call is redirected (patch_call); the gate's other checks (missing, disabled, modType, mod order) are untouched.
 //   - the window (stonehearth/ui/shell/load_match_mods/load_match_mods.js) compares the same two values in JS; our
-//     patched copy asks GET /stonehearth/ui/shperf_hook_only/hashsame/<mod>/<saved>/<loaded> -> "1" / "0" (brand.h
+//     patched copy asks GET /stonehearth/ui/stonehearth_expanded_hook/hashsame/<mod>/<saved>/<loaded> -> "1" / "0" (brand.h
 //     dispatcher). Without the hook that request fails and the window is stock.
 //   - the multiplayer join check (0x1F7010) is NOT touched.
 //
@@ -21,7 +21,7 @@
 //                                                                      hashed is the patched build the launcher installed)
 //   and saved hash == payload.json Smods[Mod = <mod>].BaseSha256       (the stock archive the launcher checked) -> 1
 //    or saved hash in install.json ...KnownOurs (every patched build the launcher ever installed there)      -> 2
-// Files: <game>\shperf\install.json (or install.json.bak) and <game>\shperf\payload\payload.json. No files, no rules:
+// Files: <game>\stonehearth_expanded\install.json (or install.json.bak) and <game>\stonehearth_expanded\payload\payload.json. No files, no rules:
 // the dev copy (smods baked by tools\smod_patch.ps1, no launcher) keeps the stock behaviour.
 //
 // The decision part below is self-contained (offline test native\test\base_hash_test.cpp); the engine part is guarded
@@ -205,8 +205,8 @@ static int same(const std::vector<Rule>& rules, const char* loaded, size_t nl, c
     return 0;
 }
 
-// the window's question: "/stonehearth/ui/shperf_hook_only/hashsame/<mod>/<saved>/<loaded>" -> same() for that mod only
-static const char kUiPrefix[] = "/stonehearth/ui/shperf_hook_only/hashsame/";
+// the window's question: "/stonehearth/ui/stonehearth_expanded_hook/hashsame/<mod>/<saved>/<loaded>" -> same() for that mod only
+static const char kUiPrefix[] = "/stonehearth/ui/stonehearth_expanded_hook/hashsame/";
 static int ui_decide(const std::vector<Rule>& rules, const char* path, size_t n, const Rule** which, const char** savedOut) {
     if (which) *which = nullptr;
     if (savedOut) *savedOut = nullptr;
@@ -262,7 +262,7 @@ static uint64_t hk_gate_eq(uint64_t loaded, uint64_t saved) {
     return 1;                                        // AL = 1: equal
 }
 
-// brand.h dispatcher: /stonehearth/ui/shperf_hook_only/hashsame/<mod>/<saved>/<loaded> -> "1" / "0"
+// brand.h dispatcher: /stonehearth/ui/stonehearth_expanded_hook/hashsame/<mod>/<saved>/<loaded> -> "1" / "0"
 static void ui_cmd(const char* path, size_t n, char* reply, size_t cap) {
     if (cap < 2) return;
     strcpy_s(reply, cap, "0");
@@ -295,13 +295,13 @@ static void install(uint8_t* eng) {
     wchar_t exe[MAX_PATH]; GetModuleFileNameW(nullptr, exe, MAX_PATH);
     std::wstring root(exe);
     for (int up = 0; up < 2; up++) { size_t s = root.find_last_of(L"\\/"); if (s != std::wstring::npos) root.resize(s); }   // ...\x64\Stonehearth.exe
-    std::string inst = read_text(root + L"\\shperf\\install.json");
-    std::string pay = read_text(root + L"\\shperf\\payload\\payload.json");
+    std::string inst = read_text(root + L"\\stonehearth_expanded\\install.json");
+    std::string pay = read_text(root + L"\\stonehearth_expanded\\payload\\payload.json");
     std::string note;
-    if (inst.empty()) inst = read_text(root + L"\\shperf\\install.json.bak");
+    if (inst.empty()) inst = read_text(root + L"\\stonehearth_expanded\\install.json.bak");
     if (inst.empty() || pay.empty()) {
         logf("base_hash_same: no launcher install records (%s) -> off, the load gate and window keep the stock rules",
-             inst.empty() ? "shperf\\install.json missing" : "shperf\\payload\\payload.json missing");
+             inst.empty() ? "stonehearth_expanded\\install.json missing" : "stonehearth_expanded\\payload\\payload.json missing");
         return;
     }
     g_rules = build_rules(inst, pay, &note);

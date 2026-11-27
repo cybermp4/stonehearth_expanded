@@ -1,4 +1,4 @@
--- Offline test for shperf_bugfix campaign_subtype_late (error path only; AOC list V-950, catalogue H4).
+-- Offline test for stonehearth_expanded_bugfix campaign_subtype_late (error path only; AOC list V-950, catalogue H4).
 -- Loads the real stock 1.1.0.949 game_master/controllers/game_master.lua (set_campaign_completed, remove_campaign) and
 -- game_master/controllers/util/campaign_category_manager.lua, then:
 --  A. a campaign the save's map knows: set_campaign_completed leaves the same state as stock (completion, running list,
@@ -9,7 +9,7 @@
 --  C. a name in neither index: stock raises; patched skips the completion with a log line, nothing changes
 --  D. off / AOC / moved: not applied
 -- Usage: luarun.exe <lua dll> campaign_subtype_late_test.lua <stock game_master.lua> <stock campaign_category_manager.lua>
---        <shperf_bugfix_server.lua>
+--        <stonehearth_expanded_bugfix_server.lua>
 local GM_PATH, CCM_PATH, MOD_PATH = arg[1], arg[2], arg[3]
 local function read(p) local f = assert(io.open(p, 'rb')); local s = f:read('*a'); f:close(); return (s:gsub('\r', '')) end
 local GM_SRC, CCM_SRC, MOD_SRC = read(GM_PATH), read(CCM_PATH), read(MOD_PATH)
@@ -25,7 +25,7 @@ for _, k in ipairs({ 'info', 'debug', 'detail', 'spam', 'warning', 'error' }) do
 local function world(opts)
    opts = opts or {}
    W = { log = {}, listen = {}, config = opts.config or {}, index = NEW_INDEX }
-   _G.shperf_bugfix = nil
+   _G.stonehearth_expanded_bugfix = nil
    _G.aoc = opts.aoc
    _G.class = class
    _G.require = function(p)
@@ -50,7 +50,7 @@ local function world(opts)
    W.GM = assert(loadstring(opts.gm_src or GM_SRC, '@stonehearth/services/server/game_master/controllers/game_master.lua'))()
    W.CCM = assert(loadstring(CCM_SRC, '@stonehearth/services/server/game_master/controllers/util/campaign_category_manager.lua'))()
    W.stock_complete = W.GM.set_campaign_completed
-   assert(loadstring(MOD_SRC, '@stonehearth/shperf/bugfix_server.lua'))()
+   assert(loadstring(MOD_SRC, '@stonehearth/stonehearth_expanded/bugfix_server.lua'))()
    for _, l in ipairs(W.listen) do if l.ev == 'radiant:required_loaded' then l.fn() end end
 end
 local function has(s) for _, l in ipairs(W.log) do if l:find(s, 1, true) then return true end end return false end
@@ -131,7 +131,7 @@ W.GM.set_campaign_completed(gm, 'nowhere', {})
 expect(state(gm, m) == before and has('campaign_subtype_late: campaign nowhere finished but no game-master index lists it'), 'C: skipped, logged')
 
 -- D
-world({ config = { ['mods.shperf_bugfix.campaign_subtype_late'] = false } })
+world({ config = { ['mods.stonehearth_expanded_bugfix.campaign_subtype_late'] = false } })
 expect(W.GM.set_campaign_completed == W.stock_complete and has('campaign_subtype_late: NOT applied (off'), 'D: off')
 world({ aoc = {} })
 expect(W.GM.set_campaign_completed == W.stock_complete and has('campaign_subtype_late: NOT applied (AOC'), 'D: AOC')

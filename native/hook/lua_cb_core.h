@@ -96,7 +96,7 @@ static inline int lc_pcall_reuse(const LcApi& A, LcHandlerCache& c, LcPcallStats
 
 // ---- grid-trace census (phase_diag only). radiant.entities.trace_grid_location (radiant/modules/entities.lua:1315)
 // returns a FilteredTrace whose engine callback is ONE shared wrapper (filtered_trace.lua:7 "function(...)", or the
-// shperf_tracefix grid_trace wrapper), so a census by function lumps every subscriber into one row. lc_grid_probe resolves
+// stonehearth_expanded_tracefix grid_trace wrapper), so a census by function lumps every subscriber into one row. lc_grid_probe resolves
 // the real subscriber (wrapper upvalue `self` -> rawget `_changed_cb`) and pins the closure that holds the
 // `last_location` upvalue (stock: the wrapper's `filter_fn` upvalue; grid_trace: the wrapper itself); lc_grid_after
 // tells whether that upvalue was replaced during the call. It is replaced only when the entity's grid location changed

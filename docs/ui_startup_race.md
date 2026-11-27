@@ -9,10 +9,10 @@ The list comes from a Steam thread on start-up and load problems (steamcommunity
 | report | cause | fix |
 |---|---|---|
 | (a) black screen with menu music, F5 fixes it | a startup call never answers (rejected, timed out, or its answer lost), so `waitForGameLoad` never resolves, or the app never becomes ready | `app.js` retries, ShUiHost keeps the events, one-time reload (below) |
-| (b) stuck on the Radiant logo, restart several times | the title screen fades the Radiant logo in, then shows the menu only after `waitForGameLoad` **and** the splash image's `onload`. No `onerror`, no timeout | same as (a), plus `_shperfTitleSplash`: a failed or slow (10 s) splash image no longer blocks the menu |
-| (c) after loading a save, the world stays in slice mode, selected objects show no text, reloading fixes it | the game page loads after the save (the loading screen calls `radiant:reload_browser`). **Slice:** the vision widget (stock and ACE) reads the slice / x-ray state once after it renders, but the client restores the saved state only when the server answers and the terrain is ready (`subterranean_view_service` `on_server_ready`). The button shows "off" while the world is sliced. **No text:** the i18n race below | `_shperfVisionResync`: the widget asks again at 2, 5, 10, 20, 40, 60 s, ignoring answers to questions asked before a click of the player's. The text: i18n fix |
+| (b) stuck on the Radiant logo, restart several times | the title screen fades the Radiant logo in, then shows the menu only after `waitForGameLoad` **and** the splash image's `onload`. No `onerror`, no timeout | same as (a), plus `_shexpTitleSplash`: a failed or slow (10 s) splash image no longer blocks the menu |
+| (c) after loading a save, the world stays in slice mode, selected objects show no text, reloading fixes it | the game page loads after the save (the loading screen calls `radiant:reload_browser`). **Slice:** the vision widget (stock and ACE) reads the slice / x-ray state once after it renders, but the client restores the saved state only when the server answers and the terrain is ready (`subterranean_view_service` `on_server_ready`). The button shows "off" while the world is sliced. **No text:** the i18n race below | `_shexpVisionResync`: the widget asks again at 2, 5, 10, 20, 40, 60 s, ignoring answers to questions asked before a click of the player's. The text: i18n fix |
 | "odd code-like text in menus and on objects" | **the i18n race, fixed 2026-11-18 (561bfd1 + ac5dba1, in main):** views built before the language files arrived showed `{{i18n}}` strings as "" or as raw keys, and ACE's locale was loaded under its display name | `app.js` waits for i18n before starting the UI and loads mod locales by namespace |
-| (d) "bad load": the crafter window shows 0 available for every ingredient, queueing still works (user, 2026-11-22) | the crafter window's inventory trackers are asked for once, when its file loads, with no retry (section "Crafter window" below) | `_shperfWorkshopTrackers` (below) |
+| (d) "bad load": the crafter window shows 0 available for every ingredient, queueing still works (user, 2026-11-22) | the crafter window's inventory trackers are asked for once, when its file loads, with no retry (section "Crafter window" below) | `_shexpWorkshopTrackers` (below) |
 
 ## Crafter window: every ingredient shows 0 available (user report 2026-11-22)
 **Data path.** The counts in the crafter window (stock `ui/game/show_workshop/show_team_workshop.js` and ACE's copy, same
@@ -32,20 +32,20 @@ traced always). Queueing does not use either (it goes through the job's order li
   `childDeferred.fail -> deferred.reject`), so it never updates again. ACE's item-count trace expands every gold item
   (`stonehearth:loot:gold` items, `stonehearth:stacks`); a gold item that goes away while it is being expanded can
   kill it. Closing and opening the window starts a new trace (stock destroys it on close).
-- None of the merged fixes covered this: the startup retry only covers the getters in `_shperfStartupGetters` while
+- None of the merged fixes covered this: the startup retry only covers the getters in `_shexpStartupGetters` while
   `_loadGameServices` runs, and the safety net only acts when `waitForGameLoad` never resolves.
 
-**Fix (`app.js`, both engines, stock and ACE's copy):** `_shperfWorkshopTrackers` is installed at the start of
+**Fix (`app.js`, both engines, stock and ACE's copy):** `_shexpWorkshopTrackers` is installed at the start of
 `_loadModules`, before the UI files load; a property setter on `App.workshopManager` wraps the manager as soon as
 the file assigns it (no change to the stock or ACE file):
 - opening a crafter window while a tracker is missing runs the manager's own `init` again (both getters; at most every
   2 s), so the counts arrive with the first opening;
-- once the game UI is up, a missing tracker is asked for again at 3, 10, 30, 60, 120 and 240 s (`_shperfWorkshopCheck`;
+- once the game UI is up, a missing tracker is asked for again at 3, 10, 30, 60, 120 and 240 s (`_shexpWorkshopCheck`;
   only on the game screen: the title page has no inventory);
 - a tracker trace that fails, or delivers nothing within 15 s, is started again (at most 10 times each; the workbench
   trace through `init`, because only the manager knows how it traces it);
 - a second trace of the same tracker (a late answer after asking again) is destroyed at once.
-Nothing changes and nothing is logged while it all works; otherwise `shperf: crafter window: ...` console lines.
+Nothing changes and nothing is logged while it all works; otherwise `stonehearth_expanded: crafter window: ...` console lines.
 
 **Test (standalone harness):** `tools\uihost_startup_race_test.ps1 -Mode crafter` (racetest mod: the first getter of
 each tracker is rejected with "could not dispatch", the crafter window's first item-count trace fails, the first
@@ -60,7 +60,7 @@ Rerun with the Workshop ACE (C:\Dev\ace_workshop_0.9.6.21b, now the runner's def
 |---|---|---|
 | fix switched off | `crafter_nofix` | **crafter FAIL**: both trackers missing, 0 oak logs, workbench unknown after 25 s (one getter each, never again) |
 | fixed | `crafter` | **crafter PASS**: asked again when the window opened ("item counts and workbenches not available (crafter window opened) - asking again"); its failed count trace restarted 1.1 s later and delivered; the silent workbench trace restarted after 15 s and delivered |
-| fixed | `calls` (regression) | UI started after 15.3 s as before; no `shperf: crafter` lines |
+| fixed | `calls` (regression) | UI started after 15.3 s as before; no `stonehearth_expanded: crafter` lines |
 
 The first harness run of the fix found a real bug before it shipped: `_loadModules` runs while the application object
 is created, before the global `App` exists, so the setter must be installed on `this` (an `App.` reference there left
@@ -122,19 +122,19 @@ causes 1 and 2.
 
 ## Fix
 **`app.js` (baked into stonehearth.smod, both interface engines)**
-- `_shperfStartupCall`: sends a getter again 1 s after a failure (5 s after the first minute), and again if there is
+- `_shexpStartupCall`: sends a getter again 1 s after a failure (5 s after the first minute), and again if there is
   no answer after 15 s; the first answer wins. It stops after 5 minutes. It is used for `radiant:get_modules` and
   `radiant:get_loaded_manifests`, and for the 5 service getters plus `get_all_job_data`.
-  - The service getters are covered through `_shperfWithStartupRetry`: while `_loadGameServices` builds the
-    services, `radiant.call` / `radiant.call_obj` route exactly the getters in `_shperfStartupGetters` through the
+  - The service getters are covered through `_shexpWithStartupRetry`: while `_loadGameServices` builds the
+    services, `radiant.call` / `radiant.call_obj` route exactly the getters in `_shexpStartupGetters` through the
     retry, so the stock and ACE versions of the classes are covered without patching them. Every other call is
     unchanged, and only getters are listed (no side effects, so a second copy is harmless).
 - The `get_all_job_data` handler always resolves (try/catch, a guard for a job without `description`).
 - **Safety net (the player's F5):** if `waitForGameLoad` has not resolved 60 s after the page started, and nothing has
   moved for 30 s (no call answered, no file loaded, no service ready), the page reloads once. It does not reload again
-  within 5 minutes (`sessionStorage` `shperf_ui_reload`). The console line names what it was waiting for, e.g.
+  within 5 minutes (`sessionStorage` `stonehearth_expanded_ui_reload`). The console line names what it was waiting for, e.g.
   `waiting for: happinessConstants`. This covers what a retry cannot, such as a lost first trace update.
-- `_shperfTitleSplash` (b) and `_shperfVisionResync` (c): `reopen`s of `App.StonehearthTitleScreenView` and
+- `_shexpTitleSplash` (b) and `_shexpVisionResync` (c): `reopen`s of `App.StonehearthTitleScreenView` and
   `App.StonehearthTerrainVisionWidget`, applied before the views exist, so they also cover ACE's copies of both.
 
 **ShUiHost (Modern engine)** `host_client.cpp` `RadiantResourceHandler`: if a `radiant:get_events` answer arrives for a
@@ -144,7 +144,7 @@ is lost to a timed-out poll or a reload. The Classic engine's own resource handl
 retries and the safety net cover it.
 
 ## Tests (standalone harness, `tools\uihost_startup_race_test.ps1`, ACE + the dev copy's mods)
-The test mod `native\uihost\test\startup_race\shperf_racetest` injects the failures.
+The test mod `native\uihost\test\startup_race\stonehearth_expanded_racetest` injects the failures.
 
 | package | mode | result |
 |---|---|---|
@@ -153,7 +153,7 @@ The test mod `native\uihost\test\startup_race\shperf_racetest` injects the failu
 | fixed | `trace`: happiness_constants never arrives on the first load | safety net after 20 s (test timings): "waiting for: happinessConstants - reloading the page once"; next load started in 0.5 s |
 | fixed | `trace_always` | reloads once, then "already reloaded once, not again" (no loop) |
 | fixed host | any reload | `[host] kept 10895 bytes of events from a cancelled poll`, delivered 16-25 ms later. Before this, the reloaded page's first trace updates were lost in the harness (data traces stuck) |
-| main's app.js (no fix) | `splash`: the title splash image is a 404 (test mod `shperf_splashtest`) | `waitForGameLoad` resolved, **menu never shown** (20 s): stuck on the Radiant logo |
+| main's app.js (no fix) | `splash`: the title splash image is a 404 (test mod `stonehearth_expanded_splashtest`) | `waitForGameLoad` resolved, **menu never shown** (20 s): stuck on the Radiant logo |
 | fixed | `splash` | "title splash image failed to load, showing the menu without waiting for it"; menu visible after 3.7 s (the stock 3 s minimum) |
 | main's app.js (no fix) | `slice`: the state answers "off" first, then "on" (restored late) | widget asked once; after 8 s it still shows **off** |
 | fixed | `slice` | asked again at 2 s: "slice view is on but the widget showed the opposite - synced"; ON, height 30 |
@@ -162,6 +162,6 @@ Normal startups with the fix: about 0.5 s to `waitForGameLoad` in the harness, a
 
 Not yet checked in game. The coordinator's checklist:
 - The title screen and save auto-load still come up normally.
-- The console has no `shperf:` startup lines on a normal start.
+- The console has no `stonehearth_expanded:` startup lines on a normal start.
 - `[host] kept` appears in the host log only after reloads or timeouts.
 - Save a game with slice mode on, load it: the slice button shows ON, and one click turns slicing off.

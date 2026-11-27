@@ -1,5 +1,5 @@
 // save_async.h - save_async (docs\save_time.md section 10): the save's per-object writer with ByteSize, serialization
-// and the file writes on a worker thread. Included by shperf_hook.cpp after save_prof.h.
+// and the file writes on a worker thread. Included by stonehearth_expanded.cpp after save_prof.h.
 //
 // dm::Store::WriteObjects 0x410F30(store, CodedOutputStream* cos, std::vector<uint32>* ids), called by Store::Save
 // 0x40FD40 via 0x410BE0: sorts the ids (engine sort 0x3ED680), writes their count (fixed32), then per id with ONE

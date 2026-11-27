@@ -1,4 +1,4 @@
--- Offline test for five shperf_bugfix guards of the AOC 0.97.9 server items (docs\aoc_0979_changes.md "Server / ACE items")
+-- Offline test for five stonehearth_expanded_bugfix guards of the AOC 0.97.9 server items (docs\aoc_0979_changes.md "Server / ACE items")
 -- on the real stock 1.1.0.949 files, loaded under their real names so the span checks see stock code, with radiant's real
 -- modules/log.lua (its loggers have no 'warn') and, for the ACE runs, the real ACE 0.9.6.21b monkey patches mixed in as
 -- radiant.mixin does (before our required_loaded handler, and after it: ACE patches in hash order on the same event):
@@ -25,7 +25,7 @@
 --     exactly those, with the same random draws, entities, facings and placements
 --  F. all five on by default; off when set false (and "0" / "off"); a changed span: NOT applied with the reason; AOC
 -- Usage: luarun.exe <lua dll> stock_batch4_fixes_test.lua <stock stonehearth dir> <radiant dir> <ACE stonehearth_ace dir>
---        <shperf_bugfix_server.lua> [mutation]
+--        <stonehearth_expanded_bugfix_server.lua> [mutation]
 --   mutations (each takes out one essential part of one fix; each must FAIL):
 --     fdl_threat     faction_destroyed_listeners: the guard of its stock _update_threat_level wrapper
 --     fdl_engaged    faction_destroyed_listeners: the guard of its stock _on_combat_started wrapper
@@ -38,6 +38,7 @@
 --     attr_typed     attributes_untyped_entries: a typed attribute without a value is skipped too
 --     attr_late      attributes_untyped_entries: applied at required_loaded instead of at file load
 --     report_keep    daily_report_bulletin_pair: the report keeps its bulletin
+--     report_ace_destroy daily_report_bulletin_pair: reads Report.destroy again (with ACE's class library that is ACE's wrapper: stands down)
 --     flora_keep     worldgen_flora_leftovers: the entity that did not fit is not destroyed
 local K, RAD, ACE, MOD_PATH, MUTATION = arg[1], arg[2], arg[3], arg[4], arg[5]
 local function read(p) local f = assert(io.open(p, 'rb'), 'cannot open ' .. tostring(p)); local s = f:read('*a'); f:close(); return (s:gsub('\r', '')) end
@@ -65,6 +66,18 @@ local SRC, ACE_SRC = {}, {}
 for k, p in pairs(FILES) do SRC[k] = read(K .. '/' .. p) end
 for k, p in pairs(ACE_FILES) do ACE_SRC[k] = read(ACE .. '/' .. p) end
 local LOG_SRC = read(RAD .. '/modules/log.lua')
+-- ACE games run every stock file's class() on ACE's own class library: ACE's manifest replaces radiant/lib/unclasslib.lua.
+-- It keeps a class's destroy as __user_destroy and answers Class.destroy with its common wrapper (unclasslib.lua:83-89,
+-- 285-295). The ACE runs below load the stock files with it (beta 3: the beta 2 test used a plain class() there too and
+-- missed that daily_report_bulletin_pair stood down in every ACE game).
+local ACE_CLASSLIB_SRC = read(ACE .. '/radiant/lib/unclasslib.lua')
+local function ace_class_library()
+   local env = setmetatable({}, { __index = _G })
+   local chunk = assert(loadstring(ACE_CLASSLIB_SRC, '@stonehearth_ace/radiant/lib/unclasslib.lua'))
+   setfenv(chunk, env)
+   chunk()
+   return assert(env.class, 'ACE unclasslib defines no class()')
+end
 local MOD_SRC = read(MOD_PATH)
 local function mutate(from, to)
    local s, e = MOD_SRC:find(from, 1, true)
@@ -85,8 +98,9 @@ elseif MUTATION == 'attr_typed' then mutate("if type(data) == 'table' and data.t
 elseif MUTATION == 'attr_late' then
    mutate('do\n   local ok, why = pcall(fix_attributes_untyped_entries)\n   ATTRIBUTES_FIX.result = (not ok and (\'error: \' .. tostring(why))) or why\nend',
           'radiant.events.listen(radiant, \'radiant:required_loaded\', function()\n   local ok, why = pcall(fix_attributes_untyped_entries)\n   ATTRIBUTES_FIX.result = (not ok and (\'error: \' .. tostring(why))) or why\nend)')
-elseif MUTATION == 'report_keep' then mutate('sv.immigration_bulletin = nil                                    -- [shperf]', '-- (mutated)')
-elseif MUTATION == 'flora_keep' then mutate('radiant.entities.destroy_entity(entity)                      -- [shperf]', '-- (mutated)')
+elseif MUTATION == 'report_keep' then mutate('sv.immigration_bulletin = nil                                    -- [stonehearth_expanded]', '-- (mutated)')
+elseif MUTATION == 'report_ace_destroy' then mutate("local stock_destroy = rawget(R, '__user_destroy') or R.destroy", 'local stock_destroy = R.destroy')
+elseif MUTATION == 'flora_keep' then mutate('radiant.entities.destroy_entity(entity)                      -- [stonehearth_expanded]', '-- (mutated)')
 elseif MUTATION then error('unknown mutation ' .. tostring(MUTATION)) end
 debug.getupvalue, debug.setupvalue, debug.sethook, debug.getregistry, debug.setlocal = nil, nil, nil, nil, nil
 
@@ -197,14 +211,14 @@ local function world(opts)
    opts = opts or {}
    W = { log = {}, host = {}, config = opts.config or {}, modules = {}, calls = {}, entities = {}, next_id = 100, ace = opts.ace }
    W.E = events()
-   _G.shperf_bugfix, _G.aoc, _G.stonehearth_ace = nil, opts.aoc, opts.ace and {} or nil
+   _G.stonehearth_expanded_bugfix, _G.aoc, _G.stonehearth_ace = nil, opts.aoc, opts.ace and {} or nil
    _G.Bulletin, _G.BulletinBoardService, _G.get_tree_name = nil, nil, nil
-   _G.class = class
+   _G.class = opts.ace and ace_class_library() or class                    -- (ACE games: ACE's class library, see above)
    _G.__get_current_module_name = function() return 'stonehearth' end      -- (our file is baked into stonehearth.smod)
    _G._host = {
       log = function(_, cat, level, text)
          W.host[#W.host + 1] = { cat = cat, level = level, text = text }
-         if cat == 'shperf_bugfix' then W.log[#W.log + 1] = text end
+         if cat == 'stonehearth_expanded_bugfix' then W.log[#W.log + 1] = text end
       end,
       get_log_level = function() return 5 end,                             -- INFO: always, error, warning, info written
    }
@@ -317,7 +331,7 @@ local function world(opts)
    end
    if opts.ace and opts.ace ~= 'after' then ace_patch() end
    if opts.patch_pf then opts.patch_pf(W.PF) end
-   assert(loadstring(MOD_SRC, '@stonehearth/shperf/bugfix_server.lua'))()
+   assert(loadstring(MOD_SRC, '@stonehearth/stonehearth_expanded/bugfix_server.lua'))()
    if opts.before_required then opts.before_required() end                -- (the save's restore runs before this point)
    W.E.trigger(radiant, 'radiant:required_loaded')
    if opts.ace == 'after' then ace_patch() end
@@ -345,9 +359,9 @@ end
 
 -- A. faction_destroyed_listeners --------------------------------------------------------------------------------------------
 local ENGAGED = 'stonehearth:population:engaged_in_combat'
-local OFF_FDL = { ['mods.shperf_bugfix.faction_destroyed_listeners'] = false }
-local OFF_MUSIC = { ['mods.shperf_bugfix.combat_music_threat'] = false }
-local OFF_BOTH = { ['mods.shperf_bugfix.faction_destroyed_listeners'] = false, ['mods.shperf_bugfix.combat_music_threat'] = false }
+local OFF_FDL = { ['mods.stonehearth_expanded_bugfix.faction_destroyed_listeners'] = false }
+local OFF_MUSIC = { ['mods.stonehearth_expanded_bugfix.combat_music_threat'] = false }
+local OFF_BOTH = { ['mods.stonehearth_expanded_bugfix.faction_destroyed_listeners'] = false, ['mods.stonehearth_expanded_bugfix.combat_music_threat'] = false }
 local function faction(pid)
    local pop = setmetatable({ __saved_variables = saved() }, W.PF)
    pop._sv = {}
@@ -374,7 +388,7 @@ local function removed(config, path, ace)
    if path == 'destroyed' then W.E.trigger_async(stonehearth.population, 'stonehearth:population:entity_destroyed', { entity_id = g:get_id() }) end
    W.E.errors = {}
    W.E.flush()
-   local fdl, music = rawget(shperf_bugfix, '_faction_destroyed_listeners'), rawget(shperf_bugfix, '_music_counts')
+   local fdl, music = rawget(stonehearth_expanded_bugfix, '_faction_destroyed_listeners'), rawget(stonehearth_expanded_bugfix, '_music_counts')
    return { errors = #W.E.errors, err = W.E.errors[1] or '', fdl = fdl and (fdl.threat + fdl.engaged) or 0, music = music and music.gone or 0 }
 end
 local PATHS = { 'amenity', 'destroyed', 'engaged' }
@@ -453,9 +467,9 @@ local function desires(config)
       if h.cat == 'stonehearth.town_desires' then warnings[#warnings + 1] = h.level .. ' ' .. h.text end
    end
    return { steps = steps, desires = dump({ d._item_desires, d._material_desires }), calls = table.concat(W.calls, ';'),
-            warnings = table.concat(warnings, ' | '), n = rawget(shperf_bugfix, '_desires_tracker_log_warn') }
+            warnings = table.concat(warnings, ' | '), n = rawget(stonehearth_expanded_bugfix, '_desires_tracker_log_warn') }
 end
-local ds, df = desires({ ['mods.shperf_bugfix.desires_tracker_log_warn'] = false }), desires({})
+local ds, df = desires({ ['mods.stonehearth_expanded_bugfix.desires_tracker_log_warn'] = false }), desires({})
 local WARN_ERR = "attempt to call method 'warn' (a nil value)"
 expect(ds.steps[2]:find(WARN_ERR, 1, true) and ds.steps[4]:find(WARN_ERR, 1, true) and ds.steps[6]:find(WARN_ERR, 1, true),
        'B stock: unrequesting more than requested raises: ' .. table.concat(ds.steps, ', '))
@@ -521,10 +535,10 @@ local function attributes(config)
       local mod_ok, mod_err = pcall(r.full.comp.modify_attribute, r.full.comp, 'modded_block', { add = 1 })
       r.modify = mod_ok and 'ok' or tostring(mod_err)
    end
-   r.n = rawget(shperf_bugfix, '_attributes_untyped_entries')
+   r.n = rawget(stonehearth_expanded_bugfix, '_attributes_untyped_entries')
    return r
 end
-local as, af = attributes({ ['mods.shperf_bugfix.attributes_untyped_entries'] = false }), attributes({})
+local as, af = attributes({ ['mods.stonehearth_expanded_bugfix.attributes_untyped_entries'] = false }), attributes({})
 expect(not as.full.ok and as.full.err:find('arithmetic', 1, true) and not as.full.listener and as.full.restoring == true,
        'C stock: the restore raises, no game-loaded listener, _restoring stays on: ' .. as.full.err)
 expect(af.full.ok and af.full.listener and af.full.restoring == false, 'C fixed: restored, listener made, _restoring ended (' .. af.full.err .. ')')
@@ -592,12 +606,12 @@ local function report(config, flow, ace)
    end
    return { held = r._sv.immigration_bulletin == b and b._sv.callback_instance == r, report_keeps = r._sv.immigration_bulletin ~= nil,
             bulletin_keeps = b._sv.callback_instance == r, on_board = board:get_bulletin(id) ~= nil, calls = table.concat(W.calls, '; '),
-            n = rawget(shperf_bugfix, '_daily_report_bulletin_pair'), type = b._sv.type }
+            n = rawget(stonehearth_expanded_bugfix, '_daily_report_bulletin_pair'), type = b._sv.type }
 end
 for _, ace in ipairs({ false, 'before', 'after' }) do
    for _, flow in ipairs({ 'accept', 'decline', 'ok', 'expire', 'tree' }) do
       local tag = 'D ' .. flow .. (ace and (' ACE ' .. ace) or '')
-      local s = report({ ['mods.shperf_bugfix.daily_report_bulletin_pair'] = false }, flow, ace)
+      local s = report({ ['mods.stonehearth_expanded_bugfix.daily_report_bulletin_pair'] = false }, flow, ace)
       local f = report({}, flow, ace)
       expect(s.held and not s.on_board, tag .. ': stock keeps the report and its bulletin holding each other, off the board')
       expect(not f.report_keeps and f.bulletin_keeps and not f.on_board and not f.held, tag .. ': fixed: the report dropped its bulletin (the bulletin untouched)')
@@ -664,9 +678,9 @@ local function flora(config)
    for _, e in ipairs(made) do if not e.placed and e.valid then alive_unplaced = alive_unplaced + 1 end end
    return { ok = ok, err = tostring(err), draws = table.concat(draws, ','), created = table.concat(created, ';'), placed = table.concat(placed, ';'),
             left = table.concat(left, ','), destroyed = table.concat(destroyed, ','), alive_unplaced = alive_unplaced, count = #made,
-            left_by_uri = left_by_uri, n = rawget(shperf_bugfix, '_worldgen_flora_leftovers') }
+            left_by_uri = left_by_uri, n = rawget(stonehearth_expanded_bugfix, '_worldgen_flora_leftovers') }
 end
-local fs, ff = flora({ ['mods.shperf_bugfix.worldgen_flora_leftovers'] = false }), flora({})
+local fs, ff = flora({ ['mods.stonehearth_expanded_bugfix.worldgen_flora_leftovers'] = false }), flora({})
 expect(fs.ok and ff.ok, 'E: place_flora runs: ' .. fs.err .. ' / ' .. ff.err)
 local left_by_layout = {}
 for uri, c in pairs(fs.left_by_uri) do left_by_layout[PLACEMENT[uri].placement_type] = c end
@@ -685,14 +699,14 @@ for _, name in ipairs(NAMES) do
 end
 expect(has('attributes_untyped_entries: applied at load'), 'F: attributes_untyped_entries applied at load by default')
 local off = {}
-for _, name in ipairs(NAMES) do off['mods.shperf_bugfix.' .. name] = false end
-off['mods.shperf_bugfix.attributes_untyped_entries'] = 'off'
-off['mods.shperf_bugfix.worldgen_flora_leftovers'] = '0'
+for _, name in ipairs(NAMES) do off['mods.stonehearth_expanded_bugfix.' .. name] = false end
+off['mods.stonehearth_expanded_bugfix.attributes_untyped_entries'] = 'off'
+off['mods.stonehearth_expanded_bugfix.worldgen_flora_leftovers'] = '0'
 world({ config = off })
 for _, name in ipairs(NAMES) do
-   expect(has(name .. ': NOT applied (off (mods.shperf_bugfix.' .. name .. ' = false; default true)'), 'F: ' .. name .. ' off when set false')
+   expect(has(name .. ': NOT applied (off (mods.stonehearth_expanded_bugfix.' .. name .. ' = false; default true)'), 'F: ' .. name .. ' off when set false')
 end
-expect(has('attributes_untyped_entries: NOT applied (off (mods.shperf_bugfix.attributes_untyped_entries = false; default true)'), 'F: attributes_untyped_entries off ("off")')
+expect(has('attributes_untyped_entries: NOT applied (off (mods.stonehearth_expanded_bugfix.attributes_untyped_entries = false; default true)'), 'F: attributes_untyped_entries off ("off")')
 local moved = {}
 for k, s in pairs(SRC) do moved[k] = '\n' .. s end
 world({ src = moved })
@@ -706,6 +720,14 @@ local WHY = {
 for name, why in pairs(WHY) do
    expect(has(why) and not has(name .. ': applied'), 'F: ' .. name .. ' stands down on moved code, with the reason')
 end
+-- the daily report stand-down names what it saw (beta 3), with stock's class library and with ACE's
+local REPORT_SEEN = 'seen: destroy stonehearth/data/gm/campaigns/game_events/arcs/trigger/game_events/encounters/daily_report_script.lua:289-299'
+expect(has(REPORT_SEEN .. ', _timer_callback stonehearth/data/gm/campaigns/game_events/arcs/trigger/game_events/encounters/daily_report_script.lua:275-281)'),
+       'F: daily_report_bulletin_pair: the stand-down line names the spans it saw')
+world({ src = moved, ace = 'before' })
+expect(has(REPORT_SEEN .. ' (as __user_destroy), _timer_callback'), 'F: daily_report_bulletin_pair: with ACE the stand-down line names stock\'s destroy kept as __user_destroy')
+world({ ace = 'before' })
+expect(has('daily_report_bulletin_pair: applied') and not has('daily_report_bulletin_pair: NOT applied'), 'F: daily_report_bulletin_pair applied in an ACE game (ACE\'s class library)')
 world({ aoc = {} })
 for name in pairs(WHY) do
    expect(has(name .. ': NOT applied (AOC is installed)'), 'F: ' .. name .. ' stands down with AOC')

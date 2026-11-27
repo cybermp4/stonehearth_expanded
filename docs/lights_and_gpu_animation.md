@@ -200,7 +200,7 @@ fragment that passes for the point light passed for it too. Every point light's 
   are drawn without a shadow, so a larger `max_lights` adds no shadow maps.
 - The probe's `light_ctl max_lights=` writes the same field. It accepts values up to 100000.
 
-**UI** (`patches/smod/stonehearth/ui/root/js/app.js`, `_shperfBrand`, only while our hook is loaded, like Max Citizens
+**UI** (`patches/smod/stonehearth/ui/root/js/app.js`, `_shexpBrand`, only while our hook is loaded, like Max Citizens
 150):
 - The stock and ACE settings views both re-create `#maxLightsSlider` with `max: 250` each time the graphics config
   arrives (`_updateGfxTabPage`). The reopen raises the max to 400 right after that (never lowers a bigger max).

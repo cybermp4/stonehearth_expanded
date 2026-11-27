@@ -1,4 +1,4 @@
-// lbd_cache.h - luabind overload-dispatch cache (features.ini lbd_cache). Included by shperf_hook.cpp after install_hook().
+// lbd_cache.h - luabind overload-dispatch cache (features.ini lbd_cache). Included by stonehearth_expanded.cpp after install_hook().
 // Off unless lbd_cache = 1 | 2. Design, measurements and the exactness argument: docs\luabind_dispatch.md.
 //
 // How luabind (engine build: luabind master after 0.9.1, src in third_party\re_src\luabind-0.9.1) calls C++ from Lua:

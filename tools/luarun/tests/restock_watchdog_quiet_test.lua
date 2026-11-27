@@ -65,8 +65,8 @@ _G.radiant = {
    log = { create_logger = function() return nolog end,
            write_ = function(_, _, f, ...) W.log[#W.log + 1] = string.format(f, ...) end },   -- formats like radiant
    util = { get_global_config = function(k, d)
-               if k == 'mods.stonehearth.shperf_restock_watchdog_quiet' and W.mode ~= nil then return W.mode end
-               if k == 'mods.stonehearth.shperf_restock_probe' and W.probe ~= nil then return W.probe end
+               if k == 'mods.stonehearth.stonehearth_expanded_restock_watchdog_quiet' and W.mode ~= nil then return W.mode end
+               if k == 'mods.stonehearth.stonehearth_expanded_restock_probe' and W.probe ~= nil then return W.probe end
                return d end },
    events = {
       listen = function(src, ev, a, b)
@@ -198,7 +198,7 @@ expect(has('restock_watchdog_quiet: applied') and RDd.has_items_in_queue ~= hd a
 local RD0 = load_rd()
 local h0, t0 = RD0.has_items_in_queue, RD0.take_errand_to_consider
 apply(RD0, 0)
-expect(has('restock_watchdog_quiet: NOT applied (off (mods.stonehearth.shperf_restock_watchdog_quiet = 0; default 1))')
+expect(has('restock_watchdog_quiet: NOT applied (off (mods.stonehearth.stonehearth_expanded_restock_watchdog_quiet = 0; default 1))')
        and RD0.has_items_in_queue == h0 and RD0.take_errand_to_consider == t0, 'A: off when set to 0, untouched')
 local INV0 = load_inventory(RD0)
 do
@@ -285,7 +285,7 @@ do -- 9
    W.now = W.now + 5
    local a, b, c = d:take_errand_to_consider(hauler, 7)
    expect(a == 'id7' and b == 'errand7' and c == 0.25 and seen[1] == d and seen[2] == hauler and seen[3] == 7, 'B9: pass-through')
-   expect(rawget(d, '_shperf_asked_at') == W.now, 'B9: stamped with the calendar time')
+   expect(rawget(d, '_stonehearth_expanded_asked_at') == W.now, 'B9: stamped with the calendar time')
 end
 expect(not has('restock_watchdog_quiet: error'), 'B: no errors')
 print('B ok')
@@ -297,7 +297,7 @@ expect(has('restock_probe: applied') and has('restock_watchdog_quiet: applied'),
 do
    local INVC = load_inventory(RDC)
    local inv, d, dog = world(INVC)
-   expect(d:take_errand_to_consider(hauler) == nil and rawget(d, '_shperf_asked_at') == W.now, 'C: the take goes through both wrappers')
+   expect(d:take_errand_to_consider(hauler) == nil and rawget(d, '_stonehearth_expanded_asked_at') == W.now, 'C: the take goes through both wrappers')
    add_errand(d, 1)
    d._restockable_items_queue:push(1, entity())
    expect(not fire(inv, d, dog, 2.0), 'C: asked 2 h ago, no success for 2 h -> not rebooted')

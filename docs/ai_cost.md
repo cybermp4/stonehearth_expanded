@@ -57,7 +57,7 @@ In the >= 50 ms stalls (35 s sampled): ACE `get_remaining_resource_cost` 2.0 s, 
 
 ## 2. Fixes built (exact, off until tested)
 
-### Fix 1: one shared lease listener for item path searches (`mods\shperf_aifix`, key `ipf_lease_index`)
+### Fix 1: one shared lease listener for item path searches (`mods\stonehearth_expanded_aifix`, key `ipf_lease_index`)
 - **Problem:** every `IpfSearch` (one per (location, filter) item search; hundreds to thousands alive) registers its own listener for
   `stonehearth:lease_released` on `radiant`. Every lease release anywhere calls all of them; each call is a protected
   C++ -> Lua call (lua_cpcall closure + luabind pcall closure + several registry refs) that almost always does nothing.
@@ -72,7 +72,7 @@ In the >= 50 ms stalls (35 s sampled): ACE `get_remaining_resource_cost` 2.0 s, 
   whenever any code anywhere creates a listener.
 - **Guards:** stands down if AOC is installed (it patches IpfSearch itself) or if `_start_pathfinder` /
   `_stop_pathfinder` / `_on_leased_solution_ready` are not the stock ones (source file + line spans). Switch:
-  `mods.shperf_aifix.ipf_lease_index=false`.
+  `mods.stonehearth_expanded_aifix.ipf_lease_index=false`.
 - **Offline test** `tools\luarun\tests\ipf_lease_index_test.lua` (runner `tools\luarun\luarun.exe`): stock file with an
   emulation of the engine dispatcher vs the patched file, same random scenario (searches created / stopped / restarted,
   solutions, leases taken / released, callbacks that remove / add other searches mid-dispatch, injected errors,
@@ -115,7 +115,7 @@ In the >= 50 ms stalls (35 s sampled): ACE `get_remaining_resource_cost` 2.0 s, 
   mismatches 0.** A planted bug in the reference gives 634 differences and 654 verify mismatches.
 - **Status:** compiles (syntax check); full hook build waits for a free game slot (no builds during other chats' runs).
 
-### Fix 3: one listener per task instead of three per thinking worker (`mods\shperf_aifix`, key `task_listen_index`)
+### Fix 3: one listener per task instead of three per thinking worker (`mods\stonehearth_expanded_aifix`, key `task_listen_index`)
 Written from the stock `task_action.lua` / `task.lua` only (no AOC code read for it).
 - **Problem:** each worker of a task has its own TaskAction. `_start_stop_thinking` (`task_action.lua:54-122`) creates
   three engine listeners on the task (`started`, `stopped`, `work_availability_changed`) every time that worker starts
@@ -135,7 +135,7 @@ Written from the stock `task_action.lua` / `task.lua` only (no AOC code read for
   which is unspecified and shifts whenever any code creates a listener), the same class of change as Fix 1. All three
   events stay subscribed exactly while stock would hold the listeners (nothing is assumed unused).
 - **Guards:** stands down if AOC is installed or if `_start_stop_thinking` (54-122) / `destroy` (213-244) are not the
-  stock ones. Switch: opt-in since 2026-11-20, `mods.shperf_aifix.task_listen_index=true` (it was on by default
+  stock ones. Switch: opt-in since 2026-11-20, `mods.stonehearth_expanded_aifix.task_listen_index=true` (it was on by default
   until then).
 - **In-game check, tlioff_100 (runs\20261120_035203, fix off) vs valid3_100 (runs\20261120_033531, fix on), same
   build, 100 save, 1x, 15 min:**
@@ -316,7 +316,7 @@ Written from the stock `task_action.lua` / `task.lua` only (no AOC code read for
     cascade and restarts the later steps' thinking.
     - Skipping repeats would change when those steps think, so it is a timing change: opt-in at best.
     - First measure it with a logging-only count per action of calls with an identical output.
-  - **Built: aifix `think_output_probe`** (diagnostic, logging only; `mods.shperf_aifix.think_output_probe = true`;
+  - **Built: aifix `think_output_probe`** (diagnostic, logging only; `mods.stonehearth_expanded_aifix.think_output_probe = true`;
     a report every 5 min).
     - The calling actions (494 calls in stock and ACE) hand `ai` on to service functions that may pass it to native
       code, so a Lua proxy for `ai` is not safe.
@@ -388,15 +388,15 @@ needed) is not part of this list; it changes behaviour and needs play tests.
 
 | fix | on | off (default) | verify |
 |---|---|---|---|
-| ipf_lease_index | folder `C:\Dev\Stonehearth\mods\shperf_aifix` present (copy of the repo's `mods\shperf_aifix`) | folder absent; `bench_run.ps1 -NoAiFix` or `-Vanilla` parks it for a run; or `"mods.shperf_aifix.ipf_lease_index": false` in user_settings.json | `"mods.shperf_aifix.verify": true` (log lines `ipf_lease_index VERIFY: ...` every 20k events) |
-| task_listen_index | opt-in since 2026-11-20: `"mods.shperf_aifix.task_listen_index": true` | default, or mod absent | offline test only; count line at 100k / every 1M subscriptions |
+| ipf_lease_index | folder `C:\Dev\Stonehearth\mods\stonehearth_expanded_aifix` present (copy of the repo's `mods\stonehearth_expanded_aifix`) | folder absent; `bench_run.ps1 -NoAiFix` or `-Vanilla` parks it for a run; or `"mods.stonehearth_expanded_aifix.ipf_lease_index": false` in user_settings.json | `"mods.stonehearth_expanded_aifix.verify": true` (log lines `ipf_lease_index VERIFY: ...` every 20k events) |
+| task_listen_index | opt-in since 2026-11-20: `"mods.stonehearth_expanded_aifix.task_listen_index": true` | default, or mod absent | offline test only; count line at 100k / every 1M subscriptions |
 | ai_rp | `features.ini ai_rp=1` (bench_run `-Set "ai_rp=1"`) | `ai_rp=0` | `ai_rp=2` (summary.txt `ai_rp_mismatches`) |
-| ai_position_check (opt-in; Lua GC timing only, allowed by the user 2026-11-18) | `"mods.shperf_aifix.ai_position_check": true` (mod deployed) | default | offline test only |
-| path_tostring_cut (exact) | `"mods.shperf_aifix.path_tostring_cut": true` (bench_run `-AiFixMods "path_tostring_cut=true"`; baked copy only; the dev mod copy stands down, its logger category differs) | default | offline test `tools\luarun\tests\path_tostring_cut_test.lua` (8 scenarios x log levels 0 / INFO / SPAM, same calls and log lines as stock; 3 mutations fail it) |
+| ai_position_check (opt-in; Lua GC timing only, allowed by the user 2026-11-18) | `"mods.stonehearth_expanded_aifix.ai_position_check": true` (mod deployed) | default | offline test only |
+| path_tostring_cut (exact) | `"mods.stonehearth_expanded_aifix.path_tostring_cut": true` (bench_run `-AiFixMods "path_tostring_cut=true"`; baked copy only; the dev mod copy stands down, its logger category differs) | default | offline test `tools\luarun\tests\path_tostring_cut_test.lua` (8 scenarios x log levels 0 / INFO / SPAM, same calls and log lines as stock; 3 mutations fail it) |
 | lb_fin_skip (exact; hook) | `features.ini lb_fin_skip=1` (bench_run `-Set "lb_fin_skip=1"`): a 2-byte jump at 0x10D9F29 over the lookup, after byte checks of the whole block | `lb_fin_skip=0` | `lb_fin_skip=2`: the lookup is kept; an entry hook counts instances that answer `__finalize` (hook.log `lb_fin_skip VERIFY: ...`, a count line every 2^20 finalizations); offline test `native\test\lb_fin_test.cpp` (real stonehearthd.dll image + real Lua DLLs; 2 mutations fail it) |
-| path_points_reuse (exact; stonehearth_expanded_ace PATCH 53) | `"mods.stonehearth.shperf_path_points_reuse": 1` (bench_run `-StonehearthMods "shperf_path_points_reuse=1"`) | default (0) | `2` = verify: also reads the points every step and logs `path_points_reuse VERIFY: ...` if they ever differ (count line every 100k steps); offline test `tools\luarun\tests\path_points_reuse_test.lua` (8 scenarios x modes 1 / 2 x log levels 0 / SPAM, same calls, current-path copies and log lines as ACE; 3 mutations fail it) |
-| pet_friend_scan (exact; on by default) | default | `"mods.shperf_aifix.pet_friend_scan": false` (bench_run `-AiFixMods "pet_friend_scan=false"`) | `"mods.shperf_aifix.verify": true`: every remembered suspended answer is asked again (log `pet_friend_scan: VERIFY mismatch ...`, the count in the line every 20,000 calls); offline test `tools\luarun\tests\pet_friend_scan_test.lua` (section below) |
-| builder probe (diagnostic) | folder `mods\shperf_buildprobe` present | absent | - |
+| path_points_reuse (exact; stonehearth_expanded_ace PATCH 53) | `"mods.stonehearth.stonehearth_expanded_path_points_reuse": 1` (bench_run `-StonehearthMods "stonehearth_expanded_path_points_reuse=1"`) | default (0) | `2` = verify: also reads the points every step and logs `path_points_reuse VERIFY: ...` if they ever differ (count line every 100k steps); offline test `tools\luarun\tests\path_points_reuse_test.lua` (8 scenarios x modes 1 / 2 x log levels 0 / SPAM, same calls, current-path copies and log lines as ACE; 3 mutations fail it) |
+| pet_friend_scan (exact; on by default) | default | `"mods.stonehearth_expanded_aifix.pet_friend_scan": false` (bench_run `-AiFixMods "pet_friend_scan=false"`) | `"mods.stonehearth_expanded_aifix.verify": true`: every remembered suspended answer is asked again (log `pet_friend_scan: VERIFY mismatch ...`, the count in the line every 20,000 calls); offline test `tools\luarun\tests\pet_friend_scan_test.lua` (section below) |
+| builder probe (diagnostic) | folder `mods\stonehearth_expanded_buildprobe` present | absent | - |
 
 ### Section-3 switches in game (2026-11-22, 200 save, 1x, main a245eb9 / 8f054a7)
 
@@ -531,14 +531,14 @@ function's time, ~1.2 ms per tick at 4x on the 405 town. Not measured in game ye
 (log `pet_friend_scan: patched code is running ...`, then the 20,000-call count line) and one verify run.
 The rest stays O(pets x citizens): `is_valid`, the location and the distance per citizen.
 
-Game log lines to check: `shperf_aifix: ipf_lease_index: applied` / `... patched code is running` (same for
+Game log lines to check: `stonehearth_expanded_aifix: ipf_lease_index: applied` / `... patched code is running` (same for
 `task_listen_index`); hook.log
 `ai_rp (compound-action placeholder replacement): ON|VERIFY`.
 
 ## 5. Test plan (when game tests are un-paused)
 
-1. One correctness run on the 100 save: `ai_rp=2` + `mods\shperf_aifix` deployed with `mods.shperf_aifix.verify=true`.
+1. One correctness run on the 100 save: `ai_rp=2` + `mods\stonehearth_expanded_aifix` deployed with `mods.stonehearth_expanded_aifix.verify=true`.
    Pass: `ai_rp_mismatches 0`, verify log lines with 0 missing / extra / late, 0 script errors.
 2. One plain "on" run per save (100 and 200; `ai_rp=1`, mod deployed, verify off) compared with the best-config runs
    (100: 17.90 t/s, 20261118_034913; 200: 16.52 t/s, 20261118_040916) and the base game (15.31 / 12.71 t/s).
-3. Deploying `mods\shperf_aifix` to the dev copy changes every chat's benchmarks: coordinate, and remove it after.
+3. Deploying `mods\stonehearth_expanded_aifix` to the dev copy changes every chat's benchmarks: coordinate, and remove it after.

@@ -1,5 +1,5 @@
 // json_cache.h - census and optional eviction of the engine's JSON file cache (json_cache=1 census, 2 = census + evict).
-// Included by shperf_hook.cpp (needs Site, install_hook, logf, ms_since_start, g_engBase, g_feat). docs\memory_section.md 4.
+// Included by stonehearth_expanded.cpp (needs Site, install_hook, logf, ms_since_start, g_engBase, g_feat). docs\memory_section.md 4.
 //
 // The resource manager (rm) keeps every JSON file it has parsed: rm+0x518 = sparse hash map path -> shared_ptr<JSONNode>,
 // guarded by the mutex rm+0x450 (server, client and UI-request threads). Filled by the get-or-load 0x723D40 (called with

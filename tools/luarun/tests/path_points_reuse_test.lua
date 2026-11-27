@@ -231,8 +231,8 @@ do
    new_log()
    local F0 = load_fpa(true)
    local r0 = F0.run
-   apply(F0, { ['mods.stonehearth.shperf_path_points_reuse'] = 0 })
-   expect(has('path_points_reuse: NOT applied (off (mods.stonehearth.shperf_path_points_reuse = 0; default 1; 2 = verify))') and F0.run == r0, 'A: off with 0')
+   apply(F0, { ['mods.stonehearth.stonehearth_expanded_path_points_reuse'] = 0 })
+   expect(has('path_points_reuse: NOT applied (off (mods.stonehearth.stonehearth_expanded_path_points_reuse = 0; default 1; 2 = verify))') and F0.run == r0, 'A: off with 0')
 end
 print('A ok')
 
@@ -246,7 +246,7 @@ for _, level in ipairs({ 0, 9 }) do
       local FA = load_fpa(true)                                     -- ACE's run
       new_log()
       local FP = load_fpa(true)
-      apply(FP, { ['mods.stonehearth.shperf_path_points_reuse'] = mode })
+      apply(FP, { ['mods.stonehearth.stonehearth_expanded_path_points_reuse'] = mode })
       expect(has('path_points_reuse: applied') and FP.run ~= FA.run, 'B: applied (mode ' .. mode .. ')')
       for _, s in ipairs(SCEN) do
          local name, mk, opts = s[1], s[2], s[3]
@@ -279,7 +279,7 @@ do
    W.level, W.cat_levels = 0, {}
    new_log()
    local FV = load_fpa(true)
-   apply(FV, { ['mods.stonehearth.shperf_path_points_reuse'] = 2 })
+   apply(FV, { ['mods.stonehearth.stonehearth_expanded_path_points_reuse'] = 2 })
    W.modlog = {}
    walk(FV, path(line(8), { drift = true }))
    local st = stonehearth_expanded_ace._path_points_reuse
@@ -292,17 +292,17 @@ do
    new_log()
    local Fs = load_fpa(false)
    local rs = Fs.run
-   apply(Fs, { ['mods.stonehearth.shperf_path_points_reuse'] = 1 })
+   apply(Fs, { ['mods.stonehearth.stonehearth_expanded_path_points_reuse'] = 1 })
    expect(has("path_points_reuse: NOT applied (FollowPathAction:run is not ACE 0.9.6.21b's") and Fs.run == rs, 'D: stock run (no ACE) -> not applied')
    new_log()
    local Fm = load_fpa(true, '\n' .. ACE_SRC)
    local rm = Fm.run
-   apply(Fm, { ['mods.stonehearth.shperf_path_points_reuse'] = 1 })
+   apply(Fm, { ['mods.stonehearth.stonehearth_expanded_path_points_reuse'] = 1 })
    expect(has("path_points_reuse: NOT applied (FollowPathAction:run is not ACE 0.9.6.21b's") and Fm.run == rm, 'D: moved ACE file -> not applied')
    new_log()
    local Fa = load_fpa(true)
    local ra = Fa.run
-   apply(Fa, { ['mods.stonehearth.shperf_path_points_reuse'] = 1 }, true)
+   apply(Fa, { ['mods.stonehearth.stonehearth_expanded_path_points_reuse'] = 1 }, true)
    expect(has('path_points_reuse: NOT applied (AOC is installed)') and Fa.run == ra, 'D: AOC -> not applied')
 end
 print('D ok')

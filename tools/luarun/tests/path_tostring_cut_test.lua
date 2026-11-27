@@ -1,15 +1,15 @@
--- Offline test for shperf_aifix path_tostring_cut (exact; on by default since 2026-11-22; docs\ai_cost.md section 3). Loads the
+-- Offline test for stonehearth_expanded_aifix path_tostring_cut (exact; on by default since 2026-11-22; docs\ai_cost.md section 3). Loads the
 -- REAL radiant/modules/log.lua (the logger, with a fake _host), the REAL stock find_path_to_reachable_entity.lua and the
--- REAL shperf_aifix_server.lua (as the baked stonehearth/shperf/aifix_server.lua). Fake ai context, entities, pathfinder
+-- REAL stonehearth_expanded_aifix_server.lua (as the baked stonehearth/stonehearth_expanded/aifix_server.lua). Fake ai context, entities, pathfinder
 -- and path (whose __tostring counts its calls).
 --  A. switched off (= false): not applied; default: applied
 --  B. on, for every scenario (solved, exhausted, destination destroyed before / while searching, solved after stop,
 --     suspended, solved twice) and for log levels 0 / INFO / SPAM: the ai calls, the think output, the cleanup and every
 --     log line are the same as stock's; Path / Point3 __tostring: stock 1 + 1 per solution at every level, fixed 0 below
 --     SPAM and 1 + 1 at SPAM (the logger's own tostring, same text)
---  C. stand-downs: a moved stock file, AOC, and the dev mod copy (logger category 'shperf_aifix.*' is not stock's)
+--  C. stand-downs: a moved stock file, AOC, and the dev mod copy (logger category 'stonehearth_expanded_aifix.*' is not stock's)
 -- Usage: luarun.exe <lua dll> path_tostring_cut_test.lua <log.lua> <stock find_path_to_reachable_entity.lua>
---        <shperf_aifix_server.lua>
+--        <stonehearth_expanded_aifix_server.lua>
 local LOG_PATH, FP_PATH, MOD_PATH = arg[1], arg[2], arg[3]
 local function read(p) local f = assert(io.open(p, 'rb')); local s = f:read('*a'); f:close(); return (s:gsub('\r', '')) end
 local LOG_SRC, FP_SRC, MOD_SRC = read(LOG_PATH), read(FP_PATH), read(MOD_PATH)
@@ -73,10 +73,10 @@ local function load_fp(src) return assert(loadstring(src or FP_SRC, '@stoneheart
 local function apply(FP, cfg, aoc, chunk)
    W.modlog, W.cfg = {}, cfg or {}
    _G.aoc = aoc and {} or nil
-   _G.shperf_aifix = nil
+   _G.stonehearth_expanded_aifix = nil
    radiant.mods = { load_script = function(p) if p == 'stonehearth/ai/actions/find_path_to_reachable_entity.lua' then return FP end error('not stubbed ' .. p) end,
                     require = function() return nil end }
-   assert(loadstring(MOD_SRC, chunk or '@stonehearth/shperf/aifix_server.lua'))()
+   assert(loadstring(MOD_SRC, chunk or '@stonehearth/stonehearth_expanded/aifix_server.lua'))()
    W.required_loaded()
    _G.aoc = nil
 end
@@ -107,8 +107,8 @@ do
    new_log()
    local F0 = load_fp()
    local s0 = F0.start_thinking
-   apply(F0, { ['mods.shperf_aifix.path_tostring_cut'] = false })
-   expect(has('path_tostring_cut: NOT applied (off (mods.shperf_aifix.path_tostring_cut = false; default true))') and F0.start_thinking == s0, 'A: switched off')
+   apply(F0, { ['mods.stonehearth_expanded_aifix.path_tostring_cut'] = false })
+   expect(has('path_tostring_cut: NOT applied (off (mods.stonehearth_expanded_aifix.path_tostring_cut = false; default true))') and F0.start_thinking == s0, 'A: switched off')
    new_log()
    local F1 = load_fp()
    local s1 = F1.start_thinking
@@ -127,7 +127,7 @@ for _, level in ipairs({ 0, 5, 9 }) do
    local FS = load_fp()                         -- stock
    new_log()
    local FF = load_fp()                         -- fixed
-   apply(FF, { ['mods.shperf_aifix.path_tostring_cut'] = true })
+   apply(FF, { ['mods.stonehearth_expanded_aifix.path_tostring_cut'] = true })
    expect(has('path_tostring_cut: applied') and FF.start_thinking ~= FS.start_thinking, 'B: applied (level ' .. level .. ')')
    for _, n in ipairs(names) do
       local ts, ls, cs = run(FS, n)
@@ -150,18 +150,18 @@ do
    new_log()
    local Fm = load_fp('\n' .. FP_SRC)
    local sm = Fm.start_thinking
-   apply(Fm, { ['mods.shperf_aifix.path_tostring_cut'] = true })
+   apply(Fm, { ['mods.stonehearth_expanded_aifix.path_tostring_cut'] = true })
    expect(has('path_tostring_cut: NOT applied (FindPathToReachableEntity is not the stock one') and Fm.start_thinking == sm, 'C: moved -> not applied')
    new_log()
    local Fa = load_fp()
    local sa = Fa.start_thinking
-   apply(Fa, { ['mods.shperf_aifix.path_tostring_cut'] = true }, true)
+   apply(Fa, { ['mods.stonehearth_expanded_aifix.path_tostring_cut'] = true }, true)
    expect(has('path_tostring_cut: NOT applied (AOC is installed)') and Fa.start_thinking == sa, 'C: AOC -> not applied')
    new_log()
    local Fd = load_fp()
    local sd = Fd.start_thinking
-   apply(Fd, { ['mods.shperf_aifix.path_tostring_cut'] = true }, false, '@shperf_aifix/shperf_aifix_server.lua')
-   expect(has("path_tostring_cut: NOT applied (this copy is not the baked one (its logger category is 'shperf_aifix.find_path_to_reachable_entity'")
+   apply(Fd, { ['mods.stonehearth_expanded_aifix.path_tostring_cut'] = true }, false, '@stonehearth_expanded_aifix/stonehearth_expanded_aifix_server.lua')
+   expect(has("path_tostring_cut: NOT applied (this copy is not the baked one (its logger category is 'stonehearth_expanded_aifix.find_path_to_reachable_entity'")
           and Fd.start_thinking == sd, 'C: dev mod copy -> not applied')
 end
 print('C ok')
