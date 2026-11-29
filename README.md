@@ -21,7 +21,7 @@ changes, bug fixes and memory-leak fixes.
 - Windows 10 or 11, 64-bit.
 - Stonehearth from Steam (version 1.1.0.949, the current Steam build), 64-bit.
 - The game folder's path must be at most about 110 characters (`D:\SteamLibrary\steamapps\common\Stonehearth` is fine).
-- Optional: the **Stonehearth ACE** mod from the Steam Workshop (0.9.6.22; 0.9.6.21b works too). Stonehearth Expanded
+- Optional: the **Stonehearth ACE** mod from the Steam Workshop (0.9.6.22b; 0.9.6.22 and 0.9.6.21b work too). Stonehearth Expanded
   works with and without it; its ACE fixes only load with ACE.
 
 No game files are shipped here: the launcher patches your own installation and keeps the original files, so it can
