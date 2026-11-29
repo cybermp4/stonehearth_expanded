@@ -1,0 +1,11 @@
+Three more from **Stonehearth Expanded**, found while moving our fixes to **0.9.6.22** (line numbers are 0.9.6.22's). Each is worked around in `stonehearth_expanded_ace`.
+
+**65. Rain: a sponge drains a puddle without the puddle losing water (PATCH 98)**
+`monkey_patches/ace_water_component.lua:332-334`, `components/water_tools/water_sponge_component.lua:513`
+The nil-error fix returns `0` from `evaporate` in rain. The sponge reads that value as the volume *not* taken (as `_remove_from_wetting_layer` returns it, and the dry branch returns `amount`), so `0` = "all taken": in rain a sponge or pump on a wetting-layer puddle gets its full rate every tick while the puddle is never touched. Rainfall-based sponges are the intended rain source, so this looks unintended.
+Fix: `return amount` there (nothing taken while it rains), as for a body that is not in wetting mode.
+
+**66. Egg hunt: a failed placement try leaves its egg behind (PATCH 100)**
+`services/server/game_master/controllers/encounters/firstbloom/egg_hunt_encounter.lua:105-160`
+When a try finds no spot (`adjusted_location` nil, line 140), the egg made for it at 108 / 121-132 is neither placed nor destroyed, and the loop tries again with a new egg. Each failed try leaves an unplaced entity, and with no spot ever found (no citizen in the world, no landing location, every wild point in water) the loop never ends.
+Fix: destroy the egg of a try without a spot (as for water / too close), and give up after a cap of tries (we use 60, one egg less for that hunt).

@@ -1,0 +1,10 @@
+SHEXPDIFF 1
+base F2FEDA1356166F81AF30FD10FFC3BAC261F61FBF801C0D71FFFC4D2C40D528C4 19
+result 6D1B92108E1780EA8BCFFDB92248CF2F7F39CEB28AEE0417E91D201B82322090 22
+@ 6 2 2
+         <div id="ffButton" hotkey_action="speed:ff" {{bind-attr class="view.isFF:selected:unselected view.ffCapped:shexpCapped"}}></div>
+         <div id="speedThreeButton" hotkey_action="speed:three" {{bind-attr class="view.isSpeedThree:selected:unselected view.speedThreeCapped:shexpCapped"}}></div>
+@ 9 0 3
+      {{#if view.shexpNotice}}
+         <div id="shexpSpeedNotice">{{view.shexpNotice}}</div>
+      {{/if}}

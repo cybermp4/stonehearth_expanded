@@ -1,0 +1,13 @@
+SHEXPDIFF 1
+base CFE3FDD95C73AC04D5D46E0AA333FBD3EC84B80289191EAED99896D60A5BCC9E 107
+result 9D128B212591FFA4A23206369B83AE1FA5D429AC1C9A4F2860ABC8A6FA903A06 116
+@ 106 0 9
+
+-- Stonehearth Expanded (Stonehearth Expanded): our stock client bug guards (stonehearth/stonehearth_expanded/bugfix_client.lua, source in the Stonehearth Expanded
+-- repo: mods\stonehearth_expanded_bugfix; stock code only, ACE fixes live in the separate mod stonehearth_expanded_ace). It applies
+-- at radiant:required_loaded and stands down by itself (AOC or ACE installed, function not the stock one, or switched off
+-- in user_settings.json).
+local stonehearth_expanded_ok, stonehearth_expanded_err = pcall(require, 'stonehearth.stonehearth_expanded.bugfix_client')
+if not stonehearth_expanded_ok then
+   radiant.log.write('stonehearth', 0, 'stonehearth_expanded: stonehearth.stonehearth_expanded.bugfix_client not loaded: %s', tostring(stonehearth_expanded_err))
+end

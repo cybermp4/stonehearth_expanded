@@ -1,0 +1,31 @@
+SHEXPDIFF 1
+base 95D6D109E0ABF868749A41ABAC6132BD4FA26E57D8E17202ACF0A2F6E8F99FF6 651
+result 240BCAEF20BF4E3B2039C21B62E664E9908D5AFEC76BA8B4EC538EE00C5960BE 677
+@ 12 0 20
+// Stonehearth Expanded promotion_tree_no_date (AOC list V-1246, our words; error path only, on by default): the window's text builds
+// the date from App.gameView.getDateTime(), which is undefined until the first clock update reaches the UI (in practice
+// when that answer was lost: the Classic engine's start-up race, docs\ui_startup_race.md). Stock then raised "Cannot
+// read property 'day' of undefined" at every redraw of the window. Now the date stays empty until it is known
+// (dateString below). ACE replaces this file with its own copy: stonehearth_expanded_ace fixes that one (PATCH 86).
+// The switch mods.stonehearth.stonehearth_expanded_promotion_tree_no_date is read once at load by the rule of all our mods (off =
+// false / 0 / "0" / "false" / "off", on = true / 1 / "1" / "true" / "on", unset = on, anything else = on with a console
+// line); the fix is on until the answer says off.
+var shexpPromotionNoDate = { on: true, counts: {} };
+(function (key) {
+   radiant.call('radiant:get_config', key).done(function (o) {
+      var v = o ? o[key] : undefined, s = typeof v === 'string' ? v.replace(/^\s+|\s+$/g, '').toLowerCase() : v;
+      if (s === false || s === 0 || s === '0' || s === 'false' || s === 'off') { shexpPromotionNoDate.on = false; return; }
+      if (!(v === undefined || v === null || s === true || s === 1 || s === '1' || s === 'true' || s === 'on')) {
+         console.log('Stonehearth Expanded: setting ' + key + ' = ' + String(v) + ' is not a switch value (off: false / 0 / "0" / ' +
+               '"false" / "off"; on: true / 1 / "1" / "true" / "on"); its default (on) is used');
+      }
+   });
+})('mods.stonehearth.stonehearth_expanded_promotion_tree_no_date');
+
+@ 606 0 6
+      if (!dateObject && shexpPromotionNoDate.on) {
+         // Stonehearth Expanded promotion_tree_no_date: the game date is not known yet (no clock update so far): no date in the text
+         // (stock: a TypeError reading .day, at every redraw of the window)
+         shexpPromotionNoDate.counts['date not known yet'] = (shexpPromotionNoDate.counts['date not known yet'] || 0) + 1;
+         return '';
+      }

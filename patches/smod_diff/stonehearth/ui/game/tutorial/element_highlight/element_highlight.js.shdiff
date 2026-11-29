@@ -1,0 +1,39 @@
+SHEXPDIFF 1
+base 0D6BEE9DA8F4704199A073D125371368292DB34FF10EF28D6E1E761408CAEC91 185
+result C8D74928550C34FA80241ED0438E5FD150AA9E1B985AA96D9E02F1335EF157E1 215
+@ 0 0 20
+// Stonehearth Expanded tutorial_highlight_unbind (AOC list V-721, our words; a leak, on by default): a tutorial highlight binds its
+// handler directly on the highlighted element (_bindEventHandler: .click(fn) and the like) and unbound it with
+// .off(type, selector, fn). jQuery removes only handlers bound with that same selector, so the call removed nothing: every
+// highlight's handler stayed on the element, and with it the destroyed highlight view (a later click ran it again).
+// Now the handler that was bound is unbound (_shexpUnbind, at destroy and when the element was made again). The switch
+// mods.stonehearth.stonehearth_expanded_tutorial_highlight_unbind is read once at load by the rule of all our mods (off = false / 0 /
+// "0" / "false" / "off", on = true / 1 / "1" / "true" / "on", unset = on, anything else = on with a console line); the
+// fix is on until the answer says off.
+var shexpHighlightUnbind = { on: true, counts: {} };
+(function (key) {
+   radiant.call('radiant:get_config', key).done(function (o) {
+      var v = o ? o[key] : undefined, s = typeof v === 'string' ? v.replace(/^\s+|\s+$/g, '').toLowerCase() : v;
+      if (s === false || s === 0 || s === '0' || s === 'false' || s === 'off') { shexpHighlightUnbind.on = false; return; }
+      if (!(v === undefined || v === null || s === true || s === 1 || s === '1' || s === 'true' || s === 'on')) {
+         console.log('Stonehearth Expanded: setting ' + key + ' = ' + String(v) + ' is not a switch value (off: false / 0 / "0" / ' +
+               '"false" / "off"; on: true / 1 / "1" / "true" / "on"); its default (on) is used');
+      }
+   });
+})('mods.stonehearth.stonehearth_expanded_tutorial_highlight_unbind');
+
+@ 72 1 1
+            self._shexpUnbind(self._parent); // unbind click fn from old element
+@ 178 1 1
+         this._shexpUnbind(this._parent);
+@ 183 0 10
+   },
+
+   // Stonehearth Expanded tutorial_highlight_unbind (see the top of this file): unbinds the handler _bindEventHandler bound on parent
+   _shexpUnbind: function(parent) {
+      if (shexpHighlightUnbind.on) {
+         parent.off(this._event_type, this._click_fn);
+         shexpHighlightUnbind.counts['handler unbound'] = (shexpHighlightUnbind.counts['handler unbound'] || 0) + 1;
+      } else {
+         parent.off(this._event_type, this.elementToHighlight, this._click_fn);   // stock: matches no direct binding
+      }

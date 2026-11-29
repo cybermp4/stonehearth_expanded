@@ -1,0 +1,11 @@
+{
+   "info": {
+      "name": "Stonehearth Expanded builder fixes (dev copy; baked into stonehearth.smod, this copy does nothing next to it)",
+      "namespace": "stonehearth_expanded_buildfix",
+      "version": 3
+   },
+   "dependencies": [
+      "stonehearth"
+   ],
+   "server_init_script": "file(stonehearth_expanded_buildfix_server)"
+}

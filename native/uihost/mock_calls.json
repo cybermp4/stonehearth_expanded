@@ -1,0 +1,53 @@
+{
+  "_comment": "Canned answers for the standalone ShUiHost harness (no game). calls: fn -> result; obj_calls: 'obj fn' -> result; config: radiant:get_config keys; traces: uri -> first progress data. Calls not listed stay pending forever (like a server call whose result never arrives) and are logged as [mock] unanswered.",
+  "config": {
+    "language": "en",
+    "enable_ember_debugging": false,
+    "show_in_progress_ui": false,
+    "ace_dialog_shown": true
+  },
+  "calls": {
+    "radiant:get_ui_route_datastore": { "route_datastore": "object://mock/ui_route" },
+    "radiant:client_about_info": {
+      "product_name": "Stonehearth",
+      "product_version_string": "1.1.0",
+      "product_build_number": "949",
+      "product_branch": "release",
+      "steam_branch": "public",
+      "architecture": "x64",
+      "mod_conflicts": [],
+      "mod_dependency_conflicts": []
+    },
+    "radiant:client:get_save_games": {},
+    "radiant:ace_available": { "ace_available": false, "ace_dialog_shown": true, "ace_mod_enabled": false },
+    "radiant:set_hotkeys_enabled": true,
+    "radiant:get_hotkey_definitions": {},
+    "radiant:get_hotkey_categories": {},
+    "radiant:get_user_hotkey_bindings": {},
+    "radiant:play_sound": true,
+    "radiant:set_config": true,
+    "stonehearth:get_population": { "population": "object://mock/population" },
+    "stonehearth:get_bulletin_board_datastore": { "bulletin_board": "object://mock/bulletin_board" },
+    "stonehearth:get_client_service [\"catalog_client\"]": { "result": "object://mock/catalog_client" },
+    "stonehearth:get_client_service [\"presence_client\"]": { "result": "object://mock/presence_client" }
+  },
+  "obj_calls": {
+    "stonehearth.game_creation sign_in_command": {
+      "current_save_version": 2,
+      "min_supported_save_version": 1,
+      "product_version_string": "1.1.0.949 (ShUiHost mock)"
+    },
+    "stonehearth.session get_disconnect_reason_command": { "reason": "" },
+    "stonehearth.session clear_disconnect_reason_command": true,
+    "stonehearth.job get_job_controller_command": { "job_controller": "object://mock/job_controller" },
+    "stonehearth.job get_all_job_data": {}
+  },
+  "stonehearth_expanded_status": {
+    "vram": { "game_mb": 1890, "ui_mb": 160, "total_mb": 8192, "budget_mb": 7360, "gpu": "Example GPU (preview data)", "integrated": false },
+    "ram": { "game_mb": 6100, "ui_mb": 450, "total_mb": 32768 }
+  },
+  "traces": {
+    "object://mock/ui_route": { "route": "shell/title", "options": {} },
+    "object://mock/bulletin_board": { "bulletins": {}, "alerts": {} }
+  }
+}

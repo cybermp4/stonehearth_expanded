@@ -1,0 +1,56 @@
+// Program.cs - entry point: --cli (no window), --cleanup (removal helper), else the launcher window.
+// Started by Steam with the optional launch option `"...\StonehearthExpanded.exe" %command%`, the arguments are the
+// root Stonehearth.exe and its arguments (S2 in docs\launcher_design.md section 4).
+using System;
+using System.Linq;
+using System.Runtime.InteropServices;
+using System.Threading;
+using System.Windows.Forms;
+
+namespace ShExp {
+
+static class Program {
+    [DllImport("kernel32.dll")] static extern bool AttachConsole(int pid);
+    [DllImport("kernel32.dll")] static extern IntPtr GetStdHandle(int n);
+
+    [STAThread]
+    static int Main(string[] args) {
+        if (args.Length > 0 && (args[0] == "--cli" || args[0] == "--version")) {
+            if (GetStdHandle(-11) == IntPtr.Zero) AttachConsole(-1);   // started from a console without redirection
+            return Cli.Run(args[0] == "--version" ? new[] { "--cli", "version" } : args);
+        }
+        AppContext_.SweepCleanupCopies();
+        if (args.Length >= 3 && args[0] == "--cleanup") return AppContext_.Cleanup(args[1], int.Parse(args[2]), args.Length > 3 && args[3] == "keep-logs");
+
+        bool created;
+        using (var one = new Mutex(true, @"Local\StonehearthExpanded.Launcher", out created)) {
+            if (!created) { MessageBox.Show("The Stonehearth Expanded launcher is already open.", Product.Name); return 0; }
+            Application.EnableVisualStyles();
+            Application.SetCompatibleTextRenderingDefault(false);
+            // nothing unexpected ends the window without a word (pre-beta review item 11): logged, then said in plain words
+            Application.SetUnhandledExceptionMode(UnhandledExceptionMode.CatchException);
+            Application.ThreadException += (s, e) => Unexpected(e.Exception, false);
+            AppDomain.CurrentDomain.UnhandledException += (s, e) => Unexpected(e.ExceptionObject as Exception, true);
+            string game = null; var rest = args.ToList();
+            int gi = rest.IndexOf("--game"); if (gi >= 0 && gi + 1 < rest.Count) { game = rest[gi + 1]; rest.RemoveRange(gi, 2); }
+            string page = null;   // --page settings|report|uninstall: open on that page (screenshots, support)
+            int pi = rest.IndexOf("--page"); if (pi >= 0 && pi + 1 < rest.Count) { page = rest[pi + 1]; rest.RemoveRange(pi, 2); }
+            Application.Run(new MainForm(new AppContext_(game, rest.ToArray()), page));
+        }
+        return 0;
+    }
+
+    static int unexpectedShown;
+    static void Unexpected(Exception e, bool fatal) {
+        try { Log.W("unexpected error" + (fatal ? " (the launcher ends)" : "") + ": " + e); } catch { }
+        if (Interlocked.Increment(ref unexpectedShown) > 3) return;   // no message storm
+        try {
+            MessageBox.Show("Something went wrong in the launcher: " + (e?.Message ?? "unknown error") + "\n\n" +
+                            (Log.File_ != null ? "Details are in " + Log.File_ + "." : "") +
+                            (fatal ? "\n\nThe launcher has to close. Your game files are not changed by this." : "\n\nYou can go on; if something looks wrong, close the launcher and start it again."),
+                            Product.Name, MessageBoxButtons.OK, MessageBoxIcon.Warning);
+        } catch { }
+    }
+}
+
+}

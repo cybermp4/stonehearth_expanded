@@ -1,0 +1,113 @@
+SHEXPDIFF 1
+base 3FB122C148EB223FA4A3C9AB16BCBEE7F2EA8E794D93716BD8D1BB6AA636B88A 162
+result 50F6E5661B2171DDBB07878D0D9CAEAC36A86DDC07E25FD8719C910ED7292FCB 267
+@ 123 0 3
+            if (self.get('ffCapped')) {
+               return;   // [stonehearth_expanded] speed cap: off for this town size (clicks and the hotkey do nothing)
+            }
+@ 127 1 1
+            if (self.get('enableSpeedThree') && !self.get('speedThreeCapped')) {
+@ 142 0 4
+      // [stonehearth_expanded] speed cap: the stock tooltips are up; swap in the "disabled" ones if the town is above a cap
+      self._shexpTooltipState = {};
+      self._shexpSpeedCapChanged();
+
+@ 159 0 98
+   },
+
+   // [stonehearth_expanded] Speed cap by town size (opt-in switch mods.stonehearth_expanded_bugfix.speed_cap; server code in the baked
+   // stonehearth/stonehearth_expanded/bugfix_server.lua, docs\speed_cap.md in the Stonehearth Expanded repo). While the switch is on, the game speed
+   // service publishes model.stonehearth_expanded_speed_cap = { population, max_speed (absent: no cap), no_4x_above, no_2x_above,
+   // count_mode ('all' / 'host'), towns, stepdowns, last_from, last_to, last_population, last_limit }. Buttons above
+   // max_speed are greyed out, with a tooltip that says why; their clicks and hotkeys do nothing (the server clamps any
+   // other request too). A step-down shows a short notice above the buttons. With more than one player town the texts say
+   // what is counted: the host's town (only the host controls the speed) or all towns together. Without the field
+   // (switch off) the widget is stock.
+   _shexpSpeedCapChanged: function() {
+      var self = this;
+      var cap = self.get('model.stonehearth_expanded_speed_cap');
+      var max = (cap && typeof cap.max_speed === 'number') ? cap.max_speed : null;
+      self.set('ffCapped', max !== null && self.speeds.FASTFORWARD > max);
+      self.set('speedThreeCapped', max !== null && self.speeds.SPEEDTHREE > max);
+
+      if (self._shexpTooltipState) {   // set in didInsertElement, after the stock tooltips are made
+         self._shexpButtonTooltip('ff', self.get('ffCapped'), cap && cap.no_2x_above, cap);
+         self._shexpButtonTooltip('speedThree', self.get('speedThreeCapped'), cap && cap.no_4x_above, cap);
+      }
+
+      // a notice only for step-downs made while this widget is up (not for older ones, e.g. after a UI reload)
+      if (cap) {
+         var stepdowns = cap.stepdowns || 0;
+         if (self._shexpStepdowns !== undefined && stepdowns > self._shexpStepdowns) {
+            self._shexpShowNotice(cap);
+         }
+         self._shexpStepdowns = stepdowns;
+      } else if (self.get('model')) {
+         // loaded without the field: the cap is switched off (Settings, "Speed limit by town size") or not installed
+         // yet; when it comes (back), every step-down in it is new (switching on at 4x in a big town steps down at once)
+         self._shexpStepdowns = 0;
+      }
+   }.observes('model.stonehearth_expanded_speed_cap'),
+
+   // what the count is, when there is more than one player town ('' in single player)
+   _shexpCounted: function(cap) {
+      if (!cap || !(cap.towns > 1)) {
+         return '';
+      }
+      return cap.count_mode === 'host' ? 'the host\'s town' : 'all towns together';
+   },
+
+   _shexpButtonTooltip: function(buttonName, capped, limit, cap) {
+      var counted = this._shexpCounted(cap);
+      var key = capped ? ('capped ' + limit + ' ' + counted) : 'stock';
+      if (this._shexpTooltipState[buttonName] === undefined) {
+         this._shexpTooltipState[buttonName] = 'stock';
+      }
+      if (this._shexpTooltipState[buttonName] === key) {
+         return;
+      }
+      var button = this.$('#' + buttonName + 'Button');
+      if (!button || !button.length) {
+         return;
+      }
+      this._shexpTooltipState[buttonName] = key;
+      if (!capped) {
+         this._createButtonTooltip(buttonName);
+         return;
+      }
+      if (button.data('tooltipster')) {
+         button.tooltipster('destroy');
+      }
+      var title = i18n.t('stonehearth:ui.game.game_speed.' + buttonName + '_title');
+      var text = 'Disabled above ' + limit + ' hearthlings' + (counted ? ' (' + counted + ')' : '') +
+                 ': units can\'t path fast enough at this speed.';
+      button.tooltipster({
+         content: $(App.tooltipHelper.createTooltip(title, text))
+      });
+   },
+
+   _shexpShowNotice: function(cap) {
+      var self = this;
+      var off = cap.last_to == 1 ? '2x and 4x are' : '4x is';
+      var counted = self._shexpCounted(cap);
+      var who = counted === 'the host\'s town' ? 'the host\'s town has' : (counted ? 'all towns together have' : 'the town has');
+      self.set('shexpNotice', 'Game speed lowered to ' + cap.last_to + 'x: ' + who + ' ' + cap.last_population +
+               ' hearthlings. ' + off + ' off above ' + cap.last_limit + ' hearthlings: units can\'t path fast enough.');
+      if (self._shexpNoticeTimer) {
+         clearTimeout(self._shexpNoticeTimer);
+      }
+      self._shexpNoticeTimer = setTimeout(function() {
+         self._shexpNoticeTimer = null;
+         if (!self.isDestroyed && !self.isDestroying) {
+            self.set('shexpNotice', null);
+         }
+      }, 8000);
+   },
+
+   willDestroyElement: function() {
+      if (this._shexpNoticeTimer) {
+         clearTimeout(this._shexpNoticeTimer);
+         this._shexpNoticeTimer = null;
+      }
+      this._shexpTooltipState = null;
+      this._super();

@@ -1,0 +1,76 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8"><title>mp host left test</title>
+<!-- Offline test of patches\smod_new\stonehearth\ui\stonehearth_expanded\mp_host_left.js (beta 2 feedback M3): the multiplayer guest's
+     "game ended" pop-up on the title screen. The game's jQuery (/src/) with App / radiant / Ember mocked; the screens are
+     switched by hand and the script's tick is called directly. Served by the offline test server (/repo/ = the worktree,
+     /src/ = the stock UI). PASS = every expectation holds. -->
+<script src="/src/radiant/radiant/js/external/jquery-2.1.4.js"></script>
+</head>
+<body>
+<div id="titlescreen" style="width:200px;height:100px;display:none">title</div>
+<pre id="out">running</pre>
+<script>
+var screen = 'title', calls = [], dialogs = [];
+function show(name) { screen = name; $('#titlescreen').toggle(name === 'title'); }
+window.App = {
+  getCurrentScreenName: function () { return screen; },
+  stonehearthClient: { gameState: {} },
+  StonehearthConfirmView: {},
+  shellView: { addView: function (cls, opts) {
+    var el = $('<div class="dlg"><div class="title"></div><p></p></div>').appendTo('body');
+    var v = { opts: opts, $: function (s) { return s ? el.find(s) : el; } };
+    dialogs.push(v); return v; } }
+};
+window.Ember = { run: { scheduleOnce: function (q, ctx, fn) { fn.call(ctx); } } };
+window.radiant = { call: function (fn) { calls.push({ fn: fn, args: Array.prototype.slice.call(arguments, 1), self: this }); return 'deferred:' + fn; } };
+try { sessionStorage.clear(); } catch (e) { }
+</script>
+<script src="/repo/patches/smod_new/stonehearth/ui/stonehearth_expanded/mp_host_left.js"></script>
+<script>
+var lines = [], fails = 0;
+function check(name, ok, info) { lines.push((ok ? 'ok   ' : 'FAIL ') + name + (info !== undefined ? '  (' + info + ')' : '')); if (!ok) { fails++; } }
+var S = App._shexpHostLeft, tick = function (n) { for (var i = 0; i < (n || 1); i++) { S.tick(); } };
+var game = function (isHost) { App.stonehearthClient.gameState.isHostPlayer = isHost; show('game'); tick(2); };
+var title = function () { show('title'); tick(2); };
+try {
+  check('script installed (state + tick)', !!S && typeof S.tick === 'function');
+  title();
+  check('first start, title screen: no pop-up', dialogs.length === 0);
+  game(true); title();
+  check('host (or single-player) game -> title: no pop-up', dialogs.length === 0);
+  game(false);
+  check('guest game: noted', sessionStorage.getItem('stonehearth_expanded_mp_guest') === '1');
+  title();
+  check('guest game ended without leaving -> title: one pop-up', dialogs.length === 1);
+  check('pop-up title', dialogs.length && dialogs[0].$('.title').text() === 'Multiplayer game ended', dialogs.length && dialogs[0].$('.title').text());
+  check('pop-up text names the host / connection', dialogs.length && /host left it, removed you, or the connection to the host was lost/.test(dialogs[0].$('p').text()));
+  check('pop-up has one OK button', dialogs.length && dialogs[0].opts.buttons.length === 1 && dialogs[0].opts.buttons[0].label === 'OK');
+  check('notes cleared', !sessionStorage.getItem('stonehearth_expanded_mp_guest') && !sessionStorage.getItem('stonehearth_expanded_mp_left'));
+  tick(3);
+  check('title screen stays up: still one pop-up', dialogs.length === 1);
+  game(false);
+  var r = radiant.call('radiant:client:return_to_main_menu');
+  check('Main Menu call passes through (name, return value, this)', calls.length === 1 && calls[0].fn === 'radiant:client:return_to_main_menu' && r === 'deferred:radiant:client:return_to_main_menu' && calls[0].self === radiant);
+  check('Main Menu noted as leaving on purpose', sessionStorage.getItem('stonehearth_expanded_mp_left') === '1');
+  title();
+  check('guest left on purpose -> title: no pop-up', dialogs.length === 1);
+  check('notes cleared after a purposeful leave', !sessionStorage.getItem('stonehearth_expanded_mp_guest') && !sessionStorage.getItem('stonehearth_expanded_mp_left'));
+  radiant.call('stonehearth:some_call', 1, 2);
+  check('other calls: arguments passed, nothing noted', calls[1].fn === 'stonehearth:some_call' && calls[1].args.join() === '1,2' && !sessionStorage.getItem('stonehearth_expanded_mp_left'));
+  title(); game(false); radiant.call('radiant:client:return_to_main_menu'); game(false);
+  check('Main Menu during a guest game stays noted while that game is up', sessionStorage.getItem('stonehearth_expanded_mp_guest') === '1' && sessionStorage.getItem('stonehearth_expanded_mp_left') === '1');
+  title();
+  check('(the note was set during that same game, so no pop-up)', dialogs.length === 1);
+  game(false); show('loading'); tick(2); title();
+  check('guest game -> loading screen -> title: pop-up', dialogs.length === 2);
+  var before = radiant.call;
+  var again = document.createElement('script'); again.src = '/repo/patches/smod_new/stonehearth/ui/stonehearth_expanded/mp_host_left.js';
+  again.onload = function () {
+    check('loaded twice: radiant.call wrapped once', radiant.call === before);
+    lines.unshift((fails ? 'FAIL' : 'PASS') + ': ' + lines.length + ' checks');
+    document.getElementById('out').textContent = lines.join('\n');
+    document.title = fails ? 'FAILED ' + fails : 'ALL OK';
+  };
+  document.body.appendChild(again);
+} catch (e) { document.getElementById('out').textContent = 'FAIL: ' + e + '\n' + lines.join('\n'); document.title = 'FAILED'; }
+</script></body></html>

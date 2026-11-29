@@ -1,0 +1,77 @@
+# New entries that tools\smod_patch.ps1 -Build adds to the game's .smod archives (patches\smod_diff\ holds our changes to
+# stock entries). One per line: <path inside the smod> <= <source file, relative to the repo root>. A path ending in '/'
+# is a directory entry (the game's archives list every directory) and has no source. A file derived from a Radiant one
+# is never stored here: "<entry> <= gen:<kind> ..." makes it from the player's own stock archive at bake / install time
+# (launcher\src\SmodGen.cs, deterministic): gen:copy <entry> | gen:replace <entry> <old> <new> |
+# gen:fit_png <entry> <W>x<H> <x>,<y>,<w>,<h>. Check a baked archive with tools\smod_patch.ps1 -Check.
+# Our tested Lua fixes, loaded by the patched stonehearth/stonehearth_server.lua (user OK 2026-11-18: bake tested fixes
+# into the game package). The dev mods in mods\ stay the single source; a deployed dev mod does nothing next to these.
+stonehearth/stonehearth_expanded/
+stonehearth/stonehearth_expanded/aifix_server.lua <= mods/stonehearth_expanded_aifix/stonehearth_expanded_aifix_server.lua
+stonehearth/stonehearth_expanded/tracefix_server.lua <= mods/stonehearth_expanded_tracefix/stonehearth_expanded_tracefix_server.lua
+# Builder fixes (gameplay; trapped_ladder + permit_reap on after the user's two play tests, user OK 2026-11-18 "if the
+# tests are good you can default them"; ladder_keep + builder_cap opt-in; stock code only since 2026-11-19).
+stonehearth/stonehearth_expanded/buildfix_server.lua <= mods/stonehearth_expanded_buildfix/stonehearth_expanded_buildfix_server.lua
+# Stock bug guards (error path only; script errors that abort an action, e.g. an effect missing from a rig).
+stonehearth/stonehearth_expanded/bugfix_server.lua <= mods/stonehearth_expanded_bugfix/stonehearth_expanded_bugfix_server.lua
+# Client side of the stock bug guards (combat_music_hold), loaded by the patched stonehearth/stonehearth_client.lua.
+stonehearth/stonehearth_expanded/bugfix_client.lua <= mods/stonehearth_expanded_bugfix/stonehearth_expanded_bugfix_client.lua
+# Package defaults of switches the server and the Settings page both need (the ONE place: unreachable_storage_warning).
+stonehearth/stonehearth_expanded/defaults.json <= mods/stonehearth_expanded_bugfix/defaults.json
+# Graphics options (native\hook\gfx.h): the upscale, enhanced ambient occlusion and fallback-renderer seam fill shaders
+# and their material, used only when the hook rewrites the pipeline (render scale < 100 % / AO on / gfx_seam_fill);
+# unused otherwise. (The global illumination shaders were removed 2026-11-20 with GI itself: branch archive/gi.)
+stonehearth/data/horde/shaders/stonehearth_expanded/
+stonehearth/data/horde/shaders/stonehearth_expanded/easu.shader <= patches/smod_new/stonehearth/data/horde/shaders/stonehearth_expanded/easu.shader
+stonehearth/data/horde/shaders/stonehearth_expanded/seamfill.shader <= patches/smod_new/stonehearth/data/horde/shaders/stonehearth_expanded/seamfill.shader
+stonehearth/data/horde/shaders/stonehearth_expanded/ssao.shader <= patches/smod_new/stonehearth/data/horde/shaders/stonehearth_expanded/ssao.shader
+stonehearth/data/horde/shaders/stonehearth_expanded/ao_blur.shader <= patches/smod_new/stonehearth/data/horde/shaders/stonehearth_expanded/ao_blur.shader
+stonehearth/data/horde/materials/stonehearth_expanded_post.material.json <= patches/smod_new/stonehearth/data/horde/materials/stonehearth_expanded_post.material.json
+# gfx_light_once (native/hook/gfx.h): a byte copy of states/voxel/add.state. The patched voxel / structure materials
+# (patches/smod) draw DIRECTIONAL_LIGHTING_FORWARD with it; only the hook, with gfx_light_once=1, turns its stencil test on.
+# Radiant's file, so it is copied from the player's own archive at bake time (2026-11-21).
+stonehearth/data/horde/states/voxel/add_once.state <= gen:copy stonehearth/data/horde/states/voxel/add.state
+# Settings page (mods\stonehearth_expanded_settings, the single source): memory bars + "Interface" options in the Graphics tab, shown
+# only while the hook runs. Loaded by the patched stonehearth/ui/root/js/app.js (_shexpBakedUi); a deployed dev copy of
+# the mod is used instead of these (loaded once). User decision 2026-11-18: ship it in the package, shown by default.
+stonehearth/ui/stonehearth_expanded/
+stonehearth/ui/stonehearth_expanded/stonehearth_expanded_settings.js <= mods/stonehearth_expanded_settings/ui/stonehearth_expanded_settings.js
+stonehearth/ui/stonehearth_expanded/stonehearth_expanded_settings.less <= mods/stonehearth_expanded_settings/ui/stonehearth_expanded_settings.less
+# World markers (visual; user request 2026-11-21: the base game's red hammer sign over a building that needs materials,
+# the "!" for every other marker): the stock part, the effect and its 67 px icon. The effect is the game's own
+# attention_effect.json with the other icon, and the icon is the game's own red_alert.png fitted into the marker bubble,
+# so both are generated at bake time from the player's original stonehearth.smod (icon: the stock "!" uses the bubble's
+# inside x 13..52, y 5..49; the sign goes in with a 1 px margin, aspect kept: 38x32 at 14,11). sha256 for 1.1.0.949:
+# effect 14F7E37B..., icon BDF7108A... (tools\make_needs_materials_effect.ps1 / _icon.ps1 -Check still work).
+stonehearth/stonehearth_expanded/markers_server.lua <= mods/stonehearth_expanded_markers/stonehearth_expanded_markers_server.lua
+stonehearth/data/effects/attention_effect/needs_materials_effect.json <= gen:replace stonehearth/data/effects/attention_effect/attention_effect.json materials/attention_overlay/alert.png materials/attention_overlay/needs_materials.png
+stonehearth/data/horde/materials/attention_overlay/needs_materials.png <= gen:fit_png stonehearth/ui/game/widgets/red_alert/images/red_alert.png 67x67 14,6,38,43
+# Launcher check (docs\launcher_design.md sections 5 and 8): the "needs the launcher" pop-up without the hook, the
+# title-screen "ready" signal the launcher closes on, and the main-menu link. Loaded by the patched app.js (_shexpBakedUi).
+stonehearth/ui/stonehearth_expanded/launcher_check.js <= patches/smod_new/stonehearth/ui/stonehearth_expanded/launcher_check.js
+# Discord Rich Presence, the UI half (docs\discord_presence.md; hook half native\hook\discord.h): the card's texts every 5 s
+# (sent only on change), the Settings row "Discord status". Does nothing without the hook. Loaded by app.js (_shexpBakedUi).
+stonehearth/ui/stonehearth_expanded/stonehearth_expanded_presence.js <= patches/smod_new/stonehearth/ui/stonehearth_expanded/stonehearth_expanded_presence.js
+# Our UI texts in English (docs/translation.md), made from the code by tools/make_expanded_locale.ps1: the file
+# translators copy to stonehearth_expanded_<language>.json in the same folder. The game never loads the English one (the
+# English is in the code); app.js loads the file of the game's language, if there is one.
+stonehearth/locales/stonehearth_expanded_en.json <= patches/smod_new/stonehearth/locales/stonehearth_expanded_en.json
+# Title screen (the user's main-menu sketch 2026-11-23, docs/title_corner.md): our version line above ACE's text, the
+# Ko-fi / Discord logo icon left of it and the 60 / 30 / 30 s ACE text / Discord banner / Ko-fi banner cycle in that
+# corner, and the Workshop half of the Mods button. Expanded only (the script checks the hook). Loaded by app.js
+# (_shexpBakedUi). The images are the user's (assets/main_menu/README.md).
+stonehearth/ui/stonehearth_expanded/title_corner.js <= patches/smod_new/stonehearth/ui/stonehearth_expanded/title_corner.js
+stonehearth/ui/stonehearth_expanded/title_corner.less <= patches/smod_new/stonehearth/ui/stonehearth_expanded/title_corner.less
+stonehearth/ui/stonehearth_expanded/images/
+stonehearth/ui/stonehearth_expanded/images/kofi_icon.png <= assets/main_menu/kofi_icon.png
+stonehearth/ui/stonehearth_expanded/images/discord_icon.png <= assets/main_menu/discord_icon.png
+stonehearth/ui/stonehearth_expanded/images/discord_banner.png <= assets/main_menu/discord_banner.png
+stonehearth/ui/stonehearth_expanded/images/kofi_banner.png <= assets/main_menu/kofi_banner.png
+# Multiplayer guest (beta 2 feedback M3): when the guest's game ended without the guest leaving on purpose (the host left
+# it, removed the guest, or the connection was lost), a pop-up on the title screen says so. UI only (sessionStorage over
+# the page change). Loaded by app.js (_shexpBakedUi).
+stonehearth/ui/stonehearth_expanded/mp_host_left.js <= patches/smod_new/stonehearth/ui/stonehearth_expanded/mp_host_left.js
+# Storage window (AOC list C13, stonehearth_expanded_bugfix unreachable_storage_warning): "Nobody can reach this storage"
+# while the server says no hearthling can stand next to it (the storage component's shexp_unreachable). Stock and ACE
+# windows. Loaded by app.js (_shexpBakedUi).
+stonehearth/ui/stonehearth_expanded/storage_unreachable.js <= patches/smod_new/stonehearth/ui/stonehearth_expanded/storage_unreachable.js

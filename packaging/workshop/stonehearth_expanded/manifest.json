@@ -1,0 +1,12 @@
+{
+   "info": {
+      "name": "Stonehearth Expanded",
+      "namespace": "stonehearth_expanded",
+      "version": 3
+   },
+   "ui": {
+      "js": [
+         "file(ui/stonehearth_expanded_check.js)"
+      ]
+   }
+}

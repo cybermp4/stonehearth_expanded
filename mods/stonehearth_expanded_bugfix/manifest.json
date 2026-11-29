@@ -1,0 +1,12 @@
+{
+   "info": {
+      "name": "Stonehearth Expanded bug guards (dev copy; baked into stonehearth.smod, this copy does nothing next to it)",
+      "namespace": "stonehearth_expanded_bugfix",
+      "version": 3
+   },
+   "dependencies": [
+      "stonehearth"
+   ],
+   "server_init_script": "file(stonehearth_expanded_bugfix_server)",
+   "client_init_script": "file(stonehearth_expanded_bugfix_client)"
+}

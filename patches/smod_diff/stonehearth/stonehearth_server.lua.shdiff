@@ -1,0 +1,20 @@
+SHEXPDIFF 1
+base 67003D5E88556E4FBF4B2B3698F3495D54BA9107AE677EA820983EC4A9A0F03E 145
+result 994D973B285E2E90561626AE7FA49B899AADA051C8510F5BEEB5FCAA079B989F 160
+eol lf
+@ 144 0 15
+-- Stonehearth Expanded (Stonehearth Expanded): our exact runtime fixes for the AI and Lua position traces, our builder fixes and our
+-- stock bug guards (stonehearth/stonehearth_expanded/*.lua, sources in the Stonehearth Expanded repo: mods\stonehearth_expanded_aifix, mods\stonehearth_expanded_tracefix,
+-- mods\stonehearth_expanded_buildfix, mods\stonehearth_expanded_bugfix; stock code only, ACE fixes live in the separate mod stonehearth_expanded_ace),
+-- and our world markers (mods\stonehearth_expanded_markers: the hammer sign over a building that needs materials).
+-- aifix, buildfix, bugfix and markers apply at radiant:required_loaded; tracefix
+-- applies right here, before stonehearth's radiant:init creates the services (required_loaded if AOC is listed). Each one
+-- stands down by itself (AOC installed, function not the stock one, or switched off in user_settings.json).
+for _, path in ipairs({ 'stonehearth.stonehearth_expanded.aifix_server', 'stonehearth.stonehearth_expanded.tracefix_server',
+                        'stonehearth.stonehearth_expanded.buildfix_server', 'stonehearth.stonehearth_expanded.bugfix_server',
+                        'stonehearth.stonehearth_expanded.markers_server' }) do
+   local ok, err = pcall(require, path)
+   if not ok then
+      radiant.log.write('stonehearth', 0, 'stonehearth_expanded: %s not loaded: %s', path, tostring(err))
+   end
+end

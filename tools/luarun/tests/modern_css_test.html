@@ -1,0 +1,79 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>modern css shim test</title></head>
+<body>
+<!-- Offline test of app.js _shexpModernCss (beta 2 feedback U1: background-repeat-x / -y, which Chromium 156 no longer
+     knows). Serve /repo/ = this worktree (like ace_ui_fixes_test.html) and open /repo/tools/luarun/tests/modern_css_test.html
+     in a current Chromium. The function is taken from patches\smod\stonehearth\ui\root\js\app.js between its markers.
+     Checks: the result text for the two real rules (stock + ACE show_team_workshop.less) and edge cases, the browser's
+     computed background-repeat of elements styled with the result, identity where the legacy properties still work
+     (Chrome 54, faked) and where nothing uses them, and two mutations (no shim / the other axis lost) that must fail. -->
+<pre id="out">running</pre>
+<div id="area"></div>
+<script>
+var out = document.getElementById('out');
+async function shim(mutation) {
+   var t = await (await fetch('/repo/patches/smod/stonehearth/ui/root/js/app.js', { cache: 'no-store' })).text();
+   var a = t.indexOf('// stonehearth_expanded-modern-css-begin'), b = t.indexOf('// stonehearth_expanded-modern-css-end');
+   if (a < 0 || b < a) { throw 'markers not found in app.js'; }
+   var src = t.substring(t.indexOf('\n', a) + 1, b).replace(/,\s*$/, '');
+   if (mutation === 'none') { src = src.replace("var count = 0;", "return css;"); }
+   if (mutation === 'axis') { src = src.replace("var x = base[0], y = base[1];", "var x = 'repeat', y = 'repeat';"); }
+   var obj = eval('({' + src + '})');
+   return obj._shexpModernCss;
+}
+var CASES = [
+   { name: 'queueAnyway (stock + ACE)', css: '#a .queueAnyway {\n  width: 100%;\n  background: url(images/queueAnyway.png);\n  background-repeat-x: no-repeat;\n  background-position-x: 50%;\n}', want: 'no-repeat repeat' },
+   { name: 'trash button (stock + ACE)', css: '#b .trash a {\n  background: url(images/trash_button.png);\n  height: 41px;\n  background-repeat-x: no-repeat;\n  background-position-x: 50%;\n  display: block;\n}', want: 'no-repeat repeat' },
+   { name: 'shorthand no-repeat, y repeat', css: '.c { background: url(x.png) no-repeat; background-repeat-y: repeat; }', want: 'no-repeat repeat' },
+   { name: 'repeat-x base, y repeat', css: '.d { background-repeat: repeat-x; background-repeat-y: repeat; }', want: 'repeat repeat' },
+   { name: 'both axes', css: '.e { background-repeat-x: repeat; background-repeat-y: no-repeat; }', want: 'repeat no-repeat' },
+   { name: 'data URL with ;', css: '.f { background: url(data:image/png;base64,AAAA) no-repeat; background-repeat-x: repeat; }', want: 'repeat no-repeat' },
+   { name: 'later shorthand resets', css: '.g { background-repeat: no-repeat; background: url(y.png); background-repeat-x: no-repeat; }', want: 'no-repeat repeat' },
+   { name: 'inside @media', css: '@media (min-width: 1px) { .h { background-repeat-y: no-repeat; } }', want: 'repeat no-repeat' }
+];
+function computed(css, cls) {
+   var area = document.getElementById('area'); area.innerHTML = '';
+   var st = document.createElement('style'); st.textContent = css; area.appendChild(st);
+   var el = document.createElement('div'); el.className = cls; el.id = cls === 'queueAnyway' ? '' : '';
+   return { st: st, el: el };
+}
+async function run() {
+   var fails = [], lines = [];
+   var want = function (ok, what) { lines.push((ok ? 'ok   ' : 'FAIL ') + what); if (!ok) { fails.push(what); } };
+   want(!CSS.supports('background-repeat-x', 'no-repeat'), 'this browser does not know background-repeat-x (the case the shim is for)');
+   var f = await shim();
+   for (var i = 0; i < CASES.length; i++) {
+      var c = CASES[i], res = f(c.css);
+      var m = /background-repeat:\s*([a-z-]+ [a-z-]+);\s*\}\s*\}?\s*$/.exec(res);
+      // the browser's own reading: an element with that rule
+      var area = document.getElementById('area'); area.innerHTML = '<style>' + res.replace(/#a |#b /g, '') + '</style>';
+      var sel = /([.#][a-zA-Z]+)\s*(a)?\s*\{/.exec(res.replace(/@media[^{]*\{/, '').replace(/#a |#b /g, ''));
+      var el = document.createElement(sel && sel[2] ? 'a' : 'div'), host = el;
+      if (sel && sel[2]) { host = document.createElement('div'); host.className = sel[1].slice(1); host.appendChild(el); }
+      else if (sel) { el.className = sel[1].slice(1); }
+      area.appendChild(host);
+      var got = getComputedStyle(el).backgroundRepeat;
+      var ref = document.createElement('div'); ref.style.backgroundRepeat = c.want; area.appendChild(ref);
+      var wantComputed = getComputedStyle(ref).backgroundRepeat;   // (the browser's own short form, e.g. "repeat-y")
+      want(m && m[1] === c.want && got === wantComputed, c.name + ': appended "' + (m && m[1]) + '", computed "' + got + '" (want "' + wantComputed + '")');
+   }
+   var plain = '.x { background: url(a.png) no-repeat; } .y { color: red; }';
+   want(f(plain) === plain, 'CSS without the legacy properties: unchanged');
+   var big = CASES.map(function (c) { return c.css; }).join('\n') + '\n' + plain;
+   var r = f(big);
+   want(r.indexOf(plain) >= 0 && (r.match(/\n  background-repeat: [a-z-]+ [a-z-]+;\n\}/g) || []).length === CASES.length,
+        'a whole sheet: one added declaration per legacy rule (' + CASES.length + '), the rest unchanged');
+   var supports = CSS.supports;
+   CSS.supports = function (p, v) { return p === 'background-repeat-x' ? true : supports.call(CSS, p, v); };
+   want(f(CASES[0].css) === CASES[0].css, 'a browser that still knows background-repeat-x (Chrome 54): CSS unchanged');
+   CSS.supports = supports;
+   var mNone = await shim('none'), mAxis = await shim('axis');
+   var bad1 = getComputedStyle((function () { var area = document.getElementById('area'); area.innerHTML = '<style>' + mNone('.q { background: url(q.png); background-repeat-x: no-repeat; }') + '</style><div class="q"></div>'; return area.lastChild; })()).backgroundRepeat;
+   want(bad1 !== 'no-repeat repeat', 'mutation "no shim": caught (computed ' + bad1 + ')');
+   var bad2 = mAxis(CASES[2].css);
+   want(!/background-repeat: no-repeat repeat;/.test(bad2), 'mutation "other axis lost": caught');
+   out.textContent = (fails.length ? 'FAILED (' + fails.length + ')\n' : 'PASS\n') + lines.join('\n');
+}
+run().catch(function (e) { out.textContent = 'ERROR ' + (e && e.stack || e); });
+</script>
+</body></html>

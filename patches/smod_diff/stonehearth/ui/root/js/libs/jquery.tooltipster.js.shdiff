@@ -1,0 +1,16 @@
+SHEXPDIFF 1
+base 5AC4663A2C26297979C95958E2326B21B906D429ED2170B472F669250FBAA9D8 1179
+result 5076F8FA3FD30AD7102242758198C1776C55FDAC01F2578B7AC7D74EC29C9BAA 1191
+@ 1105 0 12
+						// Stonehearth Expanded (Stonehearth Expanded; AOC list V-1151, catalogue B6 in docs\aoc_vanilla_bugs.md, our words): windows
+						// destroy their tooltips with $(...).find('.tooltipstered').tooltipster('destroy') when they close. An element
+						// that has the class but no tooltip any more (its data was already cleared, or the class was copied with the
+						// markup) made 'destroy' throw here, which stopped the rest of the close (the embark roster stayed half closed).
+						// Such an element has no tooltip to destroy: it now only loses the class, as a destroyed one does, and the
+						// loop goes on. An element without the class (never given a tooltip) still throws on 'destroy', as every other
+						// method on an element without a tooltip does: some callers catch that on purpose (select_settlement.js
+						// _clearSelection skips its 'menu closed' sound when the pin had no tooltip).
+						if (args[0] === 'destroy' && $(this).hasClass('tooltipstered')) {
+							$(this).removeClass('tooltipstered');
+							return;
+						}

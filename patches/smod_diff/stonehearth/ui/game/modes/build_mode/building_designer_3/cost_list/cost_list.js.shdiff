@@ -1,0 +1,42 @@
+SHEXPDIFF 1
+base 39BC60D0E7A4B767EA8B0ADFD9738CA99231BF3DFF80BBCDBAF4A3A8A7ED4BB0 229
+result 5BE27A54837D6B475DC1F8BFAF11AEDE2D53B53373160A5950CA4DA7EC1FE3CE 265
+@ 107 0 22
+   // Stonehearth Expanded (PATCH 78, AOC list V-1258): is this list shown? Ember isVisible of the view and of every view
+   // around it (the building designer is hidden that way while build mode is closed).
+   _shexpShown: function() {
+      for (var view = this; view; view = view.get('parentView')) {
+         if (view.get('isVisible') === false) {
+            return false;
+         }
+      }
+      return true;
+   },
+
+   // Stonehearth Expanded (PATCH 78): the trace of a list that is no longer shown ends (on the next turn: this runs
+   // from inside the trace's own update)
+   _shexpDropHidden: function() {
+      var self = this;
+      setTimeout(function() {
+         if (!self.isDestroyed && !self.isDestroying && self._playerUsableInventoryTrace && !self._shexpShown()) {
+            self._destroyTrace();
+         }
+      }, 0);
+   },
+
+@ 112 0 7
+      // Stonehearth Expanded (PATCH 78, AOC list V-1258): only while the list can be seen. The building designer is made
+      // hidden at load and the tracker's answer to init comes after that, so init put the trace on a hidden list, where it
+      // sent every change of the town's items to the page until build mode had been opened and closed once.
+      // becameVisible installs it (becameHidden removes it, as before); before the tracker is known, its answer does.
+      if (!self.tracker || !self._shexpShown()) {
+         return;
+      }
+@ 117 0 7
+            // Stonehearth Expanded (PATCH 78): closed without a becameHidden (build mode closes by hiding the designer
+            // and then itself, and Ember then tells the list nothing): let go at the first update; becameVisible
+            // traces again when it opens
+            if (!self._shexpShown()) {
+               self._shexpDropHidden();
+               return;
+            }

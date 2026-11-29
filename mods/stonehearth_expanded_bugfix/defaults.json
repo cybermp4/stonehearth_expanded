@@ -1,0 +1,4 @@
+{
+   "_about": "Package defaults of switches that the server (stonehearth_expanded_bugfix) AND the Settings page (stonehearth_expanded_settings.js) both need: the ONE place for them. Baked as stonehearth/stonehearth_expanded/defaults.json (patches/smod_add.txt). A player's saved choice (user_settings.json mods.stonehearth_expanded_bugfix.<name>) always wins.",
+   "unreachable_storage_warning": false
+}
