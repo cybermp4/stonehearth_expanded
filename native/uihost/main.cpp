@@ -6,7 +6,7 @@
 //                (--game-dir default: three folders above this exe, the installed <game>\x64\stonehearth_expanded\uihost\ layout;
 //                 no machine's path is compiled in: the release package's personal scan refuses one)
 //                [--hidden] [--mod-dirs=dir1;dir2] [--mock=mock_calls.json] [--url=...]
-//                [--size=1600x900] [--devtools-port=1339] [--frame-rate=30]
+//                [--size=1600x900] [--devtools-port=1339 (default 0: no DevTools)] [--frame-rate=30]
 //                [--profile=engine|lowmem] [--screenshot=out.png --screenshot-after=20
 //                [--exit-after-screenshot]] [--exit-after=60] [--mem-log-sec=10] [--log=file]
 // Any Chromium switch on this command line is passed through to Chromium.
@@ -239,7 +239,8 @@ int APIENTRY wWinMain(HINSTANCE instance, HINSTANCE, LPWSTR, int) {
 
   int width = 1600, height = 900;
   swscanf_s(opt("size", L"1600x900").c_str(), L"%dx%d", &width, &height);
-  const int devtools_port = _wtoi(opt("devtools-port", L"1339").c_str());
+  // No --devtools-port = no DevTools (until beta 3 it was 1339; the game always passes the port, the harness tools too).
+  const int devtools_port = _wtoi(opt("devtools-port", L"0").c_str());
   const int frame_rate = _wtoi(opt("frame-rate", L"30").c_str());
   // Bridge mode: connect to the game first (it waits for us), then start Chromium.
   std::unique_ptr<PipeBridge> bridge;

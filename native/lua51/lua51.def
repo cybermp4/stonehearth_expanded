@@ -141,3 +141,5 @@ EXPORTS
     ; [perf] extra: the hash gate - the hook registers its two mod-hash detours through it (src\lradiant_hookload.c)
     radiant_hookgate
     radiant_hookgate_stats
+    ; [perf] extra: heap census (src\lradiant_census.c), called by the stonehearth_expanded hook when lua_heap_census is on
+    radiant_heapcensus

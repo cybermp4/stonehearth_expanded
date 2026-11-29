@@ -1,6 +1,6 @@
 SHEXPDIFF 1
 base 2BEFC5307F81083DB2A0C1660C084F3C08F867FECFF1D8DD669FAAFBACD2731E 394
-result AF8399F7A5C5CE2B99D51C817DCC4BD8BCD3F0EB6FD84D71C0F1263FE794BA8C 1659
+result 9938E1D932F39EB41FC9FFB03456987FE069A67C49F0CAEAC3955C954DB8E4DB 1660
 eol lf
 @ 0 0 13
 // Stonehearth Expanded: our own texts can be translated (docs\translation.md). stonehearthExpandedText(key, English,
@@ -648,7 +648,7 @@ window.stonehearthExpandedText = function(key, english, values) {
                 self._shexpVisionResync();   // Stonehearth Expanded: the slice / x-ray buttons follow the state restored from the save
 @ 64 0 1
                 self._shexpWorkshopCheck();  // Stonehearth Expanded: crafter window counts: missing inventory trackers asked again
-@ 90 0 523
+@ 90 0 524
     // Stonehearth Expanded (user request 2026-11-18): "STONEHEARTH / EXPANDED" logo and the Max Citizens slider up to 150 (200 until 2026-11-19) - ONLY while
     // our hook DLL is loaded. The hook answers /stonehearth/ui/stonehearth_expanded_hook/ping (feature ui_brand, it serves an
     // existing tiny file for that one path); without the hook that request fails with a 404 and nothing here changes.
@@ -1113,7 +1113,8 @@ window.stonehearthExpandedText = function(key, english, values) {
            '/stonehearth/ui/stonehearth_expanded/launcher_check.js',        // launcher: "needs the launcher" pop-up, ready signal, menu link
            '/stonehearth/ui/stonehearth_expanded/stonehearth_expanded_presence.js',       // Discord Rich Presence texts for the hook (discord.h)
            '/stonehearth/ui/stonehearth_expanded/title_corner.js',          // title screen: version line, Ko-fi / Discord corner, Workshop
-           '/stonehearth/ui/stonehearth_expanded/mp_host_left.js'],         // multiplayer guest: "the game ended" pop-up on the title screen
+           '/stonehearth/ui/stonehearth_expanded/mp_host_left.js',          // multiplayer guest: "the game ended" pop-up on the title screen
+           '/stonehearth/ui/stonehearth_expanded/storage_unreachable.js'],  // storage window: "Nobody can reach this storage" (AOC C13)
       less: ['/stonehearth/ui/stonehearth_expanded/stonehearth_expanded_settings.less',
              '/stonehearth/ui/stonehearth_expanded/title_corner.less']
     },

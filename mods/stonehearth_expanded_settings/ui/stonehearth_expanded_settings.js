@@ -12,7 +12,9 @@
 //   the game's own confirm dialog says so (like the mods screen's duplicate-mods dialog).
 // Other features add themselves with ShExpSettings.register({...}) (same fields as the entries below). An entry's tab
 // (default 'graphics': the "Interface" block) can be 'system': a "Stonehearth Expanded" block at the end of the System
-// tab (user decision 2026-11-22: the Discord status belongs there).
+// tab (user decision 2026-11-22: the Discord status belongs there), or 'gameplay': the same kind of block at the end of
+// the Gameplay tab (user 2026-11-28: our gameplay entries - the speed limit and the unreachable storage warning; the
+// System block if the page has no Gameplay tab).
 // Shipping: baked into stonehearth.smod as stonehearth/ui/stonehearth_expanded/stonehearth_expanded_settings.js + .less (patches\smod_add.txt),
 // loaded by the patched ui/root/js/app.js. This dev mod stays the single source. If the dev mod is also deployed,
 // app.js loads the dev copy instead of the baked one, and the guard below makes a second copy do nothing.
@@ -32,8 +34,11 @@
       return String(english).replace(/__([A-Za-z0-9_]+)__/g, function (m, k) { return values && values[k] !== undefined ? String(values[k]) : m; });
    }
    var RESTART_NOTE = T('settings.restart_note', 'Takes effect after restarting the game.');
-   var TABS = { graphics: 1, system: 1 };
-   function tabOf(e) { return TABS[e.tab] ? e.tab : 'graphics'; }   // (an unknown tab name: the Graphics tab)
+   var TABS = { graphics: 1, system: 1, gameplay: 1 };
+   function tabOf(e) {
+      var t = TABS[e.tab] ? e.tab : 'graphics';   // (an unknown tab name: the Graphics tab)
+      return t === 'gameplay' && state.noGameplayTab ? 'system' : t;   // (a page without a Gameplay tab: the System block)
+   }
 
    // Costs are per choice, in MB, relative to the first choice. vram/ram: measured where marked, else estimates.
    // The descriptions do not repeat the numbers: the bars show them when a choice is picked.
@@ -131,13 +136,13 @@
       if (state.$page) drawSettings(state.$page);
    });
 
-   // "Speed limit by town size" (user decision 2026-11-26, beta 3; System tab, our "Stonehearth Expanded" block): the
+   // "Speed limit by town size" (user decision 2026-11-26, beta 3; Gameplay tab since 2026-11-28 (System before), our "Stonehearth Expanded" block): the
    // speed cap by town size (stonehearth_expanded_bugfix speed_cap, docs\speed_cap.md; on by default: 4x off above 80 hearthlings, only
    // 1x above 100). Saved under the cap's own switch mods.stonehearth_expanded_bugfix.speed_cap (true / false). The server reads it at
    // every count, so it applies without a restart: at the next speed change or pause / resume, else within 1 s while the
    // game runs; the speed buttons follow. In multiplayer the host's setting counts (the speed is the server's).
    ShExpSettings.register({
-      key: 'speed_cap', cfg: 'mods.stonehearth_expanded_bugfix.speed_cap', tab: 'system',
+      key: 'speed_cap', cfg: 'mods.stonehearth_expanded_bugfix.speed_cap', tab: 'gameplay',   // (System until 2026-11-28, user: our gameplay entries on Gameplay)
       label: T('settings.speed_cap.label', 'Speed limit by town size'),
       restart: false, def: true,
       savedAs: function (v) { return v === true; },   // like the server: only true is on (a missing value is the default)
@@ -153,6 +158,36 @@
          { value: false, label: T('settings.speed_cap.off', 'Off'), ram: 0, vram: 0,
            text: T('settings.speed_cap.off_text', 'Every speed at any town size. Not recommended for large towns.') }
       ]
+   });
+
+   // "Unreachable storage warning" (user 2026-11-28, Beta 4: an optional gameplay setting; Gameplay tab, our "Stonehearth
+   // Expanded" block): stonehearth_expanded_bugfix unreachable_storage_warning (AOC list C13), the line "Nobody can reach this
+   // storage" in a storage's window while no hearthling can stand next to it. Saved under the fix's own switch
+   // mods.stonehearth_expanded_bugfix.unreachable_storage_warning (true / false); the server reads it at every step, so it
+   // applies at once (off: the line goes from every storage within a few seconds, also while paused). In multiplayer the
+   // host's setting counts (the fields are the server's). The package default lives in ONE place,
+   // stonehearth/stonehearth_expanded/defaults.json (mods\stonehearth_expanded_bugfix\defaults.json), which the server reads
+   // too: `def` below is replaced by it when it loads (the literal is only used if that file cannot be read). Default OFF:
+   // the warning is opt-in (user 2026-11-28).
+   var uswEntry = {
+      key: 'unreachable_storage_warning', cfg: 'mods.stonehearth_expanded_bugfix.unreachable_storage_warning', tab: 'gameplay',
+      label: T('settings.unreachable_storage.label', 'Unreachable storage warning'),
+      restart: false, def: false,   // (OFF, opt-in: user 2026-11-28; this literal only if defaults.json cannot be read)
+      savedAs: function (v) { return v === true; },   // like the server: only true is on (a missing value is the default)
+      text: T('settings.unreachable_storage.text',
+              'A storage that no hearthling can stand next to is never used. With this on, its window says so. ' +
+              'Nothing else changes. Applies at once.'),
+      options: [
+         { value: true, label: T('settings.unreachable_storage.on', 'On'), ram: 0, vram: 0,
+           text: T('settings.unreachable_storage.on_text', 'The storage\'s window shows "Nobody can reach this storage" while no hearthling can stand next to it.') },
+         { value: false, label: T('settings.unreachable_storage.off', 'Off'), ram: 0, vram: 0,
+           text: T('settings.unreachable_storage.off_text', 'No such line, as in the base game. Turning it off removes the line from every storage at once.') }
+      ]
+   };
+   ShExpSettings.register(uswEntry);
+   $.ajax({ url: '/stonehearth/stonehearth_expanded/defaults.json', dataType: 'json', cache: false }).done(function (d) {
+      if (d && typeof d.unreachable_storage_warning === 'boolean') uswEntry.def = d.unreachable_storage_warning;
+      if (state.$page) loadSaved(state.$page);   // (the window is already open: read the saved values again)
    });
 
    function cfgKey(e) { return e.cfg || 'stonehearth_expanded_options.' + e.key; }   // (e.cfg: an entry saved under its own config key)
@@ -537,9 +572,29 @@
       state.$sysRows = $b.find('#shexpSysRows');
    }
 
+   // Entries with tab 'gameplay' (the storage warning): a "Stonehearth Expanded" block at the end of the Gameplay tab. A
+   // page without a Gameplay tab puts them into the System block instead (tabOf).
+   function ensureGameplayBlock(view) {
+      if (state.$gpRows || state.noGameplayTab || !view || view.isDestroyed || view.isDestroying || !view.$()) return;
+      if (!ShExpSettings.entries.some(function (e) { return e.tab === 'gameplay'; })) return;
+      var $gp = view.$('#gameplayTab');
+      if (!$gp.length) { state.noGameplayTab = true; return; }
+      var $b = $(
+         '<div class="settingsBorder" id="shexpGameplaySettings">' +
+         '  <h2>' + esc(T('settings.system_heading', 'Stonehearth Expanded')) + '</h2>' +
+         '  <div id="shexpGameplayRows"></div>' +
+         '  <div class="shexpRestartNote">' + esc(RESTART_NOTE) + '</div>' +
+         '</div>');
+      $gp.append($b).addClass('shexpTab');   // .shexpTab: the scroll area ends above OK / Cancel (stonehearth_expanded_settings.less)
+      state.$gpBlock = $b;
+      state.$gpRows = $b.find('#shexpGameplayRows');
+   }
+
    function drawSettings($root) {
+      ensureGameplayBlock(state.view);   // (first: it decides whether gameplay entries go to the System block)
       ensureSystemBlock(state.view);
-      var boxes = { graphics: $root.find('#shexpGfxRows').empty(), system: state.$sysRows ? state.$sysRows.empty() : null };
+      var boxes = { graphics: $root.find('#shexpGfxRows').empty(), system: state.$sysRows ? state.$sysRows.empty() : null,
+                    gameplay: state.$gpRows ? state.$gpRows.empty() : null };
       ShExpSettings.entries.forEach(function (e) {
          var $box = boxes[tabOf(e)] || boxes.graphics;
          var ok = available(e);
@@ -573,6 +628,7 @@
       };
       $root.find('#shexpRestart').toggle(restartIn('graphics'));
       if (state.$sysBlock) state.$sysBlock.find('.shexpRestartNote').toggle(restartIn('system'));
+      if (state.$gpBlock) state.$gpBlock.find('.shexpRestartNote').toggle(restartIn('gameplay'));
       drawBars($root);
    }
 
@@ -673,6 +729,9 @@
       state.view = view;
       state.$sysRows = null;   // (made for this window by drawSettings -> ensureSystemBlock)
       state.$sysBlock = null;
+      state.$gpRows = null;    // (and ensureGameplayBlock)
+      state.$gpBlock = null;
+      state.noGameplayTab = false;
       state.pending = {};
       state.status = null;
       state.stockSaved = null;

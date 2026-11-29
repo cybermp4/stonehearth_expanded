@@ -8,7 +8,7 @@
 ; the byte-for-byte uninstall). This setup never writes into the game folder, the saves or Steam's settings.
 ;
 ; Defines (ISCC /D...): Stage (required: the staged release folder), AppVersion (required: the machine version),
-; DisplayName (the name players see, Product.DisplayName: "Beta 3"; default the version), NumVersion (x.y.z.0 for
+; DisplayName (the name players see, Product.DisplayName: "Beta 4"; default the version), NumVersion (x.y.z.0 for
 ; the file version resource), OutDir, OutName; SignIt (with the compiler's /Sshexp=... sign tool: signs the setup and
 ; the uninstaller; off while we are unsigned).
 
@@ -35,7 +35,7 @@
 ; ONE AppId forever (made once, 2026-11-26): the next setup finds and updates this install
 AppId={{DC4177A8-6A39-42E3-8CAD-2FDA685ABC36}
 AppName=Stonehearth Expanded
-; the name players see ("Stonehearth Expanded Beta 3": the wizard, Apps & features); AppVersion stays the
+; the name players see ("Stonehearth Expanded Beta 4": the wizard, Apps & features); AppVersion stays the
 ; machine version (Apps & features' version column, the update logic)
 AppVerName=Stonehearth Expanded {#DisplayName}
 AppVersion={#AppVersion}
@@ -82,6 +82,13 @@ Name: "desktopicon"; Description: "Create a desktop shortcut ""Stonehearth Expan
 [Files]
 ; exactly the staged release folder (the launcher checks its payload by its own hashes, payload.json)
 Source: "{#Stage}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
+
+[InstallDelete]
+; an update over an earlier setup: Inno removes nothing that a newer setup no longer has, so every file a release drops
+; is named here, exactly (never a whole folder: {app} can be a folder the player picked on the first install). The
+; checks: installer_test -OldSetupExe (the folder after the update = exactly the new release folder).
+; Beta 4: the UI host's DXC compiler, left out of the payload (never loaded: the UI page is not a secure context)
+Type: files; Name: "{app}\payload\files\x64\stonehearth_expanded\uihost\dxcompiler.dll"
 
 [Icons]
 ; both start the setup's copy: the one the next setup updates, with the release payload (so it shows UPDATE). The

@@ -43,7 +43,7 @@ local function expect(c, m) if not c then fails = fails + 1; print('FAIL: ' .. m
 -- 66 stands down on 0.9.6.22 (ACE fixed it itself); NO_VERSION = true serves none (unreadable: ours applies)
 local ACE_VERSION = read(A .. '/version.json'):match('"version"%s*:%s*"([^"]+)"')
 assert(ACE_VERSION, 'no version in ' .. A .. '/version.json')
-local ACE22 = ACE_VERSION == '0.9.6.22'
+local ACE22 = ACE_VERSION ~= nil and ACE_VERSION:match('^0%.9%.6%.22%a*$') ~= nil   -- 0.9.6.22 and its hotfixes (0.9.6.22b), as the mod's compare_versions
 local NO_VERSION = false
 -- ACE's class library, loaded once from the Workshop file under its real name; the globals it sets are put back
 local function ace_class_lib(ace_dir)
@@ -268,7 +268,7 @@ local ace_o, fix_o, def_o = owner_case(false), owner_case(true), owner_case(nil)
 NO_VERSION = true
 local nov_o = owner_case(true)   -- ACE's version not readable: ours applies on every version (on 0.9.6.22 a double fix)
 NO_VERSION = false
-local STOOD = 'stands down: ACE 0.9.6.22 fixed it (ACE version 0.9.6.22)'
+local STOOD = 'stands down: ACE 0.9.6.22 fixed it (ACE version ' .. ACE_VERSION .. ')'
 expect(ace_o.status and ace_o.status:find('off', 1, true), '66: switch 0 turns it off: ' .. tostring(ace_o.status))
 local function fixed_result(o, what)
    expect(o.start == 'A' and o.to_b == 'B' and o.to_a == 'A' and o.traces_b == 1 and o.traces_a == 1 and o.group == nil,

@@ -151,9 +151,9 @@ end
 -- 91 / 94 / 95 / 96 stand down on 0.9.6.22 (ACE fixed them itself); NO_VERSION = true serves none (unreadable: ours applies)
 local ACE_VERSION = read(A .. '/version.json'):match('"version"%s*:%s*"([^"]+)"')
 assert(ACE_VERSION, 'no version in ' .. A .. '/version.json')
-local ACE22 = ACE_VERSION == '0.9.6.22'
+local ACE22 = ACE_VERSION ~= nil and ACE_VERSION:match('^0%.9%.6%.22%a*$') ~= nil   -- 0.9.6.22 and its hotfixes (0.9.6.22b), as the mod's compare_versions
 local NO_VERSION = false
-local STOOD = 'stands down: ACE 0.9.6.22 fixed it (ACE version 0.9.6.22)'
+local STOOD = 'stands down: ACE 0.9.6.22 fixed it (ACE version ' .. ACE_VERSION .. ')'
 local function world(config)
    W = { log = {}, modules = {}, calls = {}, config = config or {}, n = 0, seq = {}, listeners = {}, filters = {},
          json = { ['stonehearth_ace/version.json'] = (not NO_VERSION) and { version = ACE_VERSION } or nil } }

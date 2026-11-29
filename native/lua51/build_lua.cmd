@@ -16,6 +16,8 @@ rem RADIANT_LUA_GCPREFETCH: prefetch hints for atomic()'s userdata walks (lgc.c;
 rem RADIANT_LUA_GCLIFE: object births/deaths/lifetimes (export radiant_gclife; measurement runs only).
 rem RADIANT_LUA_REGCARDS: registry card table also for the incremental collector (lgc.c; always on): atomic() re-marks
 rem   only the registry slots written since the registry was traversed instead of re-traversing its ~2 M slots.
+rem /guard:cf (compiler + linker): Control Flow Guard, checked with dumpbin below. The game exe has no CFG, so in the game
+rem   process the checks are the loader's no-op (an indirect call - a C function, the allocator - gets one extra jmp).
 set PF=/DRADIANT_LUA_GCPREFETCH
 set OUTD=build
 if /i "%~1"=="nopf" set PF=
@@ -41,14 +43,15 @@ del /q *.obj lua51.pdb 2>nul
 rem lradiant_hookload.c: DllMain starts the hook (<game>\x64\stonehearth_expanded\stonehearth_expanded.dll) from inside the game - no injection
 rem (docs\distribution_architecture.md 4.1). /Brepro (compiler + linker): the same sources give the same bytes - with
 rem fresh PDBs (an old one is updated in place, its age goes up and the PDB GUID / timestamps in the DLL change).
-cl /nologo /c /TP /EHs /O2 /MT /Brepro %GL% /DNDEBUG /DRADIANT_LUA /DRADIANT_LUA_GCSTATS /DRADIANT_LUA_REGCARDS %PF% /D_CRT_SECURE_NO_WARNINGS /W3 /Zi /Fd:lua51.pdb ^
+cl /nologo /c /TP /EHs /O2 /MT /Brepro /guard:cf %GL% /DNDEBUG /DRADIANT_LUA /DRADIANT_LUA_GCSTATS /DRADIANT_LUA_REGCARDS %PF% /D_CRT_SECURE_NO_WARNINGS /W3 /Zi /Fd:lua51.pdb ^
   "%S%\lapi.c" "%S%\lcode.c" "%S%\ldebug.c" "%S%\ldo.c" "%S%\ldump.c" "%S%\lfunc.c" "%S%\lgc.c" "%S%\llex.c" ^
   "%S%\lmem.c" "%S%\lobject.c" "%S%\lopcodes.c" "%S%\lparser.c" "%S%\lstate.c" "%S%\lstring.c" "%S%\ltable.c" ^
   "%S%\ltm.c" "%S%\lundump.c" "%S%\lvm.c" "%S%\lzio.c" "%S%\lcoco.c" "%S%\lauxlib.c" "%S%\lbaselib.c" ^
   "%S%\ldblib.c" "%S%\liolib.c" "%S%\lmathlib.c" "%S%\loslib.c" "%S%\ltablib.c" "%S%\lstrlib.c" "%S%\loadlib.c" ^
-  "%S%\linit.c" "%S%\lradiant_stats.c" "%S%\lradiant_hookload.c" || (popd & exit /b 1)
+  "%S%\linit.c" "%S%\lradiant_stats.c" "%S%\lradiant_hookload.c" "%S%\lradiant_census.c" || (popd & exit /b 1)
 :link
 del /q lua-5.1.5.pdb 2>nul
-link /nologo /DLL /DEF:"%~dp0lua51.def" /OUT:lua-5.1.5.dll /DEBUG /PDBALTPATH:%%_PDB%% /PDB:lua-5.1.5.pdb /MAP:lua-5.1.5.map /OPT:REF /OPT:ICF /DYNAMICBASE /HIGHENTROPYVA /NXCOMPAT /Brepro %LINKX% *.obj kernel32.lib || (popd & exit /b 1)
+link /nologo /DLL /DEF:"%~dp0lua51.def" /OUT:lua-5.1.5.dll /DEBUG /PDBALTPATH:%%_PDB%% /PDB:lua-5.1.5.pdb /MAP:lua-5.1.5.map /OPT:REF /OPT:ICF /DYNAMICBASE /HIGHENTROPYVA /NXCOMPAT /Brepro /GUARD:CF %LINKX% *.obj kernel32.lib || (popd & exit /b 1)
+dumpbin /nologo /headers lua-5.1.5.dll | findstr /c:"Control Flow Guard" >nul || (echo lua-5.1.5.dll has no Control Flow Guard & popd & exit /b 1)
 popd
 echo LUA BUILD OK (%OUTD%)

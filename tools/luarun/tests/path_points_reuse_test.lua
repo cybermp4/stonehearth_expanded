@@ -12,6 +12,10 @@
 --  C. verify catches a mover whose points change after it was made (a mismatch is logged); on (1) then follows the
 --     points it read first (what the patch assumes: they never change)
 --  D. stand-downs: the stock run (no ACE), a moved ACE file, AOC
+--  E. no leaked movers with an engine-like mover: callbacks rooted in a fake registry until the mover's __gc, as the
+--     engine's FollowPath holds them (2026-11-28, docs\path_vector_leak.md). ACE's run, on (1) and verify (2): after the
+--     stock stop and a full collect every mover is gone; same calls as ACE; the mover census (switch, off by default)
+--     counts 0 alive. The first PATCH 53 (a strong mover upvalue) failed E: "1 of 1 movers never collected"
 -- Usage: luarun.exe <lua dll> path_points_reuse_test.lua <log.lua> <stock follow_path_action.lua>
 --        <ACE ace_follow_path_action.lua> <stonehearth_expanded_ace_server.lua>
 local LOG_PATH, FPA_PATH, ACE_PATH, MOD_PATH = arg[1], arg[2], arg[3], arg[4]
@@ -120,7 +124,7 @@ local real_require = require
 local function load_fpa(with_ace, ace_src)
    _G.require = function(p)
       if p == 'lib.build_util' or p == 'stonehearth.lib.build_util' then return build_util end
-      if p == 'ai.lib.follow_path' or p == 'stonehearth.ai.lib.follow_path' then return FollowPath end
+      if p == 'ai.lib.follow_path' or p == 'stonehearth.ai.lib.follow_path' then return W.FP or FollowPath end
       return real_require(p) end
    local FPA = assert(LOADSTRING(FPA_SRC, '@stonehearth/ai/actions/follow_path_action.lua'))()
    if with_ace then radiant.mixin(FPA, assert(LOADSTRING(ace_src or ACE_SRC, '@stonehearth_ace/monkey_patches/ace_follow_path_action.lua'))()) end
@@ -134,7 +138,7 @@ local function apply(FPA, cfg, aoc)
    radiant.mods = { load_script = function(p) if p == 'stonehearth/ai/actions/follow_path_action.lua' then return FPA end error('not stubbed ' .. tostring(p)) end,
                     require = function(p)
                        if p == 'stonehearth.lib.build_util' then return build_util end
-                       if p == 'stonehearth.ai.lib.follow_path' then return FollowPath end
+                       if p == 'stonehearth.ai.lib.follow_path' then return W.FP or FollowPath end
                        return nil end }
    assert(LOADSTRING(MOD_SRC, '@stonehearth_expanded_ace/stonehearth_expanded_ace_server.lua'))()
    W.required_loaded()
@@ -306,4 +310,140 @@ do
    expect(has('path_points_reuse: NOT applied (AOC is installed)') and Fa.run == ra, 'D: AOC -> not applied')
 end
 print('D ok')
+
+-- E: no leaked movers, with an engine-like mover (2026-11-28, docs\path_vector_leak.md). The engine's FollowPath holds
+-- its four callbacks as luabind::object, i.e. Lua REGISTRY refs (FollowPath+0x70..+0xA0, released only by ~FollowPath),
+-- and the Lua userdata holds the shared_ptr<FollowPath>. A callback that can reach the mover therefore keeps it alive
+-- for ever: the registry is a root the collector cannot see through. The fake above stores the callbacks in a plain Lua
+-- field, which the collector can see, so it never showed that. Model here:
+--   - the mover is a newproxy userdata;
+--   - its callbacks sit in the strong REGISTRY[id] until the proxy's __gc;
+--   - its state is keyed by id, so nothing in the harness holds the userdata.
+-- After run (and a second run that replaces the mover), the stock stop and two full collects, every mover's __gc must
+-- have run. The first PATCH 53 (a strong points_mover upvalue in the pursuing callback) fails this; ACE's run passes.
+local REGISTRY, ESTATE, GCED, EMOVERS = {}, {}, {}, {}
+local next_mover_id = 0
+local EngineFollowPath = setmetatable({}, { __call = function(_, entity, speed, p)
+   next_mover_id = next_mover_id + 1
+   local id = next_mover_id
+   local ud = newproxy(true)
+   local mt = getmetatable(ud)
+   REGISTRY[id] = {}
+   ESTATE[id] = { path = p, index = p.start_index or 2, stop_i = #p.points }
+   EMOVERS[#EMOVERS + 1] = id
+   local m = {}                                                     -- (methods close over id and p, never over ud)
+   function m.set_stop_distance(self, d) T('stop_distance ' .. tostring(d)); return self end
+   function m.set_arrived_cb(self, f) REGISTRY[id].arrived = f; return self end
+   function m.set_aborted_cb(self, f) REGISTRY[id].aborted = f; return self end
+   function m.set_unstick_cb(self, f) REGISTRY[id].unstick = f; return self end
+   function m.set_pursuing_changed_cb(self, f) REGISTRY[id].pursuing = f; return self end
+   function m.set_speed(self, s) T('speed ' .. s) end
+   function m.start(self) T('mover start'); if p.at_once then REGISTRY[id].arrived() end; return self end
+   function m.stop(self) T('mover stop') end
+   function m.get_path_points(self)
+      W.gets = W.gets + 1
+      local out = {}
+      for i, q in ipairs(ESTATE[id].path.points) do out[i] = pt(q.x, q.y, q.z) end
+      return out
+   end
+   function m.get_current_path_index(self) return ESTATE[id].index end
+   function m.get_stop_index(self) return ESTATE[id].stop_i end
+   mt.__index = m
+   mt.__gc = function() REGISTRY[id] = nil; GCED[id] = true end    -- ~FollowPath: the registry refs go
+   return ud
+end })
+-- one action run (two with opts.second), then the stock stop, as the AI does when the action ends
+local function walk_engine(FPA, p, opts)
+   opts = opts or {}
+   W.trace, W.lines, W.gets, W.grid_cb, EMOVERS = {}, {}, 0, nil, {}
+   local entity = make_entity()
+   local a = FPA()
+   local ai = {}
+   function ai:suspend(why)
+      T('suspend ' .. why)
+      local id = EMOVERS[#EMOVERS]
+      local st, cb = ESTATE[id], REGISTRY[id]
+      for i = st.index + 1, st.stop_i do
+         st.index = i
+         cb.pursuing()
+         if opts.grid_stop and i == opts.grid_stop then W.grid_cb(); return end
+         if opts.abort_at and i == opts.abort_at then local ok, err = pcall(cb.aborted, 'blocked'); T('abort ' .. tostring(err):gsub('^.-:%d+: ', '')); return end
+      end
+      cb.arrived()
+   end
+   function ai:resume(why) T('resume ' .. why) end
+   function ai:abort(why) error('abort: ' .. why) end
+   function ai:set_debug_progress() end
+   a._entity = entity
+   a:start(ai, entity, {})
+   local args = { path = p, stop_distance = 0 }
+   if opts.grid_stop then args.grid_location_changed_cb = function() return true end end
+   local ok, err = pcall(a.run, a, ai, entity, args)
+   if not ok then T('ERROR ' .. tostring(err):gsub('^.-:%d+: ', '')) end
+   if opts.second then
+      a._entity = entity
+      a:start(ai, entity, {})
+      ok, err = pcall(a.run, a, ai, entity, { path = opts.second, stop_distance = 0 })
+      if not ok then T('ERROR2 ' .. tostring(err):gsub('^.-:%d+: ', '')) end
+   end
+   ok, err = pcall(a.stop, a, ai, entity, args)
+   if not ok then T('STOP ERROR ' .. tostring(err):gsub('^.-:%d+: ', '')) end
+   local ids = {}
+   for i, id in ipairs(EMOVERS) do ids[i] = id end
+   return table.concat(W.trace, '\n'), ids
+end
+local function leaked(ids)
+   collectgarbage('collect'); collectgarbage('collect')
+   local n = 0
+   for _, id in ipairs(ids) do if not GCED[id] then n = n + 1 end end
+   return n
+end
+local ESCEN = {
+   { 'walk', function() return path(line(12)) end },
+   { 'ladder', function() return path(ladder_pts) end },
+   { 'at_once', function() return path(line(1), { at_once = true, start_index = 1 }) end },
+   { 'grid_stop', function() return path(line(8)) end, { grid_stop = 5 } },
+   { 'abort', function() return path(line(9)) end, { abort_at = 4 } },
+   { 'second_mover', function() return path(line(6)) end, { second = path(line(7, 3)) } },
+}
+do
+   W.level, W.cat_levels = 0, {}
+   W.FP = EngineFollowPath
+   new_log()
+   local FA = load_fpa(true)                                        -- ACE's run: its movers must be collected
+   for _, s in ipairs(ESCEN) do
+      local _, ids = walk_engine(FA, s[2](), s[3])
+      local n = leaked(ids)
+      expect(#ids > 0 and n == 0, string.format('E ACE %s: %d of %d movers not collected (the harness itself leaks)', s[1], n, #ids))
+   end
+   for _, mode in ipairs({ 1, 2 }) do
+      new_log()
+      local FA2 = load_fpa(true)
+      new_log()
+      local FP = load_fpa(true)
+      apply(FP, { ['mods.stonehearth.stonehearth_expanded_path_points_reuse'] = mode, ['mods.stonehearth.stonehearth_expanded_mover_census'] = 1 })
+      expect(has('path_points_reuse: applied') and FP.run ~= FA2.run, 'E: applied (mode ' .. mode .. ')')
+      local made = 0
+      for _, s in ipairs(ESCEN) do
+         local ta = walk_engine(FA2, s[2](), s[3])
+         local tp, ids = walk_engine(FP, s[2](), s[3])
+         made = made + #ids
+         local tag = string.format('E mode %d %s', mode, s[1])
+         expect(ta == tp, tag .. ': same calls as ACE\n--- ACE\n' .. ta .. '\n--- patched\n' .. tp)
+         local n = leaked(ids)
+         expect(n == 0, string.format('%s: %d of %d movers never collected (a callback the engine roots keeps them alive)', tag, n, #ids))
+      end
+      local census = stonehearth_expanded_ace._mover_census
+      expect(census ~= nil, 'E: mover census on (mods.stonehearth.stonehearth_expanded_mover_census = 1)')
+      local live, total = census()
+      expect(live == 0 and total == made, string.format('E mode %d: census %d alive of %d made (expected 0 of %d)', mode, live, total, made))
+      print(string.format('E mode %d ok (%d scenarios, %d movers, all collected)', mode, #ESCEN, made))
+   end
+   new_log()
+   local FN = load_fpa(true)
+   apply(FN, {})                                                    -- census off by default
+   expect(stonehearth_expanded_ace._mover_census == nil, 'E: mover census off by default')
+   W.FP = nil
+end
+print('E ok')
 print('PASS')

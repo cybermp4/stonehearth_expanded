@@ -227,6 +227,7 @@ struct Features { bool alias = true, sampler = true, update = true, phases = tru
                   int nativeHeapMin = 0, nativeHeapMax = 0;   // >0: the profiler only records sampled blocks of this size range (bytes)
                   int traceRegistry = 0;         // dm::Store trace registry: 1 = census once a minute, 2 = + prune expired
                   int tracePruneAfterS = 0;      // mode 2: start pruning only after this many seconds (census before)
+                  int traceClientPrune = 1;      // trace_client_prune.h: prune expired traces of the CLIENT stores 2/3 on the client thread (needs trace_registry=1|2)
                   bool scLog = false;            // log every native spatial cache creation (description + Lua site)
                   bool filterProbe = false;      // filter_probe.h: Lua filter calls behind filter_cache_cb (observe only)
                   int luaAlloc = 0;              // Lua small-block allocator: 1 = slab heap (lua_slab.h), 2 = + checked frees
@@ -238,6 +239,8 @@ struct Features { bool alias = true, sampler = true, update = true, phases = tru
                   int heapOptimizeMin = 0;       // every N minutes HeapSetInformation(HeapOptimizeResources) (experiment)
                   int heapCensusMin = 0;         // every N minutes walk the process heap: free/busy blocks by size (diagnostic, stalls the game)
                   bool cloneFree = false;        // cubemitter instancing: delete the node's private geometry clone
+                  int geoCacheKey = 0;           // geo_cache.h: shared-geometry cache inserts with the material key + colour-map entities without the cache
+                  int geoCacheEvict = 1;         // geo_cache.h: drop shared-geometry cache entries no scene node uses (render thread, needs gfx=1)
                   int trFix = 0;                 // UI trace router: 1 = census, 2 = reject deferreds of removed traces
                   int dobjCacheDrop = 0;         // DataObject streaming protobuf cache: 1 = census, 2 = drop after each send
                   bool dobjDropLast = true;      // dobj_drop.h: with dobj_cache_drop=2, drop in the LAST streaming client's send only (multiplayer: one encode for all clients)
@@ -270,6 +273,8 @@ struct Features { bool alias = true, sampler = true, update = true, phases = tru
                   int poolCacheKb = 0;           // A* node pool chunks: keep freed chunks (<= 2 MB, 2 per size) up to N KB for the next search (0 = off)
                   int jsonCache = 0;             // engine JSON file cache: 1 = census per minute, 2 = + evict trees only the cache holds (json_cache.h)
                   int jsonCacheEvictMin = 10;    // json_cache=2: evict trees nobody asked for in this many minutes
+                  int soundCacheCapMb = 0;       // sound_cache.h (D4, a limiter, off): > 0 = free unused sounds idle >= sound_cache_idle_min once the AudioManager cache passes N MB
+                  int soundCacheIdleMin = 10;    // sound_cache_cap_mb: minutes since the last play before a sound may be freed
                   bool uiBrand = true;           // answer the UI's "is the hook loaded?" ping: "Expanded" logo + 200-citizen slider (brand.h)
                   bool baseHashSame = true;      // base_hash.h: load gate + "Different Mods" window: stock / our installed radiant + stonehearth = same
                   bool sessionFile = true;       // session.h: <game>\stonehearth_expanded\session.json (running / exited / crashed) for the launcher; player mode only
@@ -309,6 +314,9 @@ struct Features { bool alias = true, sampler = true, update = true, phases = tru
                   int jobTrimSpeedMax = 0;       // > 0: the trim applies only at game speed <= this (Simulation+0x15F8); 0 = always
                   int gcFloorMs = 0;             // > 0: while the speed rule has the trim off, the idle Lua GC gets >= this many ms
                   int gcIdlePause = 0;           // 1: the server's idle GC loop runs only while a cycle is due (honours lua.gc pause)
+                  int gcLoadBurst = 0;           // > 0: seconds (1 = 180) of Lua GC pause 100 / stepmul 1000 once the holder pools fill (pool_release.h)
+                  int poolChunkRelease = 1;      // 1 (default, exact): release wholly free luabind holder-pool chunks, 180 s after they fill, then every 600 s
+                  int luaHeapCensus = 0;         // > 0: Lua heap census every N minutes + on a trigger file (our lua dll; diagnostic)
                   bool clockWrapFix = false;     // Lua real-time clocks + native real-time trackers survive 32-bit clock wraps
                   bool abJobTrim = false;        // in-run A/B: the trim only in the "on" periods
                   bool abRo = false;             // in-run A/B: read-only accessors only in the "on" periods
@@ -451,6 +459,8 @@ static void set_feature(const char* name, int v) {
         else if (!strcmp(name, "pool_cache_kb")) g_feat.poolCacheKb = v < 0 ? 0 : (v > 65536 ? 65536 : v);
         else if (!strcmp(name, "json_cache")) g_feat.jsonCache = v < 0 ? 0 : (v > 2 ? 2 : v);
         else if (!strcmp(name, "json_cache_evict_min")) g_feat.jsonCacheEvictMin = v < 1 ? 1 : (v > 1440 ? 1440 : v);
+        else if (!strcmp(name, "sound_cache_cap_mb")) g_feat.soundCacheCapMb = v <= 0 ? 0 : (v < 16 ? 16 : (v > 65536 ? 65536 : v));
+        else if (!strcmp(name, "sound_cache_idle_min")) g_feat.soundCacheIdleMin = v < 1 ? 1 : (v > 1440 ? 1440 : v);
         else if (!strcmp(name, "ui_brand")) g_feat.uiBrand = on;
         else if (!strcmp(name, "base_hash_same")) g_feat.baseHashSame = on;
         else if (!strcmp(name, "session_file")) g_feat.sessionFile = on;
@@ -492,6 +502,9 @@ static void set_feature(const char* name, int v) {
         else if (!strcmp(name, "job_trim_speed_max")) g_feat.jobTrimSpeedMax = v < 0 ? 0 : (v > 64 ? 64 : v);
         else if (!strcmp(name, "gc_floor_ms")) g_feat.gcFloorMs = v < 0 ? 0 : (v > 20 ? 20 : v);
         else if (!strcmp(name, "gc_idle_pause")) g_feat.gcIdlePause = v < 0 ? 0 : (v > 1 ? 1 : v);
+        else if (!strcmp(name, "gc_load_burst")) g_feat.gcLoadBurst = v < 0 ? 0 : (v > 3600 ? 3600 : v);
+        else if (!strcmp(name, "pool_chunk_release")) g_feat.poolChunkRelease = v < 0 ? 0 : (v > 1 ? 1 : v);
+        else if (!strcmp(name, "lua_heap_census")) g_feat.luaHeapCensus = v < 0 ? 0 : (v > 1440 ? 1440 : v);
         else if (!strcmp(name, "clock_wrap_fix")) g_feat.clockWrapFix = on;
         else if (!strcmp(name, "ab_jobtrim")) g_feat.abJobTrim = on;
         else if (!strcmp(name, "lua_gc_census")) g_feat.gcCensus = on;
@@ -554,6 +567,8 @@ static void set_feature(const char* name, int v) {
         else if (!strcmp(name, "sstr_memo")) g_feat.sstrMemo = v < 0 ? 0 : (v > 2 ? 2 : v);
         else if (!strcmp(name, "wsr_memo")) g_feat.wsrMemo = v < 0 ? 0 : (v > 2 ? 2 : v);
         else if (!strcmp(name, "exc_census")) g_feat.excCensus = on;
+        else if (!strcmp(name, "geo_cache_key")) g_feat.geoCacheKey = v < 0 ? 0 : (v > 1 ? 1 : v);
+        else if (!strcmp(name, "geo_cache_evict")) g_feat.geoCacheEvict = v < 0 ? 0 : (v > 1 ? 1 : v);
         else if (!strcmp(name, "discord")) g_feat.discord = on;
         else if (!strcmp(name, "discord_join")) g_feat.discordJoin = on;
         else if (!strcmp(name, "report_names")) g_feat.reportNames = on;
@@ -561,6 +576,7 @@ static void set_feature(const char* name, int v) {
         else if (!strcmp(name, "prof_rip_hist")) g_feat.profRipHist = on;
         else if (!strcmp(name, "ds_census")) g_feat.dsCensus = on;
         else if (!strcmp(name, "tex_reload_probe")) g_feat.texReloadProbe = on;
+        else if (!strcmp(name, "trace_client_prune")) g_feat.traceClientPrune = v < 0 ? 0 : (v > 1 ? 1 : v);
     }
 }
 
@@ -1185,8 +1201,52 @@ static double g_gcFloorMsSum;
 static const int kLuaGcDue = 100;                         // LUA_GCDUE (native\lua51\src\lua.h)
 static uint64_t g_gcIdleSkipped, g_gcIdleRan, g_gcIdleUnsupported;   // server thread
 static bool g_gcIdlePauseOn;
+static bool g_glbOn;                                       // gc_load_burst installed (pool_release.h; server thread from here)
+static void glb_hook(uint64_t scriptHost);
+// lua_heap_census=N (diagnostic, off by default; docs\lua_heap_census.md): our lua dll's radiant_heapcensus walks the
+// server state's WHOLE heap (every table by class / key shape, every Lua closure by definition site, userdata by type,
+// strings) - what a Lua-side census cannot see (closures, upvalues, objects only C++ or the registry hold). Runs here, on
+// the server thread before the idle GC loop (no Lua code runs; the census allocates nothing in Lua), every N minutes
+// after the first call and whenever the run folder has a file 'heap_census_now' (looked for once a second, deleted).
+// Stalls the server for the walk (~1 s per few million objects). Output lua_heap_census.tsv; a hook.log line per census.
+// Needs our source-built lua dll (the original has no radiant_heapcensus: then OFF with a log line).
+typedef int (*heapcensus_t)(void* L, char* buf, int cap, int top);
+static heapcensus_t p_heapcensus;
+static bool g_heapCensusOn;
+static double g_hcNextMs = -1, g_hcLastPollMs;
+static int g_hcCount;
+static char* g_hcBuf;
+static const int kHcCap = 8 << 20;
+static void heap_census_run(void* L, const char* why) {
+    if (!g_hcBuf) { g_hcBuf = (char*)malloc(kHcCap); if (!g_hcBuf) { logf("lua_heap_census: no %d MB buffer - OFF", kHcCap >> 20); g_heapCensusOn = false; return; } }
+    const double t0 = ms_since_start();
+    const int n = p_heapcensus(L, g_hcBuf, kHcCap, 150);
+    const double dt = ms_since_start() - t0;
+    g_hcCount++;
+    if (n < 0) { logf("lua_heap_census #%d (%s): FAILED (%d) after %.0f ms", g_hcCount, why, n, dt); return; }
+    if (FILE* f = open_run_file(L"lua_heap_census.tsv", L"a")) {
+        fprintf(f, "# census %d (%s) at t_s %.1f, %.0f ms\n", g_hcCount, why, t0 / 1000.0, dt);
+        fwrite(g_hcBuf, 1, (size_t)n, f); fprintf(f, "\n"); fclose(f);
+    }
+    const char* nl = (const char*)memchr(g_hcBuf, '\n', (size_t)n);
+    logf("lua_heap_census #%d (%s) at %.0f s, %.0f ms: %.*s", g_hcCount, why, t0 / 1000.0, dt, nl ? (int)(nl - g_hcBuf) : n, g_hcBuf);
+}
+static void heap_census_tick(uint64_t scriptHost) {
+    void* const L = scriptHost ? *(void* volatile*)scriptHost : nullptr;   // ScriptHost+0: the server lua_State
+    if (!L) return;
+    const double now = ms_since_start(), period = g_feat.luaHeapCensus * 60000.0;
+    if (g_hcNextMs < 0) g_hcNextMs = now + period;
+    if (now >= g_hcNextMs) { g_hcNextMs = now + period; heap_census_run(L, "timer"); return; }
+    if (now - g_hcLastPollMs >= 1000.0) {
+        g_hcLastPollMs = now;
+        wchar_t p[MAX_PATH]; swprintf_s(p, L"%s\\heap_census_now", g_runDir);
+        if (GetFileAttributesW(p) != INVALID_FILE_ATTRIBUTES) { DeleteFileW(p); heap_census_run(L, "trigger"); }
+    }
+}
 static void hk_gc_loop_call(uint64_t scriptHost, int64_t* dl, uint64_t sim) {
     const gc_loop_t loop = (gc_loop_t)(g_engBase + kRvaGcLoopThunk);
+    if (g_glbOn) glb_hook(scriptHost);
+    if (g_heapCensusOn) heap_census_tick(scriptHost);
     if (g_gcIdlePauseOn) {
         void* const L = scriptHost ? *(void* volatile*)scriptHost : nullptr;   // ScriptHost+0: the server lua_State (0xC74010)
         const int due = L ? p_lua_gc((lua_State*)L, kLuaGcDue, 0) : 1;
@@ -2468,30 +2528,9 @@ static void flush_second(TlsState& t, int64_t now) {
 //   store+0x11c8 = per-object registry sparse_hash_map (groups @+0x30/+0x38): pruned by the engine on fire (census only)
 // ----------------------------------------------------------------------------------------------------------------
 static const uint32_t kRvaStoreTable = 0x2627380;
-struct TrStats { uint64_t objects, entries, expired, pruned, freed, maxLen; };
-static void tr_vec(uint64_t* vec, bool prune, TrStats* c, uint64_t* len) {   // caller holds SEH
-    uint64_t* b = (uint64_t*)vec[0]; uint64_t* e = (uint64_t*)vec[1];
-    if (!b || e < b || (uint64_t)(e - b) > (1ull << 26)) return;
-    uint64_t n = (uint64_t)(e - b) / 2, w = 0;
-    *len += n;
-    for (uint64_t k = 0; k < n; k++) {
-        uint64_t ctrl = b[2 * k + 1];
-        c->entries++;
-        if (ctrl && *(volatile LONG*)(ctrl + 8) == 0) {                  // uses == 0: trace destroyed, block pinned
-            c->expired++;
-            if (prune) {
-                if (InterlockedDecrement((volatile LONG*)(ctrl + 0xC)) == 0) {   // last weak ref -> _Delete_this
-                    (*(void(**)(uint64_t))(*(uint64_t*)ctrl + 8))(ctrl); c->freed++;
-                }
-                c->pruned++;
-                continue;
-            }
-        }
-        if (prune && w != k) { b[2 * w] = b[2 * k]; b[2 * w + 1] = b[2 * k + 1]; }
-        w++;
-    }
-    if (prune && w != n) vec[1] = (uint64_t)(b + 2 * w);
-}
+#include "trace_prune_core.h"   // trp::compact_weak_vec: the expired weak_ptr removal (native\test\tr_vec_test.cpp)
+typedef trp::Stats TrStats;
+static void tr_vec(uint64_t* vec, bool prune, TrStats* c, uint64_t* len) { trp::compact_weak_vec(vec, prune, c, len); }   // caller holds SEH
 static bool tr_sparse_groups_ok(uint8_t* g, uint8_t* ge) { return g && ge > g && (uint64_t)(ge - g) % 0x18 == 0 && (uint64_t)(ge - g) < 0x10000000; }
 static bool tr_tracer_seh(uint64_t tracer, bool prune, TrStats* c) {   // TracerBuffered per-object lists
     __try {
@@ -2575,6 +2614,41 @@ static void tr_log(double t, int id, uint32_t cat, uint64_t tracer, const char* 
             (unsigned long long)c.objects, (unsigned long long)c.entries, (unsigned long long)c.expired, (unsigned long long)c.pruned,
             (unsigned long long)c.freed, (unsigned long long)c.maxLen, ms);
 }
+// One store: every buffered tracer's per-object lists + the per-object registry. prune: remove expired entries (the
+// caller's thread must own the store); census: write a trace_registry.tsv row per walk (else only walks that pruned
+// >= 1000). Used by the server tick (server store; census of the others) and trace_client_prune.h (stores 2/3, client
+// thread). The totals go to `sum`; the caller books them.
+struct TrPassSum { uint64_t entries, expired, pruned, freed; int walks, walksFailed; double ms; };
+static void tr_store_pass(int id, uint64_t store, bool prune, bool census, double t, TrPassSum* sum) {
+    uint64_t tracers[16]; uint32_t cats[16];
+    int n = tr_store_tracers_seh(store, tracers, cats, 16);
+    if (n < 0) sum->walksFailed++;
+    for (int i = 0; i < n; i++) {
+        bool dup = false;
+        for (int j = 0; j < i; j++) if (tracers[j] == tracers[i]) dup = true;
+        if (dup || !tracers[i] || !tr_is_buffered_tracer(tracers[i])) continue;
+        if (!prune && !census) continue;
+        TrStats c = {};
+        LARGE_INTEGER a0, a1; QueryPerformanceCounter(&a0);
+        bool ok = tr_tracer_seh(tracers[i], prune, &c);
+        QueryPerformanceCounter(&a1);
+        double ms = ticks_to_ms(a1.QuadPart - a0.QuadPart);
+        sum->entries += c.entries; sum->expired += c.expired; sum->pruned += c.pruned; sum->freed += c.freed; sum->ms += ms;
+        sum->walks++; if (!ok) sum->walksFailed++;
+        if (census || c.pruned >= 1000) tr_log(t, id, cats[i], tracers[i], "buffered_lists", ok, prune, c, ms);
+    }
+    if (census || prune) {                              // per-object registry (holds the other weak ref to each trace)
+        TrStats c = {};
+        LARGE_INTEGER a0, a1; QueryPerformanceCounter(&a0);
+        bool ok = tr_registry_seh(store, prune, &c);
+        QueryPerformanceCounter(&a1);
+        double ms = ticks_to_ms(a1.QuadPart - a0.QuadPart);
+        sum->entries += c.entries; sum->expired += c.expired; sum->pruned += c.pruned; sum->freed += c.freed; sum->ms += ms;
+        sum->walks++; if (!ok) sum->walksFailed++;
+        if (census || c.pruned >= 1000) tr_log(t, id, 0, store, "object_registry", ok, prune, c, ms);
+    }
+}
+static volatile bool g_tcpLive;   // trace_client_prune.h installed: the CLIENT thread owns stores 2/3 (prune + census)
 static void tr_registry_tick() {                       // server thread, frame start (never inside a flush / trace fire)
     int64_t now = (int64_t)ms_since_start();
     bool pruneOn = g_feat.traceRegistry >= 2 && now >= (int64_t)g_feat.tracePruneAfterS * 1000;
@@ -2586,38 +2660,19 @@ static void tr_registry_tick() {                       // server thread, frame s
     double t = now / 1000.0;
     for (int id = 1; id < 8; id++) {
         bool server = id == g_trServerStore;
-        if (!server && !census) continue;               // other stores (client side): census once a minute, never pruned
+        if (!server && !census) continue;               // other stores (client side): census once a minute, never pruned here
+        if (!server && g_tcpLive && (id == 2 || id == 3)) continue;   // trace_client_prune: the client thread walks them
         uint64_t store = tr_store(id);
         if (!store) continue;
-        uint64_t tracers[16]; uint32_t cats[16];
-        int n = tr_store_tracers_seh(store, tracers, cats, 16);
-        for (int i = 0; i < n; i++) {
-            bool dup = false;
-            for (int j = 0; j < i; j++) if (tracers[j] == tracers[i]) dup = true;
-            if (dup || !tracers[i] || !tr_is_buffered_tracer(tracers[i])) continue;
-            bool prune = server && pruneNow;
-            if (!prune && !census) continue;
-            TrStats c = {};
-            LARGE_INTEGER a0, a1; QueryPerformanceCounter(&a0);
-            bool ok = tr_tracer_seh(tracers[i], prune, &c);
-            QueryPerformanceCounter(&a1);
-            g_trPrunedTotal += c.pruned; g_trFreedTotal += c.freed;
-            if (census || c.pruned >= 1000) tr_log(t, id, cats[i], tracers[i], "buffered_lists", ok, prune, c, ticks_to_ms(a1.QuadPart - a0.QuadPart));
-        }
-        bool regPrune = server && pruneNow;
-        if (census || regPrune) {                       // per-object registry (holds the other weak ref to each trace)
-            TrStats c = {};
-            LARGE_INTEGER a0, a1; QueryPerformanceCounter(&a0);
-            bool ok = tr_registry_seh(store, regPrune, &c);
-            QueryPerformanceCounter(&a1);
-            g_trPrunedTotal += c.pruned; g_trFreedTotal += c.freed;
-            if (census || c.pruned >= 1000) tr_log(t, id, 0, store, "object_registry", ok, regPrune, c, ticks_to_ms(a1.QuadPart - a0.QuadPart));
-        }
+        TrPassSum sum = {};
+        tr_store_pass(id, store, server && pruneNow, census, t, &sum);
+        g_trPrunedTotal += sum.pruned; g_trFreedTotal += sum.freed;
     }
     if (g_trFile) fflush(g_trFile);
     if (census) g_trLastCensusMs = now;
     if (pruneNow) g_trLastPruneMs = now;
 }
+#include "trace_client_prune.h"   // trace_client_prune=1: prune client stores 2/3 on the client thread (hk_job_queue calls it)
 
 // ----------------------------------------------------------------------------------------------------------------
 // FilterResultCache dead-entity prune (frc_prune=1 census, 2 = prune) - docs\re_server_growth.md.
@@ -2934,12 +2989,15 @@ static uint64_t hk_remove_trace(uint64_t router, uint64_t out, uint64_t req, uin
     else { InterlockedIncrement64(&g_trfKept); sp_release(ctrl); }
     return r;
 }
+static int g_jobQueueDepth;                                // client thread only: ProcessJobQueue nesting
 static uint64_t hk_job_queue(uint64_t client, uint64_t b, uint64_t c, uint64_t d) {
     if (!g_clientTid) g_clientTid = GetCurrentThreadId();
-    if (GetCurrentThreadId() == g_clientTid) g_client = (uintptr_t)client;
+    const bool onClient = GetCurrentThreadId() == g_clientTid;
+    if (onClient) { g_client = (uintptr_t)client; g_jobQueueDepth++; }
     uint64_t r = g_jobQueueOrig(client, b, c, d);
-    if (GetCurrentThreadId() != g_clientTid) return r;
-    if (!g_trRejects->empty()) {                            // outside every HTTP job, client thread
+    if (!onClient) return r;
+    g_jobQueueDepth--;
+    if (g_trRejects && !g_trRejects->empty()) {             // outside every HTTP job, client thread (tr_fix=2 only)
         std::vector<TrReject> q; q.swap(*g_trRejects);
         reject_t rej = (reject_t)(g_engBase + kRvaDeferredReject);
         for (auto& e : q) {
@@ -2957,6 +3015,7 @@ static uint64_t hk_job_queue(uint64_t client, uint64_t b, uint64_t c, uint64_t d
                 (long long)g_trfMiss, (long long)g_trfQueued, (long long)g_trfRejected, (long long)g_trfKept, (long long)g_trfSettled);
         fflush(g_trfFile);
     }
+    if (g_jobQueueDepth == 0) tcp_client_tick((uintptr_t)client);   // trace_client_prune: stores 2/3 (returns at once when off)
     return r;
 }
 
@@ -6824,6 +6883,7 @@ static void write_snapshot() {
                 (long long)g_jsonRepins, (long long)g_jsonReleasesSkipped);
         fprintf(f, "trace_registry\t%d\ntrace_server_store\t%d\ntrace_expired_pruned_total\t%lld\ntrace_blocks_freed_total\t%lld\n", g_feat.traceRegistry,
                 g_trServerStore, (long long)g_trPrunedTotal, (long long)g_trFreedTotal);
+        tcp_summary(f);                                    // trace_client_prune.h rows (client stores 2/3)
         lua_alloc_summary(f);
         fprintf(f, "frc_prune\t%d\nfrc_live\t%zu\nfrc_cycles\t%llu\nfrc_pruned_total\t%llu\nfrc_created\t%lld\nfrc_destroyed\t%lld\n", g_feat.frcPrune,
                 g_frcList ? g_frcList->size() : (size_t)0, (unsigned long long)g_frc.cycles, (unsigned long long)g_frc.totPruned, (long long)g_frcCreated, (long long)g_frcDestroyed);
@@ -8348,14 +8408,19 @@ static void par_log() {                                    // parallel A*, once 
 #include "base_hash.h"       // base_hash_same: stock / our installed radiant + stonehearth hashes = same mod in the load gate + window
 #include "open_url.h"        // the title screen's support links (Ko-fi, Discord, project page) in the default browser, fixed table
 #include "session.h"         // session_file: <game>\stonehearth_expanded\session.json running / exited / crashed for the launcher (player mode)
+#include "geo_cache.h"       // geo_cache_key / geo_cache_evict: the shared-geometry cache (docs\re_client_growth.md 2.1)
 #include "client_perf.h"     // client thread: terrain re-colour once per layer (A11), off-screen pose skip (A9), anim_probe
 #include "filter_probe.h"    // filter_probe=1: the Lua filter calls behind the perf panel's filter_cache_cb (observe only)
+#include "pool_release.h"    // pool_chunk_release (P1) / gc_load_burst (P2): luabind holder pools (docs\memory_flat_plan.md 6)
+static void glb_hook(uint64_t scriptHost) { if (g_glbState < 2) glb_step(scriptHost ? *(void* volatile*)scriptHost : nullptr); }
+#include "sound_cache.h"     // sound_cache_cap_mb (D4, a limiter, off by default): idle decoded sounds freed past a cap (client thread)
 
 static DWORD WINAPI snapshot_thread(LPVOID) {
     if (g_feat.memBreakdown) mem_open_files();
     for (unsigned i = 1;; i++) {
         Sleep(10000);
         lua_alloc_trim();
+        prc_tick();
         if (i % 6 == 0) sp_log();
         if (g_feat.heapOptimizeMin > 0 && i % (6u * (unsigned)g_feat.heapOptimizeMin) == 0) heap_optimize();
         if (g_feat.heapCensusMin > 0 && i % (6u * (unsigned)g_feat.heapCensusMin) == 0) heap_census();
@@ -8623,7 +8688,11 @@ static DWORD WINAPI init_thread(LPVOID) {
     p_lua_getinfo = (lua_getinfo_t)GetProcAddress(lua, "lua_getinfo");
     if (!p_lua_getstack || !p_lua_getinfo) { logf("REFUSED: lua debug exports missing"); lstatus::stage(lstatus::Refused, 4, L"lua-5.1.5.dll lacks the expected exports"); return 0; }
     p_lua_sethook = (lua_sethook_t)GetProcAddress(lua, "lua_sethook");
-    if (g_feat.memBreakdown || g_feat.gcIdlePause) p_lua_gc = (lua_gc_t)GetProcAddress(lua, "lua_gc");   // also gc_idle_pause (LUA_GCDUE)
+    if (g_feat.memBreakdown || g_feat.gcIdlePause || g_feat.gcLoadBurst) p_lua_gc = (lua_gc_t)GetProcAddress(lua, "lua_gc");   // also gc_idle_pause (LUA_GCDUE), gc_load_burst
+    if (g_feat.luaHeapCensus > 0) {                         // lua_heap_census: our source build's export (installed with the idle GC loop patch)
+        p_heapcensus = (heapcensus_t)GetProcAddress(lua, "radiant_heapcensus");
+        if (!p_heapcensus) logf("lua_heap_census: OFF - the lua dll has no radiant_heapcensus (the original dll, or an older source build)");
+    }
     p_lua_gethook = (lua_gethook_t)GetProcAddress(lua, "lua_gethook");
     if (!p_lua_sethook || !p_lua_gethook) { p_lua_sethook = nullptr; logf("WARNING: lua_sethook/gethook missing; Lua sampler off"); }
     g_sampleMinTicks = (int64_t)(g_qpf.QuadPart * kSampleMinIntervalMs / 1000.0);
@@ -8934,6 +9003,7 @@ static DWORD WINAPI init_thread(LPVOID) {
         logf("gfx options (pipeline load vtable, SwapBuffers IAT, settings screen %s): %s", ui ? "ON" : "OFF",
              gfx::install((uint8_t*)eng, eng) ? "ON" : "OFF (install failed)");
     }
+    geoc::install((uint8_t*)eng);                          // geo_cache.h (after gfx: the eviction pass runs from its SwapBuffers hook)
     if (g_feat.terrainRecolorOnce || g_feat.animSkip || g_feat.animProbe || g_feat.clientProbe || g_feat.lightProbe || g_feat.lightDepthBounds || g_feat.lightWaterSkip || g_feat.lightWaterVerify || g_feat.gfxLightOnce
         || g_feat.animMode == 1 || (g_feat.animMode < 0 && g_feat.gfx))   // client_perf.h
         cperf::install((uint8_t*)eng);
@@ -8941,6 +9011,12 @@ static DWORD WINAPI init_thread(LPVOID) {
         bool ok = jcache::install((uint8_t*)eng);
         logf("json cache %s (0x723D40 get-or-load hook%s): %s", g_feat.jsonCache >= 2 ? "census + eviction" : "census",
              g_feat.jsonCache >= 2 ? (std::string(", evict after ") + std::to_string(g_feat.jsonCacheEvictMin) + " min unused").c_str() : "",
+             ok ? "ON" : "OFF (install failed)");
+    }
+    if (g_feat.soundCacheCapMb > 0) {                      // sound_cache.h: D4 AudioManager sound cache cap (a limiter, off by default)
+        const bool ok = sndc::install((uint8_t*)eng);
+        logf("sound cache cap %d MB (every 30 s: sounds no sound uses and unplayed for %d min, least recently played first, down to 90 %%; "
+             "AcquireSound 0x7D4940 + AudioManager::Update 0x7D5F10 hooks): %s", g_feat.soundCacheCapMb, g_feat.soundCacheIdleMin,
              ok ? "ON" : "OFF (install failed)");
     }
     if (g_feat.poolCacheKb) {                              // A* node pool chunks reused across searches (memory section)
@@ -9172,13 +9248,19 @@ static DWORD WINAPI init_thread(LPVOID) {
         logf("DataObject protobuf cache: %s%s", g_dobjSaveOrig ? (g_feat.dobjCacheDrop >= 2 ? "DROP after each send" : g_feat.dobjCacheDrop == 1 ? "census only" : "hook only (remote_probe)") : "OFF (hook failed)",
              g_feat.dobjCacheDrop >= 2 && g_feat.dobjDropLast ? (g_sendClientOrig ? ", in the last streaming client's send (dobj_drop_last)" : ", dobj_drop_last OFF (per-client send hook failed)") : "");
     }
-    if (g_feat.trFix > 0) {                                // UI trace router: stranded deferreds of removed traces
-        g_trRejects = new std::vector<TrReject>(); g_trRejects->reserve(256);
-        g_trfFile = open_run_file(L"trace_router.tsv", L"w");
-        if (g_trfFile) { fprintf(g_trfFile, "t_s\thttp_pending\trouter1_entries\trouter2_entries\tremoves\tmisses\tqueued_or_would\trejected\tkept\talready_settled\n"); fflush(g_trfFile); }
+    const bool tcpWanted = tcp_prepare((const uint8_t*)eng);   // trace_client_prune: byte checks (needs trace_registry, set above)
+    if (g_feat.trFix > 0 || tcpWanted) {                   // Client::ProcessJobQueue post-call: tr_fix drain + census, trace_client_prune
+        if (g_feat.trFix > 0) {                            // UI trace router: stranded deferreds of removed traces
+            g_trRejects = new std::vector<TrReject>(); g_trRejects->reserve(256);
+            g_trfFile = open_run_file(L"trace_router.tsv", L"w");
+            if (g_trfFile) { fprintf(g_trfFile, "t_s\thttp_pending\trouter1_entries\trouter2_entries\tremoves\tmisses\tqueued_or_would\trejected\tkept\talready_settled\n"); fflush(g_trfFile); }
+        }
         g_jobQueueOrig = (gen4_t)instTo(kSiteClientJobQueue, (void*)hk_job_queue, (void**)&g_jobQueueOrig);          // drain point first
-        g_removeTraceOrig = g_jobQueueOrig ? (gen4_t)instTo(kSiteRemoveTrace, (void*)hk_remove_trace, (void**)&g_removeTraceOrig) : nullptr;
-        logf("trace router fix: %s", g_removeTraceOrig ? (g_feat.trFix >= 2 ? "REJECT removed traces" : "census only") : "OFF (hook failed)");
+        if (g_feat.trFix > 0) {
+            g_removeTraceOrig = g_jobQueueOrig ? (gen4_t)instTo(kSiteRemoveTrace, (void*)hk_remove_trace, (void**)&g_removeTraceOrig) : nullptr;
+            logf("trace router fix: %s", g_removeTraceOrig ? (g_feat.trFix >= 2 ? "REJECT removed traces" : "census only") : "OFF (hook failed)");
+        }
+        if (tcpWanted) tcp_go_live(g_jobQueueOrig != nullptr);
     }
     if (g_feat.nativeHeapKb > 0) {                         // engine heap sampling profiler (leak hunting runs only)
         bool ok = nh_install(eng);
@@ -9200,7 +9282,10 @@ static DWORD WINAPI init_thread(LPVOID) {
     {   // the server loop iteration's idle GC call at 0x76BF7F: GC floor and / or gc_idle_pause (one wrapper, hk_gc_loop_call)
         const bool wantFloor = g_feat.gcFloorMs > 0 && g_feat.jobBudgetTrimMs > 0 && g_feat.jobTrimSpeedMax > 0;
         const bool wantIdlePause = g_feat.gcIdlePause > 0 && p_lua_gc != nullptr;
-        if (wantFloor || wantIdlePause) {
+        const bool wantBurst = g_feat.gcLoadBurst > 0 && p_lua_gc != nullptr && prc_validate((uint8_t*)eng);
+        if (g_feat.gcLoadBurst > 0 && !p_lua_gc) logf("gc_load_burst: OFF - lua_gc not found in the lua dll");
+        const bool wantCensus = g_feat.luaHeapCensus > 0 && p_heapcensus != nullptr;
+        if (wantFloor || wantIdlePause || wantBurst || wantCensus) {
             uint8_t* const e = (uint8_t*)eng;
             const bool thunkOk = e[kRvaGcLoopThunk] == 0xE9 && e + kRvaGcLoopThunk + 5 + *(int32_t*)(e + kRvaGcLoopThunk + 1) == e + kRvaGcLoop;
             const bool argsOk = memcmp(e + kRvaGcLoopCall - sizeof(kGcLoopCallArgs), kGcLoopCallArgs, sizeof(kGcLoopCallArgs)) == 0;
@@ -9208,7 +9293,13 @@ static DWORD WINAPI init_thread(LPVOID) {
             if (!thunkOk || !argsOk) logf("REFUSED idle GC loop patch (GC floor / gc_idle_pause): %s bytes differ", thunkOk ? "call site argument" : "GC loop thunk");
             else on = patch_call(e + kRvaGcLoopCall, e + kRvaGcLoopThunk, (void*)hk_gc_loop_call, "idle GC loop (gc_floor_ms / gc_idle_pause)",
                                  kGcLoopStub, sizeof(kGcLoopStub));
-            g_gcFloorOn = on && wantFloor; g_gcIdlePauseOn = on && wantIdlePause;
+            g_gcFloorOn = on && wantFloor; g_gcIdlePauseOn = on && wantIdlePause; g_glbOn = on && wantBurst; g_heapCensusOn = on && wantCensus;
+            if (wantBurst)
+                logf("gc_load_burst: when the luabind holder pools start filling, the server Lua GC runs at pause 100 / stepmul 1000 for %d s %s",
+                     g_feat.gcLoadBurst == 1 ? 180 : g_feat.gcLoadBurst, g_glbOn ? "ON" : "OFF (patch failed)");
+            if (wantCensus)
+                logf("lua_heap_census: whole-heap census of the server Lua every %d min and on runs folder file 'heap_census_now' %s (DIAGNOSTIC: stalls the server ~1 s each)",
+                     g_feat.luaHeapCensus, g_heapCensusOn ? "ON" : "OFF (patch failed)");
             if (wantFloor)
                 logf("GC floor: while game speed > %d (trim off) the idle Lua GC gets at least %d ms per frame %s", g_feat.jobTrimSpeedMax,
                      g_feat.gcFloorMs, g_gcFloorOn ? "ON" : "OFF (patch failed)");
@@ -9218,6 +9309,8 @@ static DWORD WINAPI init_thread(LPVOID) {
         }
         if (g_feat.gcIdlePause > 0 && !p_lua_gc) logf("gc_idle_pause: OFF - lua_gc not found in the lua dll");
     }
+    if (g_feat.poolChunkRelease > 0 && prc_validate((uint8_t*)eng))
+        logf("pool_chunk_release: ON (wholly free luabind holder-pool chunks are released under the pool's mutex, 180 s after the pools fill, then every 600 s)");
     if (g_feat.gcFloorMs > 0 && (g_feat.jobBudgetTrimMs <= 0 || g_feat.jobTrimSpeedMax <= 0))
         logf("GC floor (gc_floor_ms=%d): OFF - needs job_budget_trim_ms > 0 and job_trim_speed_max > 0", g_feat.gcFloorMs);
     if (g_feat.clockWrapFix) clk_install((uint8_t*)eng);

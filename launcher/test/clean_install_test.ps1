@@ -664,11 +664,15 @@ public static class ShexpClean {
         function WaitPopup([string] $re, [int] $sec) { $tw = (Get-Date).AddSeconds($sec); while ((Get-Date) -lt $tw) { $d = JS $Dialogs; if ($d -match $re) { return $d }; Start-Sleep 1 }; return (JS $Dialogs) }
         $ContinueJS = '(function(){ var b = $("#confirmView button").filter(function(){ return $(this).text().trim() === "Continue"; }).first(); if (!b.length) return "none"; var a = b.closest("a"); if (a.length) a[0].click(); else b[0].click(); return "ok"; })()'
         function LinkCount { JS '$("#shexpLauncherLink").length' }
+        # the Workshop copy's menu button (case A, user 2026-11-28): 'count|text|the row before it|small links'
+        function GetButton { JS '$("#shexpGetButton").length + "|" + $("#shexpGetButton").text() + "|" + $("#shexpGetDiv").prev().attr("id") + "|" + $("#shexpLauncherLink").length' }
+        # the open pop-up's buttons, 'a|b|c'
+        $PopupButtonsJS = '$("#confirmView button:visible").map(function(){ return $(this).text().trim(); }).get().join("|")'
         # the menu link's place: on screen, and no other visible text / control under or over it (coordinator 2026-11-22: it
         # was drawn over ACE's "Support ACE!" line). 'free <l,t,r,b> of <w>x<h> in <parent>' or what is wrong.
         $LinkPlaceJS = @'
 (function(){
-  var a = document.getElementById('shexpLauncherLink'); if (!a) return 'no link';
+  var a = document.getElementById('__ID__'); if (!a) return 'no link';
   var r = a.getBoundingClientRect(), vw = window.innerWidth, vh = window.innerHeight;
   var box = [r.left, r.top, r.right, r.bottom].map(Math.round).join(',');
   if (!(r.width > 0 && r.height > 0)) return 'not visible (' + box + ')';
@@ -732,9 +736,9 @@ public static class ShexpClean {
                 return "$f (the game window from the screen; anything on top of it shows too)"
             } catch { return "failed: $($_.Exception.Message)" }
         }
-        function LinkPlace([string] $what, [string] $shot) {
-            $pl = JS $LinkPlaceJS
-            Check ($pl -like 'free *') "${what}: the menu link has its own spot ($pl)"
+        function LinkPlace([string] $what, [string] $shot, [string] $id = 'shexpLauncherLink') {
+            $pl = JS ($LinkPlaceJS.Replace('__ID__', $id))
+            Check ($pl -like 'free *') "${what}: the menu $(if ($id -eq 'shexpLauncherLink') { 'link' } else { 'button' }) has its own spot ($pl)"
             Log "  screenshot: $(Shot $shot)"
         }
 
@@ -790,9 +794,19 @@ public static class ShexpClean {
         StartFromWindow $p $true 'Play without Expanded'
         $pa = WaitPopup 'needs its launcher' 20
         Check ($pa -match 'needs its launcher') "Workshop item, Play without Expanded (no launcher files, no hook): pop-up A ('$pa')"
-        Check ((LinkCount) -eq 1) "one menu link ($(LinkCount))"
+        # (user 2026-11-28) pop-up A's download button says just "Install"; the menu has a "Get Stonehearth Expanded" menu
+        # button joined to Mods (as Multiplayer to Singleplayer), in the menu's own look (yellow text), no small link
+        $paButtons = JS $PopupButtonsJS
+        Check ($paButtons -eq "Install|Don't show again|Continue") "pop-up A's buttons: Install | Don't show again | Continue ('$paButtons')"
+        Log "  screenshot (pop-up A open): $(Shot 'title_classic_ace_popup')"
+        $gb = GetButton
+        Check ($gb -eq '1|Get Stonehearth Expanded|modsDiv|0') "the 'Get Stonehearth Expanded' menu button right under Mods, no small link ('$gb': count|text|the row before it|links)"
+        $gj = JS '(function(){ var m = $("#modsButton")[0], b = $("#shexpGetButton")[0]; if (!m || !b) return "missing"; var mr = m.getBoundingClientRect(), br = b.getBoundingClientRect(), cs = getComputedStyle(b), ms = getComputedStyle(m); return Math.round(br.top - mr.bottom) + "|" + (cs.color === ms.color) + "|" + (cs.backgroundColor === ms.backgroundColor) + "|" + Math.round(br.width) + "x" + Math.round(mr.width) + "|" + cs.color; })()'
+        Check ($gj -match '^(-1|0|1)\|true\|true\|') "the button touches Mods (no gap, as Multiplayer under Singleplayer) and has Mods' text colour and background ('$gj': gap px|same colour|same background|widths|colour)"
         Log "  Continue: $(JS $ContinueJS)"; Start-Sleep 2
-        LinkPlace 'Play without Expanded (Classic engine, ACE on, the Workshop copy)' 'title_classic_ace'
+        LinkPlace 'Play without Expanded (Classic engine, ACE on, the Workshop copy)' 'title_classic_ace' 'shexpGetButton'
+        $colFit = JS '(function(){ var c = $("#titlescreen #controls"), last = c.find("button:visible").last()[0]; return last ? Math.round(last.getBoundingClientRect().bottom) + " of " + window.innerHeight + " (column " + c.css("transform") + ")" : "no buttons"; })()'
+        Check ($colFit -match '^(\d+) of (\d+)' -and [int]$Matches[1] -le [int]$Matches[2]) "the title column with the extra row stays on screen: the last button ends at $colFit"
         $r = LoadSave $Save $true 'vanilla, the old save'
         if ($r -eq 'exited') {
             $vanillaCrashes++
@@ -826,6 +840,7 @@ public static class ShexpClean {
         Start-Sleep 4
         $dlp = JS $Dialogs
         Check ($dlp -notmatch 'needs its launcher|not running|don.t match' -and (LinkCount) -eq 1) "Workshop item + launcher install with the hook: no pop-up, one menu link ($(LinkCount); dialogs '$dlp')"
+        Check ((JS '$("#shexpGetButton").length') -eq '0') "Workshop item + launcher install with the hook: no Get menu button (the Workshop copy stood down)"
         $eng = JS '(function(){ try { return navigator.userAgent.match(/Chrome\/(\d+)/)[1]; } catch (e) { return "?"; } })()'
         Check ($eng -match '^\d+$' -and [int]$eng -ge 100) "PLAY: the title screen runs on the Modern UI host (ShUiHost, Chrome $eng), not the Classic fallback"
         CheckHookNoDiscord 'PLAY'
@@ -912,6 +927,8 @@ public static class ShexpClean {
             Check ($pb -match 'is not running') "Workshop item + launcher install, started without the hook: pop-up B ('$pb')"
             Check ($pb -notmatch 'needs its launcher') 'and not pop-up A (the Workshop copy stood down)'
             Check ((LinkCount) -eq 1) "one menu link ($(LinkCount))"
+            Check ((JS '$("#shexpGetButton").length') -eq '0') "no Get menu button with the launcher installed (case B: the baked copy's link)"
+            Log "  screenshot (pop-up B open): $(Shot 'title_classic_nohook_popup')"
             Log "  Continue: $(JS $ContinueJS)"; Start-Sleep 2
             LinkPlace 'no hook (Classic engine, ACE on, the baked copy)' 'title_classic_nohook'
             [void](JS '$("#exitButton").closest("a")[0].click(); true')

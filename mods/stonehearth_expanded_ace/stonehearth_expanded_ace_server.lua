@@ -140,7 +140,10 @@
 --                          stonehearth_expanded_bugfix's stock part; forum 2b #13): ACE's feed action dropped feed outside the pasture
 --                          (e.g. at the map edge); such feed now goes by the pasture's centre
 --   path_points_reuse      PATCH 53 (exact; on by default, off: mods.stonehearth.stonehearth_expanded_path_points_reuse = 0, 2 = verify): ACE's
---                          follow_path reads a mover's path points once per mover instead of on every path step
+--                          follow_path reads a mover's path points once per mover instead of on every path step. The mover is
+--                          held weakly (2026-11-28: a strong reference leaked every mover through the engine's registry ref to
+--                          the callback; docs\path_vector_leak.md). Diagnostic: mods.stonehearth.stonehearth_expanded_mover_census = 1
+--                          logs live / made movers every 5 min (off by default)
 --   AOC bug list batch 3 (PATCH 56-64 are ACE UI fixes in ui\expanded_ace_ui.js):
 --   place_on_structure_recheck PATCH 65 (error path; on unless mods.stonehearth.stonehearth_expanded_place_on_structure_recheck = 0;
 --                          AOC list V-1128, catalogue F8): a support torn down or an item destroyed during the placement
@@ -5072,6 +5075,37 @@ local function fix_path_points_reuse()
    local announce = first_run('path_points_reuse')
    local stats = { reused = 0, checked = 0, differ = 0 }
    stonehearth_expanded_ace._path_points_reuse = stats            -- (offline test)
+   local WEAK_VALUES = { __mode = 'v' }
+
+   -- Mover census (diagnostic, off by default: mods.stonehearth.stonehearth_expanded_mover_census = 1). Every mover this
+   -- run makes goes into a weak-key table, so the table holds only movers something else still keeps alive. Every 5 min
+   -- (real time) it logs "mover census: N alive of M made". N stays near the walking hearthlings when movers are freed and
+   -- grows with M when they leak. One table write per walk; the count walks the table once per 5 min.
+   local census_add
+   if switch('stonehearth_expanded_mover_census', 0) == 1 then
+      local census_movers = setmetatable({}, { __mode = 'k' })
+      local census_made, census_last = 0, nil
+      local function census_count()
+         local live = 0
+         for _ in pairs(census_movers) do live = live + 1 end
+         return live, census_made
+      end
+      stonehearth_expanded_ace._mover_census = census_count       -- (offline test)
+      census_add = function(mover)
+         if mover == nil then return end
+         census_movers[mover] = true
+         census_made = census_made + 1
+         local ok, now = pcall(radiant.get_realtime)
+         if not ok or type(now) ~= 'number' then return end
+         if census_last == nil then census_last = now end
+         if now - census_last >= 300 then
+            census_last = now
+            local live, made = census_count()
+            log_fix(string.format('path_points_reuse: mover census: %d alive of %d made (weak table; movers freed by the GC drop out)', live, made))
+         end
+      end
+      log_fix('path_points_reuse: mover census on (mods.stonehearth.stonehearth_expanded_mover_census = 1; a line every 5 min)')
+   end
    local function same_points(a, b)
       if #a ~= #b then return false end
       for i = 1, #a do
@@ -5167,16 +5201,21 @@ local function fix_path_points_reuse()
          return false;
       end
 
-      local points_mover, mover_points   -- (PATCH 53: the mover's path points, read once per mover)
+      -- (PATCH 53: the mover's path points, read once per mover. The mover is held WEAKLY: the engine keeps this callback
+      -- as a Lua registry ref inside the C++ FollowPath until the mover is destroyed, so a strong reference to the mover
+      -- from here is a cycle through the registry that the collector never frees: every mover leaked, with its Path,
+      -- its point vectors and this closure; docs\path_vector_leak.md.)
+      local points_ref = setmetatable({}, WEAK_VALUES)
+      local mover_points
       local pursuing_changed_cb = function()
          if self._mover then
             local points
-            if points_mover == self._mover then
+            if points_ref.mover == self._mover then
                points = mover_points
                on_reuse(self._mover, points)
             else
                points = self._mover:get_path_points()
-               points_mover, mover_points = self._mover, points
+               points_ref.mover, mover_points = self._mover, points
             end
             local index = self._mover:get_current_path_index()
             local stop_index = self._mover:get_stop_index()
@@ -5223,6 +5262,7 @@ local function fix_path_points_reuse()
                         :set_unstick_cb(unstick_cb)
                         :set_pursuing_changed_cb(pursuing_changed_cb)
                         :start()
+      if census_add then census_add(self._mover) end
 
       pathfinder_component:set_mover(self._mover)
 

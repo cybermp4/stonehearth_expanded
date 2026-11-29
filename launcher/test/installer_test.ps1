@@ -14,12 +14,19 @@
 # checked byte for byte against the release folder, then uninstalled. -Source <a scratch stock copy>: the installed
 # launcher is also started once on a scratch game made from it (--game; SHEXP_PROTECT from launcher\dev_local.ini;
 # refused while Discord runs: the window would show the player's card) and closed again.
+# The update (Beta 4): add -OldSetupExe <the earlier release's -setup.exe> -OldStage <its release folder>: that setup goes
+# in first, the new one over it; the checks after the install then also prove nothing of the earlier release is left.
 param([Parameter(Mandatory)] [string] $Work,
       [string] $Iscc = 'C:\Dev\tools\InnoSetup\ISCC.exe',
       [string] $Stage = '',
       [string] $SetupExe = '',
       [string] $ExpectName = '',
-      [string] $Source = '')
+      [string] $Source = '',
+      # the update (coordinator 2026-11-28, Beta 4): -OldSetupExe <the earlier release's -setup.exe> -OldStage <its release
+      # folder>: that setup is installed first, then -SetupExe over it (same AppId, same folder); the folder must then
+      # hold exactly the new release folder (nothing of the earlier one left), the entry the new version
+      [string] $OldSetupExe = '',
+      [string] $OldStage = '')
 $ErrorActionPreference = 'Stop'
 $Repo = (Resolve-Path "$PSScriptRoot\..\..").Path
 $Iss = "$Repo\packaging\installer\stonehearth_expanded.iss"
@@ -47,6 +54,11 @@ if ($SetupExe) {
     $SetupExe = [IO.Path]::GetFullPath($SetupExe)
     if (-not (Test-Path -LiteralPath $SetupExe -PathType Leaf)) { throw "-SetupExe: no such file: $SetupExe" }
     if (-not $Stage -or -not (Test-Path -LiteralPath "$Stage\payload\payload.json")) { throw '-SetupExe needs -Stage <the release folder it was made from>' }
+    if ($OldSetupExe) {
+        $OldSetupExe = [IO.Path]::GetFullPath($OldSetupExe)
+        if (-not (Test-Path -LiteralPath $OldSetupExe -PathType Leaf)) { throw "-OldSetupExe: no such file: $OldSetupExe" }
+        if (-not $OldStage -or -not (Test-Path -LiteralPath "$OldStage\payload\payload.json")) { throw '-OldSetupExe needs -OldStage <the release folder it was made from>' }
+    }
 } elseif (-not (Test-Path -LiteralPath $Iscc)) { throw "ISCC.exe not found: $Iscc" }
 $PayloadTool = @("$Repo\launcher\build_release\shexp_payload.exe", "$Repo\launcher\build\shexp_payload.exe") | Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1
 
@@ -91,13 +103,26 @@ try {
     $o = (& $PayloadTool --scan-personal $setup 2>&1 | Out-String).Trim()
     Check ($LASTEXITCODE -eq 0) "personal scan of the setup ($o)"
 
-    "== silent install (per user, into $App)"
     $instArgs = @('/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/CURRENTUSER', "/DIR=`"$App`"", '/MERGETASKS="!desktopicon"', "/LOG=`"$Work\install.log`"")
     if ($groupBefore) { $instArgs += '/NOICONS' }   # a Start menu folder of that name is there already: left alone
+    if ($OldSetupExe) {
+        "== the earlier release's setup first: $OldSetupExe ($((Get-Item -LiteralPath $OldSetupExe).Length) bytes, sha256 $(Sha $OldSetupExe))"
+        $oldVersion = ([IO.File]::ReadAllText("$OldStage\payload\payload.json") | ConvertFrom-Json).Version
+        $p = Start-Process -FilePath $OldSetupExe -ArgumentList (@($instArgs | Where-Object { $_ -notmatch '^/LOG=' }) + "/LOG=`"$Work\install_old.log`"") -PassThru -Wait
+        $oldApp = @(TreeHashes $App | Where-Object { $_ -notmatch '^unins000\.(exe|dat)\t' })
+        Check ($p.ExitCode -eq 0 -and -not (Compare-Object (TreeHashes $OldStage) $oldApp)) "the earlier setup ($oldVersion) installs its release folder (exit $($p.ExitCode), $($oldApp.Count) files)"
+        $k0 = Get-ItemProperty -LiteralPath $UKey -ErrorAction SilentlyContinue
+        Check ($null -ne $k0 -and $k0.DisplayVersion -eq $oldVersion -and "$($k0.'Inno Setup: App Path')".TrimEnd('\') -eq $App) "its Apps & features entry: $($k0.DisplayName) $($k0.DisplayVersion), app path $($k0.'Inno Setup: App Path') (what the next setup's UsePreviousAppDir reads)"
+        $oldOnly = @(Compare-Object @($oldApp | ForEach-Object { $_.Split("`t")[0] }) @($stageFiles | ForEach-Object { $_.Split("`t")[0] }) | Where-Object SideIndicator -eq '<=' | ForEach-Object InputObject)
+        "  files of $oldVersion that $ver no longer ships: $($oldOnly.Count)$(if ($oldOnly.Count) { ' (' + (($oldOnly | Select-Object -First 4) -join ', ') + ')' })"
+        "== the new setup over it (the update)"
+    }
+    "== silent install (per user, into $App)"
     $p = Start-Process -FilePath $setup -ArgumentList $instArgs -PassThru -Wait
     Check ($p.ExitCode -eq 0) "the setup exits 0 ($($p.ExitCode))"
     $appFiles = @(TreeHashes $App | Where-Object { $_ -notmatch '^unins000\.(exe|dat)\t' })
-    Check (-not (Compare-Object $stageFiles $appFiles)) "the installed folder holds exactly the release folder, byte for byte ($($appFiles.Count) files)"
+    $appDiff = @(Compare-Object $stageFiles $appFiles)
+    Check ($appDiff.Count -eq 0) "the installed folder holds exactly the release folder, byte for byte ($($appFiles.Count) files)$(if ($appDiff.Count) { ': ' + (@($appDiff | Select-Object -First 6 | ForEach-Object { $_.InputObject.Split("`t")[0] + $(if ($_.SideIndicator -eq '=>') { ' (in the installed folder)' } else { ' (in the release folder)' }) }) -join ', ') })"
     Check ((Test-Path -LiteralPath "$App\unins000.exe") -and (Test-Path -LiteralPath "$App\unins000.dat")) 'the uninstaller is next to the launcher'
     $o = (& powershell -NoProfile -ExecutionPolicy Bypass -File "$Repo\tools\check_no_injection.ps1" -Dir $App 2>&1 | Out-String).Trim()
     Check ($LASTEXITCODE -eq 0) "check_no_injection on the installed folder, the uninstaller included ($(($o -split "`n")[-1]))"

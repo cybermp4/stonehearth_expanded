@@ -64,6 +64,15 @@
 --                   note 28) stock chase_entity_action.lua: a chase re-paths only along straight lines, so a walker kept
 --                   the old A* path to where the target was once it turned a corner; now a background A* to the target
 --                   starts when the target is more than 4 blocks from the path's end, and the walker switches to it.
+--   target_table_untrace (on by default; exact; off: mods.stonehearth_expanded_bugfix.target_table_untrace = false; Beta 4
+--                   heap census) stock target_table.lua: destroy and clear dropped the entries but kept each target's
+--                   pre_destroy listener (held in the Lua registry), so a dead unit's target tables stayed alive until
+--                   every target it ever had was destroyed; now they take those listeners down too.
+--   threat_menace_listener (on by default, AI decision change, user yes 2026-11-28; off:
+--                   mods.stonehearth_expanded_bugfix.threat_menace_listener = false; Beta 4 heap census) stock
+--                   avoid_threatening_entities_observer.lua saved the location trace twice and
+--                   dropped the menace listener: one more registry-held listener per sighting of a threat, for good, still
+--                   able to make the citizen avoid a threat that left sight. On: it is kept with the threat and taken down.
 --   combat_music_threat  (on by default, AUDIO; off: mods.stonehearth_expanded_bugfix.combat_music_threat = false, or "log" for stock behaviour with
 --                   a log of what it would change; our catalogue B11, AOC README V-926, the ACE "combat music without a
 --                   fight" report; docs\music_bugs.md) stock population_faction.lua:963-983 _update_threat_level and
@@ -233,15 +242,17 @@
 --   sleep_off_build_site (on by default, GAMEPLAY; AOC list E13, user decision 2026-11-26) an exhausted citizen without a
 --                   bed, standing on an active build site, first walks to the nearest spot outside it the topology
 --                   connects, then lies down; else where it stands, as stock. ACE's pass-out: PATCH 108.
---   unreachable_storage_warning (OFF by default in Beta 3: it does not fire yet - in a busy town the engine's non-strict
---                   are_connected answers "connected" for subspaces whose colouring is queued, so the warning never
---                   decides "nobody"; in-game check 2026-11-27, runs\_storage_check\20261127_055937; on:
---                   mods.stonehearth_expanded_bugfix.unreachable_storage_warning = true; a WARNING only, user decision
---                   2026-11-26; AOC list C13 / V-844) a placed storage nobody
---                   can stand next to is never used, silently; its storage window now says "Nobody can reach this
---                   storage" (only there: no notification, no marker), gone once it is reachable again. Same engine
---                   question as the restock errands (topology are_connected), asked a few storages at a time every 2 s.
---                   Stock and ACE games alike (the window part: baked stonehearth/ui/stonehearth_expanded/storage_unreachable.js).
+--   unreachable_storage_warning (a Settings entry from Beta 4: Gameplay > "Stonehearth Expanded"; applies at once;
+--                   OFF by default (opt-in, user 2026-11-28; stonehearth/stonehearth_expanded/defaults.json); switch:
+--                   mods.stonehearth_expanded_bugfix.unreachable_storage_warning; a WARNING only, user decision 2026-11-26; AOC list C13 /
+--                   V-844) a placed storage nobody can stand next to is never used, silently; its storage window now
+--                   says "Nobody can reach this storage" (only there: no notification, no marker), gone once it is
+--                   reachable again. The engine's own topology about the storage's adjacent cells (the region the
+--                   restock errands' are_connected uses), strict-aware: reachable = strictly connected; unreachable =
+--                   no standable cell next to it, or every citizen a definite "no"; a queued colouring = no verdict
+--                   (Beta 3 shipped it off because the non-strict answer said "connected" while recolouring). A few
+--                   storages every 2 s. Stock and ACE games alike (the window part: baked
+--                   stonehearth/ui/stonehearth_expanded/storage_unreachable.js).
 
 if rawget(_G, 'stonehearth_expanded_bugfix') ~= nil then
    radiant.log.write_('stonehearth_expanded_bugfix', 0, 'stonehearth_expanded_bugfix: already loaded (baked copy), this copy does nothing')
@@ -1534,18 +1545,35 @@ local function fix_chase_repath()
          return
       end
       local pf = _radiant.sim.create_astar_path_finder(self._entity, 'chase entity repath')
-      self._stonehearth_expanded_repath, self._stonehearth_expanded_repath_t = pf, now
+      local id = (rawget(self, '_stonehearth_expanded_repath_id') or 0) + 1
+      self._stonehearth_expanded_repath, self._stonehearth_expanded_repath_t, self._stonehearth_expanded_repath_id = pf, now, id
       local target = self._target
+      -- The callbacks hold the chase and this search's number, NEVER the path finder: the engine keeps them in the Lua
+      -- registry until the path finder's destructor, so a path finder in their upvalues kept itself, its callbacks and
+      -- the chase alive for good (Beta 4 heap census, run 20261128_073657: ~1.7k path finders + their closures per hour
+      -- on the 200 save at 1x). As stock's own chase (on_solved holds self; self._path_finder is cleared after stop):
+      -- once the chase drops its reference, nothing in Lua holds the path finder.
+      local function current()                -- this search's path finder while the chase still has it, else nil
+         local p = rawget(self, '_stonehearth_expanded_repath')
+         if p ~= nil and rawget(self, '_stonehearth_expanded_repath_id') == id then return p end
+         return nil
+      end
       local oks, err = pcall(function()
             pf:set_solved_cb(function(path)
-                  local okp, perr = pcall(on_solved, self, pf, path)
-                  if not okp then log('chase_repath: error ' .. tostring(perr)) end
+                  local p = current()
+                  if p ~= nil then
+                     local okp, perr = pcall(on_solved, self, p, path)
+                     if not okp then log('chase_repath: error ' .. tostring(perr)) end
+                  end
                   return true
                end)
             -- the engine's A* calls this when the open set is empty or max_steps is exceeded (no path for now)
             pf:set_search_exhausted_cb(function()
-                  local oke, eerr = pcall(drop_repath, self, pf, 'exhausted')
-                  if not oke then log('chase_repath: error ' .. tostring(eerr)) end
+                  local p = current()
+                  if p ~= nil then
+                     local oke, eerr = pcall(drop_repath, self, p, 'exhausted')
+                     if not oke then log('chase_repath: error ' .. tostring(eerr)) end
+                  end
                end)
             pf:add_destination(target)
             pf:start()
@@ -1575,6 +1603,131 @@ local function fix_chase_repath()
       return stock_destroy(self)
    end
    log(string.format('chase_repath: on (re-plan when the target is more than %s blocks from the path end)', tostring(far)))
+end
+
+-- GUARD target_table_untrace (on by default; exact; Beta 4 heap census) -------------------------------------------------
+-- Stock components/target_tables/target_table.lua gives every target a 'radiant:entity:pre_destroy' listener
+-- (_trace_target :126-133; the event list keeps the closure in the Lua registry) whose only job is remove_entry(id).
+-- remove_entry (:60-70) takes the listener down, but only while the entry exists. destroy (:29-31: unpublish only) and
+-- clear (:52-58: a new empty targets table) drop entries and keep every listener. So a unit's target tables, destroyed
+-- with it (TargetTables:destroy, target_tables_component.lua:9-14), stay alive through their listeners on each target
+-- they had (closure -> table -> its targets) until every one of those targets is destroyed, and a cleared table keeps
+-- listeners for targets it no longer has. Heap census run 20261128_073657 (200 save, 1x, minutes 2 / 32 / 62): the
+-- listener closures (target_table.lua:129, all registry-held) 379 -> 2,110 -> 8,190, the {entity,value} entries they keep
+-- up to 8.2k. Here destroy and clear also take down every listener of the table (stock's own _untrace_target). Exact: a
+-- listener for an id without an entry only calls remove_entry, which then does nothing; a target added again gets a new
+-- listener from set_value's _trace_target, as any new target does in stock. ACE does not change TargetTable.
+-- Off: mods.stonehearth_expanded_bugfix.target_table_untrace = false.
+local TT_FILE = 'stonehearth/components/target_tables/target_table.lua'
+local function fix_target_table_untrace()
+   if rawget(_G, 'aoc') ~= nil then
+      return 'AOC is installed'
+   end
+   if config('target_table_untrace', true) ~= true then
+      return 'off (mods.stonehearth_expanded_bugfix.target_table_untrace = false; default true)'
+   end
+   local ok, TT = pcall(radiant.mods.load_script, TT_FILE)
+   if not ok or type(TT) ~= 'table' then
+      return 'TargetTable not found'
+   end
+   local stock_destroy = rawget(TT, '__user_destroy') or TT.destroy      -- (ACE's class library keeps destroy as __user_destroy)
+   if not same_span(stock_destroy, TT_FILE, 29, 31) or not same_span(TT.clear, TT_FILE, 52, 58)
+         or not same_span(TT.remove_entry, TT_FILE, 60, 70) or not same_span(TT._trace_target, TT_FILE, 126, 133)
+         or not same_span(TT._untrace_target, TT_FILE, 135, 141) then
+      return 'TargetTable is not the stock one (' .. TT_FILE .. ' spans differ)'
+   end
+   local stock_clear, untrace = TT.clear, TT._untrace_target
+   local n = { untraced = 0 }
+   stonehearth_expanded_bugfix._target_table_untrace = n                 -- (offline test)
+   local function untrace_all(self)
+      local traces = rawget(self, '_destroy_traces')
+      if type(traces) ~= 'table' or next(traces) == nil then
+         return
+      end
+      local ids = {}
+      for id in pairs(traces) do
+         ids[#ids + 1] = id
+      end
+      for _, id in ipairs(ids) do
+         untrace(self, id)
+      end
+      n.untraced = n.untraced + #ids
+      if n.untraced == #ids or (n.untraced - #ids) % 1000 > n.untraced % 1000 then
+         log(string.format('target_table_untrace: patched code is running: %d target listeners taken down with their table', n.untraced))
+      end
+   end
+   TT.destroy = function(self, ...)
+      untrace_all(self)                                                  -- [stonehearth_expanded] stock keeps them
+      return stock_destroy(self, ...)
+   end
+   TT.clear = function(self, ...)
+      untrace_all(self)                                                  -- [stonehearth_expanded] the entries go: their listeners too
+      return stock_clear(self, ...)
+   end
+end
+
+-- GUARD threat_menace_listener (on by default: an AI decision change, user yes 2026-11-28; Beta 4 heap census) ----------
+-- Stock ai/observers/avoid_threatening_entities_observer.lua _observe_threat (:235-256) makes, per threat it starts to
+-- watch, a location trace and a 'stonehearth:attribute_changed:menace' listener (:248-251), and then saves the location
+-- trace twice (:252 save_trace('menace', location_trace)): the menace listener is kept by nobody but the event list (the
+-- Lua registry) and is never destroyed. Every sighting of a threat adds one, for good. Heap census run 20261128_073657
+-- (200 save, 1x): the listener closures (:248) 4.0k -> 6.6k in 30 min.
+-- Those stale listeners still run: on a menace change of a threat that left sight (or of a dead citizen's observer) they
+-- call _on_threat_menace_changed, which can make the citizen avoid that threat again (_check_avoid_entity), once per
+-- past sighting. Taking them down stops that: an AI decision change. User 2026-11-28 (through the coordinator): "Yes",
+-- knowing it also stops citizens avoiding threats that left their sight.
+-- Here: stock's _observe_threat runs as it is; while it runs, radiant.events.listen is wrapped only to catch the menace
+-- listener it makes for that threat, which is then saved in the threat's tracker too (a third key), so stock's own
+-- ThreatTracker:destroy takes it down with the others: when the threat leaves sight (_unobserve_threat) and when the
+-- observer is destroyed. While a threat is watched its menace listener runs as in stock. ACE does not change this file.
+-- Off: mods.stonehearth_expanded_bugfix.threat_menace_listener = false.
+local ATE_FILE = 'stonehearth/ai/observers/avoid_threatening_entities_observer.lua'
+local function fix_threat_menace_listener()
+   if rawget(_G, 'aoc') ~= nil then
+      return 'AOC is installed'
+   end
+   if config('threat_menace_listener', true) ~= true then
+      return 'off (mods.stonehearth_expanded_bugfix.threat_menace_listener = false; default true)'
+   end
+   local ok, ATE = pcall(radiant.mods.require, 'stonehearth.ai.observers.avoid_threatening_entities_observer')
+   if not ok or type(ATE) ~= 'table' then
+      return 'AvoidThreateningEntities not found'
+   end
+   if not same_span(ATE._observe_threat, ATE_FILE, 235, 256) or not same_span(ATE._unobserve_threat, ATE_FILE, 258, 265)
+         or not same_span(rawget(ATE, '__user_destroy') or ATE.destroy, ATE_FILE, 74, 82) then
+      return 'AvoidThreateningEntities is not the stock one (' .. ATE_FILE .. ' spans differ)'
+   end
+   local stock_observe = ATE._observe_threat
+   local n = { kept = 0 }
+   stonehearth_expanded_bugfix._threat_menace_listener = n                -- (offline test)
+   ATE._observe_threat = function(self, threat)
+      local threats = rawget(self, '_threats')
+      if type(threats) ~= 'table' or not threat or threats[threat:get_id()] ~= nil then
+         return stock_observe(self, threat)                              -- stock does nothing new here
+      end
+      local events = radiant.events
+      local real_listen, caught = events.listen, nil
+      events.listen = function(obj, ev, ...)
+         local l = real_listen(obj, ev, ...)
+         if caught == nil and obj == threat and ev == 'stonehearth:attribute_changed:menace' then
+            caught = l
+         end
+         return l
+      end
+      local oks, err = pcall(stock_observe, self, threat)
+      events.listen = real_listen
+      if not oks then
+         error(err, 0)
+      end
+      local tracker = threats[threat:get_id()]
+      if caught ~= nil and tracker ~= nil and type(tracker.save_trace) == 'function' then
+         tracker:save_trace('menace_listener', caught)                   -- [stonehearth_expanded] stock drops it
+         n.kept = n.kept + 1
+         if n.kept == 1 or n.kept % 1000 == 0 then
+            log(string.format('threat_menace_listener: patched code is running: %d menace listeners kept with their threat (taken down when it leaves sight)', n.kept))
+         end
+      end
+   end
 end
 
 -- GUARD combat_music_threat ----------------------------------------------------------------------------------------------
@@ -5596,35 +5749,57 @@ local function fix_sleep_off_build_site()
    end
    log('sleep_off_build_site: on (an exhausted citizen on an active build site walks off it before lying down)')
 end
--- GUARD unreachable_storage_warning (OFF by default in Beta 3, a WARNING only: no decision changes) --------------------
--- WHY OFF (2026-11-27, in-game check runs\_storage_check\20261127_055937, copy of the 100 save, ACE window): a crate walled
--- in by 24 terrain blocks never got the warning. The engine's entity form of are_connected (0xE9F6D0 -> topology_b037f0,
--- strict = 0) said "connected" for 1-3 of 6 citizens now and then: a non-strict answer is "connected" while a subspace's
--- colouring is queued, and the blocks queue exactly that. One "connected" counts as reachable here, so in a town of 105
--- the verdict "nobody" never comes. There is no strict entity / entity form (are_strictly_connected takes point / point
--- or point / region, 0xEA0260 / 0xEA01C0), and the engine's adjacent region (MovementHelpers 0xB2B420) cannot be read
--- from Lua exactly. Next update: RE of those "connected" answers, then a version that agrees with the engine. Off: no
--- timer and no engine call at all; the saved fields of an earlier session are removed at the first game loop.
+-- GUARD unreachable_storage_warning (a WARNING only: no decision changes; Beta 4: opt-in in Settings, strict-aware) -----
 -- AOC list C13 / V-844 (user decisions 2026-11-26: warn, do not change gameplay; the warning only in the storage's own
 -- window: no notification, no bulletin, no sound, no marker). A placed storage that no hearthling can stand next to (a
 -- barrel against a wall under a sloped roof) is never used: restock errands are gated by
--- _radiant.sim.topology.are_connected(container, worker) (stock restock_director.lua:838, ACE _are_reachable), and the
--- engine answers that from the storage's adjacent cells (topology_b037f0 -> MovementHelpers 0xB2B420 -> AreConnected
--- 0xB03030): a cell nobody can stand in has no nav subspace, so "not connected". Its items stay in it for good and the
--- player is never told. This asks the engine the SAME question, slowly, and only shows the answer:
+-- _radiant.sim.topology.are_connected(container, worker) (stock restock_director.lua:838, ACE _are_reachable). The engine
+-- answers that (0xE9F6D0 -> topology_b037f0) from both entities' adjacent regions (MovementHelpers 0xB2B420: the
+-- destination's adjacent region in world space, else the collision shape's adjacent region, else the cells next to the
+-- location) with the region / region test 0xB03030, always NON-strict: a cell without a nav subspace never connects, two
+-- coloured subspaces connect when their colours are equal, and a subspace whose colouring is queued counts as connected.
+-- Beta 3 asked that entity form and took one "connected" as reachable; in a town that recolours often the verdict never
+-- came (runs\_storage_check\20261127_055937: a crate walled in by 24 blocks), so it shipped off. Now each check asks the
+-- engine's point / region forms (0xEA0020 non-strict and 0xEA0260 strict -> 0xB02F40 -> 0xB02310) and its region /
+-- region form (0xEA00E0 -> 0xB03030) about the storage's adjacent region R, read the way MovementHelpers reads it
+-- (destination:get_adjacent() in world space; else the collision shape's adjacency; else the four cells around it):
+--   - are_connected(R, R) false: no cell next to it has a nav subspace, nobody can stand next to it. This needs no
+--     citizen and no colour, so a recolouring town cannot hide it;
+--   - else per citizen in the world that stands in a subspace (are_connected(p, {p}); one on a ladder or in a bed would
+--     answer "no" to everything and is not asked): are_strictly_connected(p, R) = REACHABLE (both coloured, same colour);
+--     are_connected(p, R) false = a definite NO; anything else (a colouring is queued) = NO ANSWER;
+--   - one REACHABLE: no warning (the field removed). At least one citizen asked, every one a definite NO: one
+--     "unreachable" check. Anything else: no verdict - the warning stays as it is and the count starts again.
 --   - every CHECK_MS real time (not while paused), a few public storages per step (inventory:get_all_public_storage(),
---     placed in the world; stockpiles are not in that list), at most CALLS_PER_STEP are_connected calls per step: first
---     the citizen that last answered "connected", then the town's other citizens in the world until one does;
+--     placed in the world; stockpiles are not in that list), at most CALLS_PER_STEP engine calls per step (PER_CITIZEN
+--     for one citizen): first the citizen that last answered REACHABLE, then the town's other citizens until one does;
 --   - a storage hanging from a wall (radiant.terrain.is_supported false) counts as reachable (ACE's own rule);
---   - "unreachable" CONFIRM checks in a row (the topology lags after a change): the storage component's saved field
---     shexp_unreachable = true. The storage window (App.StonehearthStockpileView, stock and ACE's) shows "Nobody can
---     reach this storage" through our T() while it is set (baked stonehearth/ui/stonehearth_expanded/storage_unreachable.js);
---   - reachable again, picked up, destroyed or out of the inventory: the field is removed. Nobody in the world to ask
---     (everyone away): no verdict, nothing changes.
--- The field is saved with the storage, so a load shows it at once; the next checks keep or clear it. Switch off: nothing
--- runs, and the fields left by earlier sessions are removed when the game loads.
-local USW = { CHECK_MS = 2000, CALLS_PER_STEP = 16, CONFIRM = 2, FIELD = 'shexp_unreachable' }
+--   - "unreachable" CONFIRM checks in a row: the storage component's saved field shexp_unreachable = true. The storage
+--     window (App.StonehearthStockpileView, stock and ACE's) shows "Nobody can reach this storage" through our T() while
+--     it is set (baked stonehearth/ui/stonehearth_expanded/storage_unreachable.js);
+--   - reachable again, picked up, destroyed or out of the inventory: the field is removed.
+-- The field is saved with the storage, so a load shows it at once; the next checks keep or clear it.
+-- The switch (user 2026-11-28, Beta 4: an optional gameplay setting, Settings > Gameplay > "Stonehearth Expanded",
+-- mods\stonehearth_expanded_settings): mods.stonehearth_expanded_bugfix.unreachable_storage_warning = true / false, read
+-- at EVERY step, so it applies at once: off -> within one step (also while paused) every storage's field is removed and
+-- no engine call is made while it stays off (a save loaded with it off is cleaned at the first step after the first game
+-- loop); on again -> the checks resume. Unset: the package default from stonehearth/stonehearth_expanded/defaults.json
+-- (mods\stonehearth_expanded_bugfix\defaults.json), the ONE place the Settings page reads it from too: OFF (user 2026-11-28:
+-- the warning is opt-in).
+local USW = { CHECK_MS = 2000, CALLS_PER_STEP = 16, PER_CITIZEN = 3, CONFIRM = 2, FIELD = 'shexp_unreachable',
+              DEFAULTS = 'stonehearth/stonehearth_expanded/defaults.json' }
 stonehearth_expanded_bugfix._usw = USW   -- (offline test)
+
+-- the package default (defaults.json; OFF from Beta 4, user 2026-11-28: opt-in); the file missing or broken: off, logged
+local function usw_default()
+   local load = radiant.resources and radiant.resources.load_json
+   local ok, d = false, nil
+   if type(load) == 'function' then ok, d = pcall(load, USW.DEFAULTS, true, false) end
+   if ok and type(d) == 'table' and type(d.unreachable_storage_warning) == 'boolean' then
+      return d.unreachable_storage_warning, 'defaults.json'
+   end
+   return false, 'defaults.json not readable: off'
+end
 
 local function usw_valid(e)   -- an entity that is still there (userdata in the game; any object with is_valid in tests)
    if e == nil then
@@ -5666,32 +5841,36 @@ local function fix_unreachable_storage_warning()
    if rawget(_G, 'aoc') ~= nil then
       return 'AOC is installed'
    end
-   local got, are_connected = pcall(function() return _radiant.sim.topology.are_connected end)
-   if not got or type(are_connected) ~= 'function' then
-      return '_radiant.sim.topology.are_connected not found'
+   local got, topo = pcall(function() return _radiant.sim.topology end)
+   local are_connected = got and topo and topo.are_connected
+   local are_strictly_connected = got and topo and topo.are_strictly_connected
+   if type(are_connected) ~= 'function' or type(are_strictly_connected) ~= 'function' then
+      return '_radiant.sim.topology.are_connected / are_strictly_connected not found'
    end
+   local got_csg, csg = pcall(function() return _radiant.csg end)
+   csg = got_csg and csg or nil
+   local Point3, Cube3, Region3 = csg and csg.Point3, csg and csg.Cube3, csg and csg.Region3
+   if not (Point3 and Cube3 and Region3) then
+      return 'the game has no _radiant.csg Point3 / Cube3 / Region3'
+   end
+   local ALL = csg.AdjacencyFlags and csg.AdjacencyFlags.ALL
    for _, need in ipairs({ { stonehearth.population, 'get_non_npc_populations' }, { stonehearth.inventory, 'get_inventory' },
-                           { radiant, 'set_realtime_interval' } }) do
+                           { radiant, 'set_realtime_interval' }, { radiant.entities, 'local_to_world' } }) do
       if type(need[1]) ~= 'table' or type(need[1][need[2]]) ~= 'function' then
          return 'the game has no ' .. tostring(need[2])
       end
    end
-   if not config('unreachable_storage_warning', false) then   -- OFF by default in Beta 3 (see WHY OFF above)
-      -- the fields of earlier sessions: removed once the storages are loaded (the first game loop)
-      radiant.on_game_loop_once('stonehearth_expanded_bugfix unreachable_storage_warning off', function()
-            local removed = 0
-            pcall(usw_each_storage, function(_, _, e)
-                  if usw_mark(e, false) then removed = removed + 1 end
-               end)
-            if removed > 0 then
-               log(string.format('unreachable_storage_warning: off; the warning removed from %d storage(s)', removed))
-            end
-         end)
-      return 'off (off by default in Beta 3: it does not fire yet; on: mods.stonehearth_expanded_bugfix.unreachable_storage_warning = true)'
-   end
+   local DEFAULT, default_from = usw_default()
+   local function switched_on() return config('unreachable_storage_warning', DEFAULT) and true or false end
    local is_supported = radiant.terrain and radiant.terrain.is_supported
-   local st = { storages = {}, players = {}, queue = {}, qi = 1, calls = 0, steps = 0, warned = 0, cleared = 0, errors = 0 }
+   local get_loc = radiant.entities.get_world_grid_location
+   local ONE = Point3(1, 1, 1)
+   local AROUND = { Point3(1, 0, 0), Point3(-1, 0, 0), Point3(0, 0, 1), Point3(0, 0, -1) }
+   local st = { storages = {}, players = {}, queue = {}, qi = 1, calls = 0, steps = 0, warned = 0, cleared = 0, errors = 0,
+                yes = 0, no = 0, unknown = 0, skipped = 0, blocked = 0, on = nil, off_clean = false, looped = false }
    USW.state = st
+   -- the storages are loaded by the first game loop: an "off" clean-up before it would find nothing
+   radiant.on_game_loop_once('stonehearth_expanded_bugfix unreachable_storage_warning loop', function() st.looped = true end)
 
    local function err_once(where, e)
       st.errors = st.errors + 1
@@ -5704,8 +5883,8 @@ local function fix_unreachable_storage_warning()
          for _, s in pairs(st.storages) do
             if s.warned then now = now + 1 end
          end
-         return string.format('%d storage(s) nobody can reach now; %d warned, %d cleared so far (%d checks)',
-               now, st.warned, st.cleared, st.calls)
+         return string.format('%d storage(s) nobody can reach now; %d warned, %d cleared so far (%d engine calls; answers: %d reachable, %d no, %d no answer, %d not standing in a subspace; %d checks with no standable cell next to it)',
+               now, st.warned, st.cleared, st.calls, st.yes, st.no, st.unknown, st.skipped, st.blocked)
       end)
 
    local function clear(s, gone)
@@ -5729,6 +5908,58 @@ local function fix_unreachable_storage_warning()
          note()
       end
    end
+   local function unreachable(s)   -- one "unreachable" check; the warning after CONFIRM in a row
+      s.bad = s.bad + 1
+      if s.bad >= USW.CONFIRM and not s.warned then
+         warn(s)
+      end
+   end
+
+   -- the storage's adjacent region in world space, read the way MovementHelpers (0xB2B420) reads it
+   local function adjacent_region(e, loc)
+      local dst = e:get_component('destination')
+      local adj = dst and dst:get_adjacent()
+      local r = adj and adj:get()
+      if r and r:get_area() > 0 then
+         return radiant.entities.local_to_world(r, e)
+      end
+      local rcs = e:get_component('region_collision_shape')
+      local cr = rcs and rcs:get_region()
+      cr = cr and cr:get()
+      if ALL and cr and cr:get_area() > 0 then
+         local w = radiant.entities.local_to_world(cr, e):get_adjacent(ALL)
+         if w and w:get_area() > 0 then
+            return w
+         end
+      end
+      local w = Region3()
+      for _, d in ipairs(AROUND) do
+         local p = loc + d
+         w:add_cube(Cube3(p, p + ONE))
+      end
+      return w
+   end
+
+   -- one citizen standing at p: 'yes' / 'no' / 'unknown', or 'skip' (not standing in a subspace: not asked)
+   local function ask(p, R)
+      st.calls = st.calls + 1
+      if not are_connected(p, Region3(Cube3(p, p + ONE)), 0) then
+         st.skipped = st.skipped + 1
+         return 'skip'
+      end
+      st.calls = st.calls + 1
+      if are_strictly_connected(p, R, 0) then
+         st.yes = st.yes + 1
+         return 'yes'
+      end
+      st.calls = st.calls + 1
+      if not are_connected(p, R, 0) then
+         st.no = st.no + 1
+         return 'no'
+      end
+      st.unknown = st.unknown + 1
+      return 'unknown'
+   end
 
    -- the next round: every player's placed public storages, in id order (a fixed order: tests, and no player starves)
    local function new_round()
@@ -5747,7 +5978,7 @@ local function fix_unreachable_storage_warning()
          for id, e in pairs(list) do
             if usw_valid(e) and e:get_component('stonehearth:stockpile') then
                -- a stockpile zone: its items lie on the ground and are reached one by one (not this question)
-            elseif usw_valid(e) and radiant.entities.get_world_grid_location(e) then
+            elseif usw_valid(e) and get_loc(e) then
                ids[#ids + 1] = id
             elseif usw_valid(e) then
                pcall(usw_mark, e, false)   -- picked up (iconic, carried): no warning
@@ -5788,72 +6019,110 @@ local function fix_unreachable_storage_warning()
          st.storages[s.id] = nil
          return true, budget
       end
-      local loc = radiant.entities.get_world_grid_location(e)
+      local loc = get_loc(e)
       if not loc then
          clear(s, true)
          return true, budget
       end
       if is_supported and not is_supported(loc) then   -- hanging from a wall: ACE treats it as reachable
+         s.scan, s.R, s.bad = nil, nil, 0
          if s.warned then clear(s) end
          return true, budget
       end
-      local p = st.players[s.player_id]
-      local function connected(c)
-         budget = budget - 1
-         st.calls = st.calls + 1
-         return are_connected(e, c) and true or false
-      end
-      local last = s.last_ok
-      local asked = false
-      if not s.scan and last and usw_valid(last) and radiant.entities.get_world_grid_location(last) then
-         asked = true
-         if connected(last) then
+      if not s.scan then
+         if budget < 1 then
+            return false, budget
+         end
+         local R = adjacent_region(e, loc)
+         if not R or R:get_area() <= 0 then   -- nothing to ask about: no verdict
             s.bad = 0
-            if s.warned then clear(s) end
             return true, budget
          end
-      end
-      if not s.scan then   -- the citizens in the world, in the population's order, scanned across steps if needed
+         budget = budget - 1
+         st.calls = st.calls + 1
+         if not are_connected(R, R, 0) then   -- no cell next to it has a nav subspace: nobody can stand next to it
+            st.blocked = st.blocked + 1
+            unreachable(s)
+            return true, budget
+         end
+         -- the citizens in the world, the one that answered REACHABLE last time first; asked across steps if needed
          local list = {}
+         local last = s.last_ok
+         if last and usw_valid(last) and get_loc(last) then
+            list[1] = last
+         end
+         local p = st.players[s.player_id]
          local cits = p and p.pop and p.pop:get_citizens()
          if cits then
             for _, c in cits:each() do
-               if usw_valid(c) and c ~= last and radiant.entities.get_world_grid_location(c) then
+               if usw_valid(c) and c ~= last and get_loc(c) then
                   list[#list + 1] = c
                end
             end
          end
-         s.scan, s.si, s.scan_any = list, 1, asked
+         s.scan, s.si, s.R, s.no, s.unknown = list, 1, R, 0, 0
       end
       while s.si <= #s.scan do
-         if budget <= 0 then
+         if budget < USW.PER_CITIZEN then
             return false, budget
          end
          local c = s.scan[s.si]
          s.si = s.si + 1
-         if usw_valid(c) and radiant.entities.get_world_grid_location(c) then
-            s.scan_any = true
-            if connected(c) then
-               s.scan, s.last_ok, s.bad = nil, c, 0
+         local p = usw_valid(c) and get_loc(c)
+         if p then
+            local before = st.calls
+            local answer = ask(p, s.R)
+            budget = budget - (st.calls - before)
+            if answer == 'yes' then
+               s.scan, s.R, s.last_ok, s.bad = nil, nil, c, 0
                if s.warned then clear(s) end
                return true, budget
+            elseif answer == 'no' then
+               s.no = s.no + 1
+            elseif answer == 'unknown' then
+               s.unknown = s.unknown + 1
             end
          end
       end
-      local any = s.scan_any
-      s.scan = nil
-      if not any then   -- nobody in the world to ask (everyone away): no verdict
-         return true, budget
-      end
-      s.bad = s.bad + 1
-      if s.bad >= USW.CONFIRM and not s.warned then
-         warn(s)
+      local no, unknown = s.no, s.unknown
+      s.scan, s.R = nil, nil
+      if no > 0 and unknown == 0 then
+         unreachable(s)
+      else
+         s.bad = 0   -- no verdict (nobody asked, or a colouring queued): the warning stays as it is, the count restarts
       end
       return true, budget
    end
 
+   -- switched off: every storage's field removed (once; again after a switch on / off), no engine call
+   local function off_step()
+      if st.on ~= false then
+         st.on, st.off_clean = false, false
+         st.storages, st.queue, st.qi = {}, {}, 1
+         log('unreachable_storage_warning: switched off (no checks; the warning is removed from every storage)')
+      end
+      if not st.off_clean and st.looped then
+         local removed = 0
+         pcall(usw_each_storage, function(_, _, e)
+               if usw_mark(e, false) then removed = removed + 1 end
+            end)
+         st.off_clean = true
+         if removed > 0 then
+            log(string.format('unreachable_storage_warning: off; the warning removed from %d storage(s)', removed))
+         end
+      end
+   end
+
    local function step()
       st.steps = st.steps + 1
+      if not switched_on() then   -- (before the pause test: turning it off clears the windows while paused too)
+         off_step()
+         return
+      end
+      if st.on == false then
+         log('unreachable_storage_warning: switched on again (the checks resume)')
+      end
+      st.on = true
       local gs = rawget(stonehearth, 'game_speed')
       if type(gs) == 'table' and type(gs.get_game_speed) == 'function' and gs:get_game_speed() == 0 then
          return   -- paused: nothing changes
@@ -5867,7 +6136,7 @@ local function fix_unreachable_storage_warning()
          local ok, done, left = pcall(check, s, budget)
          if not ok then
             err_once('a check', done)
-            s.scan = nil
+            s.scan, s.R = nil, nil
             st.qi = st.qi + 1
             break
          end
@@ -5883,12 +6152,13 @@ local function fix_unreachable_storage_warning()
          local ok, e = pcall(step)
          if not ok then err_once('a step', e) end
       end)
-   log(string.format('unreachable_storage_warning: on (every %d ms, at most %d topology checks per step; the storage window says when nobody can stand next to it)',
-         USW.CHECK_MS, USW.CALLS_PER_STEP))
+   log(string.format('unreachable_storage_warning: %s (opt-in, Settings > Gameplay; setting %s, default %s from %s; applies at once, installed for that; every %d ms, at most %d engine calls per step; strict topology: reachable = strictly connected, unreachable = no standable cell next to it or every citizen a definite no, %d checks in a row; the storage window says when nobody can reach it)',
+         switched_on() and 'on' or 'off', tostring(config('unreachable_storage_warning', nil)), tostring(DEFAULT), default_from,
+         USW.CHECK_MS, USW.CALLS_PER_STEP, USW.CONFIRM))
 end
 -- -----------------------------------------------------------------------------------------------------------------------
 local ORDER = { 'missing_effect', 'clock_repair', 'cooldown_stall', 'death_effect_unplaced', 'ai_destroyed_task_group',
-                'stale_target_drop', 'speed_cap', 'chase_repath', 'combat_music_threat',
+                'stale_target_drop', 'speed_cap', 'chase_repath', 'target_table_untrace', 'threat_menace_listener', 'combat_music_threat',
                 'faction_destroyed_listeners',   -- after combat_music_threat (it recognises that fix's replacement)
                 'drop_all_once', 'heal_score_gone', 'healer_observer_cleanup', 'rescue_order_done', 'raider_give_up', 'campaign_subtype_late', 'feed_data_missing',
                 'ladder_worker_unplaced', 'sleep_interrupted_rest', 'path_backoff_per_target', 'ingredient_no_conversation',
@@ -5905,7 +6175,7 @@ local ORDER = { 'missing_effect', 'clock_repair', 'cooldown_stall', 'death_effec
 local APPLY = { missing_effect = fix_missing_effect, clock_repair = fix_clock_repair, cooldown_stall = fix_cooldown_stall,
                 death_effect_unplaced = fix_death_effect_unplaced, ai_destroyed_task_group = fix_ai_destroyed_task_group,
                 stale_target_drop = fix_stale_target_drop, speed_cap = fix_speed_cap,
-                chase_repath = fix_chase_repath,
+                chase_repath = fix_chase_repath, target_table_untrace = fix_target_table_untrace, threat_menace_listener = fix_threat_menace_listener,
                 combat_music_threat = fix_combat_music_threat,
                 faction_destroyed_listeners = fix_faction_destroyed_listeners,
                 drop_all_once = fix_drop_all_once, heal_score_gone = fix_heal_score_gone, healer_observer_cleanup = fix_healer_observer_cleanup,

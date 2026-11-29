@@ -20,6 +20,7 @@
 local ACT_PATH, MOD_PATH = arg[1], arg[2]
 local function read(p) local f = assert(io.open(p, 'rb')); local s = f:read('*a'); f:close(); return (s:gsub('\r', '')) end
 local ACT_SRC, MOD_SRC = read(ACT_PATH), read(MOD_PATH)
+local real_getupvalue = debug.getupvalue   -- the test's own check (I); the code under test runs without it, as in the game
 debug.getupvalue, debug.setupvalue, debug.sethook, debug.getregistry, debug.setlocal = nil, nil, nil, nil, nil
 local ACT_NAME = '@stonehearth/ai/actions/chase_entity_action.lua'
 
@@ -394,4 +395,45 @@ do
    expect(#W.astars == 3 and W.astars[3].started, 'H3: the chase re-plans again 2 s later')
 end
 print('H ok')
+
+-- I. a search's callbacks never hold its path finder: the engine keeps them in the Lua registry until the path finder's
+--    destructor, so a path finder in their upvalues kept itself, the callbacks and the chase alive for good (Beta 4 heap
+--    census, run 20261128_073657: bugfix_server.lua:1540 / :1546 closures + AStarPathFinder userdata ~1.7k per hour)
+do
+   local function holds(fn, target, depth, seen)   -- target in fn's upvalues, or in those of functions it holds
+      seen = seen or {}
+      if seen[fn] then return false end
+      seen[fn] = true
+      for i = 1, 255 do
+         local name, v = real_getupvalue(fn, i)
+         if name == nil then break end
+         if rawequal(v, target) then return true end
+         if type(v) == 'function' and depth > 0 and holds(v, target, depth - 1, seen) then return true end
+      end
+      return false
+   end
+   local ActI = load_action()
+   apply(ActI, { switch = true })
+   reset()
+   local c = start_chase(ActI)
+   W.now = 1000
+   c.move(P(10, 0, 12))
+   local pf = W.astars[2]
+   expect(pf ~= nil and pf.cb ~= nil and pf.ecb ~= nil, 'I: a background search with both callbacks')
+   expect(not holds(pf.cb, pf, 4) and not holds(pf.ecb, pf, 4), 'I: neither callback (nor a function they hold) has the path finder as an upvalue')
+   W.now = 1500
+   pf.ecb()
+   expect(pf.stopped and rawget(c.act, '_stonehearth_expanded_repath') == nil, 'I: exhausted: stopped, the chase lets go of it')
+   -- the next search (a new number): its callbacks hold neither path finder; the first one's late callbacks do nothing
+   W.now = 3600
+   c.move(P(10, 0, 15))
+   local pf2 = W.astars[#W.astars]
+   expect(pf2 ~= pf and pf2.started and rawget(c.act, '_stonehearth_expanded_repath') == pf2, 'I: the next search')
+   expect(not holds(pf2.cb, pf2, 4) and not holds(pf2.ecb, pf2, 4) and not holds(pf2.cb, pf, 4) and not holds(pf2.ecb, pf, 4), 'I: the next search\'s callbacks hold no path finder')
+   pf.ecb(); pf.cb(path('late', P(3, 0, 0), P(10, 0, 12)))
+   expect(rawget(c.act, '_stonehearth_expanded_repath') == pf2 and W.resumed == 0 and c.act._path == c.p1, 'I: late callbacks of the first search change nothing')
+   pf2.cb(path('I2', P(3, 0, 0), P(10, 0, 15)))
+   expect(pf2.stopped and rawget(c.act, '_stonehearth_expanded_repath') == nil and W.resumed == 1 and c.act._path.tag == 'I2', 'I: the next search\'s solve switches the walker and lets go of it')
+end
+print('I ok')
 print('PASS')

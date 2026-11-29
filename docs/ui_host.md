@@ -45,14 +45,15 @@ wrapper lib is built once). Output: `native\build\uihost\` with the CEF runtime 
 
 ## Running the standalone harness (no game)
 ```
-native\build\uihost\ShUiHost.exe --game-dir=C:\Dev\Stonehearth --size=1600x900
+native\build\uihost\ShUiHost.exe --game-dir=C:\Dev\Stonehearth --size=1600x900 --devtools-port=1339
     [--mods=radiant,stonehearth,northern_alliance,rayyas_children] [--mod-dirs=<dir>;<dir>]
-    [--profile=lowmem|engine] [--devtools-port=1339]
+    [--profile=lowmem|engine]
     [--screenshot=out.png --screenshot-after=20 --exit-after-screenshot] [--exit-after=60]
 ```
 - Log: `shuihost.log` next to the exe (console lines, 404s, unanswered mock calls, `[mem]` every 10 s).
 - DevTools: `http://127.0.0.1:1339` (port 1339 so it never clashes with the game's Chrome 54 on 1338);
-  `tools\uihost_cdp.ps1 -Eval '<js>'` evaluates JavaScript in the page.
+  `tools\uihost_cdp.ps1 -Eval '<js>'` evaluates JavaScript in the page. Only with `--devtools-port`: without it
+  ShUiHost opens no DevTools endpoint (the default was 1339 until beta 3; the game always passes the port, 0 for players).
 - Harness keys: Ctrl+F5 reload, Ctrl+F9 screenshot.
 - Any Chromium switch on the command line is passed through.
 
@@ -763,3 +764,75 @@ the stock one, so it moves up to 16 px from the top and, if needed, shrinks just
 (the menu never moves). If it cannot be built, the older "EXPANDED" word under the stock logo is shown.
 `tools\make_expanded_banner_logo.ps1` draws the same picture offline for previews. Harness (CEF 156, 2560x1440):
 700x196 at top 16, 8 px above the menu, Grobold loaded. Not checked yet: Classic (Chrome 54) and in game.
+
+## Binary hardening and the sandbox (next update, 2026-11-27; branch uihost-hardening, not beta 3)
+Release review: dumpbin showed ASLR + high-entropy VA + DEP but no Control Flow Guard on our native binaries, while
+CEF's own (libcef.dll, dxcompiler.dll, bootstrap.exe) have CFG and CET.
+- **ShUiHost.exe**: `/guard:cf` (our files and libcef_dll_wrapper.lib; a wrapper lib without the
+  `libcef_dll_wrapper.guardcf` stamp is rebuilt) and `/CETCOMPAT`; build_uihost.cmd fails if dumpbin does not show
+  both. The hook DLL, mimalloc, the injector and the Lua DLL get `/guard:cf` too (native\build.cmd, build_lua.cmd;
+  native\lua51\test\RESULTS.md). The game exe has no CFG, so in the game process those DLLs' checks are no-ops.
+- Harness (2026-11-27 14:53-14:56, slot from the coordinator): bridge_test auto (CPU frames), auto --gpu, linktest,
+  readytest, killtest, popuptest, gaveuptest, navtest: all PASS. Process probe while up: every ShUiHost process
+  runs with CFG on; the browser process (ours + Chromium's GPU and network, `lowmem`) also with the hardware shadow
+  stack on (Ryzen 9800X3D; CET), the renderer and utility processes with it off (Chromium starts its children so).
+- **In game (2026-11-28 01:35-02:11, coordinator's slot, main 604a8f7)**: main's native\build rebuilt hardened (hook
+  C7389D0D..., ShUiHost 2C22A883..., no dxcompiler.dll in native\build\uihost) and the dev copy's lua-5.1.5.dll =
+  main's CFG one (4D5BEEC9...; the release one E179125E... kept aside).
+  - `tools\hardening_ingame_check.ps1` (runs\20261128_013637_hardening): **PASSED, 0 failed checks**, 69 PASS lines -
+    clean copy (PLAY + Steam's Play, Modern + Classic, the hook 1000 / 3000 ms late) and dev copy; W^X 0 regions of
+    ours in every start, the hash gate, no crash. 2 warnings, neither new: the Classic dev start did not close in 60 s
+    (killed; the same warning as the release build's run 20261126_225851) and Discord was not running (its pipe checks
+    not done).
+  - One "on" benchmark, as the beta 3 verify's c4_ours_200_4x (200 save, 4x, 15 min, -Playtest -SegmentHeap, the
+    player features): run 20261128_015252 **16.22 t/s** (release 20261127_134126: 16.12, 20261127_021017: 16.22),
+    frames > 66 ms 11.3 % (14.1 / 11.5), Lua updates >= 100 ms 178 (172 / 152), lua_update 26.42 ms/t (26.78 /
+    26.52), private bytes 7.52 GB (7.41 / 7.49), 0 asserts: the same as the release build within run-to-run spread.
+  - `launcher\test\offline_test.ps1`: 324 / 324, including the payload's uihost holding only the run-time files
+    (no dxcompiler.dll). ACE 0.9.6.22 unchanged before / after.
+- **`--devtools-port` default 0** (was 1339): without the switch nothing listens (standalone start: "DevTools off",
+  no listening socket of the host); with `--devtools-port=1341` it listens on 127.0.0.1:1341. The game always passes
+  the port (0 for players), the harness tools too.
+- **dxcompiler.dll (25 MB)**: Dawn's (WebGPU) DXC shader compiler; libcef.dll's own text: "Use DXC instead of FXC
+  for compiling HLSL when dxcompiler.dll is available" (FXC = d3dcompiler_47.dll, which stays). No ShUiHost process
+  loads it in normal use (CPU or GPU frames: d3d11 + d3dcompiler_47 only), and with it removed the CPU and GPU auto
+  runs pass with the same frames (screenshots content as with it). WebGPU probe (slot 15:39-15:40, GPU mode, with and
+  without the file): the UI page `http://radiant/...` and `about:blank` are not secure contexts
+  (`isSecureContext` false), so `navigator.gpu` is undefined: the UI cannot use WebGPU at all, and no process loaded
+  dxcompiler.dll, dxil.dll or d3d12.dll. **Left out since this branch**: build_uihost.cmd does not copy it (and removes
+  one an older build left), the payload tool leaves it out by name even if a build folder has it
+  (launcher\test\offline_test.ps1 checks that). 25 MB less to download; no RAM change (it was never loaded).
+### Turning the Chromium sandbox back on: what it would take (feasibility only, nothing changed)
+Today `settings.no_sandbox = true` (main.cpp): every ShUiHost process runs with the user's full rights. What the
+sandbox would protect against: the page runs the stock UI plus every mod's UI JS/HTML (Workshop content); the network
+is already off, so the attack surface is a malicious mod using a Chromium bug. The game's Lua is sandboxed, the UI is not.
+- **CEF 156 has no `cef_sandbox.lib`.** The Windows sandbox (since about CEF 138) comes with CEF's prebuilt `bootstrap.exe`
+  (in the SDK's `Release\`, CFG + CET, unsigned): it holds the sandbox code, is renamed to the app's exe name, loads
+  `<name>.dll` from its folder and calls the DLL's exported `RunWinMain(hInstance, cmdline, show, sandbox_info,
+  version_info)` (`include\cef_sandbox_win.h`). So: ShUiHost becomes `ShUiHost.dll` (our code, `/DLL`, `wWinMain` ->
+  `RunWinMain`, `sandbox_info` passed to `CefExecuteProcess` and `CefInitialize`, `no_sandbox = false`) next to a
+  renamed `bootstrap.exe` as `ShUiHost.exe`. The game's start of `ShUiHost.exe --pipe=...` stays the same.
+- **bootstrap.exe must come from the same CEF build** as libcef.dll (it carries a sandbox compatibility hash): it is
+  updated with every CEF update, from the same SDK - as libcef.dll is today.
+- **Signing**: bootstrap.exe checks the client DLL's signature (its strings: "certificate requirements",
+  "Signature verification failed"): as CEF documents it, a signed `ShUiHost.exe` needs `ShUiHost.dll` signed with the same
+  certificate (to confirm on the first signed build).
+  make_release signs both anyway (OurPeNames + ShUiHost.dll); dev builds are both unsigned.
+- **Our manifest** (DPI awareness PerMonitorV2, common controls 6, Windows 10/11) is in our exe today; bootstrap.exe has
+  its own: ours would be merged in with `mt.exe` (and our icon / version resources with rc) before signing.
+- **Imports of the DLL**: bootstrap loads the client DLL into every process type, the renderer too, before its
+  lockdown. Chromium's renderer runs with win32k lockdown, so user32 / gdi32 / ole32 / windowscodecs ... must not load
+  there: link them `/DELAYLOAD` as CEF's own cmake does (CEF_DELAYLOAD_FLAGS, cef_variables.cmake) and keep static
+  initialisers free of Win32 UI calls. Our renderer-side code is only `OnContextCreated` (runs the cursor shim JS):
+  sandbox-safe.
+- **Our pipe / shared memory / GPU textures are not touched**: they live in the browser process, which is the sandbox
+  broker and stays unsandboxed. With the `lowmem` profile (players) GPU and network run in the browser process
+  (`in-process-gpu`, `NetworkServiceInProcess2`), so the only sandboxed child is the renderer; the shared-texture path
+  (GPU mode) is unchanged. The `engine` profile's separate GPU process would get Chromium's GPU sandbox, which
+  Chrome's own off-screen shared textures work under.
+- **Fallback**: a renderer that cannot start under the sandbox on some PC (security software) crash-loops, and the
+  host already reports that (kGaveUp) and the game falls back to Classic and remembers it (pre-beta item 1).
+- **Effort**: about a day of build + code changes (DLL target, RunWinMain, delay-loads, bootstrap copy + manifest,
+  payload allow-list / make_release names / notices), then the full test set: bridge_test (all cases, CPU and GPU),
+  uihost_startup_race_test, uihost_mem (the sandbox adds no process in `lowmem`), the in-game UI tests in both frame
+  modes, the clean-install test, the hardening check. Memory: no extra process for players; bootstrap.exe is 4.3 MB.

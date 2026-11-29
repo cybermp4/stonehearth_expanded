@@ -589,3 +589,7 @@ Node *luaH_mainposition (const Table *t, const TValue *key) {
 int luaH_isdummy (Node *n) { return n == dummynode; }
 
 #endif
+
+/* [perf] the shared empty hash part, for the heap census (lradiant_census.c): a table whose node is this has none */
+const Node *luai_dummynode (void) { return dummynode; }
+

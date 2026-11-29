@@ -4,7 +4,9 @@
 // (patches\smod_new\stonehearth\ui\stonehearth_expanded\launcher_check.js), loaded in the game's order (mod scripts first, then the
 // baked one) against stubbed game objects, on a fake clock. No game, no network.
 // Args: <workshop.js> <baked.js> <case>
-//   stock      no launcher install (stock app.js, no hook), the Workshop item subscribed: pop-up A, the "Get" link
+//   stock      no launcher install (stock app.js, no hook), the Workshop item subscribed: pop-up A (Install), the
+//              "Get Stonehearth Expanded" menu button under Mods (no small link)
+//   stocknomods  stock, but a mod replaced the title screen's Mods button: the small "Get" link instead of the button
 //   nohook     launcher installed (patched app.js), started without the hook (Steam's Play): the Workshop copy stays
 //              out, the baked one shows B
 //   older      launcher installed, hook older than the script: the Workshop copy stays out, the baked one shows C
@@ -23,8 +25,10 @@ function check(c, msg) { if (c) { pass++; WScript.Echo("PASS: " + mode + ": " + 
 
 // cscript's engine lacks String.prototype.trim (the game's Chromium has it): the harness adds it, the scripts stay as shipped
 if (!String.prototype.trim) { String.prototype.trim = function () { return this.replace(/^\s+|\s+$/g, ""); }; }
-var G = this; G.window = G;
+var G = this; G.window = G; G.innerHeight = 1080;
 var logs = [], calls = [], popups = [], links = [], setConfig = [], opened = [];
+var menuButtons = [], getDivs = 0, getStyles = 0, getClick = null;   // the Workshop copy's menu button (case A)
+var DOWNLOAD = "https://github.com/cybermp4/stonehearth_expanded/releases";
 // the fake clock: setTimeout queues; runUntil(t) runs what is due, in time order
 var now = 0, timers = [];
 G.setTimeout = function (f, ms) { timers.push({ f: f, at: now + (ms || 0) }); };
@@ -42,7 +46,8 @@ var store = {}; G.sessionStorage = { getItem: function (k) { return store.hasOwn
 function promise(ok, value) { var p = { done: function (f) { if (ok) { f(value); } return p; }, fail: function (f) { if (!ok) { f(); } return p; }, always: function (f) { f(); return p; } }; return p; }
 var expects = (/var EXPECTS = '([^']*)'/.exec(bakedSrc) || [])[1] || "?";   // the hook version the scripts ship with
 var display = (/var DISPLAY = '([^']*)'/.exec(bakedSrc) || [])[1] || "";   // its name for players ("Beta 3"; "" = the version)
-var base = mode === "reload" || mode === "quickload" ? "nohook" : mode;
+var base = mode === "reload" || mode === "quickload" ? "nohook" : mode === "stocknomods" ? "stock" : mode;
+var hasMods = mode !== "stocknomods";   // the title screen's #modsDiv
 var hook = base === "stock" || base === "nohook" ? null : base === "older" ? "0.9.0" : expects;
 var titleShown = false, titleAt = -1;
 function showTitle(on) { titleShown = on; if (on) { titleAt = now; } }
@@ -50,13 +55,33 @@ function el(kind) {
    var e = { kind: kind, _text: "", length: 1 };
    e.text = function (t) { if (arguments.length) { e._text = String(t); return e; } return e._text; };
    e.html = function () { return e._text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;"); };
-   e.css = function () { return e; }; e.on = function () { return e; };
-   e.appendTo = function (target) { if (kind === "link") { e.target = target; links.push(e); } return e; };
+   e.css = function () { return e; };
+   e.on = function (ev, f) { if (kind === "a" && ev === "click") { getClick = f; } return e; };
+   e.appendTo = function (target) {
+      e.target = target;
+      if (kind === "link") { links.push(e); }
+      if (kind === "style") { getStyles++; }
+      if (kind === "button") { menuButtons.push(e); }
+      return e;
+   };
+   e.insertAfter = function (target) { if (kind === "getdiv") { getDivs++; e.after = target; } return e; };
    return e;
 }
-var controlsColumn = { length: 1, id: "controls" };   // the title screen's button column (#controls)
+// the title screen's button column (#controls; fitColumn measures it: at 1920x1080 it fits, no scaling)
+var controlsColumn = { length: 1, id: "controls", css: function () { return controlsColumn; } };
+controlsColumn[0] = { getBoundingClientRect: function () { return { top: 220, height: 700 }; } };
+var modsDiv = { length: 1, id: "modsDiv" };
+var windowObj = { off: function () { return windowObj; }, on: function () { return windowObj; } };
 G.$ = function (sel) {
+   if (sel === G) { return windowObj; }
    if (sel === "#titlescreen #controls") { return titleShown ? controlsColumn : { length: 0 }; }
+   if (sel === "#titlescreen #modsDiv") { return titleShown && hasMods ? modsDiv : { length: 0 }; }
+   if (sel === "#shexpGetDiv") { return { length: getDivs }; }
+   if (sel === "#shexpGetStyle") { return { length: getStyles }; }
+   if (sel === '<style id="shexpGetStyle"></style>') { return el("style"); }
+   if (sel === '<div id="shexpGetDiv"></div>') { return el("getdiv"); }
+   if (sel === '<a href="#"></a>') { return el("a"); }
+   if (sel === '<button id="shexpGetButton" class="flat last"></button>') { return el("button"); }
    if (sel === "#titlescreen") { return { length: 1, is: function () { return titleShown; }, width: function () { return titleShown ? 800 : 0; }, height: function () { return titleShown ? 600 : 0; } }; }
    if (sel === "#shexpLauncherLink") { return { length: links.length }; }
    if (typeof sel === "string" && sel.indexOf('<a id="shexpLauncherLink"') === 0) { return el("link"); }
@@ -127,15 +152,25 @@ check(p1.beforeTitle === 0, "nothing reaches the engine before the title screen 
 var v1 = firstAt(isVersion, p1.from);
 check(count(isVersion) === 1 && v1 >= t1 + 1000, "the hook check once, 1 s or more after the title screen (" + count(isVersion) + " request(s), at +" + (v1 - t1) + " ms)");
 var readies = count(isReady);
-if (mode === "stock") {
+if (base === "stock") {
    check(p1.workshopFlag, "the Workshop copy runs without a launcher install");
    check(kinds() === "A" && popups.length === 1, "pop-up A once (got '" + kinds() + "', " + popups.length + " pop-up(s))");
-   check(links.length === 1 && links[0]._text === "Get Stonehearth Expanded", "one menu link, 'Get Stonehearth Expanded'");
+   if (hasMods) {
+      check(menuButtons.length === 1 && menuButtons[0]._text === "Get Stonehearth Expanded" && getDivs === 1 && getStyles === 1 && links.length === 0,
+            "the menu button 'Get Stonehearth Expanded' under Mods, no small link (" + menuButtons.length + " button(s) '" + (menuButtons.length ? menuButtons[0]._text : "") + "', " + links.length + " link(s))");
+      var getDiv = menuButtons.length && menuButtons[0].target && menuButtons[0].target.target;   // button -> a -> div
+      check(getDiv && getDiv.after === modsDiv, "the button's row goes right after the title screen's #modsDiv");
+      if (getClick) { getClick({ preventDefault: function () { } }); }
+      check(opened.length === 1 && opened[0] === DOWNLOAD, "the menu button opens the download page (" + opened.join(", ") + ")");
+      opened = [];
+   } else {
+      check(menuButtons.length === 0 && links.length === 1 && links[0]._text === "Get Stonehearth Expanded", "no Mods button (a mod replaced it): the small 'Get Stonehearth Expanded' link instead (" + links.length + " link(s), " + menuButtons.length + " button(s))");
+   }
    check(readies === 0, "no ready signal without a hook (no launcher waits)");
    var buttons = popups.length ? popups[0].buttons : [], labels = []; for (var j = 0; j < buttons.length; j++) { labels.push(buttons[j].label); }
-   check(labels.join("|") === "Get Stonehearth Expanded|Don't show again|Continue", "its buttons: " + labels.join(" | "));
+   check(labels.join("|") === "Install|Don't show again|Continue", "its buttons, the download one just 'Install': " + labels.join(" | "));
    if (buttons.length) { buttons[0].click(); }
-   check(opened.length === 1 && opened[0] === "https://github.com/cybermp4/stonehearth_expanded", "'Get Stonehearth Expanded' opens the GitHub page");
+   check(opened.length === 1 && opened[0] === DOWNLOAD, "'Install' opens the download page (" + opened.join(", ") + ")");
    // three buttons are wider than the stock dialog's one-line row (562 px): the row may wrap (2026-11-23)
    check(popups.length && popups[0].buttonsCss && popups[0].buttonsCss["white-space"] === "normal", "its button row may wrap (3 buttons, ~640 px, in a 562 px row)");
 } else {
@@ -153,11 +188,17 @@ if (mode === "stock") {
    // C (3 buttons) may wrap its button row like A; B (2 buttons) keeps the game's row (2026-11-23)
    if (want && popups.length) {
       var pc = popups[0], lc = []; for (var k = 0; k < (pc.buttons || []).length; k++) { lc.push(pc.buttons[k].label); }
-      if (want === "C") { check(lc.join("|") === "Get Stonehearth Expanded|Don't show again|Continue" && pc.buttonsCss && pc.buttonsCss["white-space"] === "normal", "pop-up C: its 3 buttons, the row may wrap (" + lc.join(" | ") + ")"); }
+      if (want === "C") {
+         if (pc.buttons && pc.buttons.length) { opened = []; pc.buttons[0].click(); }
+         check(opened.length === 1 && opened[0] === DOWNLOAD, "pop-up C's 'Update' opens the download page (" + opened.join(", ") + ")");
+      }
+      if (want === "C") { check(lc.join("|") === "Update|Don't show again|Continue" && pc.buttonsCss && pc.buttonsCss["white-space"] === "normal", "pop-up C: its 3 buttons, the download one just 'Update', the row may wrap (" + lc.join(" | ") +")"); }
       else { check(lc.join("|") === "Don't show again|Continue" && pc.buttonsCss === undefined, "pop-up B: its 2 buttons, the game's row unchanged (" + lc.join(" | ") + ")"); }
    }
 }
-check(links.length === 1 && links[0].target === controlsColumn, "the link goes into the title screen's button column (#controls), not a screen corner");
+if (!(base === "stock" && hasMods)) { check(links.length === 1 && links[0].target === controlsColumn, "the link goes into the title screen's button column (#controls), not a screen corner"); }
+else { check(menuButtons.length === 1 && links.length === 0, "case A with a Mods button: the menu button only, no link in the column"); }
+if (base !== "stock") { check(menuButtons.length === 0 && getDivs === 0 && getStyles === 0, "no Get menu button with the launcher installed (the Workshop copy's only)"); }
 var g1 = firstAt(isGetConfig, p1.from);
 if (mode === "same") {
    check(count(isGetConfig) === 0, "no config call with a matching hook (" + count(isGetConfig) + ")");

@@ -11,9 +11,9 @@
 //    save load. Without the hook the engine's shared JSON nodes are not protected (stock bug A1, the hook's json_fix),
 //    so without it this page asks the engine as little as possible (launcher rerun 3, docs\launcher_vanilla_crash.md).
 //  - Title screen, no hook: a pop-up in the game's own confirm dialog (once per start, never during a game):
-//      A. Workshop copy, no Expanded install     -> "needs its launcher, a separate download"
+//      A. Workshop copy, no Expanded install     -> "needs its launcher, a separate download"; Install (the download page)
 //      B. baked copy (our app.js is active) only -> "the game was started without its launcher" (Steam's Play button)
-//      C. hook older than this script expects    -> "parts don't match, update"
+//      C. hook older than this script expects    -> "parts don't match, update"; Update (the download page)
 //    "Don't show again" is per version and case (user_settings.json stonehearth_expanded_launcher_warning, radiant:set_config, on the
 //    click only). It is read with ONE radiant:get_config, after the title screen has been idle for 5 s and only while
 //    it is still on screen (a load started meanwhile: no call, no pop-up this start). (The page's localStorage would
@@ -22,18 +22,25 @@
 //    smods without the hook).
 //  - Title screen up (or a save loaded directly): GET .../ready (or .../ready/game) so the launcher can close.
 //  - A small "Stonehearth Expanded" link to the download page (GitHub, the user's 2026-11-22 decision), right-aligned
-//    under the title screen's About / Settings / Exit row (see addLink). The pages live only in LINKS below; an empty
-//    entry shows nothing (no URL is invented).
+//    under the title screen's About / Settings / Exit row (see addLink). The pages live only in LINKS and DOWNLOAD
+//    below; an empty entry shows nothing (no URL is invented).
+//  - The Workshop copy without an install (case A): a "Get Stonehearth Expanded" menu button joined to Mods, in the
+//    menu's own style, to the download page, instead of the small link (see addMenuButton; user 2026-11-23, 2026-11-28).
 (function() {
    if (!window.App || App._shexpLauncherCheck) { return; }
    App._shexpLauncherCheck = true;
 
-   var EXPECTS = '1.0.0-beta3';                 // the stonehearth_expanded.dll version this script ships with
-   var DISPLAY = 'Beta 3';               // the name players see for EXPECTS (the launcher's Product.DisplayName; '' = the version)
+   var EXPECTS = '1.0.0-beta4';                 // the stonehearth_expanded.dll version this script ships with
+   var DISPLAY = 'Beta 4';               // the name players see for EXPECTS (the launcher's Product.DisplayName; '' = the version)
    // The only place the download pages are written. github: the main page (menu link, "Get Stonehearth Expanded").
    // nexus: the Nexus Mods page exists but is not published yet - fill it in then; it adds a "Nexus Mods" button to
    // pop-ups A and C. Empty = no link, no button.
    var LINKS = { github: 'https://github.com/cybermp4/stonehearth_expanded', nexus: '' };
+   // The download page (the Releases page: the newest launcher): the Workshop copy's menu button, pop-up A's
+   // "Install" and pop-up C's "Update" open it through openUrl (the Steam overlay: no hook runs in case A, and C's hook
+   // may not know the route). Not in LINKS: those are the pages the hook opens too (native\test\open_url_test.cpp wants a
+   // hook name for every LINKS entry).
+   var DOWNLOAD = 'https://github.com/cybermp4/stonehearth_expanded/releases';
    // The hook's names for these pages (native\hook\open_url.h kLinks, same addresses; native\test\open_url_test.cpp
    // checks that both lists match). Used by the version link only (openPage below); the pop-ups keep openUrl.
    var ROUTE_NAMES = { github: 'project_page' };
@@ -111,7 +118,7 @@
    // instead of "Get Stonehearth Expanded" (user, beta 2 play test L10: it is installed, there is nothing to get), and a
    // click shows pop-up B's explanation (how to start it with Expanded) instead of the download page.
    var notRunning = function(version) { return !version && baked; };
-   // (this build's version by its display name, "Beta 3"; any other version as it is: a mismatch stays visible)
+   // (this build's version by its display name, "Beta 4"; any other version as it is: a mismatch stays visible)
    var shownVersion = function(version) { return version === EXPECTS && DISPLAY ? DISPLAY : version; };
    var linkText = function(version) {
       return version ? T('launcher_check.link_version', 'Stonehearth Expanded __version__', { version: shownVersion(version) })
@@ -126,7 +133,49 @@
          .on('click', function(e) { e.preventDefault(); if (notRunning(hookVersion)) { show('B'); } else { openPage(); } });
    };
    App._shexpLauncherLink = { make: makeLink, expects: EXPECTS, url: url, routed: routed };   // (title_corner.js; tests)
+
+   // The Workshop copy without an install (case A: never the launcher's baked copy, never with the hook): a full-width
+   // "Get Stonehearth Expanded" menu button right under the title screen's Mods button, to the download page (user
+   // 2026-11-23; 2026-11-28: "under the mod button as a red button in the main menu", then "it has to match the other main
+   // menu buttons and have yellow text ... touching the mod button similar to singleplayer and multiplayer"). It IS a menu
+   // button: button.flat.last as Mods (the game's dark red flat button, yellow text, the menu's size, font, hover and
+   // cursor; a new element, not a clone, so Ember's Mods action is not copied). Mods and the button form one group as
+   // Singleplayer / Multiplayer do: the Mods row loses its bottom border and gap (as Singleplayer has none), the button
+   // keeps .last's. It replaces the small link; without a Mods button (a mod replaced the title screen) the link stays.
+   // Returns true when the button is there.
+   // The title column does not scale with the window: at 1280x720 the stock column already ends at the bottom edge, so
+   // with one more row it is scaled down from its top just enough to stay on screen (none at 1920x1080 without a save),
+   // again on every window resize.
+   var fitColumn = function() {
+      var col = $('#titlescreen #controls');
+      if (!col.length || !$('#shexpGetDiv').length) { return; }
+      col.css({ transform: '', 'transform-origin': '' });
+      var r = col[0].getBoundingClientRect(), room = window.innerHeight - r.top - 8;
+      if (r.height > room && room > 100) { col.css({ transform: 'scale(' + (room / r.height).toFixed(3) + ')', 'transform-origin': 'top center' }); }
+   };
+   var addMenuButton = function() {
+      if (baked || hookVersion) { return false; }
+      if ($('#shexpGetDiv').length) { return true; }
+      var mods = $('#titlescreen #modsDiv');
+      if (!mods.length) { return false; }
+      if (!$('#shexpGetStyle').length) {
+         // the Mods row (Mods, and ACE's button beside it when ACE is on) as the top of the group: no bottom border, no gap,
+         // as title.less draws Singleplayer above Multiplayer (button.flat 6 6 0 6 over button.flat.last 6 6 14 6). Three
+         // ids: above title.less's "#titlescreen #controls button.last". vertical-align: ACE's inline-block Mods row would
+         // otherwise keep a text descender's gap under it.
+         $('<style id="shexpGetStyle"></style>').text(
+            '#titlescreen #controls #modsDiv button.last { border-bottom-width: 0; margin-bottom: 0; vertical-align: top; }').appendTo('head');
+      }
+      var div = $('<div id="shexpGetDiv"></div>');
+      var a = $('<a href="#"></a>').on('click', function(e) { e.preventDefault(); openUrl(DOWNLOAD); }).appendTo(div);
+      $('<button id="shexpGetButton" class="flat last"></button>').text(T('launcher_check.get', 'Get Stonehearth Expanded')).appendTo(a);
+      div.insertAfter(mods);
+      fitColumn();
+      $(window).off('resize.shexpGet').on('resize.shexpGet', fitColumn);
+      return true;
+   };
    var addLink = function() {
+      if (addMenuButton()) { return; }   // the Workshop copy, case A: the menu button instead of this link
       if (!url || !$('#titlescreen').length) { return; }
       var drawn = $('#shexpLauncherLink');
       if (drawn.length) {   // drawn early by title_corner.js: now with the version the hook gave (the same, unless case C)
@@ -175,7 +224,10 @@
       var text = texts(kind)[1];
       if (!url && kind !== 'B') { text += ' ' + T('launcher_check.search', 'Search for "Stonehearth Expanded" on Nexus Mods or GitHub.'); }
       var buttons = [];
-      if (url && kind !== 'B') { buttons.push({ label: T('launcher_check.get', 'Get Stonehearth Expanded'), click: function() { openUrl(); } }); }
+      // the download button says only what it does (user 2026-11-28: "the pop up should simply just say 'install'"):
+      // A "Install", C "Update", both to the download page; B (installed, started without the hook) has none
+      if (kind === 'A') { buttons.push({ label: T('launcher_check.install', 'Install'), click: function() { openUrl(DOWNLOAD); } }); }
+      if (kind === 'C') { buttons.push({ label: T('launcher_check.update', 'Update'), click: function() { openUrl(DOWNLOAD); } }); }
       if (LINKS.github && LINKS.nexus && kind !== 'B') { buttons.push({ label: 'Nexus Mods', click: function() { openUrl(LINKS.nexus); } }); }
       buttons.push({ label: T('launcher_check.dont_show_again', 'Don\'t show again'), click: function() { radiant.call('radiant:set_config', 'stonehearth_expanded_launcher_warning', EXPECTS + kind); } });
       buttons.push({ label: T('launcher_check.continue', 'Continue') });
@@ -186,9 +238,9 @@
          var v = container.addView(App.StonehearthConfirmView, { title: '', message: '', buttons: buttons });
          Ember.run.scheduleOnce('afterRender', v, function() {
             if (this.$()) { this.$('.title').first().text(title); this.$('p').first().html(esc(text)); }
-            // A's and C's three buttons (about 640 px) are wider than the stock dialog's one-line button row (562 px,
-            // white-space: nowrap; the right ones stuck out): they may wrap into two centred rows. B (2 buttons) fits.
-            // (ShUiHost harness check 2026-11-23; translated labels are longer still)
+            // A's and C's three buttons may be wider than the stock dialog's one-line button row (562 px, white-space:
+            // nowrap; with "Get Stonehearth Expanded" about 640 px, the right ones stuck out): they may wrap into two
+            // centred rows. B (2 buttons) fits. (ShUiHost harness check 2026-11-23; translated labels are longer still)
             if (this.$() && kind !== 'B') { this.$('#buttons').css({ 'white-space': 'normal' }); }
          });
          return;

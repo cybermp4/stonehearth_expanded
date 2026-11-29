@@ -4,12 +4,9 @@
 // question the restock errands ask) and removes it once one can. This adds one line above the window's footer while the
 // field is set: App.StonehearthStockpileView, the window of every public storage, stock's and ACE's (ACE replaces the
 // file; both have #stockpileWindow > .window > .footer). Text through our T() (docs\translation.md). Nothing else in the
-// window changes.
-// BETA 3 DOES NOT LOAD THIS FILE (2026-11-27): it is neither in app.js _shexpBakedUi nor in patches\smod_add.txt. The one
-// in-game look (runs\_storage_check\20261127_055937, ACE window, Modern UI) showed the storage window's frame blank (no
-// title, tabs or footer) with this script loaded; without a control run it is not known whether this script caused it.
-// The warning's Lua switch is off in Beta 3 too, so the line had nothing to show. Next update: a storage-window UI check
-// with a control (stock smods, original Lua DLL) and the UI console read, then it is listed again.
+// window changes. Loaded by the patched app.js (_shexpBakedUi). (Beta 3 did not load it; back from Beta 4 - the blank
+// frame of 2026-11-27 was the script-made crate selected before the inventory listed it: runs\_storage_window_check\
+// 20261127_064210 drew the existing windows fully with this script injected, Modern and Classic.)
 (function () {
    if (window.stonehearthExpandedStorageUnreachable) { return; }
    window.stonehearthExpandedStorageUnreachable = true;

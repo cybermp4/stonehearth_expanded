@@ -73,9 +73,11 @@
       "continue": "Continue",
       "dont_show_again": "Don't show again",
       "get": "Get Stonehearth Expanded",
+      "install": "Install",
       "link_not_running": "Stonehearth Expanded is installed but not running",
       "link_version": "Stonehearth Expanded __version__",
-      "search": "Search for \"Stonehearth Expanded\" on Nexus Mods or GitHub."
+      "search": "Search for \"Stonehearth Expanded\" on Nexus Mods or GitHub.",
+      "update": "Update"
    },
    "mp_host_left": {
       "ok": "OK",
@@ -185,6 +187,14 @@
          "text": "Which browser draws the game's interface."
       },
       "ui_retry_next_start": "The Modern interface is tried again at the next start.",
+      "unreachable_storage": {
+         "label": "Unreachable storage warning",
+         "off": "Off",
+         "off_text": "No such line, as in the base game. Turning it off removes the line from every storage at once.",
+         "on": "On",
+         "on_text": "The storage's window shows \"Nobody can reach this storage\" while no hearthling can stand next to it.",
+         "text": "A storage that no hearthling can stand next to is never used. With this on, its window says so. Nothing else changes. Applies at once."
+      },
       "video_memory": "Video memory",
       "video_memory_lower": "video memory",
       "why": {
@@ -192,6 +202,9 @@
          "render_buffers": "render buffers at the window size",
          "shadow_quality": "from the shadow buffer sizes, scaled to the measured top level"
       }
+   },
+   "storage": {
+      "unreachable": "Nobody can reach this storage"
    },
    "title_corner": {
       "discord_tooltip": "Click to join the ACE Discord!",

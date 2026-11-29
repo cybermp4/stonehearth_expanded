@@ -1,6 +1,6 @@
 # launcher\tools\make_workshop_item.ps1 - builds the Steam Workshop item folder packaging\workshop\stonehearth_expanded\
 # from the one source of the pop-up (user's Workshop plan, coordinator 2026-11-22): the Workshop item is ONLY the
-# "Stonehearth Expanded needs its launcher" pop-up and the menu link; no fixes ship on the Workshop (a Workshop copy next
+# "Stonehearth Expanded needs its launcher" pop-up and the menu button; no fixes ship on the Workshop (a Workshop copy next
 # to a launcher install would clash).
 #  - ui\stonehearth_expanded_check.js = patches\smod_new\stonehearth\ui\stonehearth_expanded\launcher_check.js inside a stand-down:
 #    when the launcher's patched app.js is loaded (App._shexpBakedUi) the launcher's own, newer copy (baked into
@@ -20,7 +20,7 @@ $utf8 = New-Object Text.UTF8Encoding($false)
 $js = [IO.File]::ReadAllText($Src).Replace("`r`n", "`n")
 $want = [ordered]@{}
 $want['ui\stonehearth_expanded_check.js'] = @"
-// Stonehearth Expanded - Steam Workshop item: only the "needs its launcher" pop-up and the main-menu link.
+// Stonehearth Expanded - Steam Workshop item: only the "needs its launcher" pop-up and the main-menu button.
 // MADE by launcher\tools\make_workshop_item.ps1 from patches\smod_new\stonehearth\ui\stonehearth_expanded\launcher_check.js: do not edit
 // here. With the launcher installed (its patched app.js sets App._shexpBakedUi) this copy does nothing: the launcher's
 // own copy, baked into stonehearth.smod, handles the pop-ups, the ready signal and the link.
@@ -46,7 +46,7 @@ $want['manifest.json'] = @'
 $want['..\README_upload.txt'] = @'
 Stonehearth Expanded - the Steam Workshop item (made by launcher\tools\make_workshop_item.ps1; nothing is published by it)
 
-What it is: ONLY the title-screen pop-up "Stonehearth Expanded needs its launcher" and the main-menu link, for players
+What it is: ONLY the title-screen pop-up "Stonehearth Expanded needs its launcher" and the main-menu button, for players
 who subscribe without the launcher. With the launcher installed it does nothing (the launcher's own copy, baked into
 stonehearth.smod, takes over). No fixes ship on the Workshop: the ACE fixes (stonehearth_expanded_ace) come with the
 launcher's payload.
@@ -66,7 +66,7 @@ Stonehearth Expanded makes Stonehearth faster and lighter on memory, and fixes m
 
 [b]This Workshop item is only a reminder.[/b] Stonehearth Expanded is a separate download with its own small launcher,
 because most of its work happens in the game's program files, which a Workshop mod cannot change. This item shows a
-short message on the title screen when the launcher is not installed, with a link to the download page. Once the
+short message on the title screen and a "Get Stonehearth Expanded" button under Mods when the launcher is not installed, both to the download page. Once the
 launcher is installed, this item stays silent, and you can unsubscribe from it.
 
 [h2]Get Stonehearth Expanded[/h2]

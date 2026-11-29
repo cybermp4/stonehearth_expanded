@@ -6,6 +6,10 @@
 //                     [--release]   (refuses: a dev features.ini, a missing ACE fixes mod, a version that is not the one
 //                                   constant, a user / PC name or local path in any payload file)
 //   --version: default Product.Version (launcher\src\Util.cs), the one version of launcher, payload, hook and pop-up script.
+//   [--built <ISO 8601 time, e.g. 2026-11-27T05:12:00Z>]: payload.json's "Built" (UTC, "yyyy-MM-ddTHH:mm:ssZ").
+//     tools\make_release.ps1 passes the commit time, so two builds of one commit give byte-identical payloads (Beta 3's
+//     repro check: Built was the only difference). Without it: SOURCE_DATE_EPOCH (seconds, the reproducible-builds
+//     convention) if set, else now.
 //   shexp_payload.exe --scan-personal <file or folder>...   the same personal-data scan on any files (exit 1 on a hit)
 // Our changes to Radiant files ship as the repo's byte-exact line diffs (patches\smod_diff, made by
 // tools\make_smod_diffs.ps1; the dev-only working copies in patches\smod must agree); our new smod entries
@@ -22,6 +26,25 @@ namespace ShExp {
 
 static class PayloadTool {
     static string Opt(List<string> a, string n) { int i = a.IndexOf(n); return i >= 0 && i + 1 < a.Count ? a[i + 1] : null; }
+
+    // payload.json's "Built": --built <ISO 8601 time>, else SOURCE_DATE_EPOCH (Unix seconds), else now; always UTC in one
+    // fixed form, so the same input gives the same bytes on any PC and in any time zone. Returns null, or why not.
+    static string BuiltStamp(string option, string epoch, out string stamp) {
+        const string form = "yyyy-MM-dd'T'HH:mm:ss'Z'";
+        var inv = System.Globalization.CultureInfo.InvariantCulture;
+        stamp = null;
+        if (option != null) {
+            DateTimeOffset t;
+            if (!DateTimeOffset.TryParse(option, inv, System.Globalization.DateTimeStyles.AssumeUniversal, out t)) return "--built: not a time: " + option + " (ISO 8601, e.g. 2026-11-27T05:12:00Z)";
+            stamp = t.UtcDateTime.ToString(form, inv); return null;
+        }
+        if (!string.IsNullOrEmpty(epoch)) {
+            long s;
+            if (!long.TryParse(epoch.Trim(), System.Globalization.NumberStyles.None, inv, out s) || s < 0 || s > 253402300799) return "SOURCE_DATE_EPOCH: not Unix seconds: " + epoch;
+            stamp = DateTimeOffset.FromUnixTimeSeconds(s).UtcDateTime.ToString(form, inv); return null;
+        }
+        stamp = DateTime.UtcNow.ToString(form, inv); return null;
+    }
 
     // ---- the player features.ini (coordinator decision 2026-11-22: packaging\features.player.ini, checked against the dev
     // defaults native\features.ini so the two cannot drift apart)
@@ -111,8 +134,10 @@ static class PayloadTool {
         string outDir = Opt(a, "--out"), ver = Opt(a, "--version") ?? Product.Version, stock = Opt(a, "--stock-smods"), repo = Opt(a, "--repo"),
                hook = Opt(a, "--hook"), features = Opt(a, "--features"), lua = Opt(a, "--lua"), ssl = Opt(a, "--openssl"), ui = Opt(a, "--uihost");
         if (outDir == null || stock == null || repo == null || hook == null || features == null) {
-            Console.WriteLine("usage: --out [--version] --stock-smods --repo --hook --features [--lua] [--openssl] [--uihost] [--notices] [--release] [--dev-features]"); return 2;
+            Console.WriteLine("usage: --out [--version] --stock-smods --repo --hook --features [--lua] [--openssl] [--uihost] [--notices] [--release] [--dev-features] [--built <time>]"); return 2;
         }
+        string built, builtWhy = BuiltStamp(Opt(a, "--built"), Environment.GetEnvironmentVariable("SOURCE_DATE_EPOCH"), out built);
+        if (builtWhy != null) { Console.WriteLine(builtWhy); return 2; }
         // --release: only the player file may go in; a player file is always checked (refused on any problem)
         bool release = a.Contains("--release");
         // one version (coordinator 2026-11-22: "1.0.0-beta1" for launcher, payload and hook): the payload's, the hook's
@@ -132,7 +157,8 @@ static class PayloadTool {
             outDir = Fs.Full(outDir);
             if (Directory.Exists(outDir) && Directory.EnumerateFileSystemEntries(outDir).Any()) { Console.WriteLine("--out must be empty or new: " + outDir); return 2; }
             Fs.CreateDir(outDir);
-            var p = new PayloadManifest { Version = ver, Built = DateTime.Now.ToString("s") };
+            var p = new PayloadManifest { Version = ver, Built = built };
+            Console.WriteLine("built: " + built);
             Action<string, string, string> addFile = (src, target, kind) => {
                 string rel = "files/" + target.Replace('\\', '/');
                 Fs.Copy(src, Paths.Join(outDir, rel));
@@ -154,15 +180,19 @@ static class PayloadTool {
                 // an ALLOW-list of ShUiHost's run-time files (program, CEF DLLs, .pak / .dat / .bin data, the SwiftShader
                 // ICD); everything else in the build folder stays out. The clean-install test (2026-11-22) found the
                 // standalone harness's canned answers (mock_calls.json, never read in game: the bridge mode) and the CEF
-                // wrapper's linker response file (wrapper\objs.rsp, the build machine's paths) in the payload
+                // wrapper's linker response file (wrapper\objs.rsp, the build machine's paths) in the payload.
+                // dxcompiler.dll stays out too (25 MB; WebGPU's optional DXC compiler, never loaded by the UI: docs\ui_host.md
+                // "Binary hardening"), also when an older build folder still has it.
                 string[] allowExt = { ".exe", ".dll", ".pak", ".dat", ".bin" };
                 string[] allowName = { "vk_swiftshader_icd.json" };
+                string[] denyName = { "dxcompiler.dll" };
                 string uiFull = Fs.Full(ui);   // relative --uihost: the listing is made from the full path (review item 14)
                 var leftOut = new List<string>();
                 foreach (var f in Directory.GetFiles(uiFull, "*", SearchOption.AllDirectories)) {
                     string r = f.Substring(uiFull.Length + 1), n = Path.GetFileName(f);
                     bool allowed = (allowExt.Contains(Path.GetExtension(f).ToLowerInvariant()) || allowName.Contains(n, StringComparer.OrdinalIgnoreCase))
-                                   && !n.StartsWith("bridge_test", StringComparison.OrdinalIgnoreCase) && !r.StartsWith(@"wrapper\", StringComparison.OrdinalIgnoreCase);
+                                   && !n.StartsWith("bridge_test", StringComparison.OrdinalIgnoreCase) && !r.StartsWith(@"wrapper\", StringComparison.OrdinalIgnoreCase)
+                                   && !denyName.Contains(n, StringComparer.OrdinalIgnoreCase);
                     if (!allowed) { leftOut.Add(r); continue; }
                     addFile(f, @"x64\stonehearth_expanded\uihost\" + r, "add");
                 }

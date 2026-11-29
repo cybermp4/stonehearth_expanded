@@ -859,12 +859,14 @@ static void probe_frame(int64_t now) {
     g_pr = Probe(); g_prStart = now;
 }
 
+static void (*g_onSecond)();                               // geo_cache.h (geo_cache_evict): once a second on the render thread, between frames
 static BOOL WINAPI hk_SwapBuffers(HDC dc) {
     if (!g_renderTid) g_renderTid = GetCurrentThreadId();   // the native sampler's client mode (native_prof_client=1)
     int64_t now = qpc();
     if (now - g_lastPoll > g_qpf.QuadPart) {
         g_lastPoll = now; poll_settings();                  // (returns at once with SHEXP_NO_USER_SETTINGS=1)
         if (g_feat.gfxDiag) { check_shot_request(); if (g_feat.gfxLightOnce) check_light_once_request(); }
+        if (g_onSecond) g_onSecond();
     }
     if (!g_shotName.empty()) { take_shot(dc); g_shotName.clear(); }
     if (g_reload && !g_disabled && InterlockedExchange(&g_reload, 0)) reload_changed("settings changed");

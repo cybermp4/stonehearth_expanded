@@ -13,12 +13,12 @@ namespace ShExp {
 
 public static class Product {
     public const string Name = "Stonehearth Expanded";
-    public const string Version = "1.0.0-beta3";   // THE version: launcher, payload (PayloadTool default), hook (native\hook\launcher_status.h SHEXP_HOOK_VERSION), launcher_check.js EXPECTS, shexp_start.exe; offline_test checks they agree
-    // the name players see for Version (user 2026-11-26, final: this private test is "Beta 3"; the later public build
-    // will be "Beta 1" of Stonehearth Expanded Beta). launcher_check.js DISPLAY, README's {VERSION} and the setup's
+    public const string Version = "1.0.0-beta4";   // THE version: launcher, payload (PayloadTool default), hook (native\hook\launcher_status.h SHEXP_HOOK_VERSION), launcher_check.js EXPECTS, shexp_start.exe; offline_test checks they agree
+    // the name players see for Version (user 2026-11-26, final: the private tests are "Beta 3", then "Beta 4" (2026-11-28);
+    // the later public build will be "Beta 1" of Stonehearth Expanded Beta). launcher_check.js DISPLAY, README's {VERSION} and the setup's
     // AppVerName follow it; the asset names keep the version. Version stays the machine version: the update logic
     // (Versions.Compare), --version, the logs and support. "" = show the version itself.
-    public const string DisplayName = "Beta 3";
+    public const string DisplayName = "Beta 4";
     // a version as players see it: this build's version by its display name, any other version as it is
     public static string Display(string version) { return version != null && version == Version && DisplayName.Length > 0 ? DisplayName : version; }
     public const int AppId = 253250;

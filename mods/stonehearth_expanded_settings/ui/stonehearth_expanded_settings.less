@@ -160,13 +160,13 @@
 // Gameplay tab uses 150px for the same reason. Inside the tab its overflow clips everything, knobs included.
 // (app.js sets the same on the Graphics tab, for the case this file is not loaded.)
 #settings .settingsDiv .window {
-   #graphicsTab.shexpTab, #systemTab.shexpTab { bottom: 150px; }
+   #graphicsTab.shexpTab, #systemTab.shexpTab, #gameplayTab.shexpTab { bottom: 150px; }
 }
 
 // Our options, styled like the game's own rows: the "Interface" block (Graphics tab) and the "Stonehearth Expanded"
-// block (System tab; entries registered with tab: 'system').
-#graphicsTab, #systemTab {
-   #shexpGfxSettings, #shexpSysSettings {
+// blocks (System tab: entries registered with tab: 'system'; Gameplay tab: tab: 'gameplay', since 2026-11-28).
+#graphicsTab, #systemTab, #gameplayTab {
+   #shexpGfxSettings, #shexpSysSettings, #shexpGameplaySettings {
       margin-top: 12px;
    }
    .shexpSetting {
@@ -202,6 +202,10 @@
    #shexpSysRows .shexpSetting {   // the System block's longest label ("Multiplayer compression", 209 px) needs more
       .shexpLabel { width: 215px; }
       .shexpNote { margin-left: 215px; }
+   }
+   #shexpGameplayRows .shexpSetting {   // the Gameplay block's longest label ("Unreachable storage warning") needs more
+      .shexpLabel { width: 250px; }
+      .shexpNote { margin-left: 250px; }
    }
    .shexpSetting.shexpDisabled {
       .shexpLabel, .shexpOptions { opacity: 0.45; }

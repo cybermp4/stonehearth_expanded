@@ -3,7 +3,7 @@ Stonehearth Expanded makes Stonehearth faster and lighter on memory, and fixes m
 
 [b]This Workshop item is only a reminder.[/b] Stonehearth Expanded is a separate download with its own small launcher,
 because most of its work happens in the game's program files, which a Workshop mod cannot change. This item shows a
-short message on the title screen when the launcher is not installed, with a link to the download page. Once the
+short message on the title screen and a "Get Stonehearth Expanded" button under Mods when the launcher is not installed, both to the download page. Once the
 launcher is installed, this item stays silent, and you can unsubscribe from it.
 
 [h2]Get Stonehearth Expanded[/h2]

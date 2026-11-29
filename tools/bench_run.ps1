@@ -14,6 +14,9 @@ param(
     [string] $Set = '',                       # "key=value,key=value" overrides for features.ini
     [int] $SettleSeconds = 30, [int] $MeasureSeconds = 180, [int] $Speed = 1,
     [long] $AffinityMask = 0, [int] $Port = 1338, [int] $UiNodesReady = 5000,
+    [int] $ExitWaitSeconds = 120,             # Close-Game / the restores / the swaps: wait up to this long for the game's processes to
+                                              # end and its exe + lua-5.1.5.dll to be free (a force-killed 11 GB process takes seconds
+                                              # to go; night run 5, 2026-11-27: the restore's Copy-Item hit "being used by another process")
     [switch] $ReportOnly, [string] $ReportDir = '', [double] $From = -1, [int] $Asserts = 0,  # -ReportOnly: recompute a finished run
     [string] $SaveId = '',                    # auto-load this saved_games id for this run (restored afterwards)
     [switch] $Vanilla,                        # BASE GAME: original lua dll, mods\stonehearth_expanded_uifix parked, every fix off (hook = stopwatch)
@@ -85,6 +88,7 @@ function Set-LoadGame([string]$id) {
     return $old
 }
 function Restore-Parked {   # undo a -Vanilla swap / a -SegmentHeap exe (also recovers what an interrupted run left behind)
+    if ((Test-Path $SegFlag) -or (Test-Path $LuaParked)) { Assert-GameFilesFree 'before restoring the exe / Lua DLL' }   # both copy over a file the game maps
     if (Test-Path $SegFlag) {   # the game is closed here (callers: run start after the running-game check, catch, finally after Close-Game)
         foreach ($l in @(& $SegHeap -Restore)) { Log "segment heap: $l" }
         Remove-Item $SegFlag -Force
@@ -100,11 +104,47 @@ function Restore-Parked {   # undo a -Vanilla swap / a -SegmentHeap exe (also re
     }
 }
 function Get-GameProcs { @(Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $Game }) }
+function Get-GameFileHolders {   # processes that have the dev exe or Lua DLL mapped (slow: only for the log)
+    return @(Get-Process -ErrorAction SilentlyContinue | ForEach-Object {
+        $p = $_
+        try { if (@($p.Modules | Where-Object { $_.FileName -eq $LuaLive -or $_.FileName -eq $Game }).Count) { "$($p.Name) $($p.Id)" } } catch {}
+    })
+}
+# Waits until no dev-copy game process is left and the exe + lua-5.1.5.dll open exclusively (what the restores and swaps copy
+# over). Sets $script:GameFilesFree; its own lines go to the output like every Log line (so it returns nothing).
+function Wait-GameFilesFree([string]$why) {
+    $script:GameFilesFree = $false
+    $waitStart = Get-Date; $deadline = $waitStart.AddSeconds($ExitWaitSeconds); $waited = $false
+    while ($true) {
+        $procs = @(Get-GameProcs); $held = @()
+        if (-not $procs.Count) {
+            foreach ($f in @($LuaLive, $Game)) {
+                if (Test-Path $f) { try { $fs = [IO.File]::Open($f, 'Open', 'ReadWrite', 'None'); $fs.Close() } catch { $held += (Split-Path $f -Leaf) } }
+            }
+        }
+        if (-not $procs.Count -and -not $held.Count) {
+            if ($waited) { Log "game ended, exe and lua-5.1.5.dll free after $([int]((Get-Date) - $waitStart).TotalSeconds) s ($why)" }
+            $script:GameFilesFree = $true; return
+        }
+        if ((Get-Date) -gt $deadline) {
+            Log "WARNING: after $ExitWaitSeconds s ($why): $($procs.Count) game process(es) left$(if ($held.Count) { ', still held: ' + ($held -join ', ') }); holders: $((Get-GameFileHolders) -join ', ')"
+            return
+        }
+        if (-not $waited) { Log "waiting up to $ExitWaitSeconds s for the game to end and free its files ($why): $($procs.Count) game process(es)$(if ($held.Count) { ', held: ' + ($held -join ', ') })"; $waited = $true }
+        Start-Sleep -Seconds 2
+    }
+}
+function Assert-GameFilesFree([string]$why) {   # the wait, then a clear error instead of Copy-Item's "being used by another process"
+    Wait-GameFilesFree $why
+    if (-not $script:GameFilesFree) { throw "the dev copy's exe / lua-5.1.5.dll is still in use after $ExitWaitSeconds s ($why): nothing copied (the next bench_run restores any leftovers first)" }
+}
 function Close-Game {
     $main = Get-GameProcs | Sort-Object StartTime | Select-Object -First 1
     if ($main) { $main.CloseMainWindow() | Out-Null; if (-not $main.WaitForExit(30000)) { Stop-Process -Id $main.Id -Force } }
     Start-Sleep 2
     Get-GameProcs | ForEach-Object { Stop-Process -Id $_.Id -Force -ErrorAction SilentlyContinue }
+    # Stop-Process returns before the process is gone: wait for its end, and for the exe + Lua DLL that Restore-Parked copies over
+    Wait-GameFilesFree 'after closing the game'
 }
 
 # ---- DevTools (CEF 54: no close handshake, so closing is best effort)
@@ -454,12 +494,12 @@ if ($SaveId) {
 if ($LuaDll) {
     if ($Vanilla) { throw '-LuaDll and -Vanilla cannot be combined' }
     if (-not (Test-Path $LuaDll)) { throw "lua dll $LuaDll not found" }
-    if ((Get-FileHash $LuaLive).Hash -ne (Get-FileHash $LuaDll).Hash) { Copy-Item $LuaLive $LuaParked -Force; Copy-Item $LuaDll $LuaLive -Force }
+    if ((Get-FileHash $LuaLive).Hash -ne (Get-FileHash $LuaDll).Hash) { Assert-GameFilesFree 'before the -LuaDll swap'; Copy-Item $LuaLive $LuaParked -Force; Copy-Item $LuaDll $LuaLive -Force }
     Log "lua dll for this run: $LuaDll (the dev copy's own is restored after)"
 }
 try {   # a failure while swapping must not leave the dev copy half-vanilla (2026-11-19: original Lua dll left live)
 if ($Vanilla) {
-    if ((Get-FileHash $LuaLive).Hash -ne (Get-FileHash $LuaOrig).Hash) { Copy-Item $LuaLive $LuaParked -Force; Copy-Item $LuaOrig $LuaLive -Force }
+    if ((Get-FileHash $LuaLive).Hash -ne (Get-FileHash $LuaOrig).Hash) { Assert-GameFilesFree 'before the -Vanilla Lua DLL swap'; Copy-Item $LuaLive $LuaParked -Force; Copy-Item $LuaOrig $LuaLive -Force }
     if (Test-Path $UiMod) { New-Item -ItemType Directory -Force $ParkDir | Out-Null; Move-Item $UiMod (Join-Path $ParkDir 'stonehearth_expanded_uifix') }
     # UI fixes baked into radiant.smod/stonehearth.smod (tools\smod_patch.ps1): put the original archives back
     if ((& $SmodPatch -Status) -match 'active variant: patched') {
@@ -483,6 +523,7 @@ if ($SegmentHeap) {   # last step of the preparation: a failure above or here re
     $k = & $SegHeap -Kind
     if ($k -eq 'stock') {
         New-Item -ItemType Directory -Force $ParkDir | Out-Null
+        Assert-GameFilesFree 'before the segment-heap exe swap'   # (before the flag: nothing to restore if it throws)
         New-Item -ItemType File -Force $SegFlag | Out-Null   # before -Apply: an interrupted apply is still restored
         foreach ($l in @(& $SegHeap -Apply)) { Log "segment heap: $l" }
     } elseif ($k -eq 'segment') { Log 'segment heap: the dev exe already has it (applied elsewhere): used as it is and left in place' }

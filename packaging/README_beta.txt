@@ -49,8 +49,10 @@ PLAYING
 - Start the game with the "Stonehearth Expanded" shortcut (or StonehearthExpanded.exe) and press PLAY. The launcher
   starts the game and closes itself when the game's title menu is ready.
 - Game speed is limited by town size (new in beta 3): above 80 hearthlings 4x is greyed out, above 100 also 2x,
-  because units cannot path fast enough at those speeds in big towns. Settings -> System -> "Speed limit by town size"
+  because units cannot path fast enough at those speeds in big towns. Settings -> Gameplay -> "Speed limit by town size"
   turns it off (not recommended for large towns).
+- New in beta 4, off by default: Settings -> Gameplay -> "Unreachable storage warning". When on, a storage that no
+  hearthling can stand next to (so it is never used) says "Nobody can reach this storage" in its window. Nothing else changes.
 - Steam's own Play button also starts the game WITH Stonehearth Expanded (since beta 3: the game's own Lua library,
   replaced by ours, loads it). It skips the launcher, so it has no "Lower memory use" (see below) and no start-up
   progress or messages. If you want the launcher on every start, it can make Steam's Play button go through it

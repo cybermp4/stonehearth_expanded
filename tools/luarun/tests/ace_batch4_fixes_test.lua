@@ -138,7 +138,7 @@ end
 -- 101 stands down on 0.9.6.22 (ACE fixed it itself); NO_VERSION = true serves none (unreadable: ours applies)
 local ACE_VERSION = read(A .. '/version.json'):match('"version"%s*:%s*"([^"]+)"')
 assert(ACE_VERSION, 'no version in ' .. A .. '/version.json')
-local ACE22 = ACE_VERSION == '0.9.6.22'
+local ACE22 = ACE_VERSION ~= nil and ACE_VERSION:match('^0%.9%.6%.22%a*$') ~= nil   -- 0.9.6.22 and its hotfixes (0.9.6.22b), as the mod's compare_versions
 local NO_VERSION = false
 local function world(config)
    W = { log = {}, modules = {}, made = {}, calls = {}, config = config or {}, n = 0, seq = {}, rng_calls = 0, job_infos = {},
@@ -424,7 +424,7 @@ do
       expect(ACE22, '101: ACE spawns the tentacle itself only in 0.9.6.22 (extract ' .. ACE_VERSION .. ')')
       expect(ace.tentacle == '(4,1,4)' and ace.state == 'spawning', '101: ACE 0.9.6.22 spawns the tentacle itself (' .. ace.tentacle .. ')')
       local own = tentacle_case({})
-      expect(own.status == 'stands down: ACE 0.9.6.22 fixed it (ACE version 0.9.6.22)' and own.result == 'ok' and own.tentacle == '(4,1,4)',
+      expect(own.status == 'stands down: ACE 0.9.6.22 fixed it (ACE version ' .. ACE_VERSION .. ')' and own.result == 'ok' and own.tentacle == '(4,1,4)',
              '101: ACE 0.9.6.22: ours stands down by default, ACE\'s start spawns: ' .. tostring(own.status) .. ' / ' .. own.result)
       NO_VERSION = true   -- the cases below test our code: on 0.9.6.22 only with ACE's version unreadable (ours applies)
    else

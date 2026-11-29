@@ -56,3 +56,23 @@ Same range as the binary port (stock: ~100 ms avg, 256 ms max). 0 asserts, 0 NaN
 - After that (20261126_113039 / 113111 / 113143: 2 Modern, 1 Classic): hooks in 85-127 ms after process start, ~70 ms
   before the engine's "Initializing crash reporter" line and ~90 ms before the first folder hash; 0 misses, 0 REFUSED,
   init complete ~6 s, the UI up in ~30 s, crash reporter -> modules 0.33-0.35 s.
+
+## Control Flow Guard (2026-11-27, branch uihost-hardening; coordinator: next-update hardening, not beta 3)
+- `build_lua.cmd`: `/guard:cf` for the compiler and the linker; the build fails if dumpbin does not show "Control Flow
+  Guard". The game exe has no CFG, so in the game the checks are the loader's no-op (an indirect call - a C function,
+  the allocator - goes through `__guard_dispatch_icall_fptr` = `jmp rax`). Exports unchanged.
+- Difftest vs the game's original DLL: 3,316 lines, **0 differences** - with the normal difftest exe and with a
+  `/guard:cf` difftest exe (CFG enforced in that process: every indirect call of the DLL is checked; none stopped).
+- A `/guard:cf` probe exe: a call through a pointer to `lua_gettop + 1` stops the process (0xC0000409) with this DLL;
+  with the DLL before (no CFG) it just runs. So the checks are real where a process enforces CFG.
+- Hook loader and hash gate with the CFG DLL: `hookload_test` 29/29 (normal and `/guard:cf` child exes), `hashgate_test`
+  12/12 cases (normal and `/guard:cf`: the gate's calls to its trampolines and to the hook's detours are checked).
+- bench (8 interleaved runs each, median; the machine ran a game benchmark at the time): before 0.414 s, CFG 0.416 s
+  total (fib27 0.010 / 0.010, strings 0.103 / 0.102, sort 0.051 / 0.051, objects 0.164 / 0.168, hash 0.085 / 0.084):
+  same speed within the noise.
+- `/Brepro`: two builds give the same DLL (SHA-256 4d5beec9f78df2b8...).
+- In game (2026-11-28, the dev copy's lua-5.1.5.dll = this DLL, main's hardened native\build): one "on" run as the
+  beta 3 verify's c4_ours_200_4x, run 20261128_015252: 16.22 t/s vs the release 16.12 / 16.22 (runs 20261127_134126 /
+  20261127_021017), lua_update 26.42 ms/t (26.78 / 26.52), Lua updates >= 100 ms 178 (172 / 152), private 7.52 GB
+  (7.41 / 7.49), 0 asserts; hook.log "Lua source build: GC pause counters found, built WITH the GC prefetch". Same as
+  the release within run-to-run spread. hardening_ingame_check PASSED (docs\ui_host.md "Binary hardening").

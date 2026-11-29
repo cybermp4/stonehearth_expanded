@@ -16,6 +16,8 @@ stonehearth/stonehearth_expanded/buildfix_server.lua <= mods/stonehearth_expande
 stonehearth/stonehearth_expanded/bugfix_server.lua <= mods/stonehearth_expanded_bugfix/stonehearth_expanded_bugfix_server.lua
 # Client side of the stock bug guards (combat_music_hold), loaded by the patched stonehearth/stonehearth_client.lua.
 stonehearth/stonehearth_expanded/bugfix_client.lua <= mods/stonehearth_expanded_bugfix/stonehearth_expanded_bugfix_client.lua
+# Package defaults of switches the server and the Settings page both need (the ONE place: unreachable_storage_warning).
+stonehearth/stonehearth_expanded/defaults.json <= mods/stonehearth_expanded_bugfix/defaults.json
 # Graphics options (native\hook\gfx.h): the upscale, enhanced ambient occlusion and fallback-renderer seam fill shaders
 # and their material, used only when the hook rewrites the pipeline (render scale < 100 % / AO on / gfx_seam_fill);
 # unused otherwise. (The global illumination shaders were removed 2026-11-20 with GI itself: branch archive/gi.)
@@ -69,5 +71,7 @@ stonehearth/ui/stonehearth_expanded/images/kofi_banner.png <= assets/main_menu/k
 # it, removed the guest, or the connection was lost), a pop-up on the title screen says so. UI only (sessionStorage over
 # the page change). Loaded by app.js (_shexpBakedUi).
 stonehearth/ui/stonehearth_expanded/mp_host_left.js <= patches/smod_new/stonehearth/ui/stonehearth_expanded/mp_host_left.js
-# (storage_unreachable.js, the storage window's "Nobody can reach this storage" line, is NOT baked in Beta 3: its window
-#  check was not clean - see the file's header. It comes back with the next update's storage-window UI check.)
+# Storage window (AOC list C13, stonehearth_expanded_bugfix unreachable_storage_warning): "Nobody can reach this storage"
+# while the server says no hearthling can stand next to it (the storage component's shexp_unreachable). Stock and ACE
+# windows. Loaded by app.js (_shexpBakedUi).
+stonehearth/ui/stonehearth_expanded/storage_unreachable.js <= patches/smod_new/stonehearth/ui/stonehearth_expanded/storage_unreachable.js

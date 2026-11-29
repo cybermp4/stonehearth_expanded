@@ -184,6 +184,14 @@ Added today:
   - file order is ordinal.
   - The self-test proves that the same folder gives the same zip bytes.
 - `make_release.ps1 -Steps repro -CompareTo <other pkg folder or its SHA256SUMS.txt>` lists every file that differs between two builds of the same commit, and fails if any does. Compare **unsigned** builds: a signature differs per signing.
+- Beta 4: payload.json's `Built` is the commit time. Beta 3's repro check (a second build of eb774f0) matched 90 of 91
+  files; the one difference was payload.json's Built, the build time.
+  - `shexp_payload.exe --built <ISO 8601 time>` stores it as UTC in one fixed form (`yyyy-MM-ddTHH:mm:ssZ`). Without
+    it, `SOURCE_DATE_EPOCH` is used if set, else now.
+  - The payload step passes the commit time and then checks payload.json's Built against it.
+  - offline_test checks it: two builds for one moment (written in two time zones) are byte-identical, file for file;
+    SOURCE_DATE_EPOCH gives the same payload.json; a bad value is refused. make_release -SelfTest checks the UTC stamp
+    and that the repro compare names a differing payload.json.
 
 Not yet reproducible:
 - **The Lua DLL:** `native\lua51\build_lua.cmd` has no `/Brepro` yet. Adding it changes a build input, so the export check then demands a rebuilt and re-tested DLL. Do it with the next Lua rebuild for beta 3.

@@ -1,6 +1,6 @@
 Stonehearth Expanded - the Steam Workshop item (made by launcher\tools\make_workshop_item.ps1; nothing is published by it)
 
-What it is: ONLY the title-screen pop-up "Stonehearth Expanded needs its launcher" and the main-menu link, for players
+What it is: ONLY the title-screen pop-up "Stonehearth Expanded needs its launcher" and the main-menu button, for players
 who subscribe without the launcher. With the launcher installed it does nothing (the launcher's own copy, baked into
 stonehearth.smod, takes over). No fixes ship on the Workshop: the ACE fixes (stonehearth_expanded_ace) come with the
 launcher's payload.

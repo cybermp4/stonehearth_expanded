@@ -49,7 +49,7 @@ local function expect(c, m) if not c then fails = fails + 1; print('FAIL: ' .. m
 -- the double fixes 45 / 47 stand down on 0.9.6.22 (ACE fixed them itself); NO_VERSION = true serves none (unreadable)
 local ACE_VERSION = read(A .. '/version.json'):match('"version"%s*:%s*"([^"]+)"')
 assert(ACE_VERSION, 'no version in ' .. A .. '/version.json')
-local ACE22 = ACE_VERSION == '0.9.6.22'
+local ACE22 = ACE_VERSION ~= nil and ACE_VERSION:match('^0%.9%.6%.22%a*$') ~= nil   -- 0.9.6.22 and its hotfixes (0.9.6.22b), as the mod's compare_versions
 local NO_VERSION = false
 -- ACE's class library, loaded once from the Workshop file under its real name; the globals it sets are put back
 local function ace_class_lib(ace_dir)
@@ -295,7 +295,7 @@ end
 local DOUBLE22 = { drink_sated_at_max = true, field_growth_refresh = true }
 local function applied_or_stood_down(name, what)
    if ACE22 and DOUBLE22[name] then
-      expect(has(name .. ': NOT applied (stands down: ACE 0.9.6.22 fixed it (ACE version 0.9.6.22))'),
+      expect(has(name .. ': NOT applied (stands down: ACE 0.9.6.22 fixed it (ACE version ' .. ACE_VERSION .. '))'),
              name .. ' stands down ' .. what .. ' on ACE 0.9.6.22: ' .. table.concat(W.log, ' / '))
    else
       expect(has(name .. ': applied'), name .. ' applied ' .. what .. ': ' .. table.concat(W.log, ' / '))
@@ -473,7 +473,7 @@ local function ace_own(fn, file) local i = type(fn) == 'function' and debug.geti
 if thirst(false, 100) == 1 then   -- ACE 0.9.6.22 fixed it itself (>= the sated level): ours stands down there
    expect(ACE22, 'PATCH 45: ACE is sated at a full level itself only in 0.9.6.22 (extract ' .. ACE_VERSION .. ')')
    local sated = thirst(true, 100)
-   expect(sated == 1 and has('drink_sated_at_max: NOT applied (stands down: ACE 0.9.6.22 fixed it (ACE version 0.9.6.22))')
+   expect(sated == 1 and has('drink_sated_at_max: NOT applied (stands down: ACE 0.9.6.22 fixed it (ACE version ' .. ACE_VERSION .. '))')
           and ace_own(W.C.get_drink_satiety_state, 'ace_consumption_component'), 'PATCH 45: ACE 0.9.6.22: ours stands down, ACE\'s own answer: sated')
    NO_VERSION = true   -- ACE's version not readable: ours applies as before (a double fix, the same answer)
    expect(thirst(true, 100) == 1 and has('drink_sated_at_max: applied'), 'PATCH 45: ACE 0.9.6.22, version unreadable: ours applies, sated')
