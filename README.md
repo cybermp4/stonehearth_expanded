@@ -1,35 +1,136 @@
 # Stonehearth Expanded
 
-Stonehearth Expanded is a performance and bug-fix package for **Stonehearth** (Radiant Entertainment, on Steam). It
-makes big towns run faster, uses less memory, and fixes crashes, memory leaks and long-standing bugs of the base game and
-of the Stonehearth ACE mod, while keeping saves compatible with the base game. It has three parts:
+Stonehearth Expanded makes **Stonehearth** run better and use less memory. It fixes engine-level bugs and memory leaks
+of the base game, and includes optional bug fixes for the **Stonehearth ACE** mod.
+
+**Download:** the newest build is on the [Releases](https://github.com/cybermp4/stonehearth_expanded/releases) page
+(currently **Beta 4**), with install steps and the full list of changes.
+
+It has three parts:
 
 - **a launcher** (`StonehearthExpanded.exe`) that installs, updates, repairs, switches and uninstalls everything, starts
-  the game, and writes bug reports;
+  the game, backs up your saves and writes bug reports;
 - **a native hook** (`stonehearth_expanded.dll`), loaded inside the game by the game's own Lua library (our rebuilt
   `lua-5.1.5.dll`): engine fixes, faster code paths, memory-leak fixes, graphics options, a modern UI host (Chromium 156)
   and load-time fixes. Nothing is injected into the game from outside;
-- **game-side fixes**: Lua and UI changes applied to your own copy of the game's files, plus fixes for the Stonehearth
-  ACE mod in their own mod.
+- **game-side fixes**: Lua and UI changes applied to your own copy of the game's files, plus fixes for Stonehearth ACE
+  in their own mod (`stonehearth_expanded_ace`), which loads only with ACE.
 
-Branches: **`stable`** will hold the stable releases and **`dev`** the newest development changes; both are empty for
-now. **`beta`** has the code of the current test build; its download is on the **Releases** page, with the full list of
-changes, bug fixes and memory-leak fixes.
+## Measured against the base game
+
+Beta 4, with ACE 0.9.6.22b, 15-minute runs:
+
+| test town | game speed | stutter frames (over 66 ms) | memory |
+|---|---|---|---|
+| 200 hearthlings, 4x | +34 % (3.20x vs 2.39x real speed) | 15.0 % vs 21.8 % | 7.0 GB vs 11.2 GB |
+| 100 hearthlings, 1x | +27 % (0.98x vs 0.77x real speed) | 1.1 % vs 20.6 % | 6.1 GB vs 8.7 GB |
+
+## Major fixes and improvements
+
+**Speed**
+- Faster pathfinding: the engine's path searches do much less repeated work.
+- A faster script engine: the game's Lua 5.1.5 rebuilt from source with a faster memory allocator and cheaper object
+  handling, and many hot engine and script paths made cheaper (sensors, regions, navigation filters, AI planning).
+- Saves are written on a background thread, and loading skips work the engine repeated at every start.
+- The UI runs in its own process on Chromium 156 instead of the game's built-in Chrome 54 (with the old UI as a
+  fallback), and the build menu no longer streams item updates while it is closed.
+
+**Memory leaks fixed**
+- In the engine: UI data streams that were never released; item-search results of removed objects; particle effects
+  that leaked their mesh data and graphics buffers; an unused multiplayer copy of the game's data in single player
+  (about 550 MB in a big town); UI events that piled up without limit; expired UI data on the client; a shared building
+  geometry cache that never let go of old entries; script object pools that never gave memory back.
+- In the game's UI: nested UI subscriptions that stayed alive after every update (fixed in the UI library, so it helps
+  the base game, ACE and other mods' windows).
+- In the game's scripts: unit target lists that kept a listener on every target they ever had; a threat listener left
+  behind at every sighting of an enemy; material tag lists copied per object instead of shared; the item catalog's
+  material lists built for every item up front (about 300 MB of script memory in a big modded town).
+- Optional "Lower memory use" for the game (the Windows segment heap), set in the launcher.
+
+**Crashes and errors**
+- Engine fixes for crashes at start-up and while loading big saves, a black screen on Continue and when switching saves
+  in multiplayer, and an Engine Error when a third player joins a multiplayer save.
+- Dozens of base-game script errors and stuck states fixed (many found by comparing with the AOC bug list, without using
+  its code): clerics stuck in their heal animation, settlers stranded on finished buildings, egg hunts, quest steps that
+  never happened, a leaving player's colour, item ownership in multiplayer and more.
+
+**Interface**
+- Graphics options: render scale with upscaling, a frame rate limit, particle amount, ambient occlusion detail and a
+  multi-threaded animation option; the fallback renderer's white dots fixed.
+- The shadow setting no longer resets; the crafter and workload panels are fixed; ACE's interface fixes also work in the
+  Classic UI.
+- Discord: a Rich Presence card, and "Ask to Join" for your multiplayer games.
+- Windows Defender no longer removes Stonehearth Expanded: nothing is injected, and nothing about Windows security needs
+  changing.
+
+## Gameplay changes (minor)
+
+These play a little differently from the base game. Most of them fix a base-game bug.
+
+- **Game speed limited by town size:** above 80 hearthlings 4x is off, above 100 only 1x (at those speeds hearthlings
+  cannot find their paths fast enough). Settings → Gameplay → "Speed limit by town size".
+- **Unreachable storage warning (optional, off by default):** a storage no hearthling can reach says so in its window.
+  Settings → Gameplay.
+- **Building sites stay clear:** hearthlings no longer drop items on a building under construction, and an exhausted
+  hearthling walks off a site before lying down.
+- **Combat:** units drop a target that fled out of sight; chasing units re-plan around corners; units under a player's
+  combat order stay out of conversations; a party attack order needs a hostile target; fighters keep their backpack
+  packed during a fight; a fleeing citizen also flees a second attacker; citizens find shelter even when it was reserved;
+  threat avoidance no longer re-checks enemies that left sight long ago.
+- **Hearthlings:** among equally rated foods the best-made one is eaten first; a big XP gain stops at the job's max
+  level; strong opinions stay.
+- **Items and storage:** a full crate moved off a stockpile is emptied once instead of once per item; unloading a
+  backpack waits long enough to store everything; unreachable items no longer slow down searches for reachable ones.
+- **Town and events:** leftover hunted, released or escaped animals despawn (quest animals are kept); Jungle Day and
+  gift letters work as intended; raid sizes keep growing after a load; Abandon is not offered on four story quests that
+  would end their story line for good; command settings are kept when a save loads.
+
+## Stonehearth ACE fixes
+
+All our ACE fixes live in their own mod, `stonehearth_expanded_ace`. It loads only with ACE, is checked against the ACE
+version you have (Workshop 0.9.6.22b, 0.9.6.22 and 0.9.6.21b), and steps aside wherever ACE has fixed something itself.
+
+**Performance and memory**
+- Restocking: each restock errand created a permanent search cache and background job (a leak); old restock directors
+  stayed in memory with their copies of the inventory; restock searches are shared instead of repeated.
+- Shop stocking compared every listed item with every catalog item (stalls of over a second); path, building-cost and
+  harvest-filter lookups are cached; walking paths reuse their point lists.
+- The item catalog's material lists are built only when needed.
+
+**Bug fixes**
+- "CHECK failed" / script-error pop-ups from crafting; a shepherd promotion that ran twice (double XP); healing items
+  hidden by a reserved potion; damage modifiers (pavise, net traps) read from the wrong unit; premium animal feed that
+  never raised animal quality; pets with an item form leaving that item in town at every load; the hunter's "avoid
+  hunting" switch; Firstbloom egg hunts that lasted 16 hours instead of 12 / 10.
+- A full drink level never counted as sated; fields kept their old growth rate after floods or frost; cisterns noticed a
+  roof only when the weather changed; grazing animals picked a seed with no feed data.
+- Storage: storages whose matching items were all reserved, universal storage owner changes in multiplayer, destroyed
+  universal storages left in the save.
+- Many error-path fixes (missing loot entries, removed drop-off points, quest storages, crafter info, parties, water
+  pumps in rain).
+
+**Gameplay changes (minor)**
+- Hunger and thirst burn hourly as intended, about 28 % slower than the bugged rate.
+- Units under a player's attack order take the ordered enemy as their target (crossbow archers too).
+- Archers and trappers no longer target fish in the water.
+- A miner out of blocks keeps digging instead of walking off to an unfinished ladder.
+- Building material delivered but not used is dropped at the delivery area instead of vanishing.
+- The restock watchdog no longer reboots a restock director that is still working.
+- A restarted meal search offers last time's choice first.
 
 ## Requirements
 
 - Windows 10 or 11, 64-bit.
 - Stonehearth from Steam (version 1.1.0.949, the current Steam build), 64-bit.
 - The game folder's path must be at most about 110 characters (`D:\SteamLibrary\steamapps\common\Stonehearth` is fine).
-- Optional: the **Stonehearth ACE** mod from the Steam Workshop (0.9.6.22b; 0.9.6.22 and 0.9.6.21b work too). Stonehearth Expanded
-  works with and without it; its ACE fixes only load with ACE.
+- Optional: the **Stonehearth ACE** mod from the Steam Workshop (0.9.6.22b; 0.9.6.22 and 0.9.6.21b work too).
 
 No game files are shipped here: the launcher patches your own installation and keeps the original files, so it can
 repair or remove everything, byte for byte.
 
 ## Install
 
-1. From this repository's **Releases** page, download either:
+1. From the **Releases** page, download either:
    - **the installer** (`StonehearthExpanded-<version>-setup.exe`, recommended): it installs the launcher for your
      Windows account only, no administrator needed, with a Start menu entry, an optional desktop shortcut and an
      Apps & features entry, and starts it at the end; or
@@ -50,20 +151,17 @@ backups are kept. An older launcher never changes a newer install.
 Launcher → Settings → **Uninstall…**: every game file goes back to its original version (checked byte for byte) and
 everything Stonehearth Expanded added is removed. Your saves and save backups stay.
 
-### Unsigned files
-
-The release files are not code-signed yet. Windows SmartScreen may show "Windows protected your PC": click **More
-info**, then **Run anyway**. Windows Smart App Control blocks unsigned program files; while it is on, the launcher
-starts the game without Stonehearth Expanded and says so. If your antivirus flags or removes a file, the launcher tells
-you which one; please report it with the antivirus name. Check your download against the SHA-256 checksums on the
-release page (`SHA256SUMS.txt`), or build it yourself from this source (below).
-
 ## Reporting bugs
 
 - In the launcher, click **Bug report**: it collects the logs of the last runs, removes your paths and names (you can
   look at everything before it is saved), writes a zip and opens a prefilled issue here. Attach the zip.
 - Or open an issue with the **Bug report** template on this repository's Issues page.
-- Please say which branch / release you use, whether ACE was on, and what you did right before the problem.
+- Please say which release you use, whether ACE was on, and what you did right before the problem.
+
+## Branches
+
+- **`public`** (default): the source of the current release.
+- **`dev`**: the newest development changes, once they are published.
 
 ## Building from source
 
@@ -96,7 +194,7 @@ launcher and the hook in player mode use the game folder they are installed into
 ## Licence and credits
 
 - Our own code: MIT (`LICENSE`).
-- Stonehearth is (c) Radiant Entertainment. This project is not affiliated with or endorsed by Radiant Entertainment.
-  Where our changes are based on the game's Lua / UI code, they are distributed as changes only.
+- Stonehearth is (c) Radiant Entertainment. This project is not affiliated with or endorsed by Radiant Entertainment or
+  Riot Games. Where our changes are based on the game's Lua / UI code, they are distributed as changes only.
 - Stonehearth ACE is (c) its authors, MIT; our ACE fixes are in their own mod.
 - Third-party software in the release: `packaging\THIRD_PARTY_NOTICES.txt`.
