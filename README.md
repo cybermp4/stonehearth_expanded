@@ -31,7 +31,11 @@ Beta 4, with ACE 0.9.6.22b, 15-minute runs:
 - Faster pathfinding: the engine's path searches do much less repeated work.
 - A faster script engine: the game's Lua 5.1.5 rebuilt from source with a faster memory allocator and cheaper object
   handling, and many hot engine and script paths made cheaper (sensors, regions, navigation filters, AI planning).
-- Saves are written on a background thread, and loading skips work the engine repeated at every start.
+- Much faster loading and start-up: in our big test towns, loading a save from the click to playing went from about
+  2 minutes to about 40 seconds, and starting the game from about 50 to under 30 seconds (the game's mod check is cached,
+  file paths are looked up once, and the loading screen ends as soon as the game is ready). Long start-up stalls with
+  large unpacked mod folders are gone.
+- Saves are written on a background thread, so saving pauses the game for less time.
 - The UI runs in its own process on Chromium 156 instead of the game's built-in Chrome 54 (with the old UI as a
   fallback), and the build menu no longer streams item updates while it is closed.
 
@@ -59,7 +63,8 @@ Beta 4, with ACE 0.9.6.22b, 15-minute runs:
   multi-threaded animation option; the fallback renderer's white dots fixed.
 - The shadow setting no longer resets; the crafter and workload panels are fixed; ACE's interface fixes also work in the
   Classic UI.
-- Discord: a Rich Presence card, and "Ask to Join" for your multiplayer games.
+- Discord: a Rich Presence card that shows what you are doing in the game, and "Ask to Join" so friends can join your
+  multiplayer game from Discord.
 - Windows Defender no longer removes Stonehearth Expanded: nothing is injected, and nothing about Windows security needs
   changing.
 
