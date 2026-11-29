@@ -18,12 +18,24 @@ It has three parts:
 
 ## Measured against the base game
 
-Beta 4, with ACE 0.9.6.22b, 15-minute runs:
+Beta 4 and the base game on the same PC, the same saves and ACE 0.9.6.22b, 15 minutes each. Your numbers depend on
+your PC and your town.
 
-| test town | game speed | stutter frames (over 66 ms) | memory |
+**A big town: 200 hearthlings, game speed set to 4x**
+
+| | Base game | Stonehearth Expanded | Difference |
 |---|---|---|---|
-| 200 hearthlings, 4x | +34 % (3.20x vs 2.39x real speed) | 15.0 % vs 21.8 % | 7.0 GB vs 11.2 GB |
-| 100 hearthlings, 1x | +27 % (0.98x vs 0.77x real speed) | 1.1 % vs 20.6 % | 6.1 GB vs 8.7 GB |
+| Speed the game actually reaches (4x is the goal) | 2.39x | 3.20x | 34 % faster |
+| Frames that stutter (slower than 15 frames per second) | 21.8 % | 15.0 % | about 30 % fewer |
+| Memory used | 11.2 GB | 7.0 GB | 4.2 GB less |
+
+**A medium town: 100 hearthlings, game speed set to 1x**
+
+| | Base game | Stonehearth Expanded | Difference |
+|---|---|---|---|
+| Speed the game actually reaches (1x is the goal) | 0.77x | 0.98x | 27 % faster |
+| Frames that stutter (slower than 15 frames per second) | 20.6 % | 1.1 % | almost none left |
+| Memory used | 8.7 GB | 6.1 GB | 2.6 GB less |
 
 ## Major fixes and improvements
 
