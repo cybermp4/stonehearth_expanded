@@ -48,8 +48,7 @@ your PC and your town.
   file paths are looked up once, and the loading screen ends as soon as the game is ready). Long start-up stalls with
   large unpacked mod folders are gone.
 - Saves are written on a background thread, so saving pauses the game for less time.
-- The UI runs in its own process on Chromium 156 instead of the game's built-in Chrome 54 (with the old UI as a
-  fallback), and the build menu no longer streams item updates while it is closed.
+- The build menu no longer streams item updates to the interface while it is closed.
 
 **Memory leaks fixed**
 - In the engine: UI data streams that were never released; item-search results of removed objects; particle effects
@@ -74,14 +73,17 @@ your PC and your town.
   never happened, a leaving player's colour, item ownership in multiplayer and more.
 
 **Interface**
+- A modern interface: the game's UI now runs in a separate, up-to-date browser (Chromium 156) instead of the outdated
+  Chrome 54 from 2016 that is built into the game. It uses about 350 MB less memory, runs the UI scripts faster, makes
+  dropdown menus work, and if the interface ever crashes it restarts by itself instead of taking the game down.
+  Windows 10 or 11; the old browser stays available as "Classic" (Settings → System → "Interface engine") and is used
+  automatically if the new one cannot start.
 - Graphics options: render scale with upscaling, a frame rate limit, particle amount, ambient occlusion detail and a
   multi-threaded animation option; the fallback renderer's white dots fixed.
 - The shadow setting no longer resets; the crafter and workload panels are fixed; ACE's interface fixes also work in the
   Classic UI.
 - Discord: a Rich Presence card that shows what you are doing in the game. While you host a multiplayer game, friends
   can ask to join from your card and you can send them game invites through Discord.
-- Windows Defender no longer removes Stonehearth Expanded: nothing is injected, and nothing about Windows security needs
-  changing.
 
 ## Gameplay changes (minor)
 
