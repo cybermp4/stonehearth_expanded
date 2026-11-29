@@ -52,6 +52,9 @@ Beta 4, with ACE 0.9.6.22b, 15-minute runs:
 - Optional "Lower memory use" for the game (the Windows segment heap), set in the launcher.
 
 **Crashes and errors**
+- The well-known start-up and loading problems are fixed: the black screen with the menu music playing (where only F5
+  helped), getting stuck on the Radiant logo, the world staying in slice mode with no text after loading a save, and
+  code-like text in menus.
 - Engine fixes for crashes at start-up and while loading big saves, a black screen on Continue and when switching saves
   in multiplayer, and an Engine Error when a third player joins a multiplayer save.
 - Dozens of base-game script errors and stuck states fixed (many found by comparing with the AOC bug list, without using
@@ -63,8 +66,8 @@ Beta 4, with ACE 0.9.6.22b, 15-minute runs:
   multi-threaded animation option; the fallback renderer's white dots fixed.
 - The shadow setting no longer resets; the crafter and workload panels are fixed; ACE's interface fixes also work in the
   Classic UI.
-- Discord: a Rich Presence card that shows what you are doing in the game, and "Ask to Join" so friends can join your
-  multiplayer game from Discord.
+- Discord: a Rich Presence card that shows what you are doing in the game. While you host a multiplayer game, friends
+  can ask to join from your card and you can send them game invites through Discord.
 - Windows Defender no longer removes Stonehearth Expanded: nothing is injected, and nothing about Windows security needs
   changing.
 
