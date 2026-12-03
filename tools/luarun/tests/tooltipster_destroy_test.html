@@ -1,0 +1,132 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>tooltipster destroy test</title></head>
+<body>
+<!-- Offline test of the patched stonehearth/ui/root/js/libs/jquery.tooltipster.js (AOC list V-1151, catalogue B6;
+     patches/smod/stonehearth/ui/root/js/libs/). Serve the repo and the extracted game files over http (any static
+     server; file:// pages cannot load the scripts) and open
+       .../tools/luarun/tests/tooltipster_destroy_test.html?jquery=<url of the game's radiant/js/external/jquery-2.1.4.js>
+                                                          &stock=<url of the stock stonehearth/ui/root/js/libs/jquery.tooltipster.js>
+     The patched copy is taken from this repo (relative path) unless &patched= says otherwise. The page loads the stock
+     library, keeps its $.fn.tooltipster, loads the patched one, and runs the same cases on both:
+      A. a window close over [tooltip, element with the class but no tooltip, tooltip]: stock throws at the second one and
+         leaves the third tooltip alive (the half-closed window); patched destroys both tooltips, the second loses the class
+      B. elements that all have tooltips: destroy, content get / set, hide, option give the same DOM and values in both
+      C. any other method on an element without a tooltip throws the same error in both; an empty selection is chainable
+      D. a tooltip made again on the element afterwards works in both
+      E. an element without the class and without a tooltip (never set up, or destroyed before): 'destroy' throws the
+         same error in both, so select_settlement.js's _clearSelection pattern (try { destroy; hide; sound } catch)
+         still skips the sound, with the class gone after a real destroy too
+     Shows PASS or the failed checks in #out. -->
+<pre id="out">running</pre>
+<div id="area"></div>
+<script>
+var out = document.getElementById('out');
+var fails = [], notes = [];
+function check(ok, what) { if (!ok) fails.push(what); }
+function param(name, dflt) { var m = new RegExp('[?&]' + name + '=([^&]*)').exec(location.search); return m ? decodeURIComponent(m[1]) : dflt; }
+function load(src, done) {
+   var s = document.createElement('script');
+   s.src = src;
+   s.onload = done;
+   s.onerror = function() { out.textContent = 'FAILED: could not load ' + src; };
+   document.head.appendChild(s);
+}
+var impl = {};
+function use(name) { jQuery.fn.tooltipster = impl[name]; }
+function fresh(html) { var area = jQuery('#area'); area.find('.tooltipstered').each(function() { var d = jQuery(this).data('tooltipster'); if (d) jQuery(this).tooltipster('destroy'); }); area.empty().html(html); return area; }
+function tip(sel, text) { jQuery(sel).tooltipster({ content: text }); }
+function state(sel) { var e = jQuery(sel); return (e.hasClass('tooltipstered') ? 'class' : 'noclass') + '/' + (e.data('tooltipster') ? 'tip' : 'notip'); }
+
+function caseA(name) {
+   use(name);
+   var area = fresh('<span id="a">a</span><span id="b" class="tooltipstered">b</span><span id="c">c</span>');
+   tip('#a', 'tip a'); tip('#c', 'tip c');
+   var err = null, after = false;
+   try { area.find('.tooltipstered').tooltipster('destroy'); after = true; } catch (e) { err = String(e.message || e); }
+   return { err: err, after: after, a: state('#a'), b: state('#b'), c: state('#c') };
+}
+function caseB(name) {
+   use(name);
+   var area = fresh('<span id="a">a</span><span id="b">b</span><div id="d"><i id="e">e</i></div>');
+   tip('#a', 'tip a'); tip('#b', 'tip b'); tip('#e', 'tip e');
+   var r = [];
+   r.push(jQuery('#a').tooltipster('content'));
+   jQuery('#b').tooltipster('content', 'tip b2');
+   r.push(jQuery('#b').tooltipster('content'));
+   r.push(String(jQuery('#e').tooltipster('option', 'trigger')));
+   jQuery('#a').tooltipster('hide');
+   r.push(state('#a') + ' ' + state('#b') + ' ' + state('#e'));
+   var ret = area.find('.tooltipstered').tooltipster('destroy');
+   r.push(String(ret.length));
+   r.push(state('#a') + ' ' + state('#b') + ' ' + state('#e'));
+   r.push(area.html());
+   return r.join(' | ');
+}
+function caseC(name) {
+   use(name);
+   fresh('<span id="b" class="tooltipstered">b</span>');
+   var r = [];
+   ['hide', 'show', 'content', 'disable', 'reposition', 'nonsense'].forEach(function(m) {
+      try { jQuery('#b').tooltipster(m); r.push(m + ':no error'); } catch (e) { r.push(m + ':' + (e.message || e)); }
+   });
+   var empty = jQuery('#nothing_here').tooltipster('destroy');
+   r.push('empty:' + (empty && empty.jquery ? 'chainable' : String(empty)));
+   return r.join(' | ');
+}
+function caseE(name) {
+   use(name);
+   fresh('<span id="pin">pin</span><span id="was">was</span>');
+   tip('#was', 'gone soon');
+   jQuery('#was').tooltipster('destroy');                       // a real destroy: class and tooltip gone
+   var r = [];
+   ['#pin', '#was'].forEach(function(sel) {
+      var sound = false, err = 'no error';
+      try { jQuery(sel).tooltipster('destroy'); jQuery(sel).hide(); sound = true; } catch (e) { err = e.message || String(e); }
+      r.push(sel + ':' + err + ':' + (sound ? 'sound' : 'no sound') + ':' + state(sel));
+   });
+   return r.join(' | ');
+}
+function caseD(name) {
+   use(name);
+   fresh('<span id="b" class="tooltipstered">b</span>');
+   try { jQuery('#b').tooltipster('destroy'); } catch (e) { /* stock: throws, already checked in A */ }
+   tip('#b', 'again');
+   var r = state('#b') + ' ' + jQuery('#b').tooltipster('content');
+   jQuery('#b').tooltipster('destroy');
+   return r + ' ' + state('#b');
+}
+
+function run() {
+   var a1 = caseA('stock'), a2 = caseA('patched');
+   check(a1.err && a1.err.indexOf('unitialized element') >= 0 && !a1.after, 'A stock: throws on the element without a tooltip (' + a1.err + ')');
+   check(a1.a === 'noclass/notip' && a1.b === 'class/notip' && a1.c === 'class/tip', 'A stock: the third tooltip is left alive (' + a1.a + ' ' + a1.b + ' ' + a1.c + ')');
+   check(!a2.err && a2.after, 'A patched: no error, the close goes on (' + a2.err + ')');
+   check(a2.a === 'noclass/notip' && a2.b === 'noclass/notip' && a2.c === 'noclass/notip', 'A patched: both tooltips destroyed, the bare element lost the class (' + a2.a + ' ' + a2.b + ' ' + a2.c + ')');
+   var b1 = caseB('stock'), b2 = caseB('patched');
+   check(b1 === b2, 'B: elements with tooltips: the same in both\n   stock:   ' + b1 + '\n   patched: ' + b2);
+   check(b1.indexOf('tip a | tip b2') === 0, 'B: content get / set work (' + b1 + ')');
+   var c1 = caseC('stock'), c2 = caseC('patched');
+   check(c1 === c2, 'C: other methods on an element without a tooltip: the same errors\n   stock:   ' + c1 + '\n   patched: ' + c2);
+   check(c2.indexOf('hide:You called') === 0 && c2.indexOf('empty:chainable') > 0, 'C: hide still throws, an empty selection is chainable (' + c2 + ')');
+   var d1 = caseD('stock'), d2 = caseD('patched');
+   check(d1 === d2 && d2 === 'class/tip again noclass/notip', 'D: a tooltip made again works (' + d1 + ' / ' + d2 + ')');
+   var e1 = caseE('stock'), e2 = caseE('patched');
+   check(e1 === e2 && e2.indexOf('#pin:You called') === 0 && e2.indexOf('no sound') > 0 && e2.indexOf(':sound:') < 0,
+         'E: an element without the class still throws, no sound, in both\n   stock:   ' + e1 + '\n   patched: ' + e2);
+   notes.push('stock A: ' + a1.err);
+   notes.push('E: ' + e2);
+   out.textContent = (fails.length ? 'FAILED\n' + fails.join('\n') : 'PASS') + '\n' + notes.join('\n');
+}
+
+load(param('jquery', ''), function() {
+   load(param('stock', ''), function() {
+      impl.stock = jQuery.fn.tooltipster;
+      load(param('patched', '../../../patches/smod/stonehearth/ui/root/js/libs/jquery.tooltipster.js'), function() {
+         impl.patched = jQuery.fn.tooltipster;
+         if (impl.patched === impl.stock) { out.textContent = 'FAILED: the patched library did not load'; return; }
+         try { run(); } catch (e) { out.textContent = 'FAILED: ' + (e.stack || e); }
+      });
+   });
+});
+</script>
+</body></html>

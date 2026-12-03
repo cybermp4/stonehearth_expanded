@@ -1,0 +1,11 @@
+{
+   "info": {
+      "name": "Stonehearth Expanded AI fixes (dev)",
+      "namespace": "stonehearth_expanded_aifix",
+      "version": 3
+   },
+   "dependencies": [
+      "stonehearth"
+   ],
+   "server_init_script": "file(stonehearth_expanded_aifix_server)"
+}

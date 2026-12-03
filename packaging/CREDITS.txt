@@ -1,0 +1,29 @@
+STONEHEARTH EXPANDED - CREDITS
+==============================
+
+Stonehearth Expanded is not affiliated with or endorsed by Radiant Entertainment or Riot Games.
+
+Stonehearth - Radiant Entertainment
+  Stonehearth is (c) Radiant Entertainment. Stonehearth Expanded contains portions of Stonehearth code
+  (c) Radiant Entertainment, used under Radiant's modding policy ("You don't need to ask us for permission to use our
+  stuff", Team Radiant, 2015, with credit appreciated). Some of our fix scripts are copies of the game's own Lua
+  functions with our changes in them (the AI and building fixes), and our line patches change the game's own Lua and
+  JavaScript. The game itself is not included: Stonehearth Expanded patches the files of your own installation.
+  Banner picture: Stonehearth promotional art (c) Radiant Entertainment (the launcher window's picture).
+
+Stonehearth ACE - The Stonehearth ACE Team
+  The ACE fixes (the stonehearth_expanded_ace mod) contain code modified from Stonehearth ACE (Authorized Community
+  Expansion), Copyright (c) 2024 The Stonehearth ACE Team, under the MIT License (full text in
+  THIRD_PARTY_NOTICES.txt). ACE's own files are not changed; the mod patches ACE at run time, and switching the mod
+  off removes every ACE change of ours.
+
+The Stonehearth community
+  The optional start-up crash fix for Play without Expanded (OPENSSL_ia32cap, in Settings) is the community's
+  workaround for the 64-bit game failing to start on newer CPUs.
+
+Libraries in this package
+  mimalloc (Microsoft Corporation, Daan Leijen), Lua 5.1.5 (Lua.org, PUC-Rio), LuaCoco (Mike Pall), the Chromium
+  Embedded Framework (Marshall A. Greenblatt) with Chromium (The Chromium Authors) and OpenSSL (the OpenSSL Project,
+  Eric Young). Their licences: THIRD_PARTY_NOTICES.txt; Chromium's components: CREDITS.html.
+
+Thank you to the beta testers.

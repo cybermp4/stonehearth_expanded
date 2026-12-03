@@ -1,0 +1,19 @@
+[h1]Stonehearth Expanded[/h1]
+Stonehearth Expanded makes Stonehearth faster and lighter on memory, and fixes many bugs of the base game and of ACE.
+
+[b]This Workshop item is only a reminder.[/b] Stonehearth Expanded is a separate download with its own small launcher,
+because most of its work happens in the game's program files, which a Workshop mod cannot change. This item shows a
+short message on the title screen and a "Get Stonehearth Expanded" button under Mods when the launcher is not installed, both to the download page. Once the
+launcher is installed, this item stays silent, and you can unsubscribe from it.
+
+[h2]Get Stonehearth Expanded[/h2]
+[url=https://github.com/cybermp4/stonehearth_expanded]github.com/cybermp4/stonehearth_expanded[/url]
+Download the zip, unzip it anywhere and run StonehearthExpanded.exe. It installs into your Stonehearth folder, and its
+uninstall puts every game file back to stock.
+
+[h2]Notes[/h2]
+[list]
+[*]The message can be turned off with its "Don't show again" button.
+[*]If you have the launcher and chose "Play without Expanded", the message appears too: that start is the game without Stonehearth Expanded (your other mods still load).
+[*]Not affiliated with or endorsed by Radiant Entertainment or Riot Games.
+[/list]

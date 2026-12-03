@@ -1,0 +1,435 @@
+-- Offline test for the stonehearth_expanded_bugfix AOC list fixes of 2026-11-26 (batch 6, stock code; all on by default):
+--  V-661 commands_restore_state   stock commands_component.lua restore: a base command keeps its saved enabled / locked
+--                                 state and event data (stock: back to the default, plus a warning per command)
+--  V-505 titan_summon_cancel      stock wait_for_requirements_met_encounter.lua: the cancellation event is heard on the
+--                                 player's game master too (where the titan summon is sent), also when the game master
+--                                 appears only at game load; stop() removes both listeners
+--  V-621 player_color_release     stock client_state_service.lua: a colour change moves the booking; joins never run out
+--  V-838 backpack_unload_wait     stock fill_storage_from_backpack_action.lua: the unload loop waits 5 s (the stock twin
+--                                 of stonehearth_expanded_ace PATCH 35)
+--  V-547 dispatch_abandon_keep    stock dispatch_quest_encounter.lua: an abandon request for a quest without an abandon
+--                                 edge keeps the quest; with an edge as stock (the dialog halves: the UI tests)
+-- Runs the real stock 1.1.0.949 files under their real names (span checks) and the whole stonehearth_expanded_bugfix file.
+-- Usage: luarun.exe <lua dll> stock_batch6_fixes_test.lua <stock stonehearth dir> <stonehearth_expanded_bugfix_server.lua> [mutation]
+--   mutations (each must FAIL): cmdkeep (a base command's saved values dropped again), gmlisten (no game-master listener),
+--   nodrop (stop() leaves the game-master listener), defer (no listener when the game master comes at load),
+--   colormove (the old colour stays booked), leavefree (a player who leaves keeps the colour), rebuild (no rebuild when
+--   no colour is free), unload (the loop keeps 2 s), abandonkeep (an abandon deletes the quest again)
+local K, MOD_PATH, MUTATION = arg[1], arg[2], arg[3]
+local function read(p) local f = assert(io.open(p, 'rb')); local s = f:read('*a'); f:close(); return (s:gsub('\r', '')) end
+local MOD_SRC = read(MOD_PATH)
+local function mutate(from, to)
+   local s, e = MOD_SRC:find(from, 1, true)
+   assert(s, 'mutation did not apply: ' .. from)
+   MOD_SRC = MOD_SRC:sub(1, s - 1) .. to .. MOD_SRC:sub(e + 1)
+end
+local MUTATIONS = {
+   cmdkeep = { '            local command = self._sv.commands[uri]                    -- [stonehearth_expanded] a base command, already added\n            if command then',
+               '            local command = nil\n            if command then' },
+   gmlisten = { '         if game_master then\n            listen_on_game_master(self, game_master)', '         if game_master then\n            local _ = nil' },
+   nodrop = { '   WRM.stop = function(self, ...)\n      drop_extra(self)', '   WRM.stop = function(self, ...)\n      local _ = drop_extra' },
+   defer = { '               if gm then\n                  listen_on_game_master(self, gm)', '               if gm then\n                  local _ = nil' },
+   colormove = { '            if owner == player_id and name ~= color_name then          -- [stonehearth_expanded] the colour this player had',
+                 '            if false then' },
+   leavefree = { '            if owner == player_id then                                  -- [stonehearth_expanded] stock frees the client state\'s name only (\'\')',
+                 '            if false then' },
+   rebuild = { '         rebuild(self)                                                  -- [stonehearth_expanded] leaked bookings of players not here',
+               '         local _ = rebuild' },
+   unload = { '   params.break_timeout = wait_ms\n   -- count restock errand failures (only counted: the call goes on to whatever mark_errand_failed is in force)\n   local okr, RD',
+              '   -- count restock errand failures (only counted: the call goes on to whatever mark_errand_failed is in force)\n   local okr, RD' },
+   abandonkeep = { '      if type(info) == \'table\' and not info.abandon_out_edge then', '      if false then' },
+}
+if MUTATION then
+   local m = MUTATIONS[MUTATION]
+   if not m then error('unknown mutation ' .. tostring(MUTATION)) end
+   mutate(m[1], m[2])
+end
+debug.getupvalue, debug.setupvalue, debug.sethook, debug.getregistry, debug.setlocal = nil, nil, nil, nil, nil
+
+local fails, passes = 0, 0
+local W
+local function expect(c, m)
+   if c then passes = passes + 1 else fails = fails + 1; print('FAIL: ' .. m) end
+end
+local function class()
+   local c = {}
+   c.__index = c
+   return setmetatable(c, { __call = function(cls, ...) local o = setmetatable({}, cls); if o.__init then o:__init(...) end; return o end })
+end
+local function deep_copy(t) if type(t) ~= 'table' then return t end local r = {}; for k, v in pairs(t) do r[k] = deep_copy(v) end return r end
+local COMMAND_JSON = {
+   ['cmd:a'] = { name = 'a', description = 'A on', disabled_description = 'A off' },
+   ['cmd:b'] = { name = 'b', description = 'B on', default_enabled = false, disabled_description = 'B off' },
+   ['cmd:extra'] = { name = 'extra', description = 'X on', disabled_description = 'X off' },
+}
+local COLOR_DATA = {}
+for i = 1, 8 do COLOR_DATA['c' .. i] = { r = i, g = i, b = i } end
+local SRC = {
+   CC = { K .. '/components/commands/commands_component.lua', 'stonehearth/components/commands/commands_component.lua' },
+   WRM = { K .. '/services/server/game_master/controllers/encounters/wait_for_requirements_met_encounter.lua',
+           'stonehearth/services/server/game_master/controllers/encounters/wait_for_requirements_met_encounter.lua' },
+   CSS = { K .. '/services/server/client_state/client_state_service.lua', 'stonehearth/services/server/client_state/client_state_service.lua' },
+   CS = { K .. '/services/server/client_state/client_state.lua', 'stonehearth/services/server/client_state/client_state.lua' },
+   FILL = { K .. '/ai/actions/fill_storage_from_backpack_action.lua', 'stonehearth/ai/actions/fill_storage_from_backpack_action.lua' },
+   CAF = { K .. '/services/server/ai/compound_action_factory.lua', 'stonehearth/services/server/ai/compound_action_factory.lua' },
+   DQ = { K .. '/services/server/game_master/controllers/encounters/dispatch_quest_encounter.lua',
+          'stonehearth/services/server/game_master/controllers/encounters/dispatch_quest_encounter.lua' },
+}
+for k, v in pairs(SRC) do v[3] = read(v[1]) end
+
+-- events: obj -> event -> listeners
+local function trigger(obj, ev, args)
+   local list = {}
+   for _, l in ipairs(W.events) do if l.alive and l.obj == obj and l.ev == ev then list[#list + 1] = l end end
+   for _, l in ipairs(list) do
+      if l.once then l.alive = false end
+      l.fn(args)
+   end
+end
+local function alive(obj, ev) local n = 0; for _, l in ipairs(W.events) do if l.alive and l.obj == obj and l.ev == ev then n = n + 1 end end return n end
+
+local function world(opts)
+   opts = opts or {}
+   W = { log = {}, listen = {}, events = {}, config = opts.config or {}, warnings = 0, destroyed = 0, gm = {}, pops = {}, presence = {} }
+   _G.stonehearth_expanded_bugfix = nil
+   _G.aoc = nil
+   _G.class = class
+   _G.ClientStateService = nil
+   _G._radiant = { om = { Entity = 'Entity' }, csg = { Point3 = function(x, y, z) return { x = x, y = y, z = z } end, Point2 = function() return {} end } }
+   local placeholder = setmetatable({}, { __index = function(t, k) return t end })
+   local logger = setmetatable({}, { __index = function(t, k)
+      if k == 'warning' then return function(_, fmt) if tostring(fmt):find('already exists', 1, true) then W.warnings = W.warnings + 1 end end end
+      return function() end
+   end })
+   _G.require = function(p)
+      if p == 'lib.game_master.game_master_lib' then
+         return { destroy_node = function() W.destroyed = W.destroyed + 1 end }
+      end
+      error('unexpected require ' .. tostring(p))
+   end
+   _G.stonehearth = {
+      ai = { NIL = 'NIL', UP = placeholder, ARGS = placeholder, ENTITY = placeholder, CURRENT = placeholder,
+             create_activity = function(_, name, args) return { name = name, args = args } end },
+      population = { get_population = function(_, pid) W.pops[pid] = W.pops[pid] or { name = 'pop ' .. pid }; return W.pops[pid] end },
+      game_master = { get_game_master = function(_, pid) return W.gm[pid] end },
+      town = { get_town = function() return { is_town_suspended = function() return false end } end },
+      calendar = { set_interval = function() return { destroy = function() end } end },
+      bulletin_board = { remove_bulletin = function(_, b) b.removed = true end },
+      presence = { update_presence_for_player = function(_, pid, d) W.presence[pid] = d end },
+   }
+   _G.radiant = {
+      class = class, validator = { expect_argument_types = function() end },
+      deep_copy = deep_copy,
+      log = { create_logger = function() return logger end, write_ = function(_, _, m) W.log[#W.log + 1] = m end },
+      util = { get_global_config = function(k, d) local v = W.config[k]; if v == nil then return d end return v end,
+               to_point3 = function(c) return c and { x = c.r, y = c.g, z = c.b } end },
+      entities = { get_json = function(comp) return comp._json end },
+      resources = { load_json = function(uri) return COMMAND_JSON[uri] end },
+      create_controller = function(name, pid, color)                -- the real client_state.lua controller
+         assert(name == 'stonehearth:client_state', 'unexpected controller ' .. tostring(name))
+         local st = setmetatable({ _sv = {} }, { __index = W.CS })
+         st:initialize()
+         st:create(pid, color)
+         return st
+      end,
+      events = {
+         listen = function(obj, ev, a, b)
+            if obj == radiant and ev == 'radiant:required_loaded' then W.listen[#W.listen + 1] = { ev = ev, fn = function() (b or a)(a) end } end
+            return { destroy = function() end }
+         end,
+         listen_once = function(obj, ev, fn)
+            local l = { obj = obj, ev = ev, fn = fn, alive = true, once = true }
+            W.events[#W.events + 1] = l
+            return { destroy = function() l.alive = false end }
+         end,
+         trigger = trigger,
+      },
+      get_realtime = function() return 0 end,
+   }
+   local function load(key) return assert(loadstring(SRC[key][3], '@' .. SRC[key][2]))() end
+   W.CC = load('CC')
+   W.WRM = load('WRM')
+   load('CSS'); W.CSS = rawget(_G, 'ClientStateService')
+   W.CS = load('CS')
+   W.DQ = load('DQ')
+   local CAF = load('CAF')
+   stonehearth.ai.create_compound_action = function(_, cls) return CAF(cls) end
+   W.factory = load('FILL')
+   for _, a in ipairs(W.factory._activity_sequence) do
+      if a.name == 'stonehearth:loop' then W.params = a.args.looper:get_args() end
+   end
+   W.marked = 0
+   W.RD = { mark_errand_failed = function() W.marked = W.marked + 1 end }
+   W.stock = { restore = W.CC.restore, create = W.WRM._create_cancellation_listener, stop = W.WRM.stop,
+               set_color = W.CSS.set_color_command, next_color = W.CSS._get_next_unused_color, remove = W.CSS.remove_player }
+   radiant.mods = {
+      require = function(p)
+         if p == 'stonehearth.components.commands.commands_component' then return W.CC end
+         if p == 'stonehearth.services.server.game_master.controllers.encounters.wait_for_requirements_met_encounter' then return W.WRM end
+         if p == 'stonehearth.services.server.client_state.client_state_service' then return W.CSS end
+         if p == 'stonehearth.services.server.inventory.restock_director' then return W.RD end
+         if p == 'stonehearth.services.server.game_master.controllers.encounters.dispatch_quest_encounter' then return W.DQ end
+         return nil
+      end,
+      load_script = function(p)
+         if p == 'stonehearth/ai/actions/fill_storage_from_backpack_action.lua' then return W.factory end   -- (ACE's file in ACE games)
+         return nil
+      end,
+   }
+   assert(loadstring(MOD_SRC, '@stonehearth/stonehearth_expanded/bugfix_server.lua'))()
+   for _, l in ipairs(W.listen) do l.fn() end
+end
+local function has(s) for _, l in ipairs(W.log) do if l:find(s, 1, true) then return true end end return false end
+
+-- V-661 commands_restore_state --------------------------------------------------------------------------------------------
+local function commands_case(restore)
+   local comp = setmetatable({ _sv = {}, __saved_variables = { mark_changed = function() end }, _json = { commands = { 'cmd:a', 'cmd:b' } } },
+                             { __index = W.CC })
+   comp:initialize()
+   comp:add_command('cmd:extra')                                      -- a command a script added (not a base command)
+   comp._sv.commands['cmd:a'].enabled = false                        -- a script disabled and locked it
+   comp._sv.commands['cmd:a'].locked_value = 'lock'
+   comp._sv.commands['cmd:a'].previous_value = 'prev'
+   comp._sv.commands['cmd:a'].event_data = { used = 1 }
+   comp._sv.commands['cmd:b'].enabled = true                         -- default off, switched on
+   comp._sv.commands['cmd:extra'].enabled = false
+   comp._sv.commands['cmd:gone'] = { enabled = false }               -- its JSON no longer exists
+   comp._sv = deep_copy(comp._sv)                                     -- as loaded from the save
+   W.warnings = 0
+   restore(comp)
+   local c = comp._sv.commands
+   return { a = c['cmd:a'], b = c['cmd:b'], extra = c['cmd:extra'], gone = c['cmd:gone'], warnings = W.warnings }
+end
+world()
+expect(has('commands_restore_state: applied'), 'V-661: applied by default')
+do
+   local s, f = commands_case(W.stock.restore), commands_case(W.CC.restore)
+   expect(s.a.enabled == true and s.a.locked_value == nil and s.a.event_data == nil and s.b.enabled == false and s.warnings == 2,
+          'V-661: stock: base commands back to the default, two "already exists" warnings (' .. tostring(s.a.enabled) .. ', ' .. s.warnings .. ')')
+   expect(f.a.enabled == false and f.a.locked_value == 'lock' and f.a.previous_value == 'prev' and f.a.event_data and f.a.event_data.used == 1
+          and f.a.description == 'A off', 'V-661: fixed: a keeps disabled, locked, its data and the disabled description (' .. tostring(f.a.enabled) .. ', ' .. tostring(f.a.description) .. ')')
+   expect(f.b.enabled == true and f.b.description == 'B on', 'V-661: fixed: b keeps its switched-on state (' .. tostring(f.b.enabled) .. ')')
+   expect(s.extra.enabled == false and f.extra.enabled == false and s.gone == nil and f.gone == nil, 'V-661: a script-added command kept and a missing one dropped, as stock')
+   expect(f.warnings == 0, 'V-661: fixed: no "already exists" warnings (' .. f.warnings .. ')')
+   local n = stonehearth_expanded_bugfix._commands_restore_state
+   expect(n and n.kept == 2 and n.not_default == 2, 'V-661: counted (kept ' .. tostring(n and n.kept) .. ', not default ' .. tostring(n and n.not_default) .. ')')
+end
+world({ config = { ['mods.stonehearth_expanded_bugfix.commands_restore_state'] = false } })
+expect(has('commands_restore_state: NOT applied (off') and W.CC.restore == W.stock.restore, 'V-661: off with false')
+do   -- a changed file: stands down
+   local saved = SRC.CC[3]
+   SRC.CC[3] = '\n' .. saved
+   world()
+   expect(has('commands_restore_state: NOT applied (CommandsComponent restore / add_command are not the stock ones'), 'V-661: a changed file stands it down')
+   SRC.CC[3] = saved
+end
+
+-- V-505 titan_summon_cancel -------------------------------------------------------------------------------------------------
+local INFO = { cancellation_event = 'stonehearth:summon_titan', requirements = { x = {} }, recheck_delay = '5m' }
+local function wait_case(opts)
+   W.destroyed = 0
+   if opts.no_gm then W.gm.p1 = nil else W.gm.p1 = W.gm.p1 or { name = 'gm p1' } end
+   local enc = setmetatable({ _sv = {}, __saved_variables = { mark_changed = function() end } }, { __index = W.WRM })
+   enc:initialize()
+   local ctx = { player_id = 'p1', encounter = {}, parent_node = {}, arc = { trigger_next_encounter = function() end } }
+   if opts.restore then
+      enc._sv.ctx, enc._sv._info, enc._sv.delay = ctx, deep_copy(opts.info or INFO), '5m'
+      enc:restore()
+   else
+      enc:start(ctx, deep_copy(opts.info or INFO))
+   end
+   return enc
+end
+world()
+expect(has('titan_summon_cancel: applied'), 'V-505: applied by default')
+do
+   W.WRM._create_cancellation_listener, W.WRM.stop = W.stock.create, W.stock.stop   -- stock first
+   local e = wait_case({})
+   trigger(W.gm.p1, 'stonehearth:summon_titan')
+   expect(W.destroyed == 0 and not e._sv._cancellation_event_happened, 'V-505: stock: the summon on the game master cancels nothing')
+   trigger(W.pops.p1, 'stonehearth:summon_titan')
+   expect(W.destroyed == 1, 'V-505: stock: an event on the population cancels')
+end
+world()
+do
+   local e = wait_case({})
+   expect(alive(W.gm.p1, 'stonehearth:summon_titan') == 1 and alive(W.pops.p1, 'stonehearth:summon_titan') == 1, 'V-505: fixed: a listener on each')
+   trigger(W.gm.p1, 'stonehearth:summon_titan')
+   expect(W.destroyed == 1 and e._sv._cancellation_event_happened, 'V-505: fixed: the summon on the game master cancels the wait (' .. W.destroyed .. ')')
+   expect(alive(W.gm.p1, 'stonehearth:summon_titan') == 0 and alive(W.pops.p1, 'stonehearth:summon_titan') == 0, 'V-505: fixed: both listeners gone after it')
+   trigger(W.pops.p1, 'stonehearth:summon_titan')
+   expect(W.destroyed == 1, 'V-505: fixed: cancelled once')
+   expect(has('titan_summon_cancel: stonehearth:summon_titan on the game master of p1 cancelled a wait'), 'V-505: one log line')
+   e = wait_case({})                                                  -- the population fires first: the game master one goes too
+   trigger(W.pops.p1, 'stonehearth:summon_titan')
+   expect(W.destroyed == 1 and alive(W.gm.p1, 'stonehearth:summon_titan') == 0, 'V-505: fixed: population first: cancelled once, game-master listener gone')
+   e = wait_case({})                                                  -- stopped before the summon: nothing left
+   e:stop()
+   expect(alive(W.gm.p1, 'stonehearth:summon_titan') == 0 and alive(W.pops.p1, 'stonehearth:summon_titan') == 0, 'V-505: fixed: stop() removes both')
+   trigger(W.gm.p1, 'stonehearth:summon_titan')
+   expect(W.destroyed == 0, 'V-505: fixed: a stopped wait is not cancelled again')
+   e = wait_case({ restore = true, no_gm = true })                    -- restored while the game master is not there yet
+   expect(alive(radiant, 'radiant:game_loaded') == 1 and alive(W.pops.p1, 'stonehearth:summon_titan') == 1, 'V-505: fixed: restore without a game master: waits for game load')
+   W.gm.p1 = { name = 'gm p1 (loaded)' }
+   trigger(radiant, 'radiant:game_loaded')
+   expect(alive(W.gm.p1, 'stonehearth:summon_titan') == 1, 'V-505: fixed: the game-master listener made at game load')
+   trigger(W.gm.p1, 'stonehearth:summon_titan')
+   expect(W.destroyed == 1, 'V-505: fixed: a restored wait is cancelled by the summon')
+   e = wait_case({ info = { requirements = { x = {} }, recheck_delay = '5m' } })   -- no cancellation event: no listeners
+   expect(alive(W.gm.p1, 'stonehearth:summon_titan') == 0 and alive(W.pops.p1, 'stonehearth:summon_titan') == 0, 'V-505: no cancellation event: no listener')
+   local n = stonehearth_expanded_bugfix._titan_summon_cancel
+   expect(n and n.cancelled == 2 and n.deferred == 1, 'V-505: counted (' .. tostring(n and n.cancelled) .. ' / ' .. tostring(n and n.deferred) .. ')')
+end
+world({ config = { ['mods.stonehearth_expanded_bugfix.titan_summon_cancel'] = 'off' } })
+expect(has('titan_summon_cancel: NOT applied (off'), 'V-505: off with "off"')
+
+-- V-621 player_color_release ------------------------------------------------------------------------------------------------
+local function service()
+   local svc = setmetatable({ __saved_variables = { mark_changed = function() end, get_data = function(self) self.d = self.d or {}; return self.d end } },
+                            { __index = W.CSS })
+   svc._sv = { client_states = {}, _colors = {}, _initialized = true }
+   svc._color_data = COLOR_DATA
+   return svc
+end
+local function used_names(svc) local r = {}; for _, st in pairs(svc._sv.client_states) do r[#r + 1] = st:get_color_name() or '?' end table.sort(r); return table.concat(r, ',') end
+local function free_name(svc)                                         -- a colour no player here uses (as the picker offers)
+   for n = 8, 1, -1 do
+      local name = 'c' .. n
+      local taken = false
+      for _, st in pairs(svc._sv.client_states) do if st:get_color_name() == name then taken = true end end
+      if not taken and not svc._sv._colors[name] then return name end
+   end
+   return nil                                                          -- (none free: the picker offers no other colour)
+end
+-- each round: a player joins, maybe picks another colour, and leaves
+local function churn(svc, rounds, change)
+   for i = 1, rounds do
+      local pid = 'guest' .. i
+      local ok, err = pcall(svc.add_player, svc, pid)
+      if not ok then return 'join ' .. i .. ': ' .. tostring(err) end
+      local pick = change and free_name(svc)
+      if pick then svc:set_color_command({ player_id = pid }, {}, pick) end
+      svc:remove_player(pid)
+   end
+   return 'ok'
+end
+local function bookings(svc, pid) local r = {}; for name, owner in pairs(svc._sv._colors) do if owner == pid then r[#r + 1] = name end end table.sort(r); return r end
+world()
+expect(has('player_color_release: applied'), 'V-621: applied by default')
+do
+   W.CSS.set_color_command, W.CSS._get_next_unused_color, W.CSS.remove_player = W.stock.set_color, W.stock.next_color, W.stock.remove   -- stock first
+   local r1, r2 = churn(service(), 9, false), churn(service(), 9, true)
+   expect(r1:find('table index is nil', 1, true) ~= nil and r2:find('table index is nil', 1, true) ~= nil,
+          'V-621: stock: 8 players who joined and left (with or without a colour change), the 9th join raises (' .. r1 .. ' / ' .. r2 .. ')')
+end
+world()
+do
+   local f = service()
+   local r = churn(f, 20, false) .. ' / ' .. churn(f, 20, true)
+   expect(r == 'ok / ok', 'V-621: fixed: 40 players joined and left, half with a colour change: no error (' .. r .. ')')
+   local booked = 0
+   for _ in pairs(f._sv._colors) do booked = booked + 1 end
+   expect(booked == 0, 'V-621: fixed: nothing left booked once everyone left (' .. booked .. ')')
+   local one = service()                                              -- one join and leave, no colour change: freed at once
+   one:add_player('solo')
+   local had = #bookings(one, 'solo')
+   one:remove_player('solo')
+   local left = 0
+   for _ in pairs(one._sv._colors) do left = left + 1 end
+   expect(had == 1 and left == 0, 'V-621: fixed: a player who leaves frees the colour at once (' .. had .. ' / ' .. left .. ')')
+   -- a present player who changes colour keeps exactly one booking, the new one
+   f:add_player('host')
+   local first = bookings(f, 'host')
+   local target = first[1] == 'c5' and 'c6' or 'c5'
+   f:set_color_command({ player_id = 'host' }, {}, target)
+   local mine = bookings(f, 'host')
+   expect(#first == 1 and #mine == 1 and mine[1] == target and f._sv.client_states.host:get_color_name() == target and W.presence.host ~= nil,
+          'V-621: fixed: the change moves the booking (' .. table.concat(first, ',') .. ' -> ' .. table.concat(mine, ',') .. ')')
+   f:add_player('guest')
+   expect(bookings(f, 'guest')[1] ~= target, 'V-621: fixed: the next join does not get the host\'s new colour')
+   -- a save with leaked bookings (from before the fix): the join rebuilds them first
+   local leaked = service()
+   for i = 1, 8 do leaked._sv._colors['c' .. i] = 'left' .. i end
+   local ok, err = pcall(leaked.add_player, leaked, 'newcomer')
+   expect(ok and leaked._sv.client_states.newcomer ~= nil and has('bookings of players no longer here released'),
+          'V-621: fixed: all 8 leaked: the join rebuilds and gets a colour (' .. tostring(err) .. ')')
+   -- 8 players here, a 9th joins: a colour is shared instead of the error
+   local full = service()
+   for i = 1, 8 do full:add_player('p' .. i) end
+   ok, err = pcall(full.add_player, full, 'p9')
+   expect(ok and full._sv.client_states.p9 ~= nil and has('no free player colour left; c1 is shared'), 'V-621: fixed: a 9th player: c1 shared, no error (' .. tostring(err) .. ')')
+   local held = 0
+   for i = 1, 8 do held = held + #bookings(full, 'p' .. i) end
+   expect(held == 8, 'V-621: the 8 others keep their bookings (' .. held .. ')')
+end
+world({ config = { ['mods.stonehearth_expanded_bugfix.player_color_release'] = 0 } })
+expect(has('player_color_release: NOT applied (off'), 'V-621: off with 0')
+
+-- V-838 backpack_unload_wait ------------------------------------------------------------------------------------------------
+world()
+expect(has('backpack_unload_wait: applied') and W.params.break_timeout == 5000, 'C5: applied by default, 5 s (' .. tostring(W.params.break_timeout) .. ')')
+do
+   local items = {}
+   local ai = { CURRENT = { storage = { items = items } } }
+   expect(W.params.break_condition(ai) == true, 'C5: the break condition still answers "empty" for an empty backpack')
+   items.x = true
+   expect(W.params.break_condition(ai) == false, 'C5: and "not empty" for a filled one')
+   W.RD:mark_errand_failed(1)
+   expect(W.marked == 1 and stonehearth_expanded_bugfix._backpack_unload_wait.errand_failures == 1, 'C5: errand failures counted, the call goes on')
+end
+world({ config = { ['mods.stonehearth_expanded_bugfix.backpack_unload_wait'] = 12 } })
+expect(W.params.break_timeout == 12000, 'C5: a number of seconds (12 s): ' .. tostring(W.params.break_timeout))
+world({ config = { ['mods.stonehearth_expanded_bugfix.backpack_unload_wait'] = false } })
+expect(W.params.break_timeout == 2000 and has('backpack_unload_wait: NOT applied (off'), 'C5: off: stock\'s 2 s')
+do   -- ACE's override (another file) is what the stock path loads in ACE games: stands down
+   local saved = SRC.FILL[2]
+   SRC.FILL[2] = 'stonehearth_ace/ai/actions/fill_storage_from_backpack_action.lua'
+   world()
+   expect(W.params.break_timeout == 2000 and has('backpack_unload_wait: NOT applied (the backpack unload loop is not the stock one'),
+          'C5: ACE\'s file loaded: stands down (PATCH 35 does it there)')
+   SRC.FILL[2] = saved
+end
+
+-- V-547 dispatch_abandon_keep ---------------------------------------------------------------------------------------------
+local function quest_case(abandon)
+   local q = setmetatable({ _sv = {}, __saved_variables = { mark_changed = function() end } }, { __index = W.DQ })
+   q:initialize()
+   local bulletin = { removed = false }
+   local next_triggered = 0
+   q._sv.ctx = { player_id = 'p1', arc = { trigger_next_encounter = function() next_triggered = next_triggered + 1 end } }
+   q._sv._info = { title = 'quest', requirements = { {} }, abandon_out_edge = abandon }
+   q._sv.bulletin = bulletin
+   local ok, err = pcall(q._on_abandon, q, {}, {})
+   return { ok = ok, err = err, removed = bulletin.removed, kept = q._sv.bulletin == bulletin, out_edge = q._sv.resolved_out_edge, next = next_triggered }
+end
+world()
+expect(has('dispatch_abandon_keep: applied'), 'V-547: applied by default')
+do
+   local none, edge = quest_case(nil), quest_case('abandoned')
+   expect(none.ok and not none.removed and none.kept and none.out_edge == nil and none.next == 0,
+          'V-547: fixed: a quest without an abandon edge is kept (bulletin there, no edge, arc not moved)')
+   expect(has('dispatch_abandon_keep: an abandon request for a quest without an abandon edge (quest) kept the quest'), 'V-547: one log line')
+   expect(edge.ok and edge.removed and not edge.kept and edge.out_edge == 'abandoned' and edge.next == 1,
+          'V-547: a quest with an abandon edge: abandoned as stock (bulletin removed, the edge taken)')
+   expect(stonehearth_expanded_bugfix._dispatch_abandon_keep.kept == 1, 'V-547: counted')
+end
+world({ config = { ['mods.stonehearth.stonehearth_expanded_dispatch_abandon_keep'] = 0 } })
+do
+   local none = quest_case(nil)
+   expect(has('dispatch_abandon_keep: NOT applied (off') and none.removed and not none.kept and none.next == 0,
+          'V-547: off with 0: stock deletes the quest (bulletin removed, the arc stays)')
+end
+world({ config = { ['mods.stonehearth.stonehearth_expanded_dispatch_abandon_keep'] = 'maybe' } })
+expect(has('dispatch_abandon_keep: applied') and has('mods.stonehearth.stonehearth_expanded_dispatch_abandon_keep = maybe is not a switch value'),
+       'V-547: a junk setting: the default (on) with one log line')
+do   -- a changed file: stands down
+   local saved = SRC.DQ[3]
+   SRC.DQ[3] = '\n' .. saved
+   world()
+   expect(has('dispatch_abandon_keep: NOT applied (DispatchQuest:_on_abandon is not the stock one'), 'V-547: a changed file stands it down')
+   SRC.DQ[3] = saved
+end
+
+print(string.format('%d passed, %d failed', passes, fails))
+if fails > 0 then print('FAIL: ' .. fails .. (MUTATION and (' (mutation ' .. MUTATION .. ')') or '')) else print('PASS' .. (MUTATION and (' (mutation ' .. MUTATION .. ')') or '')) end
+os.exit(fails == 0 and 0 or 1)

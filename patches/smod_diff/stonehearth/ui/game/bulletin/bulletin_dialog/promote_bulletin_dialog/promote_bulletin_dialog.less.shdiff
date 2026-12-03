@@ -1,0 +1,14 @@
+SHEXPDIFF 1
+base C0237E9099FF8D9BA4BF4B9FDCB57BD868984A1D83B496924C33248D242960D2 25
+result DBBFAC0A7612E13FD66778A942CB4F691EC00A89BE81A2CE25D3B48B331D91D4 35
+@ 25 0 10
+
+// Stonehearth Expanded (play-test note 30): the promotion bulletin has no scroll rule (the level-up bulletin has this one), so
+// perks past the 400 px parchment ran out of it, black text on the dark window. Under ACE a Northern Alliance
+// archer gets three level-1 perks (ACE adds Hunting); a long hearthling name in the title takes another line.
+#promoteBulletinDialog {
+   #content {
+      max-height: 390px;
+      overflow-y: auto;
+   }
+}

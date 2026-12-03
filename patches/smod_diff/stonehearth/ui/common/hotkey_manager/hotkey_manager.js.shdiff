@@ -1,0 +1,66 @@
+SHEXPDIFF 1
+base F0D02F858294F221DDE434598B0699185953CA31C306231D10E26873305B5511 223
+result 5409AA25EA2B1999ED9186C37E6BD5DCBB62163BD7622A5698C55368DCB6E9D8 282
+@ 8 0 24
+   // Stonehearth Expanded hotkeys_start_retry (AOC list V-720, our words; on by default): the hotkeys start when three start-up calls
+   // have answered (the definitions, the categories, the player's bindings); every bindActionsWithin /
+   // unbindActionsWithin waits for that start. Stock sent each call once, so one lost answer (the Classic engine's
+   // start-up race, docs\ui_startup_race.md) left the session without hotkeys, and every window opened from then on added
+   // one more callback waiting for a start that never came. Now the three calls go through App._shexpStartupCall (our
+   // app.js, as the UI's other start-up getters: asked again 1 s after a failure and after 15 s without an answer, for up
+   // to 5 minutes; the first answer wins). If they have still not all answered after that, the start is given up: the
+   // hotkeys stay off for the session (as in stock) and the waiting callbacks are let go instead of piling up. Without
+   // our app.js (no App._shexpStartupCall) the stock start runs. The switch mods.stonehearth.stonehearth_expanded_hotkeys_start_retry
+   // is read once at load by the rule of all our mods (off = false / 0 / "0" / "false" / "off", on = true / 1 / "1" /
+   // "true" / "on", unset = on, anything else = on with a console line); the fix is on until the answer says off.
+   var shexpHotkeys = { on: true, counts: {} };
+   var SHEXP_GIVE_UP_MS = 330000;   // App._shexpStartupCall's 5 minutes, its last 15 s wait for an answer, 15 s more
+   (function (key) {
+      radiant.call('radiant:get_config', key).done(function (o) {
+         var v = o ? o[key] : undefined, s = typeof v === 'string' ? v.replace(/^\s+|\s+$/g, '').toLowerCase() : v;
+         if (s === false || s === 0 || s === '0' || s === 'false' || s === 'off') { shexpHotkeys.on = false; return; }
+         if (!(v === undefined || v === null || s === true || s === 1 || s === '1' || s === 'true' || s === 'on')) {
+            console.log('Stonehearth Expanded: setting ' + key + ' = ' + String(v) + ' is not a switch value (off: false / 0 / "0" / ' +
+                  '"false" / "off"; on: true / 1 / "1" / "true" / "on"); its default (on) is used');
+         }
+      });
+   })('mods.stonehearth.stonehearth_expanded_hotkeys_start_retry');
+
+@ 21 0 4
+         if (shexpHotkeys.on && window.App && typeof App._shexpStartupCall === 'function') {
+            self._shexpStart();   // Stonehearth Expanded hotkeys_start_retry (see the top of this file)
+            return;
+         }
+@ 30 0 30
+      // Stonehearth Expanded hotkeys_start_retry: the start above, its three calls asked again until answered (App._shexpStartupCall);
+      // given up (the start rejected: its waiting callbacks are dropped) when they still fail after 5 minutes or have not
+      // all answered after SHEXP_GIVE_UP_MS
+      _shexpStart: function () {
+         var self = this, started = self._initialized;
+         var get = function (fn, keep) {
+            return App._shexpStartupCall(function () { return radiant.call(fn); }, fn).done(keep);
+         };
+         var giveUp = function (why) {
+            if (started.state() !== 'pending') { return; }
+            shexpHotkeys.counts['start given up'] = (shexpHotkeys.counts['start given up'] || 0) + 1;
+            console.log('Stonehearth Expanded: hotkeys: ' + why + ': no hotkeys this session; the windows waiting for them are let go');
+            started.reject();
+         };
+         var timer = setTimeout(function () { giveUp('no answer to the start-up calls'); }, SHEXP_GIVE_UP_MS);
+         $.when(get('radiant:get_hotkey_definitions', function (r) { self._hotkeyDefinitions = r; }),
+                get('radiant:get_hotkey_categories', function (r) { self._hotkeyCategories = r; }),
+                get('radiant:get_user_hotkey_bindings', function (r) { self._userBindings = r; }))
+             .done(function () {
+                clearTimeout(timer);
+                if (started.state() !== 'pending') { return; }
+                self._effectiveBindings = self.calculateEffectiveBindings(self._userBindings);
+                started.resolve();
+             })
+             .fail(function () {
+                clearTimeout(timer);
+                giveUp('the start-up calls still failed after 5 minutes');
+             });
+      },
+
+@ 222 0 1
+   StonehearthHotkeyManager._shexpStartRetry = shexpHotkeys;   // Stonehearth Expanded: switch + counts, for the in-game check

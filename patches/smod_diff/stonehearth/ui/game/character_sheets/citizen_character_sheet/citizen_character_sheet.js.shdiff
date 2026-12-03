@@ -1,0 +1,30 @@
+SHEXPDIFF 1
+base 1C7B60510DEC352D40B6A529A1E29DD1F6D4CCE0B8FA55C2F17C88B4142D80F6 1196
+result 590C5B52AA92DBC9944868B5F8BC7D75B2E6D2380EAA48FDB1B67A0B148FAD4B 1221
+@ 13 0 20
+// Stonehearth Expanded appeal_missing_items (beta 2 feedback D4, our words; on by default): the Appeal tab listed every item preference of
+// a hearthling, also those whose item no loaded mod provides any more (its mod was removed; the save keeps the
+// preference), as a raw uri without an icon. Such a preference is now left out of the list (_updateItemPreferences below);
+// its category stays. Nothing is changed in the save: with its mod back the preference is listed again. ACE replaces this
+// file with its own copy: stonehearth_expanded_ace fixes that one (PATCH 102). The switch
+// mods.stonehearth.stonehearth_expanded_appeal_missing_items is read once at load by the rule of all our mods (off = false / 0 / "0" /
+// "false" / "off", on = true / 1 / "1" / "true" / "on", unset = on, anything else = on with a console line); the fix is
+// on until the answer says off.
+var shexpAppealMissing = { on: true, counts: {} };
+(function (key) {
+   radiant.call('radiant:get_config', key).done(function (o) {
+      var v = o ? o[key] : undefined, s = typeof v === 'string' ? v.replace(/^\s+|\s+$/g, '').toLowerCase() : v;
+      if (s === false || s === 0 || s === '0' || s === 'false' || s === 'off') { shexpAppealMissing.on = false; return; }
+      if (!(v === undefined || v === null || s === true || s === 1 || s === '1' || s === 'true' || s === 'on')) {
+         console.log('Stonehearth Expanded: setting ' + key + ' = ' + String(v) + ' is not a switch value (off: false / 0 / "0" / ' +
+               '"false" / "off"; on: true / 1 / "1" / "true" / "on"); its default (on) is used');
+      }
+   });
+})('mods.stonehearth.stonehearth_expanded_appeal_missing_items');
+
+@ 1108 0 5
+         if (!catalogData && shexpAppealMissing.on) {
+            // Stonehearth Expanded appeal_missing_items: no loaded mod has this item (its mod was removed): not listed, the category stays
+            shexpAppealMissing.counts['preference of a missing item left out'] = (shexpAppealMissing.counts['preference of a missing item left out'] || 0) + 1;
+            return;
+         }

@@ -1,0 +1,4 @@
+**67. Quest storage: a destroyed bulletin still raises (PATCH 82)**
+`components/quest_storage/quest_storage_component.lua:315`
+The new check `self._sv.bulletin.add_i18n_data` covers a bulletin kept as plain data, but reading that field of a destroyed bulletin controller raises "accessing destroyed controller", so the count after it (and the all-requirements event) is still lost.
+Fix: check that the bulletin is still alive first (for example its `__destroyed` flag or a `pcall` around the field read), then the `add_i18n_data` check.

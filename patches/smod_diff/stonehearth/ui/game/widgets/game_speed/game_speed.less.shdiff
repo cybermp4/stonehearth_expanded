@@ -1,0 +1,36 @@
+SHEXPDIFF 1
+base 8F1A8F141A135022CE084395A73D8B35454FCB20361957040D7A0DA057CA4B24 75
+result 6123FCFDF72EA3263B49377CC9DF4784B78E56D214DFDEAF110A9C39D131B550 107
+@ 53 0 32
+   // [stonehearth_expanded] speed cap (mods.stonehearth_expanded_bugfix.speed_cap): a speed above the cap for the town's size is greyed out, with
+   // Stonehearth's own arrow cursor like the stock disabled buttons (gui.less .button.disabled). A plain
+   // "cursor: default" was the Windows arrow (beta 3 list U5, user); it wins over the hand of .control above, whose
+   // "!important" less 1.3.3 drops.
+   #ffButton.shexpCapped, #speedThreeButton.shexpCapped {
+      opacity: 0.35;
+      -webkit-filter: grayscale(100%);
+      filter: grayscale(100%);
+      .arrowCursor;
+   }
+
+   // [stonehearth_expanded] speed cap: the notice after a step-down, above the buttons. right: 60px keeps it clear of the multiplayer
+   // chat button (stock chat.less #chatButton: bottom 40px, right 7px, ~48px wide); bottom: 66px keeps it above ACE's
+   // slice / x-ray / heatmaps buttons next to the speed buttons (their icons reach ~58px up and covered the last line,
+   // in-game check 2026-11-21 06:21); z-index so nothing else in that corner draws over it
+   #shexpSpeedNotice {
+      position: absolute;
+      bottom: 66px;
+      right: 60px;
+      z-index: 100;
+      width: 300px;
+      padding: 8px 10px;
+      font-size: 14px;
+      line-height: 18px;
+      color: #ffffff;
+      text-align: left;
+      background: rgba(0, 0, 0, 0.8);
+      border: 1px solid #000000;
+      border-radius: 3px;
+      pointer-events: none;
+   }
+
