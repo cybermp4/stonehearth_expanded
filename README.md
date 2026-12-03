@@ -161,8 +161,11 @@ a prefilled issue here. Please say whether ACE was on and what you did right bef
 
 ## For developers
 
+**Start with [ARCHITECTURE.md](ARCHITECTURE.md)**: what runs where, the main files of each part, and how a change is
+built and tested. The design notes and measurements are listed in [docs/README.md](docs/README.md).
+
 <details>
-<summary><b>How it works and how to build it</b></summary>
+<summary><b>How it works and how to build it (short version)</b></summary>
 
 Three parts:
 
