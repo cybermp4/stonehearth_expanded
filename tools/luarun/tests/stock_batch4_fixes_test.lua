@@ -730,7 +730,7 @@ world({ ace = 'before' })
 expect(has('daily_report_bulletin_pair: applied') and not has('daily_report_bulletin_pair: NOT applied'), 'F: daily_report_bulletin_pair applied in an ACE game (ACE\'s class library)')
 world({ aoc = {} })
 for name in pairs(WHY) do
-   expect(has(name .. ': NOT applied (AOC is installed)'), 'F: ' .. name .. ' stands down with AOC')
+   expect(has(name .. ': applied'), 'F: ' .. name .. ': AOC installed, its fix of this bug not in the slot (or AOC\'s is ACE-only): ours applies (aoc_best_of_test)')
 end
 
 if fails > 0 then print('FAIL: ' .. fails .. (MUTATION and (' (mutation ' .. MUTATION .. ')') or '')) else print('PASS' .. (MUTATION and (' (mutation ' .. MUTATION .. ')') or '')) end

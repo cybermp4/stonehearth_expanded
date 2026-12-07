@@ -200,6 +200,12 @@ vanished); `guard` keeps the stock despawn action off pets, pasture-tagged, trap
 Old saves: `animal_despawn_old_saves` (on by default since 2026-11-22, user; `= false` reports only) tags the leftovers already there. `animal_despawn_census =
 <game hours>` logs a count. Applied at file load (before ACE wraps two of the functions); spans checked; stands down
 with AOC. Offline `tools\luarun\tests\animal_despawn_test.lua` (real stock files, both Lua DLLs).
+**Settings row since 2026-12-04** (user: "should be a toggle too"): Settings > Gameplay > "Leftover animals leave", On /
+Off, default On (`defaults.json` `animal_despawn: true`), saved under the same key `mods.stonehearth_expanded_bugfix.
+animal_despawn` (a hand-written value is the same setting). The parts now go in at load whatever the switch says and
+the tagging wrappers read it live, so the toggle applies at once (off = no new tags; the pet clean-up and the guard
+stay on for animals already tagged, review 2026-12-04); the old-save clean-up runs at a load with it on. Details:
+`docs\animal_despawn.md` section 5.
 
 ## Guard `jungle_day_restore` (stonehearth_expanded_bugfix, stock code only; ON by default, gameplay: play test first; 2026-11-21)
 Dev-comment #6 (`docs\dev_comment_bugs.md`). Stock `jungle_day_buff.lua:3-13` divides the current weather state's
@@ -418,18 +424,18 @@ Forum reports t/37453 and others ("game time freezes when a building finishes or
   0.14 s (failed plan) and from 8.5 s to about 1.2 s spread over ~20 ticks of at most 89 ms (deletes); 754 removals
   -> 58 rebuilds; never LATE; no script errors. Play test row 83.
 
-## Guard `water_merge_level` (stonehearth_expanded_ace PATCH 69; EXPERIMENTAL, OPT-IN; moved from stonehearth_expanded_bugfix 2026-11-22)
+## Guard `water_merge_level` (stonehearth_expanded_ace PATCH 69; on by default since 2026-12-05, was experimental and opt-in; moved from stonehearth_expanded_bugfix 2026-11-22)
 AOC list V-1186, catalogue G7. It patches stock code (`hydrology_service.lua` `merge_water_bodies` 572-591,
 `_pre_merge_fixup` 593-628, `_merge_water_bodies_impl` 726-731, exact spans), but only ACE's infinite world-edge water can
 reach the assert at `:626` (removals do nothing to it: `ace_water_component.lua:262-270`); in a stock game
 `_can_equalize_water_levels` never lets such a pair through. So, by the user's decision 2 of 2026-11-22 ("Move it, off
 until tested"), it lives in stonehearth_expanded_ace, applies only on ACE's `required_loaded` event (no ACE, no change)
 and stands down for AOC. ACE's hydrology mixin replaces other functions of the service, not these three.
-- Switch: `mods.stonehearth.stonehearth_expanded_water_merge_level = 1` (the old `mods.stonehearth_expanded_bugfix.water_merge_level` does nothing
-  now). Off by default. With it on, a merge whose top layers still differ after stock's fixup goes on in the water
+- Switch: `mods.stonehearth.stonehearth_expanded_water_merge_level` (0 = off) (the old `mods.stonehearth_expanded_bugfix.water_merge_level` does nothing
+  now). On by default since 2026-12-05 (user; was off). With it on, a merge whose top layers still differ after stock's fixup goes on in the water
   code's uneven-merge mode instead of the assert; every other merge runs stock's code.
 - Not verified: whether the uneven merge settles or splits and merges again every tick. The real `_merge_regions` works on
-  native csg regions, so there is no cheap offline run; it waits for a world-edge check in game.
+  native csg regions, so there is no cheap offline run; it is checked by the play test: a world-edge merge in game.
 - Test: `water_merge_level_test.lua` (stock hydrology file, the class built by the Workshop ACE `unclasslib.lua`, the ACE
   mod applied on ACE's event; also: nothing changes without the event, and stonehearth_expanded_bugfix no longer patches it).
 ## Audit: span checks of `destroy` against ACE's class library (2026-11-21, after PATCH 39's in-game miss)
@@ -458,32 +464,287 @@ are not built by it and are not affected.
   own destroy still runs exactly once. The `destroyspan` mutation (reading `Class.destroy` again) fails each test, and
   so do main's files from before the fix. The client test now takes the ACE dir as its third argument.
 
-## Candidate: utility-changed callback holds a dead AI thread (engine; crash in rs4xe2, 2026-11-20; not built)
-rs4xe2 crashed reading a freed `LuaThread` in the engine's wrapper around `ExecutionFrame:set_utility_changed_cb`.
-- **What the engine does.** The wrapper captures the LuaThread that is current at install time as a raw pointer.
-  When it fires, it posts the callback into that thread if the thread is not running, and otherwise calls it directly.
-- **Lua callers (stock only).** ACE overrides neither, and aifix's copy (`task_listen_index`) is opt-in and was off.
-  - `TaskAction:_start_stop_thinking` (`task_action.lua:86`) is always reached from the game loop:
-    `on_game_loop_once` in `start_thinking`, or the task's `trigger_async` events.
-  - `TaskGroupAction:start_thinking` (`task_group_action.lua:86`) runs in whatever context the frame starts thinking
-    that unit.
-- **Thread lifetime.** Each AIComponent has one LuaThread for life. `destroy()` destroys the frame tree before
-  `terminate()`, and the C++ object is freed later by GC.
+## Guard `lt_uaf_guard` (hook, engine; exact; on by default since 2026-12-04; second wrapper 2026-12-05)
+A stock-engine use-after-free of an AI `LuaThread`. It crashed rs4xe2 (2026-11-20) and run 20261203_212421: `lua_status`
+read a coroutine pointer from reused memory. Code: `hook/src/lt_guard.h` (engine side) and `hook/src/lt_guard_core.h`
+(logic). Switch `lt_uaf_guard` in features.ini, 0 = stock, nothing installed. Addresses are stonehearthd.dll 1.1.0.949 RVAs.
+The first reading of the crash (Lua side, cases (a) and (b)): side-session note `crash_rs4xe2_ai_reading.md`.
+The guard first covered the utility-changed wrapper only. Run 20261205_062550 crashed the same way through the
+think-progress wrapper, which it did not hook. That wrapper is covered since 2026-12-05: see "Second wrapper:
+think-progress" below.
 
-A frame can therefore hold a dead thread in two ways:
-- (a) the callback was installed while another entity's thread was current, and that entity died;
-- (b) the frame outlived its own thread. No Lua path for this was found.
+**What the engine does.**
+- `ExecutionFrame:set_utility_changed_cb` (0x104FF90) and the native installer 0x10A90E0 both build the callback with
+  0x1050090. It wraps the callback in a lambda: inner `std::function` at +0x00, the `LuaThread*` that is current at
+  install time (`get_current_thread` 0xF8B730) at +0x40 as a raw pointer, and the frame at +0x48. 0xFF7700 stores it
+  at frame+0x238.
+- When the frame's utility changes, the wrapper `operator()` (0x100AFE0) runs:
+  - thread null or running (`is_running` 0xF8CC90): it calls the inner callback directly;
+  - otherwise 0xF8CAC0: copies the callback, pushes a C closure plus a registry ref, and calls `LuaThread::interrupt`
+    (0xF8B8B0).
+- On a freed thread, `is_running` already reads freed memory.
+- Lua callers (stock only): `TaskAction:_start_stop_thinking` (`task_action.lua:86`) and
+  `TaskGroupAction:start_thinking` (`task_group_action.lua:86`). ACE overrides neither.
 
-The dump can tell them apart: compare the frame's own thread member and its debug route (`t:<thread id> ... ga:/ta:`)
-with the captured pointer.
+**LuaThread life.**
+- Made only by the luabind constructor 0xF0F5D0: `new(0x1D00)`, ctor 0xF85560.
+  - The ctor takes `id = [0x2400A18]++` at 0xF85584. The counter is static 1, and nothing else writes it.
+  - The object is owned by a `shared_ptr` (`_Ref_count<LuaThread>`, vtable 0x181C967D0).
+- Freed by `_Ref_count::_Destroy` (0xF18E10): dtor 0xF85AE0, then `free(p, 0x1D00)`. The two exception paths of the
+  constructor (0xF0D020, Catch_All 0x181A4E540) also run the dtor and then free.
+- Threads come from server Lua only (`ai_component.lua:38`, `threads_service` `create_thread`) and are freed by Lua GC
+  on the same thread. An AIComponent's `destroy()` tears down the frame tree, then calls `terminate()`; the object is
+  freed at a later GC.
 
-Possible native guard:
-- Keep a set of live LuaThreads (ctor / destructor). In the wrapper, drop the notification when the captured thread
-  is no longer live.
-- If LuaThread discards messages posted after `terminate`, stock already drops these in the non-crashing case, and
-  the guard is exact. That still needs an RE check.
+**Exactness: does a terminated LuaThread discard what is posted to it? Yes.**
+- `interrupt` 0xF8B8B0:
+  - finished (byte +0x40, test at 0xF8B8EC): unref, return 1, the call is dropped;
+  - not finished but the coroutine is gone or dead: unref, return 0, also dropped. (The assert is behind the config
+    `mods.stonehearth.enable_thread_reentrancy_check`, absent in the stock smods.)
+  - only a suspended or running coroutine gets the call (`send_call_message` + resume, or `lua_call`).
+- `terminate` (0xF951F0 → 0xF95210) always ends in `killing_thread` 0xF8CCD0:
+  - a running or dead thread directly;
+  - a suspended one through `send_exit_message` 0xF918F0 → post 0xF919A0 → message loop 0xF86BE0.
+- `killing_thread` calls `has_finished` 0xF8E340, which:
+  - clears the queue;
+  - sets finished = 1 (0xF8E9AB);
+  - sets the coroutine to 0 (0xF8EA95).
+- `post` 0xF919A0 drops messages to a finished thread too ("ignoring msg sent to dead thread").
+- So for a freed thread, every defined stock outcome drops the notification, and the guard drops it without running the
+  wrapper. Undefined stock outcomes are excluded: the crash, or a suspended coroutine read from freed memory.
+- The only difference is GC timing: stock allocates a 0x40 `std::function` copy and a Lua C closure (a possible GC
+  step) and takes and releases a registry ref (ref numbers come out the same).
 
-Full reading: side-session note `crash_rs4xe2_ai_reading.md`.
+**The guard.**
+- A set of live LuaThreads:
+  - hook after the ctor returns: insert; hook at the start of the dtor: erase, and record id and name
+    (`tostring(entity)`) in a ring of the last 1024 freed;
+  - open addressing, backward-shift deletion, SRW lock; about 17 ns per check with 1000 live threads.
+- In the wrapper: a captured thread that is not null and not live → the notification is dropped and counted. Null or
+  live → the engine's wrapper runs unchanged.
+- Install:
+  - compares 7 byte spans first (the 197-byte wrapper, the ctor's id code, `_Destroy`, the three thunks, the
+    `interrupt` finished test) plus the three prologues; any difference → `REFUSED`;
+  - hooks the dtor, then the ctor;
+  - hooks the wrapper only if the engine's id counter shows that every LuaThread made so far went through the ctor
+    hook (otherwise `REFUSED`: an earlier thread would look freed).
+  - Since 2026-12-05 this runs in two steps: the ctor / dtor hooks before the hook's 3 s wait, the wrappers after it
+    (see "Early live set" below).
+- Safety nets, both falling back to stock (everything goes to the engine):
+  - every minute the same count is checked again; the same non-zero gap twice in a row means a thread was made
+    without the hook;
+  - the set running out of memory.
+- `hook.log`:
+  - a `lt_uaf_guard:` line every minute: live threads, made / freed, checked / passed / DROPPED, foreign-thread ctors
+    and dtors;
+  - the first 5 drops with details: the freed thread's id, name and age; the frame, its activity and its own thread
+    (+0x48); the inner callback's vtable.
+  - The frame's own thread tells the two cases apart:
+    - same pointer = (b), the frame outlived its own thread;
+    - another live thread = (a), installed while another entity's thread was current.
+- `summary.txt`: rows `lt_uaf_*`.
+
+**Limits.**
+- A freed address reused by a new LuaThread counts as live, and the engine posts into the new thread, as stock does.
+  The lambda keeps no id, so this cannot be told apart.
+- The frame's debug route is not stored in this build (the ctor ignores it), so drops are named by activity and thread
+  names.
+- The guard stops the crash, not the stale callback: the frame keeps it until it is torn down.
+
+**Test.** `hook\test\build_lt_guard_test.cmd`: 3075 checks, PASS. 13 mutants, one deliberate bug each, every one FAILS.
+- The cases tested:
+  - a live thread passes;
+  - a freed thread is dropped and counted;
+  - a null capture takes the engine's path;
+  - address reuse;
+  - a 400k-step random model against `unordered_set`;
+  - the set breaking on no memory;
+  - the id-counter check at install and every minute, including a throwing ctor;
+  - 3 churning OS threads plus a reader.
+- Every compared byte is read from a copy of the dev game's `stonehearthd.dll` (TDS 0x5C33BC76): prologues, spans,
+  thunk targets, the id counter's address and static value, `_Destroy` freeing 0x1D00.
+- In-game verify passed (run 20261203_224026: 2 h, made - freed = live every minute, 0 drops, no crash); on by default
+  since 2026-12-04.
+
+### Second wrapper: think-progress (0x100C460; 2026-12-05)
+**The crash.** Run 20261205_062550 (night timing run, lt_uaf_guard on) crashed. Dump `Stonehearth.exe.36328.dmp`:
+- `0xC0000005` reading 0xFFFFFFFFFFFFFFFF at lua-5.1.5.dll+0x2EF0 = `lua_status`+0 (export table of the run's Lua DLL,
+  TimeDateStamp 0xD9EC46FC), server thread 36240.
+- rcx = rbx = rdx = 0xC066A00000000000, the double -181.0: the coroutine pointer was read from memory that now holds a
+  Lua number. The two earlier crashes read ".display" and 40.0 the same way.
+- Stack, unwound with the DLLs' `.pdata` (not a scan):
+  - #0 `lua_status`
+  - #1 0xF8B6A0+0x24, the coroutine status helper
+  - #2 `LuaThread::is_running`+0x18 (co = this+0x18)
+  - #3 0x100C460+0xB30, the think-progress wrapper (lambda fdad3fc7). The call at 0x100CF8B passes rcx = [r14+0x40] =
+    the captured thread; r14 = the lambda 0x14074DDB088 (home slot), L 0x12E0D1000F0.
+  - #4 0x100E760, `std::function::operator()` of the frame's think-progress callback
+  - #5 0x10487E0, #6 0x1044920, #7 `unit_ready_from_thinking` 0x1077D80, #8 0x106E9B0
+  - #9 `ExecutionUnit` set_think_output 0xF6FC70, #10 `ExecutionUnit` vfunc_6
+  - #11-#14 luabind `AIContext::set_think_output`, #15-#20 Lua VM, #21 the hook's `lua_pcall` caller
+- The state argument (r8 home slot) is stonehearthd+0x1CA872C = "ready".
+- Reading: a Lua action called `ai:set_think_output()` in a running thread. Its frame turned ready and called its
+  think-progress callback. The thread captured when that callback was installed was already freed. The running thread
+  is live and executes this frame, so the frame's own thread is not the freed one: case (a). The callback was
+  installed while another entity's thread was current.
+  - The stock installers are `TaskAction:_start_stop_thinking` (`task_action.lua:58`) and
+    `TaskGroupAction:start_thinking` (`task_group_action.lua:58`).
+  - `_start_stop_thinking` runs from the task's `started` / `stopped` / `work_availability_changed` listeners, so it
+    can run inside any entity's thread.
+  - The dump has no heap pages, so the thread pointer itself cannot be read.
+- hook.log of that run: 709 made, 132 freed, 577 live at the last minute line; 0 utility-changed drops.
+
+**What the engine does.**
+- Installers, all through 0x104DE00 (`get_current_thread` 0xF8B730 at 0x104F81B), then 0xFF7830, then frame+0x1F8:
+  - `ExecutionFrame:set_think_progress_cb` 0x104DD00 (Lua);
+  - the CompoundAction paths 0x10A7FC0 (vfunc_20), 0x10B0C30 (all frames ready) and 0x10B27F0 (restarting thinking).
+- The lambda fdad3fc7 has the same layout as cb68e7ef: inner `std::function` +0x00, thread +0x40, frame +0x48.
+- Its only entry is the jump from `_Func_impl::_Do_call` 0x1086440, reached through ILT thunk 0x6E2B8 and one vtable
+  slot. The registers: rcx = the lambda, rdx = L, r8 = the state name, r9 = the `luabind::object` by reference.
+  `std::function::operator()` 0x100E760 owns the object and unrefs it after the call.
+- `operator()` 0x100C460:
+  - debug-level `ai.execution_frame` log lines (level 9, or the AI-debug entity);
+  - at 0x100CF7B: thread null or `is_running` → the direct call `inner(L, frame, name, obj)` at 0x100D846;
+  - else (more log lines at level 8) 0x100D7FD:
+    - builds lambda 93ed80a8 = { frame, copy of inner, name, copy of obj };
+    - posts it through 0xF8CAC0 into [r14+0x40];
+    - jumps to the epilogue. Nothing else.
+
+**Exactness.** The not-running branch ends in the same post (0xF8CAC0 → `interrupt`) as the utility-changed wrapper, so
+the argument above holds unchanged: for every thread that reaches the free, the posted call is discarded.
+- The drop touches neither name nor obj, so nothing leaks.
+  - The wrapper never destroys obj: the direct path copies it, the post path copies it into the lambda.
+  - The test passes both as pointers into a no-access page.
+- Differences from stock, same kind as the first wrapper:
+  - GC timing: stock allocates the posted lambda, `std::function` copies, a Lua C closure and several registry refs,
+    and releases them inside the by-value callees before it returns. The C closure is left to the GC.
+  - Registry ref numbers can come out in a different order.
+  - The level 8-9 `ai.execution_frame` lines for that notification are not written. They are only on with debug AI
+    logging.
+- So the second wrapper is under the same switch: it changes no behaviour.
+
+**Every closure with a captured `LuaThread*`: these two.** The inventory (pinned by the offline test against the file):
+- `get_current_thread` (thunk 0x79BC7) has 10 call sites. Only 0x10500E0 (utility-changed, 0x1050090) and 0x104F81B
+  (think-progress, 0x104DE00) store the result into a callback. The others:
+  - asserts "frame thread running or autotest thread": 0x100FB8D, 0x101C730, 0x1031671, 0x105262E, 0x105EBC7;
+  - id logs or id stores (an int, not a pointer): 0x103B192, 0x1082F2F;
+  - `interrupt`'s own reentrancy check 0xF8B936.
+- `is_running` (thunk 0x337A3) has 19 call sites:
+  - 0x100B00B and 0x100CF8B: the two wrappers, now guarded;
+  - 0x100C76C, 0x1007D50, 0x1049706, 0x104F1DA: inside `ai.execution_frame` log records only;
+  - the rest read the frame's own thread (ExecutionFrame+0x48: abort, run, start, asserts, 0x104CBAC by thread id
+    through the engine's id map 0xF8B820) or the unit's own thread (ExecutionUnit+0x40: 0xF41F5F, 0xF44D2E, 0xF58474,
+    0xF6142A, 0xF7FE21).
+- The post helper 0xF8CAC0 (thunk 0x3B868) has 8 call sites:
+  - the two wrappers;
+  - frame+0x48: 0x103172E, 0x103184F, 0x1036288, 0x1074436;
+  - unit+0x40: 0xF4316A, 0xF45BB3.
+- `interrupt` is called only from 0xF8CAC0. The coroutine status helper 0xF8B6A0 is called only from LuaThread's own
+  code (no inlined `is_running` elsewhere). `resume` outside LuaThread: only the `sleep_realtime` timer lambda d85f0cab
+  (0xF968D0). Its `core::Guard` removes the timer when `suspend` returns, on wake or on terminate.
+- Not covered, and why:
+  - The frame / unit own-thread reads are not install-time captures. A frame normally dies before its thread
+    (AIComponent `destroy()` tears the tree down, then `terminate()`).
+  - No crash went through them.
+  - A guard there would sit in the middle of full frame methods, not in front of a post.
+  - If a drop ever logs case (b) (the frame outlived its own thread), these are the next candidates.
+
+**The guard, second wrapper.**
+- Hook at 0x100C460, 5 stolen bytes (`mov [rsp+20h],r9`, rsp-relative only). The same live-set decision; a drop
+  returns before the engine's wrapper.
+- Install:
+  - 5 more spans: the entry to `mov r14,rcx` (64 bytes), the thread test (29), the post path (73), the `_Do_call` (15)
+    and the epilogue (20);
+  - the prologue (16);
+  - the wrapper hooks go in after the id-counter check. One failing leaves the other.
+- `hook.log`:
+  - the install line names both wrappers (`hooked` / `NOT hooked (stock)`);
+  - the minute line has separate `utility-changed notifications:` and `think-progress notifications:` counts;
+  - the first 5 drops of each wrapper are logged with the state name (`DROPPED think-progress notification 'ready'`).
+- `summary.txt`: the old `lt_uaf_checked` / `_dropped` / `_null_capture` / `_passed_broken` rows stay the utility-changed
+  wrapper. New rows: `lt_uaf_utility_hooked`, `lt_uaf_progress_hooked`, `lt_uaf_progress_checked`, `_dropped`,
+  `_null_capture`, `_passed_broken`.
+
+**Test (2026-12-05).** `hook\test\build_lt_guard_test.cmd <engine copy>`: 3115 checks, PASS. 19 mutants, every one
+FAILS (6 new). New cases:
+- the think-progress wrapper's three cases, with all four arguments passed through unchanged;
+- a drop that reads neither name nor obj (no-access page under SEH);
+- per-wrapper counters, untrusted and broken-set fallbacks;
+- the 400k-step model over both wrappers;
+- in the file:
+  - the new prologue, spans and stolen size;
+  - the branch targets 0x100D846, the is_running / post / builder thunks, the epilogue jump;
+  - one entry each into 0x100C460 / 0x100AFE0 and no pointer to them;
+  - the call-site inventory above.
+- New mutants:
+  - 14: never drops;
+  - 15: a wrong object argument;
+  - 16: counts into the other wrapper;
+  - 17: a span one byte off;
+  - 18: 7 stolen bytes;
+  - 19: the decision reads the name.
+- Not checked in game yet. The verify run should show both wrappers `hooked`, think-progress counts rising every
+  minute, made - freed = live, and no crash.
+
+### Early live set (2026-12-05)
+**What went wrong.** Night run 5 item 18a (a no-ACE world, run `runs\20261205_081451`, main 7f75782) logged
+`REFUSED lt_uaf_guard: 5 LuaThread(s) were made before the ctor hook (engine id counter 6, 0 seen by the hook)`.
+- The ctor / dtor hooks went in with the other ~30 detours after the hook's 3 s wait, one by one (~37 ms each: every
+  `install_hook` suspends all other threads).
+- On a small, fast load the server had started Lua and made 5 LuaThreads before them, 3.5 s after "Loading save".
+- The refusal was correct (those threads would have looked freed), but the guard stayed off all game. Players without
+  ACE, or with a fast load, had no guard.
+
+**Fix: two install steps.**
+- Step 1, `ltg_install_set`: the live set, called from `init_thread` at its top level, after the engine checks and before
+  the 3 s wait, in every start mode.
+  - It runs after the timing-bound early patches (mod hash hooks, pipeline / UI / OpenAL, the early Lua allocator).
+  - In run 20261205_081451 the early Lua allocator, the last of those, went in 317 ms after process start. The engine
+    makes no LuaThread before the server runs Lua, seconds later.
+  - It compares the spans, then calls `ltg::install_set`: dtor hook, then ctor hook, then the id-counter proof.
+  - `hook.log`: `lt_uaf_guard: live LuaThread set ON <ms> ms after process start (... engine id counter 1, 0 LuaThread(s)
+    seen by the hook = all of them)`.
+  - A later start still refuses with the old `REFUSED ... made before the ctor hook` line, now with the process age.
+    That covers the injector without `mh_early`. The hooks then stay in and only keep the set.
+- Step 2, `ltg_install_wrappers`: the two wrappers, where `ltg_install` used to be. It runs only when step 1 returned
+  `kSetOn` (`ltg::may_hook_wrappers`), and it compares the spans again (other features' detours go in between).
+  - Its install line adds when the set went in and the counter at both points.
+- `summary.txt`: new rows `lt_uaf_set_age_ms` and `lt_uaf_set_id_counter`.
+- No engine registry of LuaThreads is used for seeding: the early set plus the counter proof is exact without one.
+- Same switch, `lt_uaf_guard`. Nothing is decided differently; the ctor / dtor hooks only go in earlier.
+
+**Why the order is the proof** (`ltg::install_set`):
+- Dtor hook first. A thread made and freed between the two hooks then cannot stay in the set as a freed-but-"live"
+  entry: its ctor missed the hook, so the counter shows it and the install refuses.
+- The counter is read after the ctor hook is in. A ctor that took its id while the hook was being written is in it →
+  refused.
+- A ctor already past the stolen bytes when the hook went in, taking its id after the read, is the one case the install
+  cannot see. The existing minute check (same gap twice → untrusted → stock) catches it.
+
+**Test.** `build_lt_guard_test.cmd`: 3139 checks, PASS. 25 mutants, every one FAILS (6 new). The test now also gets
+`hook\src\stonehearth_expanded.cpp`. New cases, on a fake engine whose ctor / dtor reach the guard only once hooked:
+- Early install, then 40k random makes / frees / notifications through both wrappers: every decision matches the model,
+  the set equals the live model, gap 0.
+- The night run's case: 5 made before the install → refused with counter 6 and 0 seen, wrappers stay stock. A live
+  thread made before the hook would look freed.
+- Made and freed before the install → refused. A ctor while the ctor hook is written → refused. A make + free between
+  the two hooks → refused and not left in the set.
+- Hook failures (dtor, ctor, no memory) stop at that step and never allow the wrappers.
+- An in-flight ctor across the install → install passes, the minute check hands everything to the engine.
+- Source placement: step 1 once at `init_thread`'s top level, after `g_engBase` and before the first `Sleep(`; step 2
+  once, after it; no old `ltg_install(` call.
+- New mutants:
+  - 20: no counter proof;
+  - 21: the ctor hook before the dtor hook;
+  - 22: the counter read before the ctor hook;
+  - 23: wrappers over a refused set;
+  - 24: step 1 back after the wait (a source copy);
+  - 25: step 1 only with `mh_early`.
+- Verify in game:
+  - the step 1 line (`live LuaThread set ON`, under a second after process start, counter 1) right after the `mh_early`
+    / early Lua allocator lines, before the 3 s gap in the log;
+  - later, the install line with both wrappers `hooked`;
+  - no `REFUSED lt_uaf_guard`, also on a no-ACE / fast load.
 
 ## v2 backlog: `find_healable_target_observer.lua:595` heal_score nil (stock race, harmless)
 Seen once, in rs4xc2 (no heal patch).

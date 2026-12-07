@@ -111,7 +111,7 @@ An earlier check run stopped at a probe bug: the page script was built in a doub
 `l.$()` became a PowerShell subexpression. Fixed.
 
 ### In game with the close fix (beta 3, 2026-11-26)
-Setup: `cost_list_game_test.ps1 -Mode check -RepoRoot C:\Dev\StonehearthPerf` on main 36d97c9 (native\build of 12:50,
+Setup: `cost_list_game_test.ps1 -Mode check -RepoRoot C:\Dev\StonehearthPerf` on main 36d97c9 (hook\build of 12:50,
 `mods\stonehearth_expanded_ace` mirrored from main, smods rebaked: `smod_patch -Restore`, `-Build -Apply`, `-Check`
 passed), Workshop ACE, a copy of the 200 save at speed 1, `discord=0`. Output `runs\_cost_list_check\20261126_130536`.
 The check now runs two rounds of the game's own toggle (`stonehearth_building_designer_new`) and waits for the trace to

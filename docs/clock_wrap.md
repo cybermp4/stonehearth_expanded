@@ -42,7 +42,7 @@ Offline test `tools\luarun\tests\clock_repair_test.lua` (the real stock tracker 
 
 `missing_effect_test.lua` still passes; its log check now searches for the line instead of a fixed position.
 
-## Offline test (`native\test\clock_fix_test.cpp`)
+## Offline test (`hook\test\clock_fix_test.cpp`)
 
 It runs the stock `time_tracker_controller.lua` with the original game `lua-5.1.5.dll` and a copy of `radiant.tick_realtime`. A fake QPC starts 60 s before the 2nd 49.7-day boundary.
 

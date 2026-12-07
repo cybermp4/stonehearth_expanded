@@ -9,7 +9,7 @@
 --  C. blueprint_bid_ge: a bid equal to _next_id: stock leaves _next_id (the next new blueprint gets that bid again);
 --     patched bumps it; alone (skip off) a bad entry still raises as in stock
 --  D. reported by required_loaded: applied at load (and "late" when the building service already existed)
---  E. both on by default; both set off / AOC in the mod list / a moved stock function: not applied
+--  E. both on by default; both set off / a moved stock function: not applied (AOC installed: applied, AOC has no fix of this bug; aoc-best-of)
 -- Usage: luarun.exe <lua dll> blueprint_fixup_test.lua <extracted stonehearth.smod root> <stonehearth_expanded_bugfix_server.lua> [mutation]
 --   mutation = no_skip   the skip path is never taken: must FAIL
 local ROOT, MOD_PATH, MUTATION = arg[1], arg[2], arg[3]
@@ -90,7 +90,7 @@ expect(has('blueprint_fixup: applied at load (skip bad blueprints, bid >= next i
 local S, sfn = apply({ cfg = { blueprint_fixup_nil = false, blueprint_bid_ge = false } })
 expect(has('blueprint_fixup: NOT applied (off (mods.stonehearth_expanded_bugfix.blueprint_fixup_nil = false; ids: mods.stonehearth_expanded_bugfix.blueprint_bid_ge = false; both default true))') and S._fixup_bidcount == sfn, 'E: off when both set false')
 local A2, f2 = apply({ mods = { 'radiant', 'stonehearth', 'aoc' } })
-expect(has('blueprint_fixup: NOT applied (AOC is installed)') and A2._fixup_bidcount == f2, 'E: AOC in the mod list')
+expect(has('blueprint_fixup: applied at load') and A2._fixup_bidcount ~= f2, 'E: AOC in the mod list: applied (AOC has no fix of this bug)')
 local M2, f3 = apply({ moved = true })
 expect(has('blueprint_fixup: NOT applied (BuildingService:_fixup_bidcount is not the stock one') and M2._fixup_bidcount == f3, 'E: moved')
 print('E ok')

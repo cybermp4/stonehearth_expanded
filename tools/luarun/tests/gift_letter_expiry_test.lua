@@ -24,7 +24,7 @@
 --  A9 an encounter destroyed with its letter pending: ACE's destroy reaches only the class library's wrapper
 --     (ace_donation_dialog_encounter.lua:116), so stock's destroy never runs and the letter stays (the bug); PATCH 39 on:
 --     the letter goes, stock's destroy body runs exactly once (also on a second destroy); a plain class: left alone
---  on by default, off when set to false (both parts), AOC (stock part); the stock / PATCH 39 off worlds set it false
+--  on by default, off when set to false (both parts), AOC (stock part: applied, AOC has no fix of this bug); the stock / PATCH 39 off worlds set it false
 -- ACE games build the stock and ACE classes with ACE's REAL class library (<ACE dir>/radiant/lib/unclasslib.lua, loaded
 -- under its real name), as in game: a class's own destroy is kept as __user_destroy and Class.destroy answers with the
 -- library's wrapper (83-89, 284-295). The first in-game check (runs\_devfix\20261121_210644) found PATCH 39 standing
@@ -277,7 +277,7 @@ expect(has('gift_letter_expiry: applied') and W.Bulletin._on_remove_bulletin_tim
 build({ cfg = OFF })
 expect(has('gift_letter_expiry: NOT applied (off (mods.stonehearth_expanded_bugfix.gift_letter_expiry = false; default true))') and W.Bulletin._on_remove_bulletin_timer == W.stock_timer, 'off when set to false (stock part)')
 build({ cfg = ON, aoc = true })
-expect(has('gift_letter_expiry: NOT applied (AOC is installed)') and W.Bulletin._on_remove_bulletin_timer == W.stock_timer, 'AOC')
+expect(has('gift_letter_expiry: applied') and W.Bulletin._on_remove_bulletin_timer ~= W.stock_timer, 'AOC: applied (AOC has no fix of this bug)')
 build({ ace = true })
 expect(has('gift_letter_expiry: NOT applied (ACE is installed') and has('gift_letter_expiry: on (a gift letter that expires unopened after a load still moves its quest on)'), 'applied by default (ACE part; the stock part stands down)')
 build({ ace = true, cfg = OFF })

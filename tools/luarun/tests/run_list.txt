@@ -1,0 +1,172 @@
+# The Lua offline tests, one per line: <test name> <arguments>. Run by tools\luarun\run_tests.ps1, from the repository root.
+# Placeholders the runner fills in (a test whose placeholder has no value is skipped, with the reason):
+#   {stock}        folder holding stonehearth\ unpacked from the stock stonehearth.smod
+#   {stonehearth}  {stock}\stonehearth          {radiant}  radiant\ unpacked from the stock radiant.smod
+#   {ace}          the Stonehearth ACE mod folder (stonehearth_ace)
+#   {patched}      our changed game files (patches\smod\...: the working copies, or rebuilt from stock + patches\smod_diff)
+#   {root}         a folder with mods\ and patches\smod\ (for tests that scan every mod)
+#   {work}         the runner's scratch folder
+#   {event_data}   season-event data generated from a Workshop ACE 0.9.6.21b copy (-EventAce; the test's premises are that version's)
+#   {hunter}       optional: the Hunter add-on's whole folder (Workshop 2232330782)
+#   {cy_hunter}    optional: the user's Hunter Tweaks folder (cy_hunter_changes, Workshop 3761607718)
+#   {mat_entries}  optional: a material tag dump of a big save (dev PC only)
+# Paths without a placeholder are relative to the repository root.
+ace_error_guards_test {ace}/monkey_patches/ace_workshop_component.lua {ace}/monkey_patches/ace_entities.lua mods/stonehearth_expanded_ace/stonehearth_expanded_ace_server.lua
+ai_destroyed_task_group_test {stonehearth}/components/ai/ai_component.lua {stonehearth}/services/server/ai/ai_injector.lua {stonehearth}/lib/reference_counter/reference_counter.lua mods/stonehearth_expanded_bugfix/stonehearth_expanded_bugfix_server.lua
+calorie_hourly_ace_test {stonehearth}/components/consumption/consumption_component.lua {ace}/monkey_patches/ace_consumption_component.lua mods/stonehearth_expanded_ace/stonehearth_expanded_ace_server.lua
+speed_cap_test {stonehearth}/services/server/game_speed/game_speed_service.lua {stonehearth}/call_handlers/game_speed_call_handler.lua {ace}/monkey_patches/ace_game_speed_service.lua mods/stonehearth_expanded_bugfix/stonehearth_expanded_bugfix_server.lua
+stale_target_drop_test {ace}/ai/observers/find_target_observer.lua {stonehearth}/ai/observers/find_target_observer.lua mods/stonehearth_expanded_ace/stonehearth_expanded_ace_server.lua mods/stonehearth_expanded_bugfix/stonehearth_expanded_bugfix_server.lua
+restock_watchdog_quiet_test {ace}/services/server/inventory/restock_director.lua {ace}/monkey_patches/ace_inventory.lua mods/stonehearth_expanded_ace/stonehearth_expanded_ace_server.lua
+restock_sync_search_test {ace}/services/server/inventory/restock_director.lua {ace}/services/server/inventory/nearby_item_search.lua mods/stonehearth_expanded_ace/stonehearth_expanded_ace_server.lua
+presence_teardown_test {ace}/monkey_patches/ace_presence_service.lua mods/stonehearth_expanded_ace/stonehearth_expanded_ace_server.lua
+death_effect_unplaced_test {stonehearth}/ai/actions/run_death_effect_action.lua mods/stonehearth_expanded_bugfix/stonehearth_expanded_bugfix_server.lua
+cooldown_stall_test {stonehearth}/ai/actions/combat/wait_for_global_attack_cooldown_action.lua mods/stonehearth_expanded_bugfix/stonehearth_expanded_bugfix_server.lua
+clock_repair_test {radiant}/controllers/time_tracker_controller.lua mods/stonehearth_expanded_bugfix/stonehearth_expanded_bugfix_server.lua
+tracker_loop_test {radiant}/controllers/time_tracker_controller.lua {radiant}/controllers/timer_controller.lua {radiant}/modules/commons.lua mods/stonehearth_expanded_aifix/stonehearth_expanded_aifix_server.lua mods/stonehearth_expanded_bugfix/stonehearth_expanded_bugfix_server.lua
+drop_all_once_test {ace}/monkey_patches/ace_storage_component.lua mods/stonehearth_expanded_ace/stonehearth_expanded_ace_server.lua
+drop_all_once_stock_test {stonehearth}/components/storage/storage_component.lua mods/stonehearth_expanded_bugfix/stonehearth_expanded_bugfix_server.lua
+reembark_missing_mod_test {ace}/monkey_patches/ace_game_creation_service.lua mods/stonehearth_expanded_ace/stonehearth_expanded_ace_server.lua
+heal_score_gone_test {stonehearth}/ai/observers/find_healable_target_observer.lua mods/stonehearth_expanded_bugfix/stonehearth_expanded_bugfix_server.lua {ace}/monkey_patches/ace_find_healable_target_observer.lua
+water_merge_level_test {stonehearth}/services/server/hydrology/hydrology_service.lua {ace} mods/stonehearth_expanded_ace/stonehearth_expanded_ace_server.lua mods/stonehearth_expanded_bugfix/stonehearth_expanded_bugfix_server.lua
+campaign_subtype_late_test {stonehearth}/services/server/game_master/controllers/game_master.lua {stonehearth}/services/server/game_master/controllers/util/campaign_category_manager.lua mods/stonehearth_expanded_bugfix/stonehearth_expanded_bugfix_server.lua
+animal_despawn_test {stock} mods/stonehearth_expanded_bugfix/stonehearth_expanded_bugfix_server.lua
+animal_despawn_test {stock} mods/stonehearth_expanded_bugfix/stonehearth_expanded_bugfix_server.lua "" {hunter}/services/server/game_master/controllers/scripts/wild_game_spawn_script.lua {cy_hunter}/manifest.json
+chase_repath_test {stonehearth}/ai/actions/chase_entity_action.lua mods/stonehearth_expanded_bugfix/stonehearth_expanded_bugfix_server.lua
+needs_materials_marker_test {stonehearth}/components/building2/building_monitor.lua {stonehearth}/services/server/town/town.lua {ace}/monkey_patches/ace_building_monitor.lua mods/stonehearth_expanded_markers/stonehearth_expanded_markers_server.lua mods/stonehearth_expanded_ace/stonehearth_expanded_ace_server.lua
+feed_data_missing_test {stonehearth}/ai/actions/pasture_animal/eat_feed_adjacent_action.lua {ace}/monkey_patches/ace_eat_feed_adjacent_action.lua mods/stonehearth_expanded_bugfix/stonehearth_expanded_bugfix_server.lua
+ladder_worker_unplaced_test {stonehearth}/ai/actions/build_ladder_adjacent_action.lua {stonehearth}/ai/actions/teardown_ladder_adjacent_action.lua mods/stonehearth_expanded_bugfix/stonehearth_expanded_bugfix_server.lua
+job_index_ingredient_guards_test {ace}/monkey_patches/ace_player_service.lua {ace}/ai/actions/collect_ingredient.lua mods/stonehearth_expanded_ace/stonehearth_expanded_ace_server.lua
+client_building_terrain_test {stonehearth}/components/building2/client_building.lua {patched}/stonehearth/components/building2/client_building.lua
+sleep_interrupted_rest_test {stonehearth}/ai/observers/sleepiness_observer.lua {ace}/monkey_patches/ace_sleepiness_observer.lua mods/stonehearth_expanded_bugfix/stonehearth_expanded_bugfix_server.lua
+miner_near_ladder_test {ace}/monkey_patches/ace_dig_adjacent_action.lua mods/stonehearth_expanded_ace/stonehearth_expanded_ace_server.lua {stonehearth}/ai/actions/build_ladder_adjacent_action.lua
+path_backoff_per_target_test {stonehearth}/ai/actions/find_path_to_entity.lua mods/stonehearth_expanded_bugfix/stonehearth_expanded_bugfix_server.lua
+backpack_unload_wait_test {ace}/ai/actions/fill_storage_from_backpack_action.lua {stonehearth}/services/server/ai/compound_action_factory.lua mods/stonehearth_expanded_ace/stonehearth_expanded_ace_server.lua {stonehearth}/ai/actions/loop_action.lua {stonehearth}/ai/actions/pickup_item_type_from_backpack_action.lua {stonehearth}/services/server/ai/placeholders.lua
+building_leftovers_test {ace}/monkey_patches/ace_building.lua mods/stonehearth_expanded_ace/stonehearth_expanded_ace_server.lua
+combat_music_threat_test {stonehearth}/services/server/population/population_faction.lua {ace}/monkey_patches/ace_population_faction.lua mods/stonehearth_expanded_bugfix/stonehearth_expanded_bugfix_server.lua
+dynasty_gong_test {ace}/data/transform/dynasty_gong/transform_dynasty_gong.lua mods/stonehearth_expanded_ace/stonehearth_expanded_ace_server.lua
+celebration_music_test {ace}/monkey_patches/ace_town_upgrade_encounter.lua {stonehearth}/services/client/sound/sound_service.lua {stonehearth}/data/sounds/sound_constants.json {ace}/data/sounds/sound_constants.json {ace}/data/gm/campaigns mods/stonehearth_expanded_ace/stonehearth_expanded_ace_server.lua
+ingredient_no_conversation_stock_test {stonehearth}/ai/actions/collect_ingredient.lua {ace}/ai/actions/collect_ingredient.lua mods/stonehearth_expanded_bugfix/stonehearth_expanded_bugfix_server.lua
+nearby_search_early_finish_test ace {stonehearth}/components/item_finder/item_search.lua {ace}/services/server/inventory/nearby_item_search.lua mods/stonehearth_expanded_ace/stonehearth_expanded_ace_server.lua {ace}/services/server/inventory/restock_director.lua
+nearby_search_early_finish_test stock {stonehearth}/components/item_finder/item_search.lua {stonehearth}/services/server/inventory/nearby_item_search.lua mods/stonehearth_expanded_bugfix/stonehearth_expanded_bugfix_server.lua {ace}/services/server/inventory/nearby_item_search.lua
+social_value_missing_test {stonehearth}/ai/actions/conversation/conversation_initiate_action.lua mods/stonehearth_expanded_bugfix/stonehearth_expanded_bugfix_server.lua
+unveil_when_clear_test {stonehearth}/components/building2/building_completion_job.lua mods/stonehearth_expanded_buildfix/stonehearth_expanded_buildfix_server.lua
+builder_cap_test {stonehearth}/components/building2/plan/chunk.lua {stonehearth}/components/building2/plan/chunk_permits.lua mods/stonehearth_expanded_buildfix/stonehearth_expanded_buildfix_server.lua
+band_catch_up_test {stonehearth}/components/building2/plan/chunk.lua {stonehearth}/components/building2/plan/chunk_permits.lua mods/stonehearth_expanded_buildfix/stonehearth_expanded_buildfix_server.lua
+buildfix_bake_test {stonehearth}/components/building2/plan/chunk_permits.lua mods/stonehearth_expanded_buildfix/stonehearth_expanded_buildfix_server.lua
+ladder_keep_test {stonehearth}/components/building2/scaffolding/scaffolding.lua mods/stonehearth_expanded_buildfix/stonehearth_expanded_buildfix_server.lua
+path_restart_scaled_test {stonehearth}/ai/actions/find_path_to_entity.lua mods/stonehearth_expanded_buildfix/stonehearth_expanded_buildfix_server.lua
+permit_reap_test {stonehearth}/components/building2/plan/chunk_permits.lua mods/stonehearth_expanded_buildfix/stonehearth_expanded_buildfix_server.lua
+trapped_ladder_test mods/stonehearth_expanded_buildfix/stonehearth_expanded_buildfix_server.lua
+build_stall_probe_test mods/stonehearth_expanded_buildfix/stonehearth_expanded_buildfix_server.lua
+dig_unstick_test {stonehearth}/ai/actions/mining/dig_adjacent_action.lua mods/stonehearth_expanded_buildfix/stonehearth_expanded_buildfix_server.lua
+follow_attack_order_test {ace}/ai/observers/find_target_observer.lua {stonehearth}/ai/observers/find_target_observer.lua {stonehearth}/services/server/combat_server_commands/combat_server_commands_service.lua {stonehearth}/lib/combat_commands/combat_commands_lib.lua mods/stonehearth_expanded_ace/stonehearth_expanded_ace_server.lua
+task_wait_wake_test {stonehearth}/services/server/tasks/task_action.lua {stonehearth}/services/server/tasks/task.lua mods/stonehearth_expanded_aifix/stonehearth_expanded_aifix_server.lua
+task_listen_index_test {stonehearth}/services/server/tasks/task_action.lua {stonehearth}/services/server/tasks/task.lua mods/stonehearth_expanded_aifix/stonehearth_expanded_aifix_server.lua 100 1500 "" wake
+task_listen_index_test {stonehearth}/services/server/tasks/task_action.lua {stonehearth}/services/server/tasks/task.lua mods/stonehearth_expanded_aifix/stonehearth_expanded_aifix_server.lua 100 1500
+combat_panic_fixes_test {stonehearth} {ace} mods/stonehearth_expanded_bugfix/stonehearth_expanded_bugfix_server.lua
+stock_batch2_fixes_test {stonehearth} mods/stonehearth_expanded_bugfix/stonehearth_expanded_bugfix_server.lua
+client_batch2_fixes_test {stonehearth} mods/stonehearth_expanded_bugfix/stonehearth_expanded_bugfix_client.lua {patched}/stonehearth/services/client/building/building_client_service.lua
+ace_batch2_fixes_test {stonehearth} {ace} {radiant} mods/stonehearth_expanded_ace/stonehearth_expanded_ace_server.lua
+gift_letter_expiry_test {stock} {ace} mods/stonehearth_expanded_bugfix/stonehearth_expanded_bugfix_server.lua mods/stonehearth_expanded_ace/stonehearth_expanded_ace_server.lua {hunter}/monkey_patches/hunter_donation_dialog_encounter.lua
+fabricate_failsafe_wait_test {stock} {ace} mods/stonehearth_expanded_ace/stonehearth_expanded_ace_server.lua
+raider_give_up_test {stonehearth}/ai/observers/raid_timeout_observer.lua {ace}/ai/actions/depart_visible_area_action.lua mods/stonehearth_expanded_bugfix/stonehearth_expanded_bugfix_server.lua
+healer_observer_cleanup_test {stonehearth}/ai/observers/find_healable_target_observer.lua {ace}/monkey_patches/ace_find_healable_target_observer.lua mods/stonehearth_expanded_bugfix/stonehearth_expanded_bugfix_server.lua
+jungle_day_restore_test {stock} mods/stonehearth_expanded_bugfix/stonehearth_expanded_bugfix_server.lua
+client_has_buff_test {radiant}/modules/client_entities.lua {stonehearth}/services/client/combat_commands/combat_commands_service.lua mods/stonehearth_expanded_bugfix/stonehearth_expanded_bugfix_client.lua
+client_batch3_fixes_test {stonehearth} mods/stonehearth_expanded_bugfix/stonehearth_expanded_bugfix_client.lua {ace}
+ace_batch3_fixes_test {stonehearth} {ace} mods/stonehearth_expanded_ace/stonehearth_expanded_ace_server.lua
+gift_letter_expired_repair_test {stock} {ace} mods/stonehearth_expanded_bugfix/stonehearth_expanded_bugfix_server.lua mods/stonehearth_expanded_ace/stonehearth_expanded_ace_server.lua {hunter}/monkey_patches/hunter_donation_dialog_encounter.lua
+jungle_day_repeat_test {stock} {ace} mods/stonehearth_expanded_bugfix/stonehearth_expanded_bugfix_server.lua mods/stonehearth_expanded_ace/stonehearth_expanded_ace_server.lua
+rescue_order_done_test {stonehearth}/services/server/combat_server_commands/combat_server_commands_service.lua {stonehearth}/lib/combat_commands/combat_commands_lib.lua mods/stonehearth_expanded_bugfix/stonehearth_expanded_bugfix_server.lua
+ai_destroyed_task_group_ace_test {stonehearth}/components/ai/ai_component.lua {stonehearth}/services/server/ai/ai_injector.lua {stonehearth}/lib/reference_counter/reference_counter.lua {ace}/radiant/lib/unclasslib.lua mods/stonehearth_expanded_ace/stonehearth_expanded_ace_server.lua mods/stonehearth_expanded_bugfix/stonehearth_expanded_bugfix_server.lua
+ai_position_check_test {stonehearth}/components/ai/ai_component.lua mods/stonehearth_expanded_aifix/stonehearth_expanded_aifix_server.lua
+appeal_noop_mark_test {stonehearth}/components/appeal/appeal_component.lua mods/stonehearth_expanded_aifix/stonehearth_expanded_aifix_server.lua
+blueprint_fixup_test {stock} mods/stonehearth_expanded_bugfix/stonehearth_expanded_bugfix_server.lua
+building_cost_cache_test {ace}/monkey_patches/ace_building.lua mods/stonehearth_expanded_ace/stonehearth_expanded_ace_server.lua
+chunk_batch_test {stonehearth}/components/building2 mods/stonehearth_expanded_buildfix/stonehearth_expanded_buildfix_server.lua
+combat_music_hold_test {stonehearth}/services/client/sound/sound_service.lua {ace}/monkey_patches/ace_sound_service.lua {stonehearth}/data/sounds/sound_constants.json {ace}/data/sounds/sound_constants.json mods/stonehearth_expanded_bugfix/stonehearth_expanded_bugfix_client.lua mods/stonehearth_expanded_ace/stonehearth_expanded_ace_client.lua
+devfixprobe_test {stock} {ace} mods/stonehearth_expanded_bugfix/stonehearth_expanded_bugfix_server.lua mods/stonehearth_expanded_ace/stonehearth_expanded_ace_server.lua mods/stonehearth_expanded_devfixprobe
+door_frc_guard_test {stonehearth}/services/server/ai/ai_service.lua mods/stonehearth_expanded_aifix/stonehearth_expanded_aifix_server.lua mods/stonehearth_expanded_ace/stonehearth_expanded_ace_server.lua
+event_menu_music_test mods/stonehearth_expanded_ace/stonehearth_expanded_ace_client.lua {event_data} {stonehearth}/services/client/sound/sound_service.lua
+food_choice_memory_test {stonehearth}/ai/actions/find_best_reachable_entity_by_type.lua {ace}/monkey_patches/ace_find_best_reachable_entity_by_type.lua mods/stonehearth_expanded_ace/stonehearth_expanded_ace_server.lua
+formation_speed_nan_test {stock} mods/stonehearth_expanded_bugfix/stonehearth_expanded_bugfix_server.lua
+forumprobe_test {stock} {ace} mods/stonehearth_expanded_bugfix/stonehearth_expanded_bugfix_server.lua mods/stonehearth_expanded_ace/stonehearth_expanded_ace_server.lua mods/stonehearth_expanded_forumprobe
+harvest_filter_memo_test {ace}/ai/actions/harvest_field_action.lua mods/stonehearth_expanded_ace/stonehearth_expanded_ace_server.lua
+heal_effect_stop_test {ace}/ai/actions/combat/execute_heal_action.lua {ace}/ai/actions/health/heal_entity_adjacent_with_magic_action.lua mods/stonehearth_expanded_ace/stonehearth_expanded_ace_server.lua
+immigrant_fallback_restore_test {stock} {ace} mods/stonehearth_expanded_bugfix/stonehearth_expanded_bugfix_server.lua mods/stonehearth_expanded_ace/stonehearth_expanded_ace_server.lua
+ipf_lease_index_test {stonehearth}/components/pathfinder/ipf_search.lua mods/stonehearth_expanded_aifix/stonehearth_expanded_aifix_server.lua
+missing_effect_test {radiant}/modules/effects/effect_manager.lua {radiant}/modules/effects/effect_tracks.lua mods/stonehearth_expanded_bugfix/stonehearth_expanded_bugfix_server.lua
+pasture_feed_spot_test {stock} {ace} mods/stonehearth_expanded_bugfix/stonehearth_expanded_bugfix_server.lua mods/stonehearth_expanded_ace/stonehearth_expanded_ace_server.lua
+path_points_reuse_test {radiant}/modules/log.lua {stonehearth}/ai/actions/follow_path_action.lua {ace}/monkey_patches/ace_follow_path_action.lua mods/stonehearth_expanded_ace/stonehearth_expanded_ace_server.lua
+path_tostring_cut_test {radiant}/modules/log.lua {stonehearth}/ai/actions/find_path_to_reachable_entity.lua mods/stonehearth_expanded_aifix/stonehearth_expanded_aifix_server.lua
+restock_full_backpack_test {ace}/ai/actions/pickup_item_into_backpack_action.lua mods/stonehearth_expanded_ace/stonehearth_expanded_ace_server.lua
+restock_probe_test {ace}/services/server/inventory/restock_director.lua mods/stonehearth_expanded_ace/stonehearth_expanded_ace_server.lua
+restock_zombie_cleanup_test {ace}/services/server/inventory/restock_director.lua mods/stonehearth_expanded_ace/stonehearth_expanded_ace_server.lua
+skip_full_chunks_test {stonehearth}/components/building2/plan/chunk_permits.lua {ace}/ai/actions/fabrication/fabricate_chunk_action.lua mods/stonehearth_expanded_ace/stonehearth_expanded_ace_server.lua mods/stonehearth_expanded_buildfix/stonehearth_expanded_buildfix_server.lua
+speed_scaled_waits_test {stonehearth}/components/building2/plan/chunk_permits.lua {ace}/ai/actions/fabrication/fabricate_chunk_action.lua mods/stonehearth_expanded_ace/stonehearth_expanded_ace_server.lua mods/stonehearth_expanded_buildfix/stonehearth_expanded_buildfix_server.lua
+territory_batch_test {stock} mods/stonehearth_expanded_bugfix/stonehearth_expanded_bugfix_server.lua
+think_output_probe_test mods/stonehearth_expanded_aifix/stonehearth_expanded_aifix_server.lua
+switch_rule_test {root}
+lent_worker_items_test {stonehearth}/ai/actions/put_carrying_in_backpack_action.lua {radiant}/modules/entities.lua mods/stonehearth_expanded_bugfix/stonehearth_expanded_bugfix_server.lua
+tracker_quality_loop_test {stonehearth}/services/server/inventory/inventory_tracker.lua {stonehearth}/services/server/inventory/basic_inventory_tracker_controller.lua mods/stonehearth_expanded_bugfix/stonehearth_expanded_bugfix_server.lua
+raid_count_after_load_test {stonehearth}/services/server/game_master/controllers/node_context.lua {stonehearth}/lib/game_master/game_master_lib.lua {ace}/monkey_patches/ace_game_master_lib.lua mods/stonehearth_expanded_bugfix/stonehearth_expanded_bugfix_server.lua
+storage_count_repair_test {stonehearth}/components/storage/storage_component.lua mods/stonehearth_expanded_bugfix/stonehearth_expanded_bugfix_server.lua
+level_cap_test {stonehearth} {ace} mods/stonehearth_expanded_bugfix/stonehearth_expanded_bugfix_server.lua mods/stonehearth_expanded_ace/stonehearth_expanded_ace_server.lua
+food_quality_first_test {stonehearth}/ai/lib/eating_lib.lua {ace}/monkey_patches/ace_eating_lib.lua mods/stonehearth_expanded_ace/stonehearth_expanded_ace_server.lua mods/stonehearth_expanded_bugfix/stonehearth_expanded_bugfix_server.lua
+ace_batch4_fixes_test {stonehearth} {ace} mods/stonehearth_expanded_ace/stonehearth_expanded_ace_server.lua
+ace_batch5_behaviour_test {stonehearth} {ace} mods/stonehearth_expanded_ace/stonehearth_expanded_ace_server.lua
+stock_batch4_fixes_test {stonehearth} {radiant} {ace} mods/stonehearth_expanded_bugfix/stonehearth_expanded_bugfix_server.lua
+stock_batch5_behaviour_test {stonehearth} {ace} mods/stonehearth_expanded_bugfix/stonehearth_expanded_bugfix_server.lua
+material_memory_test {patched}/stonehearth/components/material/material.lua {ace}/services/server/catalog/catalog_service.lua mods/stonehearth_expanded_ace/stonehearth_expanded_ace_server.lua mods/stonehearth_expanded_ace/services/server/catalog/catalog_service_shim.lua {mat_entries} {stonehearth}/services/server/catalog/catalog_service.lua {patched}/stonehearth/services/server/catalog/catalog_service.lua
+presence_beacon_wait_test {stonehearth}/renderers/presence/presence_renderer.lua mods/stonehearth_expanded_bugfix/stonehearth_expanded_bugfix_client.lua {ace}
+ace_classlib_pins_test {stonehearth} {radiant} {ace} mods/stonehearth_expanded_bugfix/stonehearth_expanded_bugfix_server.lua mods/stonehearth_expanded_bugfix/stonehearth_expanded_bugfix_client.lua mods/stonehearth_expanded_aifix/stonehearth_expanded_aifix_server.lua mods/stonehearth_expanded_buildfix/stonehearth_expanded_buildfix_server.lua mods/stonehearth_expanded_ace/stonehearth_expanded_ace_server.lua
+cleric_heal_unstick_test {ace}/ai/actions/combat/execute_heal_action.lua {ace}/ai/actions/health/heal_entity_adjacent_with_magic_action.lua mods/stonehearth_expanded_ace/stonehearth_expanded_ace_server.lua
+catalog_shim_fallback_test mods/stonehearth_expanded_ace/services/server/catalog/catalog_service_shim.lua {ace}/services/server/catalog/catalog_service.lua {ace}/manifest.json mods/stonehearth_expanded_ace/services/server/catalog/stock_catalog_service.lua {patched}/stonehearth/services/server/catalog/catalog_service.lua {patched}/stonehearth/components/material/material.lua
+stock_batch6_fixes_test {stonehearth} mods/stonehearth_expanded_bugfix/stonehearth_expanded_bugfix_server.lua
+healing_item_lease_wake_test {ace} mods/stonehearth_expanded_ace/stonehearth_expanded_ace_server.lua
+unveil_rescue_test {stonehearth}/components/building2/building.lua mods/stonehearth_expanded_buildfix/stonehearth_expanded_buildfix_server.lua
+build_site_items_test {stonehearth} {radiant} {ace} mods/stonehearth_expanded_bugfix/stonehearth_expanded_bugfix_server.lua mods/stonehearth_expanded_ace/stonehearth_expanded_ace_server.lua
+carried_drops_test {stonehearth} {radiant} {ace} mods/stonehearth_expanded_bugfix/stonehearth_expanded_bugfix_server.lua mods/stonehearth_expanded_ace/stonehearth_expanded_ace_server.lua
+task_start_backpack_test {stonehearth} {radiant} {ace} mods/stonehearth_expanded_bugfix/stonehearth_expanded_bugfix_server.lua mods/stonehearth_expanded_ace/stonehearth_expanded_ace_server.lua
+backpack_storage_test {stonehearth} {radiant} {ace} mods/stonehearth_expanded_bugfix/stonehearth_expanded_bugfix_server.lua mods/stonehearth_expanded_ace/stonehearth_expanded_ace_server.lua
+unreachable_storage_warning_test mods/stonehearth_expanded_bugfix/stonehearth_expanded_bugfix_server.lua
+combat_probe_test {stonehearth} {ace} mods/stonehearth_expanded_bugfix/stonehearth_expanded_bugfix_server.lua mods/stonehearth_expanded_ace/stonehearth_expanded_ace_server.lua
+kite_finish_test {stonehearth} {ace} mods/stonehearth_expanded_bugfix/stonehearth_expanded_bugfix_server.lua
+order_hold_test {stonehearth} mods/stonehearth_expanded_bugfix/stonehearth_expanded_bugfix_server.lua
+party_spot_fallback_test {stonehearth} {ace} mods/stonehearth_expanded_bugfix/stonehearth_expanded_bugfix_server.lua
+issue_move_event_stack_test {stonehearth} {ace} mods/stonehearth_expanded_bugfix/stonehearth_expanded_bugfix_server.lua mods/stonehearth_expanded_ace/stonehearth_expanded_ace_server.lua
+topo_probe_test {stonehearth} mods/stonehearth_expanded_bugfix/stonehearth_expanded_bugfix_server.lua
+restock_rescan_test {ace} mods/stonehearth_expanded_ace/stonehearth_expanded_ace_server.lua
+pi_filter_native_test {stonehearth}/services/server/ai/ai_service.lua {ace}/ai/actions/periodic_interaction/periodic_interaction_current_action.lua mods/stonehearth_expanded_ace/stonehearth_expanded_ace_server.lua
+names_client_test patches/smod_new/stonehearth/stonehearth_expanded/names_client.lua
+ws_names_test workshop/cy_hearthling_names/call_handlers/names_call_handler.lua
+space_ray_skip_test {stonehearth}/ai/observers/open_space_observer.lua mods/stonehearth_expanded_aifix/stonehearth_expanded_aifix_server.lua
+recipe_listen_one_test {stonehearth}/components/appeal/appeal_component.lua mods/stonehearth_expanded_aifix/stonehearth_expanded_aifix_server.lua
+field_sky_rays_test {stonehearth} {ace} mods/stonehearth_expanded_ace/stonehearth_expanded_ace_server.lua
+ace_aoc0991_fixes_test {stonehearth} {ace} mods/stonehearth_expanded_ace/stonehearth_expanded_ace_server.lua
+ace_aoc0991_behaviour_test {stonehearth} {ace} mods/stonehearth_expanded_ace/stonehearth_expanded_ace_server.lua
+stock_aoc0991_fixes_test {stonehearth} {radiant} {ace} mods/stonehearth_expanded_bugfix/stonehearth_expanded_bugfix_server.lua
+stock_aoc0991_client_test {stonehearth} mods/stonehearth_expanded_bugfix/stonehearth_expanded_bugfix_client.lua
+stock_aoc0991_behaviour_test {stonehearth} {radiant} {ace} mods/stonehearth_expanded_bugfix/stonehearth_expanded_bugfix_server.lua
+ace_aoc0992_fixes_test {stonehearth} {ace} mods/stonehearth_expanded_ace/stonehearth_expanded_ace_server.lua
+stock_aoc0992_client_test {stonehearth} mods/stonehearth_expanded_bugfix/stonehearth_expanded_bugfix_client.lua {patched}/stonehearth/services/client/building_vision/building_vision_service.lua
+appeal_noop_mark_test {stonehearth}/components/appeal/appeal_component.lua mods/stonehearth_expanded_aifix/stonehearth_expanded_aifix_server.lua 200 3000 - radius
+appeal_noop_mark_test {stonehearth}/components/appeal/appeal_component.lua mods/stonehearth_expanded_aifix/stonehearth_expanded_aifix_server.lua 200 3000 - all
+pet_friend_scan_test {stonehearth}/ai/lib/pet_lib.lua {radiant}/modules/entities.lua {stonehearth}/components/buffs/buffs_component.lua {ace}/monkey_patches/ace_buffs_component.lua {radiant}/lib/unclasslib.lua {ace}/radiant/lib/unclasslib.lua mods/stonehearth_expanded_aifix/stonehearth_expanded_aifix_server.lua
+mob_reuse_test {radiant}/modules/entities.lua mods/stonehearth_expanded_aifix/stonehearth_expanded_aifix_server.lua
+mining_tostring_cut_test {radiant}/modules/log.lua {radiant}/lib/util.lua {ace} mods/stonehearth_expanded_ace/stonehearth_expanded_ace_server.lua
+aoc_best_of_test mods/stonehearth_expanded_bugfix/stonehearth_expanded_bugfix_server.lua mods/stonehearth_expanded_bugfix/stonehearth_expanded_bugfix_client.lua mods/stonehearth_expanded_aifix/stonehearth_expanded_aifix_server.lua mods/stonehearth_expanded_ace/stonehearth_expanded_ace_server.lua
+aoc_best_of2_ace_test mods/stonehearth_expanded_ace/stonehearth_expanded_ace_server.lua mods/stonehearth_expanded_markers/stonehearth_expanded_markers_server.lua
+aoc_best_of2_bf_test mods/stonehearth_expanded_bugfix/stonehearth_expanded_bugfix_server.lua
+aoc_best_of2_ai_test mods/stonehearth_expanded_aifix/stonehearth_expanded_aifix_server.lua {stonehearth}/ai/lib/pet_lib.lua {stonehearth}/components/buffs/buffs_component.lua {stonehearth}/components/subject_matter/subject_matter_component.lua {stonehearth}/ai/actions/find_path_to_reachable_entity.lua {stonehearth}/components/pathfinder/ipf_search.lua
+egg_hunt_ladders_test {stonehearth} {ace} mods/stonehearth_expanded_ace/stonehearth_expanded_ace_server.lua
+egg_hunt_after_load_test {ace} mods/stonehearth_expanded_ace/stonehearth_expanded_ace_server.lua
+stock_aoc_missing_test {stonehearth} mods/stonehearth_expanded_bugfix/stonehearth_expanded_bugfix_server.lua
+ace_aoc_missing_test {stonehearth} {ace} mods/stonehearth_expanded_ace/stonehearth_expanded_ace_server.lua
+ace_aoc_gameplay_test {stonehearth} {ace} mods/stonehearth_expanded_ace/stonehearth_expanded_ace_server.lua
+stock_aoc_gameplay_test {stonehearth} {radiant} {ace} mods/stonehearth_expanded_bugfix/stonehearth_expanded_bugfix_server.lua
+stock_aoc_gameplay_client_test {stonehearth} {ace} mods/stonehearth_expanded_bugfix/stonehearth_expanded_bugfix_client.lua
+chase_route_test {stonehearth}/ai/actions/chase_entity_action.lua mods/stonehearth_expanded_bugfix/stonehearth_expanded_bugfix_server.lua
+dead_hive_honey_test {ace} mods/stonehearth_expanded_ace/stonehearth_expanded_ace_server.lua
+sky_light_order_test {stonehearth} mods/stonehearth_expanded_bugfix/stonehearth_expanded_bugfix_client.lua {ace}
+tpl_default_nocache_test {stonehearth} {patched}/stonehearth/services/client/building/building_client_service.lua

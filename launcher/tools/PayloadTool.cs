@@ -47,20 +47,21 @@ static class PayloadTool {
     }
 
     // ---- the player features.ini (coordinator decision 2026-11-22: packaging\features.player.ini, checked against the dev
-    // defaults native\features.ini so the two cannot drift apart)
+    // defaults hook\features.ini so the two cannot drift apart)
     // dev-only switches (profilers, probes, diagnostics, censuses, A/B toggles): must be 0 in the player file. The name rule
-    // catches switches added later; the list names the ones the rule does not
-    static readonly string[] DevOnly = { "sampler", "alias", "astar_log_book", "json_cache" };
+    // catches switches added later; the list names the ones the rule does not (fow_probe / msgs_probe, 1.1 item 24: by the rule)
+    static readonly string[] DevOnly = { "sampler", "alias", "astar_log_book", "json_cache", "frame_clock", "client_phases", "ln_timers" };
     static readonly string[] DevOnlySuffix = { "_probe", "_diag", "_census", "_log", "_prof", "_prof_client", "_verify", "_selftest", "_hist" };
     // switches whose 2 (and more) is a verify / count-only / measure-only / every-other-run mode (the hook's Features comments):
     // the player gets their plain mode. NOT here: trace_registry, frc_prune, tr_fix, dobj_cache_drop (their 2 is the fix itself)
     static readonly string[] VerifyModes = { "astar_edge_cache", "astar_portal", "astar_mod_memo", "astar_heap", "cube_round_fix", "region_iter_fix",
         "dst_share", "tpl_hdr", "ai_rp", "lbd_cache", "lb_fin_skip", "ln_scp", "astar_ro", "sensor_dedup", "sensor_tile_skip", "sensor_nochange",
-        "sensor_incr", "save_gc_lazy", "save_async", "mod_hash_cache", "canon_memo", "lua_noarg", "pcall_reuse", "calloc_fast", "sstr_memo", "lua_alloc" };
+        "sensor_incr", "save_gc_lazy", "save_async", "mod_hash_cache", "canon_memo", "lua_noarg", "pcall_reuse", "calloc_fast", "sstr_memo", "lua_alloc",
+        "fow_skip", "lua_gc_sepsweep", "sensor_mt" };
     static Dictionary<string, string> ReadIni(string f, List<string> errs, out List<string> deliberate) {
         var r = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase); deliberate = new List<string>();
         // no control characters except tab / CR / LF: a tool's escaping once turned "\a" / "\b" of a comment's paths into
-        // BEL / BS in native\features.ini and the player file (main ddb7e40, coordinator request)
+        // BEL / BS in hook\features.ini and the player file (main ddb7e40, coordinator request)
         byte[] raw0 = File.ReadAllBytes(f); int line0 = 1;
         for (int i = 0; i < raw0.Length; i++) {
             byte c = raw0[i];
@@ -113,9 +114,9 @@ static class PayloadTool {
 
     static int Main(string[] argv) {
         var a = argv.ToList();
-        // shexp_payload.exe --check-features <player features.ini> [--dev-features <native\features.ini>] [--repo <root>]
+        // shexp_payload.exe --check-features <player features.ini> [--dev-features <hook\features.ini>] [--repo <root>]
         if (Opt(a, "--check-features") != null) {
-            string devF = Opt(a, "--dev-features") ?? (Opt(a, "--repo") != null ? Path.Combine(Opt(a, "--repo"), "native", "features.ini") : null);
+            string devF = Opt(a, "--dev-features") ?? (Opt(a, "--repo") != null ? Path.Combine(Opt(a, "--repo"), "hook", "features.ini") : null);
             if (devF == null) { Console.WriteLine("--check-features needs --dev-features <file> or --repo <root>"); return 2; }
             try { return CheckFeaturesCommand(Opt(a, "--check-features"), devF); } catch (Exception e) { Console.WriteLine("ERROR: " + e.Message); return 1; }
         }
@@ -148,7 +149,7 @@ static class PayloadTool {
         bool playerFile = string.Equals(Path.GetFileName(features), "features.player.ini", StringComparison.OrdinalIgnoreCase);
         if (release && !playerFile) { Console.WriteLine("--release needs --features packaging\\features.player.ini (not " + features + ")"); return 2; }
         if (playerFile) {
-            string devF = Opt(a, "--dev-features") ?? Path.Combine(repo, "native", "features.ini");
+            string devF = Opt(a, "--dev-features") ?? Path.Combine(repo, "hook", "features.ini");
             var errs = CheckPlayerFeatures(features, devF);
             if (errs.Count > 0) { foreach (var e in errs) Console.WriteLine("FAIL " + e); Console.WriteLine("refused: " + features + " is not a valid player file (" + errs.Count + " problem(s))"); return 1; }
             Console.WriteLine("features check: the player file is valid (against " + devF + ")");
@@ -291,7 +292,7 @@ static class PayloadTool {
                 p.Smods.Add(spec);
             }
             Fs.WriteAllText(Path.Combine(outDir, "payload.json"), Json.Write(p));
-            // nothing of the build PC in any file that ships (the binaries keep only their PDB file name: native\build.cmd
+            // nothing of the build PC in any file that ships (the binaries keep only their PDB file name: hook\build.cmd
             // /PDBALTPATH, launcher\build.cmd /pathmap): refused with --release, listed otherwise
             var shipped = Directory.GetFiles(outDir, "*", SearchOption.AllDirectories);
             var hits = Personal.Scan(shipped, Personal.Needles(repo, Path.GetDirectoryName(Fs.Full(stock))));
@@ -311,7 +312,7 @@ static class PayloadTool {
         if (ver != Product.Version) r.Add("the payload version " + ver + " is not the launcher's " + Product.Version + " (launcher\\src\\Util.cs)");
         try {
             byte[] dll = File.ReadAllBytes(hook), want = System.Text.Encoding.ASCII.GetBytes(Product.Version + "\0");
-            if (Personal.IndexOf(dll, want, 0) < 0) r.Add("the hook " + Path.GetFileName(hook) + " does not carry the version " + Product.Version + " (native\\hook\\launcher_status.h SHEXP_HOOK_VERSION; rebuild it)");
+            if (Personal.IndexOf(dll, want, 0) < 0) r.Add("the hook " + Path.GetFileName(hook) + " does not carry the version " + Product.Version + " (hook\\src\\launcher_status.h SHEXP_HOOK_VERSION; rebuild it)");
         } catch (Exception e) { r.Add("the hook could not be read: " + e.Message); }
         string js = Path.Combine(repo, "patches", "smod_new", "stonehearth", "ui", "stonehearth_expanded", "launcher_check.js");
         var m = File.Exists(js) ? Regex.Match(File.ReadAllText(js), @"var EXPECTS = '([^']*)'") : Match.Empty;

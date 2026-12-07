@@ -34,7 +34,7 @@ every option still off. With `gfx=0` the block is not shown and none of the hook
    | soft | 8 | 0.8 | 0.50 | 0.259 + 0.120 = 0.379 | +0.23 |
    | medium | 12 | 0.9 | 0.65 | 0.392 + 0.116 = 0.508 | +0.36 |
    | strong | 16 | 1.2 | 0.80 | 0.596 + 0.121 = 0.717 | +0.57 |
-   Offline timing (`native/test/gfx_shader_test.cpp`, synthetic voxel G-buffer, RTX 5070 Ti, best of 30); the
+   Offline timing (`hook/test/gfx_shader_test.cpp`, synthetic voxel G-buffer, RTX 5070 Ti, best of 30); the
    in-game cost depends on the scene and is checked with screenshots in the next game slot.
 6. ~~**Global Illumination**~~ - **REMOVED 2026-11-20** (play-test note 18). The user, during the play test: "Global
    Illumination casts these weird shadows on every entity I think maybe I want to remove this", then "I think we just
@@ -383,7 +383,7 @@ false at 0. The engine side is from the decompile; not yet run in game.
 
 ## Design
 
-Hook `native\hook\gfx.h` (features.ini `gfx=1`, on by default since 2026-11-18) plus data files baked into `stonehearth.smod`:
+Hook `hook\src\gfx.h` (features.ini `gfx=1`, on by default since 2026-11-18) plus data files baked into `stonehearth.smod`:
 
 | Part | Where |
 |---|---|
@@ -469,8 +469,8 @@ Hook `native\hook\gfx.h` (features.ini `gfx=1`, on by default since 2026-11-18) 
   measured run. Only the `gfx_*` overrides and explicit commands (test scripts) apply.
 - **gfx_diag=1** (default 0, set by gfx_game_test): frame statistics (`gfx_frames.tsv` every 10 s, a `gfx frames` line
   in hook.log every minute) and test screenshots (`gfx_shot.req`).
-- **Test tools**: `native\test\gfx_transform_test.cpp` (offline: pipeline rewrite on the real stock files, both
-  pipelines). `native\test\gfx_shader_test.cpp` (offline: compile + link like Horde, GPU time per pass with
+- **Test tools**: `hook\test\gfx_transform_test.cpp` (offline: pipeline rewrite on the real stock files, both
+  pipelines). `hook\test\gfx_shader_test.cpp` (offline: compile + link like Horde, GPU time per pass with
   `GL_TIME_ELAPSED`, upscaler on a real screenshot). `tools\gfx_game_test.ps1` (in game: per configuration a
   screenshot read back from the real frame via `gfx_shot.req`, FPS / p99 from `gfx_frames.tsv` every 10 s, GPU busy %
   and dedicated VRAM from the Windows GPU counters, process CPU %; `-RunConfigs` for the unpaused runs with the

@@ -1,6 +1,6 @@
 SHEXPDIFF 1
 base 926C2F9FDFFE83B2C51D4844C458C42ADAFE975558F8724F2D4C7BB10494CE09 1403
-result 7A576C5B5CF6A8A5E3A4979E37E6EBBD6CC13829205217A8559A5D82AB5B119F 1505
+result 974E1714D8D3F726E5F8F90D95A92433BE32FADB90E9CCA22D84C5EE5B5A29CC 1505
 @ 24 0 22
 -- Stonehearth Expanded: the switch rule of all our mods (pre-beta review 2026-11-22): off = false / 0 / "0" / "false" / "off", on =
 -- true / 1 / "1" / "true" / "on", unset = the default, anything else = the default with one log line.
@@ -25,13 +25,13 @@ local function stonehearth_expanded_switch(key, default)
 end
 
 @ 234 0 7
-   -- Stonehearth Expanded (docs\building_templates.md F3; opt-in): only the header of each built-in template is needed here, but
+   -- Stonehearth Expanded (docs\building_templates.md F3; on by default since 2026-12-05): only the header of each built-in template is needed here, but
    -- radiant.resources.load_json keeps the WHOLE building as a Lua table in radiant's Lua cache, and the engine keeps the
    -- parsed JSON in its own cache, both for the whole session (~70 templates with ACE). With the setting on, each template
    -- is loaded without the Lua cache and dropped from the engine cache right after its header is taken. Placing a
    -- built-in template still loads (and caches) that one template when it is used, as before.
-   -- Enable in user_settings.json:  "mods" : { "stonehearth" : { "stonehearth_expanded_tpl_default_nocache" : true } }
-   local stonehearth_expanded_nocache = stonehearth_expanded_switch('mods.stonehearth.stonehearth_expanded_tpl_default_nocache', false)
+   -- Turn off in user_settings.json:  "mods" : { "stonehearth" : { "stonehearth_expanded_tpl_default_nocache" : false } }
+   local stonehearth_expanded_nocache = stonehearth_expanded_switch('mods.stonehearth.stonehearth_expanded_tpl_default_nocache', true)
 @ 249 1 6
                if stonehearth_expanded_nocache then
                   template_json = radiant.resources.load_json(template_path, false)   -- not into radiant's Lua cache

@@ -1,10 +1,11 @@
 SHEXPDIFF 1
 base 5334FF82E59A1B7365266C100BEC67204BADC30F886EFA0AA2F6FD9C655D1D86 684
-result 02EA8B8D23038D9CB3FA522B1E5DEB715941B67F0DE023086DD2F4297FF3C3C4 772
-@ 4 0 15
-   // Stonehearth Expanded (AOC list batch 3, catalogue B2 + B3): two trace fixes, on by default (user 2026-11-22: every fix on; = 0 turns
-   // one off). Each switch is read once at load (the code below), so until its answer comes, and with the switch off,
-   // the stock code runs.
+result 9DED9E9B355B11FF97E232DF966AEF8C4B0E5E068E4234B172B279CFDDCDAB3C 915
+@ 4 0 141
+   // Stonehearth Expanded trace fixes (B2 + B3: AOC list batch 3; early_events: blank storage windows, 2026-12-06), on by default
+   // (user 2026-11-22: every fix on; = 0 turns one off). Each switch is read from the settings once at load (near the end of
+   // this file) and checked at each use, so until its answer comes, and with the switch off, the stock code runs. A test
+   // can flip radiant._shexpTraceFix.<name> live in the page.
    //  mods.stonehearth.stonehearth_expanded_trace_remove_pending (B2): a trace given up before the engine answered its install
    //    sent remove_trace without a call id (the engine read 0 and kept the trace), and the late answer then registered
    //    the call for a tracer nobody used: the server kept sending its updates for the rest of the session. Now a
@@ -13,9 +14,134 @@ result 02EA8B8D23038D9CB3FA522B1E5DEB715941B67F0DE023086DD2F4297FF3C3C4 772
    //  mods.stonehearth.stonehearth_expanded_trace_replay_once (B3): a new trace on an already traced uri is sent the uri's last
    //    value one turn later (so its callbacks are in place); when a real update reached it in between, that value
    //    was sent a second time. The replay now skips traces that already had an update.
+   //  mods.stonehearth.stonehearth_expanded_trace_early_events: the engine queues a new trace's first value before it answers
+   //    install_traces (and a deferred call's events can come before its answer). When the page handled the events poll
+   //    first, the event's call id was not registered yet and the event was dropped. Data that does not change was never
+   //    sent again, so the view stayed without data: a storage window could stay blank. Now an event for an unknown call
+   //    id is kept (in arrival order; at most 2000 ids, each for 10 s: early_max_ids / early_max_ms) and played as soon as
+   //    its id is registered, as the stock code would have played it had it come then. Events still on their way for a
+   //    trace the page removed itself are late, not early: they are dropped, as before. So are the events of an unknown
+   //    id that gets more than 32 (early_max_events): that is a stream the page did not make (e.g. the traces of the page
+   //    before a reload), not a first value.
    // Also mods.stonehearth.stonehearth_expanded_is_material_guard (AOC list V-1272): see radiant.isMaterial below.
-   var shexpTraceFix = { remove_pending: false, replay_once: false, counts: {} };
-   var shexpCount = function (what) { shexpTraceFix.counts[what] = (shexpTraceFix.counts[what] || 0) + 1; };
+   var shexpTraceFix = { remove_pending: false, replay_once: false, early_events: false, early_max_ms: 10000, early_max_ids: 2000,
+                         early_max_events: 32, counts: {} };
+   var shexpCount = function (what, n) { shexpTraceFix.counts[what] = (shexpTraceFix.counts[what] || 0) + (n || 1); };
+
+   // Stonehearth Expanded early_events: what the page holds for call ids it has not registered (yet), by call id:
+   // { t: when first seen (ms), evs: [[arrival number, event type, data], ...] }, or evs null for an id whose events are
+   // dropped (a trace the page removed itself, or a stream). ids = the keys, oldest first.
+   var shexpEarly = { byId: {}, ids: [], seq: 0, timer: null, due: 0 };
+   var shexpEarlyTake = function (id) {   // remove and return the entry of a call id
+      var key = String(id), k = shexpEarly.byId[key];
+      if (k) {
+         delete shexpEarly.byId[key];
+         shexpEarly.ids.splice(shexpEarly.ids.indexOf(key), 1);
+      }
+      return k;
+   };
+   var shexpEarlyPrune = function () {   // forget entries older than early_max_ms, and the oldest past early_max_ids
+      var now = Date.now();
+      while (shexpEarly.ids.length) {
+         var key = shexpEarly.ids[0], k = shexpEarly.byId[key], old = now - k.t >= shexpTraceFix.early_max_ms;
+         if (!old && shexpEarly.ids.length <= shexpTraceFix.early_max_ids) {
+            break;
+         }
+         shexpEarly.ids.shift();
+         delete shexpEarly.byId[key];
+         if (k.evs) {
+            shexpCount(old ? 'early event expired' : 'early event over the cap', k.evs.length);
+         }
+      }
+      if (shexpEarly.ids.length) {   // also forget them in time when nothing else comes
+         var due = shexpEarly.byId[shexpEarly.ids[0]].t + shexpTraceFix.early_max_ms + 20;
+         if (!shexpEarly.timer || due < shexpEarly.due) {
+            clearTimeout(shexpEarly.timer);
+            shexpEarly.due = due;
+            shexpEarly.timer = setTimeout(function () {
+               shexpEarly.timer = null;
+               shexpEarlyPrune();
+            }, Math.max(20, due - now));
+         }
+      }
+   };
+   var shexpEarlyAdd = function (id, evs) {
+      var key = String(id), k = { t: Date.now(), evs: evs };
+      shexpEarly.byId[key] = k;
+      shexpEarly.ids.push(key);
+      return k;
+   };
+   var shexpEarlyKeep = function (id, type, data) {   // an event for a call id that is not registered
+      if (id === undefined || id === null) {
+         return;
+      }
+      var k = shexpEarly.byId[String(id)];
+      if (k && !k.evs) {
+         shexpCount(k.stream ? 'stream event dropped' : 'late event dropped');   // as before
+         return;
+      }
+      if (!k) {
+         k = shexpEarlyAdd(id, []);
+      }
+      if (k.evs.length >= shexpTraceFix.early_max_events) {
+         shexpCount('early events of a stream dropped', k.evs.length + 1);   // not a first value: as before
+         k.evs = null;
+         k.stream = true;
+         return;
+      }
+      k.evs.push([++shexpEarly.seq, type, data]);
+      shexpCount('early event kept');
+      shexpEarlyPrune();
+   };
+   var shexpEarlyEnded = function (id) {   // the page removed this trace: its events still on their way are late
+      if (id === undefined || id === null) {
+         return;
+      }
+      var k = shexpEarlyTake(id);
+      if (k && k.evs) {
+         shexpCount('early event of a removed trace', k.evs.length);
+      }
+      shexpEarlyAdd(id, null);
+      shexpEarlyPrune();
+   };
+   // Play the kept events of call ids that were just registered in `pending`, in arrival order, as foward_fn / finish_fn
+   // would have played them: progress = notify; done = resolve; fail = reject; done and fail also end the call.
+   var shexpEarlyReplay = function (pending, ids) {
+      if (!shexpEarly.ids.length) {
+         return;   // nothing kept (the usual case)
+      }
+      var evs = [];
+      $.each(ids, function (_, id) {
+         var k = shexpEarlyTake(id);
+         if (k && k.evs) {
+            $.each(k.evs, function (_, ev) { evs.push([ev[0], id, ev[1], ev[2]]); });
+         }
+      });
+      evs.sort(function (a, b) { return a[0] - b[0]; });   // arrival order, also across the ids of one batch
+      $.each(evs, function (_, ev) {
+         var d = pending[ev[1]];
+         if (!d) {
+            shexpCount('early event after its call ended');   // a done / fail / remove before it: dropped, as it would have been
+            return;
+         }
+         var f = {
+            'radiant_call_progress' : d.notify,
+            'radiant_call_done' : d.resolve,
+            'radiant_call_fail' : d.reject
+         }[ev[2]];
+         shexpCount('early event replayed');
+         try {
+            if (f) {
+               f(ev[3]);
+            }
+         } catch (err) {
+            setTimeout(function () { throw err; }, 0);   // report it as an uncaught error, and play the rest
+         }
+         if (ev[2] !== 'radiant_call_progress') {
+            delete pending[ev[1]];
+         }
+      });
+   };
 
 @ 43 0 3
                   if (shexpTraceFix.replay_once) {
@@ -26,7 +152,7 @@ result 02EA8B8D23038D9CB3FA522B1E5DEB715941B67F0DE023086DD2F4297FF3C3C4 772
                      shexpCount('replay skipped');   // Stonehearth Expanded B3: it got this value already (jQuery keeps it for late callbacks)
                      return;
                   }
-@ 93 2 14
+@ 93 2 17
             if (shexpTraceFix.remove_pending && this._call_id === undefined) {
                // Stonehearth Expanded B2: the engine has not answered this trace's install yet
                var queued = object._enqueuedTraces[this._uri];
@@ -40,21 +166,43 @@ result 02EA8B8D23038D9CB3FA522B1E5DEB715941B67F0DE023086DD2F4297FF3C3C4 772
             } else {
                radiant.call('radiant:remove_trace', this._uri, this._call_id);
                delete object._pendingCalls[this._call_id];
+               if (shexpTraceFix.early_events) {
+                  shexpEarlyEnded(this._call_id);   // Stonehearth Expanded early_events: its events still on their way are late
+               }
             }
+@ 160 0 2
+               } else if (shexpTraceFix.early_events) {
+                  shexpEarlyKeep(o.call_id, e.type, o.data);   // Stonehearth Expanded early_events: its id may come in a moment
+@ 211 0 3
+               if (shexpTraceFix.early_events) {
+                  shexpEarlyReplay(self._pendingCalls, [data.call_id]);   // Stonehearth Expanded early_events: events that came first
+               }
 @ 229 0 3
                if (shexpTraceFix.remove_pending && $.isEmptyObject(queue)) {
                   return;   // Stonehearth Expanded B2: every trace of this batch was given up before sending
                }
-@ 246 0 7
+@ 240 0 1
+                  var registered = [];
+@ 246 0 10
                         if (v.tracer._shexpRemoveOnAnswer) {
                            // Stonehearth Expanded B2: given up while the install was on its way: remove it with the real id now
                            v.tracer._shexpRemoveOnAnswer = false;
                            radiant.call('radiant:remove_trace', k, call_id);
                            shexpCount('removed on the install answer');
+                           if (shexpTraceFix.early_events) {
+                              shexpEarlyEnded(call_id);   // Stonehearth Expanded early_events: its events are late
+                           }
                            return;
                         }
+@ 247 0 1
+                        registered.push(call_id);
+@ 249 0 4
+                  if (shexpTraceFix.early_events) {
+                     // Stonehearth Expanded early_events: the events that came before this answer, once the whole batch is registered
+                     shexpEarlyReplay(self._pendingCalls, registered);
+                  }
 @ 259 0 1
-   radiant._shexpTraceFix = shexpTraceFix;   // Stonehearth Expanded B2 / B3: switches + counts, for the in-game check
+   radiant._shexpTraceFix = shexpTraceFix;   // Stonehearth Expanded B2 / B3 / early_events: switches + counts, for the in-game check
 @ 524 0 9
    // Stonehearth Expanded is_material_guard (AOC list V-1272, our words; error path only, on by default): an item without materials
    // (one of another mod, say: its catalog entry has no "materials") passed as the first argument made the code below
@@ -72,8 +220,8 @@ result 02EA8B8D23038D9CB3FA522B1E5DEB715941B67F0DE023086DD2F4297FF3C3C4 772
       }
 @ 683 0 30
 
-   // Stonehearth Expanded B2 / B3: read the two switches (see the top of this file)
-   $.each(['remove_pending', 'replay_once'], function (_, name) {
+   // Stonehearth Expanded B2 / B3 / early_events: read the three switches (see the top of this file)
+   $.each(['remove_pending', 'replay_once', 'early_events'], function (_, name) {
       var key = 'mods.stonehearth.stonehearth_expanded_trace_' + name;
       radiant.call('radiant:get_config', key).done(function (o) {
          var v = o ? o[key] : undefined, s = typeof v === 'string' ? v.replace(/^\s+|\s+$/g, '').toLowerCase() : v;

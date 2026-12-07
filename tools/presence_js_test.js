@@ -3,7 +3,7 @@
 // App, radiant, i18n, ShExpSettings), runs the script, and decodes what it would send to the hook. No game, no network.
 // Args: <script.js> <the hook's Join switch: 0|1 (start answer "ok" / "okj")> [<replay folder>]. Prints "PASS: ..." or "FAILED: ...".
 // With a replay folder, the names.txt part also writes the requests of its largest list (names_paths.txt) and that list's
-// names as UTF-8 hex (names_expect_hex.txt), which native\test\names_core_test.exe --replay feeds through the hook's code.
+// names as UTF-8 hex (names_expect_hex.txt), which hook\test\names_core_test.exe --replay feeds through the hook's code.
 var fso = new ActiveXObject("Scripting.FileSystemObject");
 var path = WScript.Arguments(0), joinReady = WScript.Arguments(1) === "1";
 var replayDir = WScript.Arguments.length > 2 ? WScript.Arguments(2) : "";

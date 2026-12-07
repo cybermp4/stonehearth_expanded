@@ -23,6 +23,8 @@
 --                     Candledark its night list, Frostfeast its day list (both also ACE's "Game Soundtrack Override"
 --                     lists), Firstbloom the egg-hunt song (music key firstbloom_egg_hunt, lvlmusic_festival_02; ACE has
 --                     no other Firstbloom music). Title screen only; the in-game music is untouched.
+--                     Settings > Sound "Restore default main menu music" (1.1 item 1, ui/expanded_ace_ui.js) is this
+--                     switch: On saves 0, Off saves 1; OK applies it at once (set_menu_music, below).
 --   combat_music_hold_ace  PATCH 27 (audio; on by default, off: mods.stonehearth.stonehearth_expanded_combat_music_hold = 0, or the hold in seconds;
 --                     our catalogue B11, AOC README V-804; docs\music_bugs.md): ACE's AceSound:recommend_combat_music
 --                     (ace_sound_service.lua:70-104) faded the combat music out the moment the threat level dropped to
@@ -60,6 +62,7 @@ local START_FILE = 'stonehearth_ace/data/gm/campaigns/%s/arcs/trigger/encounters
 local OFF_TIER = 99               -- ACE keeps an event off with this town-tier requirement (no town reaches it)
 local MENU_PRIORITY = 10          -- the game's title track has no priority (0); any higher one wins on the title screen
 local TITLE_VOLUME = 50           -- the game's title track volume (stonehearth sound_constants music.title)
+local REQUESTOR = 'stonehearth_expanded_event_menu_music'   -- our name in the sound service's title-screen music choice
 
 -- Switches: the one rule of all our mods (pre-beta review 2026-11-22; see stonehearth_expanded_ace_server.lua): off =
 -- false / 0 / "0" / "false" / "off", on = true / 1 / "1" / "true" / "on"; a valued switch (`valid`) also takes other numbers;
@@ -157,8 +160,8 @@ local function menu_music(e, music)
    return { track = part.track, loop = true, volume = part.volume or data.volume or TITLE_VOLUME, priority = MENU_PRIORITY }
 end
 
-function stonehearth_expanded_ace_client.event_menu_music()
-   local mode = config_mode()
+function stonehearth_expanded_ace_client.event_menu_music(mode_now)   -- (mode_now: set_menu_music below; else the switch)
+   local mode = mode_now or config_mode()
    if mode == 0 or mode == '0' or mode == false then
       return 'off (mods.stonehearth.stonehearth_expanded_event_menu_music = 0; default 1, or an event name to preview)'
    end
@@ -192,10 +195,47 @@ function stonehearth_expanded_ace_client.event_menu_music()
    if not info then
       return 'no music for ' .. e.name .. ' in the sound constants (' .. e.music_key .. ')'
    end
-   sound:recommend_music('stonehearth_expanded_event_menu_music', 'title_screen', 'music', info)
+   sound:recommend_music(REQUESTOR, 'title_screen', 'music', info)
    local tracks = type(info.track) == 'table' and table.concat(info.track, ', ') or tostring(info.track)
    local why = whose == 'ACE' and ' (switched on by ACE)' or whose and ' (switched on by an add-on)' or ' (preview)'
    log(string.format('event_menu_music: applied; %s%s -> title screen plays %s%s', e.name, why, tracks, notes or ''))
+end
+
+-- 1.1 item 1 (user 2026-11-28): Settings > Sound "Restore default main menu music" (ui/expanded_ace_ui.js). The page saves
+-- its choice as this patch's switch (On = 0, Off = 1) for the next start and applies it at once through
+-- stonehearth_expanded_ace:set_menu_music (call_handlers/menu_music_call_handler.lua, client): 0 takes our title-screen
+-- recommendation back, so the game's own title track plays again (the stock sound service picks the best track every
+-- frame); 1 runs the rule above again (an event's music if one is switched on, else nothing of ours). Returns a status.
+function stonehearth_expanded_ace_client.set_menu_music(mode)
+   if mode == true then mode = 1 elseif mode == false then mode = 0 end
+   if mode ~= 0 and mode ~= 1 then
+      return 'not applied: 0 or 1 expected, got ' .. tostring(mode)
+   end
+   local sound = stonehearth and stonehearth.sound
+   if type(sound) ~= 'table' or type(sound.recommend_music) ~= 'function' then
+      return 'not applied: client sound service not found'
+   end
+   sound:recommend_music(REQUESTOR, 'title_screen', 'music', nil)   -- ours out (nil: no recommendation of ours)
+   if mode == 0 then
+      log("event_menu_music: off from the Settings page (Restore default main menu music), the game's title track plays")
+      return 'off'
+   end
+   local err = stonehearth_expanded_ace_client.event_menu_music(1)
+   if err then
+      log('event_menu_music: NOT applied from the Settings page (' .. tostring(err) .. ')')
+      return 'not applied: ' .. tostring(err)
+   end
+   return 'on'
+end
+
+-- the first track the title screen's music choice gives now (the stock sound service's own pick; for the client call's
+-- answer and the in-game check), or nil when the service's fields are not there
+function stonehearth_expanded_ace_client.menu_track()
+   local sound = stonehearth and stonehearth.sound
+   local ok, info = pcall(function() return sound:_choose_best_track(sound._screens.title_screen.music) end)
+   local track = ok and type(info) == 'table' and info.track
+   if type(track) == 'table' then track = track[1] end
+   return type(track) == 'string' and track or nil
 end
 
 stonehearth_expanded_ace_client._events = EVENTS

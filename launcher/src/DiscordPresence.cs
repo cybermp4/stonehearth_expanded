@@ -1,6 +1,6 @@
 // DiscordPresence.cs - the launcher's own Discord card (user request 2026-11-22: "The launcher should be a part of the
 // rich presence too"). The same plain local pipe and app id as the hook (docs\discord_presence.md; the hook's
-// native\hook\discord_core.h is the reference implementation):
+// hook\src\discord_core.h is the reference implementation):
 //   \\.\pipe\discord-ipc-0..9, frames = op (uint32 LE) + length (uint32 LE) + UTF-8 JSON; op 0 handshake
 //   {"v":1,"client_id":...} -> READY; op 1 SET_ACTIVITY {pid, activity} (no activity = clear); op 3 ping -> op 4 pong;
 //   op 2 close (refused: presence off for this run).
@@ -69,6 +69,8 @@ public static class Presence {
             }
             if (Off != null) { Log.W("discord: off (" + Off + ")"); return; }
         }
+        // Wine / Proton with wine_safe on (default; Platform.cs): no Discord connection, as the hook's (linux_safe.md)
+        if (Platform.IsWine && Platform.WineSafe(game)) { Off = "wine_safe (Wine / Proton)"; Log.W("discord: off (" + Off + ")"); return; }
 #if !SHEXP_RELEASE
         // dev builds only: SHEXP_TEST_DISCORD_PIPE=<prefix> talks to a fake Discord on \\.\pipe\<prefix>0..9 (offline tests)
         string tp = Environment.GetEnvironmentVariable("SHEXP_TEST_DISCORD_PIPE");

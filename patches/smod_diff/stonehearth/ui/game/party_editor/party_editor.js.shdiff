@@ -1,0 +1,42 @@
+SHEXPDIFF 1
+base C6C6DDB7FA0BA6BF8DCAFE8D3B1EED44118523E66CC907B767979241E52AA079 262
+result 12D1355D82E1D87B36D899B3D4EC6816139B62B933E1A8DACB8F8DA53BC5BF1C 298
+@ 0 0 27
+// Stonehearth Expanded party_rows_unbind (AOC list V-1356, our words; a leak, on by default): each party row (the party's
+// members and the "add a member" rows) binds a click handler directly on its .selectable_party_row element and never
+// unbinds it. Ember takes a view's elements out of the page without jQuery, so jQuery's data store kept that handler,
+// the element and (through the handler) the closed row view for the rest of the session. The handler is now unbound
+// when the row is destroyed (willDestroyElement, before App.View's). The switch
+// mods.stonehearth.stonehearth_expanded_party_rows_unbind (the same as the fix of ACE's copy of this file) is read once at
+// load by the rule of all our mods (off = false / 0 / "0" / "false" / "off", on = true / 1 / "1" / "true" / "on", unset =
+// on, anything else = on with a console line); the fix is on until the answer says off.
+var shexpPartyRowsUnbind = { on: true, counts: {} };
+(function (key) {
+   radiant.call('radiant:get_config', key).done(function (o) {
+      var v = o ? o[key] : undefined, s = typeof v === 'string' ? v.replace(/^\s+|\s+$/g, '').toLowerCase() : v;
+      if (s === false || s === 0 || s === '0' || s === 'false' || s === 'off') { shexpPartyRowsUnbind.on = false; return; }
+      if (!(v === undefined || v === null || s === true || s === 1 || s === '1' || s === 'true' || s === 'on')) {
+         console.log('Stonehearth Expanded: setting ' + key + ' = ' + String(v) + ' is not a switch value (off: false / 0 / "0" / ' +
+               '"false" / "off"; on: true / 1 / "1" / "true" / "on"); its default (on) is used');
+      }
+   });
+})('mods.stonehearth.stonehearth_expanded_party_rows_unbind');
+var shexpPartyRowUnbind = function (view) {
+   var el = view.$ && view.$();
+   if (shexpPartyRowsUnbind.on && el) {
+      el.find('.selectable_party_row').off('click');
+      shexpPartyRowsUnbind.counts['row click handler unbound'] = (shexpPartyRowsUnbind.counts['row click handler unbound'] || 0) + 1;
+   }
+};
+
+@ 122 0 4
+   willDestroyElement: function() {   // [stonehearth_expanded] party_rows_unbind
+      shexpPartyRowUnbind(this);
+      this._super();
+   },
+@ 216 0 5
+   },
+
+   willDestroyElement: function() {   // [stonehearth_expanded] party_rows_unbind
+      shexpPartyRowUnbind(this);
+      this._super();

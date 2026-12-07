@@ -152,7 +152,7 @@ client. A second game instance joining over TCP on the same PC goes through the 
 ## 6. Built (2026-11-22; all exact, on by default, each with its own switch; not yet run in the game)
 | cut | switch (off) | where | offline test |
 |---|---|---|---|
-| 1. `dobj_cache_drop` shares one encode between clients again | `dobj_drop_last=0` (features.ini) | hook `dobj_drop.h`; a hook on the per-client send 0x7817C0 marks the last streaming client (streamer +0xC0, session +0x60 == 1), and `hk_dobj_save` drops the cache only in that client's send (and outside any client send) | `native\test\build_dobj_drop_test.cmd`: 1 / 2 / 3 clients, joining clients, clients without a streamer, flow-control pauses, sends from outside the loop; every value received equals the current version; one encode per change when no client pauses; no cache held after an iteration without pauses; never more caches than stock. PASS 2,877,665 checks; 4 mutants of the real header fail |
+| 1. `dobj_cache_drop` shares one encode between clients again | `dobj_drop_last=0` (features.ini) | hook `dobj_drop.h`; a hook on the per-client send 0x7817C0 marks the last streaming client (streamer +0xC0, session +0x60 == 1), and `hk_dobj_save` drops the cache only in that client's send (and outside any client send) | `hook\test\build_dobj_drop_test.cmd`: 1 / 2 / 3 clients, joining clients, clients without a streamer, flow-control pauses, sends from outside the loop; every value received equals the current version; one encode per change when no client pauses; no cache held after an iteration without pauses; never more caches than stock. PASS 2,877,665 checks; 4 mutants of the real header fail |
 | 2. no stream of `stonehearth:subject_matter` | `mods.stonehearth_expanded_aifix.subject_no_stream = false` | stonehearth_expanded_aifix: the five marking writers without their `mark_changed()` | `tools\luarun\tests\subject_no_stream_test.lua` on the real stock file, both Lua DLLs: `_sv`, results, side effects, random draws and errors equal to stock, 0 marks; PASS 100 x 2000; 4 mutations fail |
 | 4a. no empty path redraw while path display is off | `mods.stonehearth_expanded_bugfix.path_redraw_skip = false` | stonehearth_expanded_bugfix client | `tools\luarun\tests\path_redraw_skip_test.lua` on the real stock renderer, plain `class()` and ACE's real unclasslib, both DLLs: node lines, uploaded content, buffers and errors equal; 17,642 redraws skipped; PASS 60 x 1500; 3 mutations fail |
 
@@ -172,7 +172,7 @@ Cut 4b (the host skips the path stream while no client draws paths) is not built
 to tell the host, so it is a both-sides item.
 
 ## 7. Probe for cuts 3 and 5 and the zlib question: `net_probe=1` (dev, off by default, observe only)
-`native\hook\net_probe.h`; it also switches `remote_probe` on. What it adds:
+`hook\src\net_probe.h`; it also switches `remote_probe` on. What it adds:
 - **Identical resends:** `remote_probe.tsv` gets the columns `hashed` and `same_bytes` (per controller: encodes
   byte-identical to that object's previous one).
 - **`net_probe.tsv`**, every minute:
@@ -282,7 +282,7 @@ Switch `net_zlib_level=1..9` (features.ini + features.player.ini, 9), hook `net_
   rewrites the level byte and both displacements (same 13 bytes, windowBits stays 15, method 8).
 - Checks before writing: the 13 stock bytes, the mov + call after them, and the call's thunk target 0x1129D80. No thread
   may be inside the sequence while it is written.
-- Test `native\test\build_net_zlib_test.cmd` on the real DLL: one call in the constructor; the 6 other deflateInit2_
+- Test `hook\test\build_net_zlib_test.cmd` on the real DLL: one call in the constructor; the 6 other deflateInit2_
   callers are zlib / Poco and are untouched. Every level decodes to (L, 15, 8). PASS 73; 3 mutants fail.
 
 ### What the native objects are (`tools\net_frames_report.ps1` on the probe's 60 s capture, 1,173 updates)
@@ -315,7 +315,7 @@ Per update (= per server tick), UpdateObject frames 55.9 KB:
   receive is mostly these ~260 small messages.
 
 ## 10. Proof for net_zlib_level 9 -> 6 (the user: "no for compression unless for sure no behavior changes")
-`native\test\build_net_zlib_proof.cmd <net_frames.bin>` (`net_zlib_proof.cpp`).
+`hook\test\build_net_zlib_proof.cmd <net_frames.bin>` (`net_zlib_proof.cpp`).
 - **Setup:** it maps the real stonehearthd.dll without running its init (`DONT_RESOLVE_DLL_REFERENCES`; zlib gets the
   test's allocator) and calls the **engine's own zlib 1.2.8**: deflateInit2_ 0x1129D80, deflate 0x1128D50,
   inflateInit2_ 0x112D800, inflate 0x112B660.
@@ -374,7 +374,7 @@ Enhanced until then). A player who saved a choice keeps it; nothing saved now me
   single player compresses nothing, so benchmarks do not change). The hook logs
   `net_zlib_level: multiplayer compression level <L> (<why>)`, with ": stock, no patch" at 9.
 - Tests:
-  - `native\test\build_net_zlib_test.cmd`: the patch site, plus the choice logic (forced range, `parse_choice`,
+  - `hook\test\build_net_zlib_test.cmd`: the patch site, plus the choice logic (forced range, `parse_choice`,
     `decide`'s order features.ini > benchmark run > saved > default Standard, exact reasons, the endpoint reply).
     8 mutants fail; the 8th makes the default Enhanced again.
   - `tools\settings_harness` (System tab): the row, its hint and tooltips, start as saved (nothing saved: Standard),

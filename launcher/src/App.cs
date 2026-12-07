@@ -18,6 +18,9 @@ public class AppContext_ {
     public List<string> SteamCommand;   // S2: Steam started us with %command% (the root Stonehearth.exe + its arguments)
 
     public AppContext_(string gameArg, string[] rest) {
+        // the first line of every session in launcher.log: Windows, or Wine / Proton with its host, Proton and Steam Deck
+        // hints (Platform.cs; held in the early buffer until the log file is known)
+        Log.W(Platform.LogLine());
         if (rest != null && rest.Length > 0 && rest[0].EndsWith("Stonehearth.exe", StringComparison.OrdinalIgnoreCase) && File.Exists(rest[0]))
             SteamCommand = rest.ToList();
         if (gameArg != null) Game = Fs.Full(gameArg);
@@ -39,6 +42,7 @@ public class AppContext_ {
             string sh = Path.Combine(Game, "stonehearth_expanded");
             if (Directory.Exists(sh)) Log.SetFile(Path.Combine(sh, "launcher.log"));
         }
+        if (Platform.IsWine) Log.W(Platform.WineSafeLogLine(Game));   // the hook's switch, read from the game folder's features files
         if (Elevation.Elevated()) Log.W("elevated (run as administrator): only Install, Repair and Uninstall (security review M2)");
     }
     // the release folder's payload (next to the exe), if this exe is not the installed copy
@@ -82,14 +86,33 @@ public class AppContext_ {
             // only Steam's command for THIS game folder's root exe, and never a protected folder
             string root = Fs.Full(SteamCommand[0]);
             if (!string.Equals(root, Path.Combine(m.Game, "Stonehearth.exe"), StringComparison.OrdinalIgnoreCase) || Fs.Protected(Path.GetDirectoryName(root)))
-                throw new StopException("Steam's command is not this game folder's Stonehearth.exe: " + root);
+                throw new StopException(L.F("app.steam_command_foreign", "Steam's command is not this game folder's Stonehearth.exe: {0}", root));
             // (no handle of ours is inherited: GameStarter.StartNoInherit)
             var env = GameStarter.EnvironmentWith(sslFix ? new Dictionary<string, string> { ["OPENSSL_ia32cap"] = ":~0x20000000" } : new Dictionary<string, string>());
-            using (GameStarter.StartNoInherit(root, string.Join(" ", SteamCommand.Skip(1).Select(GameStarter.Q)), Path.GetDirectoryName(root), env)) { }
-            progress("The unmodded game is starting.");
+            string args = string.Join(" ", SteamCommand.Skip(1).Select(GameStarter.Q)), dir = Path.GetDirectoryName(root);
+#if !SHEXP_RELEASE
+            // dev builds: SHEXP_TEST_NO_GAME=1 stops here, as GameStarter.Run does (with SHEXP_TEST_START_ERROR: on to the
+            // start's error handling, where nothing is started either)
+            if (Environment.GetEnvironmentVariable("SHEXP_TEST_NO_GAME") == "1" && Environment.GetEnvironmentVariable("SHEXP_TEST_START_ERROR") == null) {
+                progress("TEST: the game would start now (vanilla) with Steam's command " + root);
+                return StartOutcome.Ready;
+            }
+#endif
+            try { using (GameStarter.StartNoInherit(root, args, dir, env)) { } }
+            catch (Exception e) when (GameStarter.Win32Code(e) == GameStarter.ErrorElevationRequired) {
+                // GitHub issue 9: Windows is set to run Stonehearth.exe as administrator (the player's compatibility setting,
+                // never changed by us). Steam's own Play starts it through Windows' administrator prompt: so does this
+                Log.W("start: " + root + " is set to run as administrator (compatibility setting: " + GameStarter.CompatLayers(root) + "): asking Windows to start Steam's command " +
+                      "(its administrator prompt, as Steam's Play does; its environment comes from Windows" + (sslFix ? ", OPENSSL_ia32cap is not passed" : "") + ")");
+                try { using (var p = GameStarter.StartShell(root, args, dir)) Log.W("start: Steam's command started through Windows' administrator prompt (pid " + p.Id + ")"); }
+                catch (Exception e2) when (GameStarter.Win32Code(e2) == GameStarter.ErrorCancelled) { throw new StopException(GameStarter.StartError(e2, root, null)); }
+                progress(GameStarter.ElevatedStartedText(root));
+                return StartOutcome.Ready;
+            }
+            progress(L.T("app.stock_starting", "The unmodded game is starting."));
             return StartOutcome.Ready;
         }
-        var g = new GameStarter { Game = m.Game, ExpectHook = false, StartSteam = m.S.StartSteam, On = on ?? (e => progress(e.Text)) };
+        var g = new GameStarter { Game = m.Game, ExpectHook = false, ElevateIfAsked = true, StartSteam = m.S.StartSteam, On = on ?? (e => progress(e.Text)) };
         g.ExeHashes.Add(Known.Files[0].StockSha);
         if (sslFix) g.Env["OPENSSL_ia32cap"] = ":~0x20000000";
         var stockOutcome = g.Run();
@@ -150,7 +173,7 @@ public class AppContext_ {
         s.TargetPath = target;
         s.WorkingDirectory = Path.GetDirectoryName(target);
         s.IconLocation = target + ",0";   // Stonehearth Expanded's own icon (user, beta 2)
-        s.Description = "Start Stonehearth with Stonehearth Expanded";
+        s.Description = L.T("app.shortcut_description", "Start Stonehearth with Stonehearth Expanded");
         s.Save();
     }
     // a shortcut of ours from beta 1 still shows the game's icon (x64\Stonehearth.exe,0): pointed at the launcher's own
@@ -194,8 +217,8 @@ public class AppContext_ {
     public static string ScheduleSelfRemoval(string shDir, bool keepLogs) {
         if (Elevation.Elevated()) {
             Log.W("self removal: not as administrator (the clean-up copy would run elevated from TEMP); " + shDir + " stays");
-            return "The launcher ran as administrator, so it does not remove its own folder (that would run a copy of it from " +
-                   "your TEMP folder as administrator). After closing it, delete this folder yourself:\n" + shDir;
+            return L.T("app.self_removal_elevated", "The launcher ran as administrator, so it does not remove its own folder. After closing it, delete this " +
+                   "folder yourself:") + "\n" + shDir;
         }
         string tmp = Path.Combine(Path.GetTempPath(), "shexp_cleanup_" + Process.GetCurrentProcess().Id + ".exe");
         Fs.Copy(Process.GetCurrentProcess().MainModule.FileName, tmp);   // through the guard: refused if TEMP resolves into a protected folder

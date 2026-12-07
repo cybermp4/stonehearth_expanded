@@ -30,9 +30,11 @@ _G.radiant = {
    util = { get_global_config = function(k, d)
       if k == 'mods.stonehearth.stonehearth_expanded_speed_scaled_waits' then return W.switch end
       if k == 'mods.stonehearth_expanded_buildfix.trapped_ladder' then return false end
-      -- builder_cap / chunk_batch (on by default) need chunk.lua / new_chunk_node.lua, not stubbed here: their error lines
-      -- would name this file (speed_scaled_waits_test.lua) and match B's "no speed_scaled_waits line" check
-      if k == 'mods.stonehearth_expanded_buildfix.builder_cap' or k == 'mods.stonehearth_expanded_buildfix.chunk_batch' then return false end
+      -- builder_cap / chunk_batch / band_catch_up / dig_unstick (on by default) need chunk.lua / new_chunk_node.lua /
+      -- dig_adjacent_action.lua, not stubbed here: their error lines would name this file (speed_scaled_waits_test.lua)
+      -- and match B's "no speed_scaled_waits line" check
+      if k == 'mods.stonehearth_expanded_buildfix.builder_cap' or k == 'mods.stonehearth_expanded_buildfix.chunk_batch'
+         or k == 'mods.stonehearth_expanded_buildfix.band_catch_up' or k == 'mods.stonehearth_expanded_buildfix.dig_unstick' then return false end
       return d end },
    on_game_loop_once = function() end,
    set_realtime_timer = function(name, ms, fn) W.timers[#W.timers + 1] = { name = name, ms = ms }; return { destroy = function() end } end,

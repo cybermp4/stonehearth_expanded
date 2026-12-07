@@ -1,0 +1,84 @@
+SHEXPDIFF 1
+base B36BDDECFA259074520F66EE5BFB15B49CCE05D22E1F1F67DDED5CE0D6288573 54
+result DD99F8F8AABCE9B710F24A2DFB3E09F9F202F9CB2053CA5E241BD93DC93C1FF9 134
+@ 53 0 80
+
+   // [stonehearth_expanded] chat emojis (chat.js shexpChat): Windows' colour emoji font first, no outline (the .gui text
+   // outline would draw a black rim around each emoji)
+   .shexpEmoji, .shexpEmojiButton, .shexpEmojiPick {
+      font-family: "Segoe UI Emoji", "Segoe UI Symbol", "Apple Color Emoji", "Noto Color Emoji", sans-serif;
+      font-style: normal;
+      font-weight: normal;
+      text-shadow: none;
+   }
+
+   .output .shexpEmoji {
+      font-size: 17px;
+      line-height: 1;
+   }
+
+   // the picker button right of the input: the input 34 px narrower, the button in the freed end, so both fill the
+   // 544 px of the stock input (530 + padding + border). The button as high as the input (top = its margin, bottom 0,
+   // the emoji centred by flex), so it never sticks out of the box: overflow-x hidden makes overflow-y auto, and a
+   // button 2 px too high gave the box a scrollbar that pushed the button onto the input (chat_test.html, layout)
+   .input.shexpHasEmoji {
+      width: 544px;
+      overflow: hidden;
+
+      input {
+         width: 496px;
+      }
+   }
+
+   .shexpEmojiButton {
+      position: absolute;
+      right: 0px;
+      top: 6px;
+      bottom: 0px;
+      box-sizing: border-box;
+      width: 30px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      border: 1px solid grey;
+      border-radius: 5px;
+      background-color: #5a4747;
+      font-size: 17px;
+      line-height: 1;
+      cursor: pointer;
+      opacity: 0.85;
+
+      &:hover {
+         opacity: 1;
+         background-color: #6e5858;
+      }
+   }
+
+   .shexpEmojiPanel {
+      position: absolute;
+      right: 19px;
+      bottom: 56px;
+      width: 256px;
+      padding: 4px;
+      border: 1px solid grey;
+      border-radius: 5px;
+      background-color: #3b3030;
+      line-height: 0px;
+      white-space: normal;
+      z-index: 5;
+   }
+
+   .shexpEmojiPick {
+      display: inline-block;
+      width: 32px;
+      height: 32px;
+      line-height: 32px;
+      font-size: 20px;
+      text-align: center;
+      border-radius: 4px;
+      cursor: pointer;
+
+      &:hover {
+         background-color: rgba(255, 255, 255, 0.15);
+      }
+   }

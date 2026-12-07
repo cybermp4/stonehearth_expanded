@@ -85,7 +85,7 @@ Region<double,3> layout:
   mismatches, sampled µs per call (hit / miss / engine-only), slots used, cubes held, capacity MB. summary.txt carries
   `wsr_*` rows.
 
-## Offline test (`native\test\wsr_memo_test.cpp`)
+## Offline test (`hook\test\wsr_memo_test.cpp`)
 - **Setup:** a fake engine with the real Region layout, mobs with an origin at `+0x1C0`, parent chains, a world-transform
   fake, and a reference 0x696C70 that is, like the real one, a pure function of (region, transform, origin). The
   shared_ptr use counts are tracked.

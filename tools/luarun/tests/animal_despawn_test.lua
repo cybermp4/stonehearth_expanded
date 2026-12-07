@@ -15,16 +15,58 @@
 --     still despawn; a non-animal (cy_expedition's returning citizen) despawns as stock
 --  E. old saves: report only by default; opt-in tags the untagged hunt party members and free critters, never a wild
 --     animal, a trapped critter or a pet; the census counts each kind
---  F. master switch off / one part off / AOC in the mod list / AOC global at required_loaded / moved stock function
+--  F. master switch off / one part off / AOC in the mod list / AOC global at required_loaded (both: every part in and
+--     acting since aoc-best-of-2) / moved stock function
+--  V. with AOC in an ACE game: at the first game loop the two mission role classes get ACE's Mission:_create_party back
+--     from AOC's V-502 (its twin of the hunt part); not without AOC, without ACE, with V-502 absent, with the switch or
+--     the hunt part off, with ACE's file moved; another function in a role slot is left
 --  G1 (in A): a create_camp encounter's citizens for npc 'animals' (care_cats' lost pit rabbit) are not tagged and stay;
 --     create_mission / script hunts are still tagged
 --  G2 (in D): an animal with a town task requested on it (a hunt mark; the REAL stock task_tracker_component.lua
 --     has_any_task) is held until the mark goes; stock despawns it under the mark
--- Usage: luarun.exe <lua dll> animal_despawn_test.lua <extracted stonehearth.smod root> <stonehearth_expanded_bugfix_server.lua> [mutation]
+--  L. the Settings toggle (1.1, user 2026-12-04): the master switch is read LIVE by the TAGGING parts. Off at load:
+--     every part is put in; hunt / trap pass straight through (S below is that copy: the "stock" side of every tagging
+--     expectation of A-B runs through the off wrappers, and its calls match a copy where nothing is put in, R), while the
+--     pet clean-up and the guard stay on (review 2026-12-04: B-D check S keeps the animals as patched does, and R, pure
+--     stock, is the stock side there); turned off mid-game: no new tags, the pet clean-up and the holds stay, tagged
+--     animals keep stock's buff and leave by stock's chain when nothing holds them; tagged while on, then switched off:
+--     caught after a load it is held in the trap and once tamed keeps nothing, a hunt animal marked for a hunt is held;
+--     on again: tagged again; off at load then on: works without a reload; switch words ("off" / "0" / "on") as the
+--     server's rule; unset = the REAL defaults.json (ON); a defaults.json saying false: off; defaults.json unreadable:
+--     on; old-save clean-up skipped at a load with the switch off
+--  H. (with The Hunter's and Hunter Tweaks' folders) Hunter Tweaks (cy_hunter_changes, the user's own mod) next to ours:
+--     the REAL wild_game_spawn_script.lua of The Hunter (its 9 hunts from its own JSON, member counts from the files),
+--     the REAL cy_wild_game_spawn.lua / cy_dog_companion.lua and The Hunter's dog_companion_component.lua. With both
+--     mods every hunt animal carries ONE despawn:after_day (Hunter Tweaks tags the lists, ours only the lone animals its
+--     loop skips: stock register_entities stores a kind with one member as the entity itself); Hunter Tweaks alone (ours
+--     switched off, live) leaves those lone animals; The Hunter without Hunter Tweaks: ours tags all; the mod in the list
+--     but its function not in the slot: ours as usual; a Workshop path with backslashes: recognised; the hunt part off:
+--     nothing taken; a released dog companion gets the base game's (and the mod's) tag, never ours
+-- Usage: luarun.exe <lua dll> animal_despawn_test.lua <extracted stonehearth.smod root> <stonehearth_expanded_bugfix_server.lua>
+--        [mutation or ""] [<The Hunter>/services/server/game_master/controllers/scripts/wild_game_spawn_script.lua
+--        <Hunter Tweaks>/manifest.json]   (H runs only with those two)
 --   mutation = no_camp_skip   create_camp citizens tagged again: must FAIL
 --   mutation = no_task_hold   the guard ignores town tasks: must FAIL
-local ROOT, MOD_PATH, MUTATION = arg[1], arg[2], arg[3]
+--   mutation = no_live_read   the wrappers ignore the switch after load (AD.active = AD.on): must FAIL
+--   mutation = off_at_load    the old load-time switch (off at load = nothing put in): must FAIL
+--   mutation = default_ignored  defaults.json not read (the default is always on): must FAIL
+--   mutation = old_save_ungated  the old-save clean-up runs with the switch off: must FAIL
+--   mutation = pet_gated      the pet clean-up reads the switch again (off: a tagged new pet keeps its buff): must FAIL
+--   mutation = guard_gated    the guard reads the switch again (off: no holds for tagged animals): must FAIL
+--   mutation = v502_any       the first-loop take replaces any non-ACE function, not only V-502's: must FAIL
+--   mutation = v502_unswitched  the take ignores the master switch: must FAIL
+--   mutation = v502_no_ace    the take runs without ACE too: must FAIL
+--   mutation = cy_double      with Hunter Tweaks ours tags inside The Hunter's spawn too (two tags): must FAIL
+--   mutation = cy_no_leftover with Hunter Tweaks ours does not tag the animals it leaves untagged: must FAIL
+--   mutation = cy_any_fn      the first-loop take wraps any function in The Hunter's slot, not only Hunter Tweaks': must FAIL
+local ROOT, MOD_PATH, MUTATION, HUNTER_SPAWN_PATH, CY_MANIFEST_PATH = arg[1], arg[2], arg[3], arg[4], arg[5]
+if MUTATION == '' then MUTATION = nil end
 local function read(p) local f = assert(io.open(p, 'rb')); local s = f:read('*a'); f:close(); return (s:gsub('\r', '')) end
+-- the REAL package defaults next to the mod (baked as stonehearth/stonehearth_expanded/defaults.json)
+local DEFAULTS_PATH = MOD_PATH:gsub('[^/\\]+$', 'defaults.json')
+local FILE_DEFAULT = (read(DEFAULTS_PATH):match('"animal_despawn"%s*:%s*(%a+)'))
+assert(FILE_DEFAULT == 'true' or FILE_DEFAULT == 'false', 'defaults.json: no animal_despawn boolean')
+FILE_DEFAULT = FILE_DEFAULT == 'true'
 local FILES = {
    G = 'stonehearth/lib/game_master/game_master_lib.lua',
    B = 'stonehearth/components/trapping/bait_trap_component.lua',
@@ -42,6 +84,32 @@ do
       pat, rep = " and not ad_camp_member%(ctx%) then", ' then'
    elseif MUTATION == 'no_task_hold' then
       pat, rep = 'if okt and marked then', 'if false then'
+   elseif MUTATION == 'no_live_read' then
+      pat, rep = "return AD.on and config%('animal_despawn', AD.default%) == true", 'return AD.on'
+   elseif MUTATION == 'off_at_load' then
+      pat, rep = '   AD.default, AD.default_src = AD.read_default%(%)\n',
+                 "   AD.default, AD.default_src = AD.read_default()\n   if config('animal_despawn', AD.default) ~= true then return 'off' end\n"
+   elseif MUTATION == 'default_ignored' then
+      pat, rep = "return d.animal_despawn, 'defaults.json'", "return true, 'defaults.json'"
+   elseif MUTATION == 'old_save_ungated' then
+      pat, rep = '      if AD.active%(%) then\n         AD.on_game_loaded%(%)', '      if true then\n         AD.on_game_loaded()'
+   elseif MUTATION == 'pet_gated' then
+      pat, rep = 'if AD.on and e and e:is_valid%(%) and ad_tagged%(e%) then', 'if AD.active() and e and e:is_valid() and ad_tagged(e) then'
+   elseif MUTATION == 'guard_gated' then
+      pat, rep = 'if AD.on and entity and entity:is_valid%(%) and ad_is_animal%(entity%) then',
+                 'if AD.active() and entity and entity:is_valid() and ad_is_animal(entity) then'
+   elseif MUTATION == 'v502_any' then
+      pat, rep = "if AOCP.holds%(fn, 'v502_huntleave.lua'%) then", 'if fn ~= base then'
+   elseif MUTATION == 'v502_unswitched' then
+      pat, rep = '   if not AD.active%(%) then\n      return \'switched off', "   if false then\n      return 'switched off"
+   elseif MUTATION == 'v502_no_ace' then
+      pat, rep = "   if rawget%(_G, 'stonehearth_ace'%) == nil then\n      return 'with AOC, no ACE", "   if false then\n      return 'with AOC, no ACE"
+   elseif MUTATION == 'cy_double' then
+      pat, rep = 'if cy and cy%.ctx == ctx then', 'if false then'
+   elseif MUTATION == 'cy_no_leftover' then
+      pat, rep = 'radiant%.entities%.add_buff%(e, AD%.AFTER_DAY%)\n               ours = ours %+ 1', 'ours = ours + 1'
+   elseif MUTATION == 'cy_any_fn' then
+      pat, rep = 'if not AD%.cy_holds%(cy_fn%) then', "if type(cy_fn) ~= 'function' then"
    elseif MUTATION then
       error('unknown mutation ' .. MUTATION)
    end
@@ -68,7 +136,10 @@ local function Point3(x, y, z) return setmetatable({ x = x, y = y, z = z }, P3) 
 local function class() local c = {}; c.__index = c; return c end
 _G.class = class
 local RNG = { n = 0 }
-function RNG:get_int(a, b) self.n = self.n + 1; return a + (self.n % (b - a + 1)) end
+function RNG:get_int(a, b)
+   if self.force == 'min' then return a elseif self.force == 'max' then return b end   -- H: a hunt's smallest / largest party
+   self.n = self.n + 1; return a + (self.n % (b - a + 1))
+end
 function RNG:get_real(a, b) return a end
 _G._radiant = {
    math = { get_default_rng = function() return RNG end },
@@ -133,16 +204,32 @@ _G.radiant = {
    log = { create_logger = function() return setmetatable({}, { __index = function() return noop end }) end,
            write_ = function(_, _, m) W.log[#W.log + 1] = m end, write = noop },
    assert = function(c, msg) if not c then error(msg, 2) end return c end,
+   on_game_loop_once = function(name, fn) W.loops[#W.loops + 1] = { name = name, fn = fn }; return LISTENER end,
    util = { table_tostring = tostring, get_global_config = function(k, d)
          local v = W.cfg[k:gsub('^mods%.stonehearth_expanded_bugfix%.', '')]
          if v == nil then return d end
          return v
-      end },
+      end,
+      is_a = function(v) return type(v) == 'userdata' end,   -- (H: register_entities' Entity check; H's entities are userdata)
+      get_config = function() return nil end },
+   mixin = function(cls, mixin) for k, v in pairs(mixin) do if type(v) == 'function' then cls[k] = v end end end,   -- radiant/lib/util.lua
+   math = { round = function(x) return math.floor(x + 0.5) end },
+   bind = function(obj, name) return function(...) return obj[name](obj, ...) end end,
    resources = { get_mod_list = function() return W.mods end,
-                 load_manifest = function(name) return { info = { namespace = name } } end },
+                 load_manifest = function(name) return { info = { namespace = name } } end,
+                 -- the package defaults (the REAL file's value unless a test says otherwise); any other path: {}
+                 load_json = function(path)
+                    if path ~= 'stonehearth/stonehearth_expanded/defaults.json' then return {} end
+                    W.defaults_read = (W.defaults_read or 0) + 1
+                    if W.defaults == 'unreadable' then error('invalid file path ' .. path) end
+                    if W.defaults ~= nil then return { animal_despawn = W.defaults } end
+                    return { animal_despawn = FILE_DEFAULT, unreachable_storage_warning = false, kite_finish = false }
+                 end },
    events = { listen = function(obj, ev, a, b)
-         if obj == radiant and ev == 'radiant:required_loaded' then W.required_loaded = function() b(a) end
-         elseif obj == radiant and ev == 'radiant:game_loaded' then W.game_loaded = a end
+         -- (obj: radiant, or the copy's own radiant, a proxy of it: see apply)
+         local is_radiant = obj == radiant or (type(obj) == 'table' and rawget(obj, 'util') ~= nil and obj.events == radiant.events)
+         if is_radiant and ev == 'radiant:required_loaded' then W.required_loaded = function() b(a) end
+         elseif is_radiant and ev == 'radiant:game_loaded' then W.game_loaded = a end
          return LISTENER
       end, trigger_async = noop },
    effects = { run_effect = function() return { set_finished_cb = noop } end },
@@ -194,7 +281,12 @@ _G.stonehearth = {
    town = { get_town = function() return TOWN end },
    population = { get_population = function() return { get_pet_names = function() return nil end } end },
    catalog = { get_catalog_data = function() return { description = 'd' } end },
-   calendar = { set_interval = function(_, name, dur, fn) W.interval = { name = name, dur = dur, fn = fn }; return LISTENER end },
+   calendar = { set_interval = function(_, name, dur, fn) W.interval = { name = name, dur = dur, fn = fn }; return LISTENER end,
+                -- T: the generator's spawn timer (the delay it was booked with)
+                set_persistent_timer = function(_, name, delay, cb)
+                   return { name = name, delay = delay, cb = cb, destroy = function(self) self.dead = true end }
+                end,
+                _debug_format_time = function() return '' end, _debug_format_date = function() return '' end },
    unit_control = { _sv = { unit_controllers = {} } },
 }
 _G.require = function(name)
@@ -205,28 +297,69 @@ end
 -- loading stock and patched copies ------------------------------------------------------------------------------------
 local function load_stock(k, prefix) return assert(loadstring((prefix or '') .. SRC[k], '@' .. FILES[k]))() end
 local OnExpire = load_stock('X')
+-- a function defined at ACE's mission.lua 186-235 (moved: one line lower), and one from a chunk named like AOC's file
+local function mission_fn(moved)
+   local pad = string.rep('\n', moved and 186 or 185)
+   return assert(loadstring(pad .. 'return function(self, ctx, info)' .. string.rep('\n', 49) .. 'return "ace" end',
+         '@stonehearth_ace/services/server/game_master/controllers/missions/mission.lua'))()
+end
+local V502_FN = assert(loadstring('return function(self, ctx, info) return "v502" end', '@C:/w/253250/3783969029/aoc/patches/v502_huntleave.lua'))()
+local OTHER_AOC_FN = assert(loadstring('return function(self, ctx, info) return "other" end', '@C:/w/253250/3783969029/aoc/patches/v999_other.lua'))()
+-- the first-game-loop callbacks of animal_despawn (with AOC); stonehearth_ace (ACE) present while they run
+local function run_ad_loops(ace)
+   if ace then _G.stonehearth_ace = {} end
+   for _, l in ipairs(W.loops) do
+      if l.name:find('animal_despawn', 1, true) then l.fn() end
+   end
+   _G.stonehearth_ace = nil
+end
 local function apply(opts)
    opts = opts or {}
    W.log, W.cfg, W.required_loaded, W.game_loaded = {}, opts.cfg or { animal_despawn = true }, nil, nil
+   W.defaults, W.defaults_read = opts.defaults, 0
    -- raid_count_after_load (on by default since 2026-11-22) wraps create_citizens too: off here, this test checks animal_despawn alone
    if W.cfg.raid_count_after_load == nil then W.cfg.raid_count_after_load = false end
    W.mods = opts.mods or { 'radiant', 'stonehearth' }
    local m = { G = load_stock('G', opts.moved == 'G' and '\n'), B = load_stock('B', opts.moved == 'B' and '\n'),
                P = load_stock('P', opts.moved == 'P' and '\n'), D = load_stock('D', opts.moved == 'D' and '\n') }
    m.stock = { cc = m.G.create_citizens, rel = m.B.release, ctp = m.P.convert_to_pet, st = m.D.start_thinking, run = m.D.run }
+   -- V (aoc-best-of-2 (b)): ACE's Mission:_create_party (a stand-in at ACE's span) and the two role classes that copied
+   -- it; opts.v502: AOC's V-502 holds both role slots (a stand-in from a chunk named like AOC's patch file, nothing of
+   -- AOC's code); opts.raid_fn: another function in raid_crops_mission's slot
+   m.Mission = { _create_party = mission_fn(opts.mission_moved) }
+   local role_fn = opts.v502 and V502_FN or m.Mission._create_party
+   m.Spawn = { _create_party = role_fn }
+   m.Raid = { _create_party = opts.raid_fn or role_fn }
+   local MIS = 'stonehearth.services.server.game_master.controllers.missions.'
+   W.loops = {}
    radiant.mods = {
       require = function(name)
          if name == 'stonehearth.lib.game_master.game_master_lib' then return m.G end
          if name == 'stonehearth.components.trapping.bait_trap_component' then return m.B end
          if name == 'stonehearth.components.pet.pet_component' then return m.P end
+         if name == MIS .. 'mission' then return m.Mission end
+         if name == MIS .. 'spawn_enemies_mission' then return m.Spawn end
+         if name == MIS .. 'raid_crops_mission' then return m.Raid end
          return nil
       end,
       load_script = function(p) if p == FILES.D then return m.D end error('not stubbed ' .. p) end,
    }
    _G.aoc = nil
    _G.stonehearth_expanded_bugfix = nil
-   assert(loadstring(MOD_SRC, '@stonehearth/stonehearth_expanded/bugfix_server.lua'))()
-   m.AD = stonehearth_expanded_bugfix._animal_despawn
+   -- each copy reads its OWN settings (m.cfg; the master switch is read live, so S (off) and M (on) must not share one
+   -- user_settings table): the copy runs in an environment whose radiant.util.get_global_config reads m.cfg
+   local cfg = W.cfg
+   m.cfg = cfg
+   local util = setmetatable({ get_global_config = function(k, d)
+      local v = cfg[k:gsub('^mods%.stonehearth_expanded_bugfix%.', '')]
+      if v == nil then return d end
+      return v
+   end }, { __index = radiant.util })
+   local env = setmetatable({ radiant = setmetatable({ util = util }, { __index = radiant }) }, { __index = _G })
+   local chunk = assert(loadstring(MOD_SRC, '@stonehearth/stonehearth_expanded/bugfix_server.lua'))
+   setfenv(chunk, env)
+   chunk()
+   m.AD = env.stonehearth_expanded_bugfix._animal_despawn
    if opts.aoc_global then _G.aoc = {} end
    if W.required_loaded then W.required_loaded() end
    _G.aoc = nil
@@ -265,28 +398,45 @@ end
 local RABBIT_HUNT = { from_population = { role = 'rabbit', location = { x = 0, z = 0 }, min = 2, max = 3, range = 5 },
                       combat_leash_range = 50 }
 local function population() return { create_new_citizen = function(_, role) return new_entity('stonehearth:' .. role, 'animals') end } end
-local function hunt(m, ctx, info)
+local function hunt(m, ctx, info, keep_buffs)
    W.trace = {}
    RNG.n = 0
    local members = m.G.create_citizens(population(), info or RABBIT_HUNT, Point3(140, 10, -20), ctx)
    local tr = {}
-   for _, s in ipairs(W.trace) do if not s:find('add_buff', 1, true) then tr[#tr + 1] = (s:gsub('%d%d%d%d', 'ID')) end end
+   for _, s in ipairs(W.trace) do if keep_buffs or not s:find('add_buff', 1, true) then tr[#tr + 1] = (s:gsub('%d%d%d%d', 'ID')) end end
    return members, table.concat(tr, ' | ')
 end
 
 -- A. hunt animals -----------------------------------------------------------------------------------------------------
-local D0 = apply({ cfg = {} })                                       -- no setting: on by default
-expect(hasl('animal_despawn: applied at load (hunt applied; trap applied; pet applied; guard applied)')
-       and D0.G.create_citizens ~= D0.stock.cc and D0.D.start_thinking ~= D0.stock.st, 'A: applied by default')
-local S = apply({ cfg = { animal_despawn = false } })                -- master switch off: the stock functions
-expect(hasl('animal_despawn: NOT applied (off (mods.stonehearth_expanded_bugfix.animal_despawn = false; default true))'), 'A: off when set false')
-expect(S.G.create_citizens == S.stock.cc and S.B.release == S.stock.rel and S.P.convert_to_pet == S.stock.ctp
-       and S.D.start_thinking == S.stock.st and S.D.run == S.stock.run, 'A: off = nothing replaced')
+expect(FILE_DEFAULT == true, 'A: defaults.json animal_despawn is true (ON: the behaviour since 2026-11-22, user; the Settings row\'s default)')
+local D0 = apply({ cfg = {} })                                       -- no setting: on by default (defaults.json)
+expect(hasl('animal_despawn: applied at load (hunt applied; trap applied; pet applied; guard applied); switch on')
+       and D0.G.create_citizens ~= D0.stock.cc and D0.D.start_thinking ~= D0.stock.st and D0.AD.active(), 'A: applied and on by default')
+-- R: nothing put in (every part switched off): the pure stock functions, the reference for S. (Until aoc-best-of-2 R was
+-- "AOC in the mod list"; with AOC every part goes in now, see F and V.)
+local R = apply({ cfg = { animal_despawn = true, animal_despawn_hunt = false, animal_despawn_trap = false,
+                          animal_despawn_pet = false, animal_despawn_guard = false } })
+expect(R.G.create_citizens == R.stock.cc and R.B.release == R.stock.rel and R.P.convert_to_pet == R.stock.ctp
+       and R.D.start_thinking == R.stock.st and R.D.run == R.stock.run, 'A: R = the stock functions')
+-- S: master switch off at load (the Settings toggle, read live): every part is put in; hunt and trap pass straight
+-- through. S is the "stock" side of the tagging comparisons below (A, B's release), so they check that off tags as
+-- stock does. The pet clean-up and the guard stay on with the switch off (review 2026-12-04): there (B after a load,
+-- C, D) R is the stock side and S must keep the animal as M does.
+local S = apply({ cfg = { animal_despawn = false } })
+expect(hasl('animal_despawn: applied at load (hunt applied; trap applied; pet applied; guard applied); switch off (no new tags and no old-save clean-up until it is turned on; the pet clean-up and the guard stay on for animals already tagged)'),
+       'A: off at load: put in, switched off')
+expect(S.G.create_citizens ~= S.stock.cc and S.B.release ~= S.stock.rel and S.P.convert_to_pet ~= S.stock.ctp
+       and S.D.start_thinking ~= S.stock.st and S.D.run ~= S.stock.run and not S.AD.active(), 'A: off at load: the wrappers are in, inactive')
 local M = apply()
-expect(hasl('animal_despawn: applied at load (hunt applied; trap applied; pet applied; guard applied)'), 'A: all parts applied')
+expect(hasl('animal_despawn: applied at load (hunt applied; trap applied; pet applied; guard applied); switch on'), 'A: all parts applied')
 expect(M.G.create_citizens ~= M.stock.cc and M.B.release ~= M.stock.rel and M.P.convert_to_pet ~= M.stock.ctp
        and M.D.start_thinking ~= M.stock.st, 'A: patched')
 local CTX_NA = { npc_player_id = 'animals', encounter_name = 'rabbit_hunt' }
+for i = 1, 50 do   -- off: exactly stock's calls, buffs included
+   local rm, rt = hunt(R, CTX_NA, nil, true)
+   local sm, st = hunt(S, CTX_NA, nil, true)
+   expect(#rm == #sm and rt == st, 'A: switched off = the same calls as stock, buffs included (' .. i .. ')\n  stock: ' .. rt .. '\n  off:   ' .. st)
+end
 for i = 1, 200 do
    local sm, st = hunt(S, CTX_NA)
    local pm, pt = hunt(M, CTX_NA)
@@ -335,6 +485,7 @@ end
 -- an animal that already carries the buff when stock returns it (stock's own game-mode add_buffs override, lines
 -- 352-358, run on a tuning file): not added a second time
 do
+   local real_load_json = radiant.resources.load_json
    radiant.resources.load_json = function() return {} end
    stonehearth.game_creation = { get_game_mode_json = function()
       return { monster_tuning_overrides = { default = { add_buffs = { AFTER_DAY } } } }
@@ -343,7 +494,7 @@ do
    local s = hunt(S, CTX_NA, info)
    local d = hunt(M, CTX_NA, info)
    expect(s[1].buffs[AFTER_DAY] == 1 and d[1].buffs[AFTER_DAY] == 1, 'A: already tagged by stock: one stack, not two')
-   radiant.resources.load_json, stonehearth.game_creation = nil, nil
+   radiant.resources.load_json, stonehearth.game_creation = real_load_json, nil
 end
 print('A ok')
 
@@ -394,27 +545,29 @@ do
    advance(48)
    expect(idle(M, c) == 'no despawn action' and c.valid, 'B: tamed pet stays')
 end
--- caught after a save/load: the trapped-listener is gone, the critter keeps its despawn buff
-for _, m in ipairs({ S, M }) do
+-- caught after a save/load: the trapped-listener is gone, the critter keeps its despawn buff (R: stock; S: switched
+-- off, the pet clean-up and the guard still on; M: on)
+for _, m in ipairs({ R, S, M }) do
    W.Pclass = m.P
    local c = critter()
    local tr, comp = caught(m, c, true)
+   local who = m == R and 'stock' or m == S and 'switched off' or 'patched'
    expect(has(c, DESPAWN) and c.parent == tr, 'B: caught after a load keeps the buff')
-   if m == M then expect(idle(M, c) == 'held', 'B: patched: held while in the trap') end
+   if m ~= R then expect(idle(m, c) == 'held', 'B: ' .. who .. ': held while in the trap') end
    local pet = c:add_component('stonehearth:pet')
    pet:convert_to_pet('player_1')
    comp:release()
-   if m == S then
-      expect(has(c, DESPAWN) and idle(S, c) == 'despawned', 'B: stock: the new pet vanishes at its next idle')
+   if m == R then
+      expect(has(c, DESPAWN) and idle(R, c) == 'despawned', 'B: stock: the new pet vanishes at its next idle')
    else
-      expect(not has(c, DESPAWN) and idle(M, c) == 'no despawn action' and c.valid, 'B: patched: buff removed, pet stays')
+      expect(not has(c, DESPAWN) and idle(m, c) == 'no despawn action' and c.valid, 'B: ' .. who .. ': buff removed, pet stays')
    end
 end
-expect(countl('still had a despawn buff; removed') == 1, 'B: pet log line')
+expect(countl('still had a despawn buff; removed') == 2, 'B: pet log line (switched off and patched: one each)')
 print('B ok')
 
--- C. released pets ----------------------------------------------------------------------------------------------------
-for _, m in ipairs({ S, M }) do
+-- C. released pets (R: stock; S: switched off, the pet clean-up still on; M: on) ------------------------------------
+for _, m in ipairs({ R, S, M }) do
    W.Pclass = m.P
    local p = new_entity('stonehearth:pets:collie', 'animals')
    radiant.terrain.place_entity(p, Point3(0, 5, 0))
@@ -433,10 +586,11 @@ for _, m in ipairs({ S, M }) do
    advance(24)
    expect(has(q, DESPAWN), 'C: expired')
    qc:convert_to_pet('player_1')
-   if m == S then
-      expect(idle(S, q) == 'despawned', 'C: stock: the re-tamed pet vanishes')
+   if m == R then
+      expect(idle(R, q) == 'despawned', 'C: stock: the re-tamed pet vanishes')
    else
-      expect(not has(q, DESPAWN) and not has(q, AFTER_DAY) and q.valid, 'C: patched: re-tamed pet keeps nothing, stays')
+      expect(not has(q, DESPAWN) and not has(q, AFTER_DAY) and q.valid,
+             'C: ' .. (m == S and 'switched off' or 'patched') .. ': re-tamed pet keeps nothing, stays')
    end
 end
 print('C ok')
@@ -452,7 +606,12 @@ do
    radiant.terrain.place_entity(s2, Point3(3, 5, 3))
    s2:add_component('stonehearth:equipment'):equip_item(new_entity('stonehearth:pasture_equipment:tag', 'player_1', { no_ai = true }))
    radiant.entities.add_buff(s2, DESPAWN)
-   expect(idle(S, s2) == 'despawned', 'D: stock: the pasture animal vanishes')
+   expect(idle(R, s2) == 'despawned', 'D: stock: the pasture animal vanishes')
+   local s3 = new_entity('stonehearth:sheep', 'player_1')
+   radiant.terrain.place_entity(s3, Point3(3, 5, 3))
+   s3:add_component('stonehearth:equipment'):equip_item(new_entity('stonehearth:pasture_equipment:tag', 'player_1', { no_ai = true }))
+   radiant.entities.add_buff(s3, DESPAWN)
+   expect(idle(S, s3) == 'held' and s3.valid, 'D: switched off: the guard still holds the pasture animal')
    -- freed from a pasture (stock free_animal: tag gone, player id kept, despawn:after_day) and never-claimed spawn
    local f = new_entity('stonehearth:sheep', 'player_1')
    radiant.terrain.place_entity(f, Point3(3, 5, 3))
@@ -487,8 +646,9 @@ do
       radiant.entities.add_buff(r, DESPAWN)
       return r
    end
-   local r, rs = marked(), marked()
-   expect(idle(S, rs) == 'despawned', 'D (G2): stock: despawned under the hunt mark')
+   local r, rs, ro = marked(), marked(), marked()
+   expect(idle(R, rs) == 'despawned', 'D (G2): stock: despawned under the hunt mark')
+   expect(idle(S, ro) == 'held' and ro.valid, 'D (G2): switched off: still held under the hunt mark')
    expect(idle(M, r) == 'held' and r.valid, 'D (G2): marked for hunting: held')
    r.comps['stonehearth:task_tracker']._sv.task_player_id = nil  -- the mark cancelled or the hunt done (cancel_current_task)
    expect(idle(M, r) == 'despawned', 'D (G2): the mark gone: despawned at its next idle')
@@ -530,7 +690,7 @@ local function world_for_old_save()
    return members, wild, free, intrap, pet
 end
 do   -- the old-save cleanup is on by default since 2026-11-22 (user); off (= false) reports only
-   local m = apply({ cfg = { animal_despawn_old_saves = false } })
+   local m = apply({ cfg = { animal_despawn = true, animal_despawn_old_saves = false } })
    local members, wild, free, intrap, pet = world_for_old_save()
    W.game_loaded()
    expect(hasl('this save holds 3 untagged hunt animals from before the fix; left alone (off: mods.stonehearth_expanded_bugfix.animal_despawn_old_saves = false; default true)'), 'E: report only when off')
@@ -572,24 +732,27 @@ do
    local m = apply({ cfg = { animal_despawn = true, animal_despawn_trap = false } })
    expect(hasl('trap off (mods.stonehearth_expanded_bugfix.animal_despawn_trap = false)') and m.B.release == m.stock.rel
           and m.G.create_citizens ~= m.stock.cc, 'F: one part off')
+   -- aoc-best-of-2 (b): with AOC (in the mod list at load, or its global only at required_loaded) every part goes in and
+   -- acts: AOC has no twin of the trap / pet / guard parts, and its twin of the hunt part (V-502, ACE missions only) is
+   -- taken out at the first game loop (V below). No "AOC is installed" stand-down, no backstop.
    m = apply({ mods = { 'radiant', 'stonehearth', 'aoc' } })
-   expect(hasl('animal_despawn: NOT applied (AOC is installed)') and m.G.create_citizens == m.stock.cc
-          and m.D.start_thinking == m.stock.st, 'F: AOC in the mod list')
+   expect(hasl('animal_despawn: applied at load (hunt applied; trap applied; pet applied; guard applied); switch on')
+          and m.G.create_citizens ~= m.stock.cc and m.D.start_thinking ~= m.stock.st and not hasl('AOC is installed'),
+          'F: AOC in the mod list: applied')
    m = apply({ aoc_global = true })
-   expect(hasl('AOC is installed (not in the mod list at load): every part now passes straight through to stock'),
-          'F: AOC global backstop')
-   -- the wrappers stay (ACE may have wrapped them) but act as stock: no hunt tag, no trap tag, no pet clean-up, no hold
+   expect(hasl('animal_despawn: applied at load') and not hasl('passes straight through') and m.AD.active(),
+          'F: AOC global at required_loaded: applied, no backstop')
    W.Pclass = m.P
    local hm = hunt(m, CTX_NA)
-   expect(not has(hm[1], AFTER_DAY), 'F: backstop: hunt not tagged')
+   expect(has(hm[1], AFTER_DAY), 'F: with AOC: hunt animal tagged')
    local c = critter()
    local tr, comp = caught(m, c)
    comp:release()
-   expect(not has(c, DESPAWN), 'F: backstop: freed critter not tagged')
+   expect(has(c, DESPAWN), 'F: with AOC: freed critter tagged')
    local q = critter()
    local pc = q:add_component('stonehearth:pet')
    pc:convert_to_pet('player_1')
-   expect(has(q, DESPAWN) and idle(m, q) == 'despawned', 'F: backstop: new pet keeps the stock buff and goes as in stock')
+   expect(not has(q, DESPAWN) and idle(m, q) == 'no despawn action', 'F: with AOC: a new pet drops the despawn buff')
    for _, k in ipairs({ 'G', 'B', 'P', 'D' }) do
       m = apply({ moved = k })
       expect(hasl('is not the stock one'), 'F: moved ' .. k .. ' -> refused')
@@ -598,4 +761,437 @@ do
    expect(m.G.create_citizens == m.stock.cc and m.B.release ~= m.stock.rel, 'F: a moved file only stops its own part')
 end
 print('F ok')
+
+-- V. AOC's V-502 (aoc-best-of-2 (b)): at the first game loop, in an ACE game with AOC, the two mission role classes get
+-- ACE's own Mission:_create_party back where V-502's function holds them; nothing else is touched -------------------
+do
+   local AOC_MODS = { 'radiant', 'stonehearth', 'aoc' }
+   local function v_loops() local n = 0 for _, l in ipairs(W.loops) do if l.name:find('animal_despawn', 1, true) then n = n + 1 end end return n end
+   -- V1: ACE + AOC, V-502 in both role slots: taken back, ours tags those hunts
+   local m = apply({ mods = AOC_MODS, v502 = true })
+   expect(v_loops() == 1 and m.Spawn._create_party == V502_FN, 'V1: one first-loop callback, V-502 still in place before it')
+   run_ad_loops(true)
+   expect(m.Spawn._create_party == m.Mission._create_party and m.Raid._create_party == m.Mission._create_party
+          and hasl('animal_despawn: with AOC: ours took Mission:_create_party back from AOC\'s V-502 (aoc/patches/v502_huntleave.lua) on spawn_enemies_mission, raid_crops_mission'),
+          'V1: ACE + AOC: both role slots get ACE\'s Mission:_create_party back, logged')
+   expect(has(hunt(m, CTX_NA)[1], AFTER_DAY), 'V1: hunt animals still tagged by ours')
+   -- V2: the same with AOC's global only at required_loaded
+   m = apply({ aoc_global = true, v502 = true })
+   run_ad_loops(true)
+   expect(m.Spawn._create_party == m.Mission._create_party and m.Raid._create_party == m.Mission._create_party, 'V2: AOC global only: taken back too')
+   -- V3: no AOC: no first-loop callback, the slots are not read
+   m = apply({ v502 = true })
+   expect(v_loops() == 0, 'V3: no AOC: no first-loop callback')
+   -- V4: AOC without ACE (V-502 is ACE only): nothing taken
+   m = apply({ mods = AOC_MODS, v502 = true })
+   run_ad_loops(false)
+   expect(m.Spawn._create_party == V502_FN and hasl('animal_despawn: with AOC, no ACE: AOC\'s V-502 is ACE only, nothing to take'),
+          'V4: AOC, no ACE: left alone')
+   -- V5: V-502 off or skipped: ACE's own function in the slots: nothing to take
+   m = apply({ mods = AOC_MODS })
+   run_ad_loops(true)
+   expect(m.Spawn._create_party == m.Mission._create_party and hasl('AOC\'s V-502 does not hold Mission:_create_party (off or skipped): nothing to take'),
+          'V5: V-502 not there: nothing to take')
+   -- V6: the master switch off at the first game loop: V-502 stays
+   m = apply({ mods = AOC_MODS, v502 = true })
+   m.cfg.animal_despawn = false
+   run_ad_loops(true)
+   expect(m.Spawn._create_party == V502_FN and m.Raid._create_party == V502_FN and hasl('AOC\'s V-502 left in place (switched off'),
+          'V6: switch off at the first game loop: V-502 stays')
+   -- V7: the hunt part off: V-502 stays
+   m = apply({ mods = AOC_MODS, v502 = true, cfg = { animal_despawn = true, animal_despawn_hunt = false } })
+   run_ad_loops(true)
+   expect(m.Spawn._create_party == V502_FN and hasl('AOC\'s V-502 left in place (the hunt part is not in'), 'V7: hunt part off: V-502 stays')
+   -- V8: Mission:_create_party not ACE's span: V-502 stays
+   m = apply({ mods = AOC_MODS, v502 = true, mission_moved = true })
+   run_ad_loops(true)
+   expect(m.Spawn._create_party == V502_FN and hasl('is not ACE\'s'), 'V8: moved ACE file: V-502 stays')
+   -- V9: another AOC file in one role slot: that slot is left, the other taken
+   m = apply({ mods = AOC_MODS, v502 = true, raid_fn = OTHER_AOC_FN })
+   run_ad_loops(true)
+   expect(m.Spawn._create_party == m.Mission._create_party and m.Raid._create_party == OTHER_AOC_FN
+          and hasl('raid_crops_mission:_create_party is neither ACE\'s nor AOC\'s V-502 (left as it is)'),
+          'V9: another function in one slot: only V-502\'s slot taken')
+end
+print('V ok')
+
+-- L. the Settings toggle: read live ------------------------------------------------------------------------------------
+local function pasture_animal()   -- a pasture-tagged animal with a stale despawn buff (the guard holds it)
+   local a = new_entity('stonehearth:sheep', 'player_1')
+   radiant.terrain.place_entity(a, Point3(3, 5, 3))
+   a:add_component('stonehearth:equipment'):equip_item(new_entity('stonehearth:pasture_equipment:tag', 'player_1', { no_ai = true }))
+   radiant.entities.add_buff(a, DESPAWN)
+   return a
+end
+local function freed_critter(m)
+   W.Pclass = m.P
+   local c = critter()
+   local tr, comp = caught(m, c)
+   comp:release()
+   return c
+end
+local function retamed(m)   -- a critter caught after a load (buff kept), then tamed
+   W.Pclass = m.P
+   local c = critter()
+   local tr, comp = caught(m, c, true)
+   c:add_component('stonehearth:pet'):convert_to_pet('player_1')
+   comp:release()
+   return c
+end
+do
+   local L = apply()
+   expect(L.AD.active(), 'L: on')
+   local before = hunt(L, CTX_NA)                        -- tagged while on
+   expect(has(before[1], AFTER_DAY), 'L: on: tagged')
+   local tc = freed_critter(L)                           -- a freed critter tagged while on
+   expect(has(tc, DESPAWN), 'L: on: a freed critter is tagged')
+   -- turned off mid-game (the Settings page's OK writes the key; nothing reloads)
+   L.cfg.animal_despawn = false
+   expect(not L.AD.active(), 'L: off: inactive at once')
+   local h = hunt(L, CTX_NA)
+   expect(not has(h[1], AFTER_DAY) and not has(h[1], DESPAWN), 'L: off: a new hunt animal is not tagged')
+   local c = freed_critter(L)
+   expect(not has(c, DESPAWN), 'L: off: a freed critter is not tagged')
+   local q = retamed(L)
+   expect(not has(q, DESPAWN) and idle(L, q) == 'no despawn action' and q.valid, 'L: off: the pet clean-up stays (the new pet keeps nothing)')
+   local a = pasture_animal()
+   local held0 = L.AD.n.held
+   expect(idle(L, a) == 'held' and a.valid and L.AD.n.held == held0 + 1, 'L: off: the guard still holds (the pasture animal stays)')
+   -- review 2026-12-04: tagged while on, then switched off. The critter tagged at its release is caught after a load
+   -- (the trapped-listener gone: it keeps OUR buff): held in the trap, and once tamed it keeps nothing and stays
+   do
+      local tr, comp = caught(L, tc, true)
+      expect(has(tc, DESPAWN) and tc.parent == tr and idle(L, tc) == 'held', 'L: tagged, then off: held while in the trap')
+      tc:add_component('stonehearth:pet'):convert_to_pet('player_1')
+      comp:release()
+      expect(not has(tc, DESPAWN) and not has(tc, AFTER_DAY) and idle(L, tc) == 'no despawn action' and tc.valid,
+             'L: tagged, then off: tamed, it keeps nothing and stays')
+   end
+   advance(24)
+   -- the hunt animal tagged while on, marked for a hunt after its 24 h (switch off): held until the mark goes
+   expect(has(before[2], DESPAWN), 'L: tagged, then off: the 24 h ran out (plain despawn buff)')
+   before[2].comps['stonehearth:task_tracker'] = setmetatable({ _sv = { task_player_id = 'player_1', task_category = 'hunt',
+                                                                         task_activity_name = 'hunter:hunt_animal' } }, load_stock('T'))
+   expect(idle(L, before[2]) == 'held' and before[2].valid, 'L: tagged, then off: marked for a hunt: held')
+   before[2].comps['stonehearth:task_tracker']._sv.task_player_id = nil
+   expect(idle(L, before[2]) == 'despawned', 'L: tagged, then off: the mark gone: leaves by stock\'s chain')
+   expect(has(before[1], DESPAWN) and idle(L, before[1]) == 'despawned', 'L: off: an animal tagged before still leaves by stock\'s chain')
+   -- on again
+   L.cfg.animal_despawn = true
+   h = hunt(L, CTX_NA)
+   expect(has(h[1], AFTER_DAY), 'L: on again: tagged')
+   c = freed_critter(L)
+   expect(has(c, DESPAWN), 'L: on again: a freed critter is tagged')
+   q = retamed(L)
+   expect(not has(q, DESPAWN) and q.valid, 'L: on again: the new pet keeps nothing')
+   a = pasture_animal()
+   expect(idle(L, a) == 'held' and a.valid, 'L: on again: the pasture animal is held')
+end
+do   -- off at load, turned on in the game: works without a reload
+   local O = apply({ cfg = { animal_despawn = false } })
+   expect(not has(hunt(O, CTX_NA)[1], AFTER_DAY), 'L: off at load: not tagged')
+   O.cfg.animal_despawn = true
+   expect(has(hunt(O, CTX_NA)[1], AFTER_DAY), 'L: off at load, then on: tagged without a reload')
+   local a = pasture_animal()
+   expect(idle(O, a) == 'held', 'L: off at load, then on: the guard holds')
+end
+do   -- the server's switch words (user_settings.json written by hand): off / on, anything else = the default (logged once)
+   local m = apply({ cfg = { animal_despawn = false } })
+   for _, v in ipairs({ 'off', '0', 0, 'false', ' Off ' }) do
+      m.cfg.animal_despawn = v
+      expect(not m.AD.active() and not has(hunt(m, CTX_NA)[1], AFTER_DAY), 'L: ' .. string.format('%q', tostring(v)) .. ' is off')
+   end
+   for _, v in ipairs({ 'on', '1', 1, 'true', true }) do
+      m.cfg.animal_despawn = v
+      expect(m.AD.active() and has(hunt(m, CTX_NA)[1], AFTER_DAY), 'L: ' .. string.format('%q', tostring(v)) .. ' is on')
+   end
+   m.cfg.animal_despawn = 'maybe'
+   expect(m.AD.active() == FILE_DEFAULT and countl('setting mods.stonehearth_expanded_bugfix.animal_despawn = maybe is not a switch value') == 1,
+          'L: a word that is no switch value: the default, logged')
+   m.AD.active()
+   expect(countl('animal_despawn = maybe is not') == 1, 'L: logged once')
+end
+do   -- unset: the package default from defaults.json (read once, at load)
+   local m = apply({ cfg = {} })
+   expect(W.defaults_read >= 1 and m.AD.default == FILE_DEFAULT and m.AD.default_src == 'defaults.json'
+          and hasl('unset: ' .. tostring(FILE_DEFAULT) .. ', defaults.json)'), 'L: unset = the REAL defaults.json, named in the log')
+   expect(has(hunt(m, CTX_NA)[1], AFTER_DAY) == FILE_DEFAULT, 'L: unset: tagged as defaults.json says')
+   m = apply({ cfg = {}, defaults = false })              -- a package that ships it off
+   expect(not m.AD.active() and not has(hunt(m, CTX_NA)[1], AFTER_DAY), 'L: defaults.json false, unset: off')
+   m.cfg.animal_despawn = true
+   expect(has(hunt(m, CTX_NA)[1], AFTER_DAY), 'L: defaults.json false, saved true: on (the player\'s choice wins)')
+   m = apply({ cfg = {}, defaults = 'unreadable' })
+   expect(m.AD.active() and has(hunt(m, CTX_NA)[1], AFTER_DAY) and hasl('unset: true, defaults.json not readable: on)'),
+          'L: defaults.json unreadable: on (the default since 2026-11-22), logged')
+end
+do   -- old saves: no clean-up at a load with the switch off; on: as before
+   local m = apply({ cfg = { animal_despawn = false } })
+   local members, wild, free = world_for_old_save()
+   W.game_loaded()
+   local n = 0
+   for _, entry in pairs(members) do n = n + (has(entry.entity, AFTER_DAY) and 1 or 0) end
+   expect(n == 1 and not has(free, DESPAWN) and hasl('animal_despawn: switched off (Settings > Gameplay); no old-save clean-up at this load')
+          and not hasl('old save:'), 'L: switched off at load: no old-save clean-up')
+end
+print('L ok')
+
+-- H needs The Hunter's and Hunter Tweaks' folders --------------------------------------------------------------------
+if not (HUNTER_SPAWN_PATH and CY_MANIFEST_PATH) then
+   print('H skipped (no Hunter / Hunter Tweaks folders given)')
+   print('PASS')
+   return
+end
+-- a small JSON reader for the mods' data files (objects, arrays, strings, numbers, true / false / null)
+local function json_decode(s)
+   local pos = 1
+   local function ws() pos = s:find('[^ \t\r\n]', pos) or #s + 1 end
+   local function str()
+      local out, i = {}, pos + 1
+      while true do
+         local c = s:sub(i, i)
+         assert(c ~= '', 'json: open string')
+         if c == '"' then pos = i + 1; return table.concat(out) end
+         if c == '\\' then out[#out + 1] = s:sub(i + 1, i + 1); i = i + 2
+         else out[#out + 1] = c; i = i + 1 end
+      end
+   end
+   local value
+   value = function()
+      ws()
+      local c = s:sub(pos, pos)
+      if c == '{' or c == '[' then
+         local tb, obj = {}, c == '{'
+         pos = pos + 1
+         ws()
+         if s:sub(pos, pos) == (obj and '}' or ']') then pos = pos + 1; return tb end
+         while true do
+            if obj then
+               ws()
+               local k = str()
+               ws()
+               assert(s:sub(pos, pos) == ':', 'json: : expected at ' .. pos)
+               pos = pos + 1
+               tb[k] = value()
+            else
+               tb[#tb + 1] = value()
+            end
+            ws()
+            local d = s:sub(pos, pos)
+            pos = pos + 1
+            if d == (obj and '}' or ']') then return tb end
+            assert(d == ',', 'json: , expected at ' .. pos)
+         end
+      elseif c == '"' then
+         return str()
+      elseif s:find('^true', pos) then pos = pos + 4; return true
+      elseif s:find('^false', pos) then pos = pos + 5; return false
+      elseif s:find('^null', pos) then pos = pos + 4; return nil
+      end
+      local num = assert(s:match('^-?[%d%.eE+-]+', pos), 'json: value expected at ' .. pos)
+      pos = pos + #num
+      return tonumber(num)
+   end
+   return value()
+end
+local HUNTER_ROOT = (HUNTER_SPAWN_PATH:gsub('\\', '/'):gsub('/services/server/game_master/controllers/scripts/wild_game_spawn_script%.lua$', ''))
+local CY_ROOT = (CY_MANIFEST_PATH:gsub('\\', '/'):gsub('/manifest%.json$', ''))
+local HUNTER_MODS = { 'radiant', 'stonehearth', 'hunter' }
+local CY_MODS = { 'radiant', 'stonehearth', 'hunter', 'cy_hunter_changes' }
+
+-- H. Hunter Tweaks (cy_hunter_changes) next to ours ------------------------------------------------------------------
+local HSRC = { W = read(HUNTER_SPAWN_PATH), D = read(HUNTER_ROOT .. '/components/dog_companion/dog_companion_component.lua') }
+local CSRC = { W = read(CY_ROOT .. '/monkey_patches/cy_wild_game_spawn.lua'), D = read(CY_ROOT .. '/monkey_patches/cy_dog_companion.lua') }
+-- the chunk names its two patch files get (the mod's own path; or a Workshop folder, with backslashes)
+local CY_CHUNK = { W = 'cy_hunter_changes/monkey_patches/cy_wild_game_spawn.lua', D = 'cy_hunter_changes/monkey_patches/cy_dog_companion.lua' }
+local CY_WORKSHOP = {
+   W = 'C:\\Program Files (x86)\\Steam\\steamapps\\workshop\\content\\253250\\3761607718\\cy_hunter_changes\\monkey_patches\\cy_wild_game_spawn.lua',
+   D = 'C:\\Program Files (x86)\\Steam\\steamapps\\workshop\\content\\253250\\3761607718\\cy_hunter_changes\\monkey_patches\\cy_dog_companion.lua' }
+local WGS_NAME = 'hunter.services.server.game_master.controllers.scripts.wild_game_spawn_script'
+local DCC_NAME = 'hunter.components.dog_companion.dog_companion_component'
+-- The Hunter's 9 hunts, from its own encounter files
+local HUNTS, lone_capable = {}, 0
+for _, kind in ipairs({ 'boar', 'caribou', 'deer', 'duckduck', 'fox', 'ostrich', 'rabbit', 'racoon', 'squirrel' }) do
+   local j = json_decode(read(HUNTER_ROOT .. '/data/gm/campaigns/hunter/arcs/encounters/' .. kind .. '_hunt.json'))
+   local mission = j.script_info and j.script_info.data and j.script_info.data.mission
+   assert(j.encounter_type == 'script' and j.script_info.script == 'hunter:game_master:script:wild_game_spawn' and mission
+          and mission.npc_player_id == 'animals' and mission.ctx_entity_registration_path, kind .. '_hunt.json: not The Hunter\'s wild game spawn')
+   local lone = false
+   for _, member in pairs(mission.members) do if member.from_population.min == 1 then lone = true end end
+   lone_capable = lone_capable + (lone and 1 or 0)
+   HUNTS[#HUNTS + 1] = { kind = kind, mission = mission }
+end
+expect(#HUNTS == 9 and lone_capable == 6, 'H: The Hunter\'s 9 hunts, 6 of them can spawn a single animal (' .. lone_capable .. ')')
+-- engine entities are userdata (stock register_entities stores a kind with one member as the entity itself, and Hunter
+-- Tweaks' loop skips what is not a table): the hunt animals here are proxies of the test's entities
+local function as_userdata(e)
+   local p = newproxy(true)
+   local mt = getmetatable(p)
+   mt.__index, mt.__newindex = e, e
+   mt.__tostring = function() return 'entity ' .. e.id end
+   return p
+end
+local real_population = stonehearth.population
+stonehearth.population = { get_population = function() return {
+   get_pet_names = function() return nil end,
+   create_new_citizen = function(_, role) return as_userdata(new_entity('stonehearth:' .. role, 'animals')) end } end }
+stonehearth.unit_control.get_controller = function() return { create_party = function()
+   local members = {}
+   return { members = members, get_component = function(_, name)
+      if name == 'stonehearth:party' then return { add_member = function(_, e) members[#members + 1] = e end } end
+   end }
+end } end
+stonehearth.inventory = { get_inventory = function() return nil end }
+stonehearth.bulletin_board = { post_bulletin = function()
+   local b = {}
+   function b:set_data() return self end
+   function b:set_active_duration() return self end
+   return b
+end }
+radiant.entities.set_attribute = noop
+-- The Hunter's two classes for copy m; opts.cy: Hunter Tweaks' patches go in (its server.lua: at radiant:required_loaded,
+-- with ACE at ACE's required_loaded; both before the first game loop; 'workshop': from a Workshop path); then the first
+-- game loop. opts.no_hunter: The Hunter's script cannot be found.
+local function hunter_world(m, opts)
+   opts = opts or {}
+   local real_require = _G.require
+   _G.require = function(name)
+      if name == 'stonehearth.constants' then return {} end
+      if name == 'stonehearth.lib.game_master.game_master_lib' then return m.G end
+      if name == 'hunter.call_handlers.resource_call_handler' then return { hunt_entity = noop } end
+      if name == 'stonehearth_ace.monkey_patches.ace_pet_component' then return nil end
+      return real_require(name)
+   end
+   local WGS = assert(loadstring(HSRC.W, '@hunter/services/server/game_master/controllers/scripts/wild_game_spawn_script.lua'))()
+   local DCC = assert(loadstring(HSRC.D, '@hunter/components/dog_companion/dog_companion_component.lua'))()
+   _G.require = real_require
+   local base = radiant.mods.require
+   radiant.mods.require = function(name)
+      if name == WGS_NAME then if opts.no_hunter then return nil end return WGS end
+      if name == DCC_NAME then return DCC end
+      return base(name)
+   end
+   local own = WGS._spawn_commence
+   if opts.cy then
+      for _, f in ipairs({ 'W', 'D' }) do
+         assert(loadstring(CSRC[f], '@' .. (opts.cy == 'workshop' and CY_WORKSHOP or CY_CHUNK)[f]))().apply_patch()
+      end
+   end
+   run_ad_loops(false)
+   return WGS, DCC, own
+end
+-- one of The Hunter's hunts as its wild_game_spawn script runs it once a place is found (force: the smallest / the
+-- largest party its file allows); returns the party's members
+local function hunter_spawn(WGS, h, force)
+   RNG.force = force
+   local inst = setmetatable({ _sv = {} }, WGS)
+   local ctx = { player_id = 'player_1', enemy_location = Point3(100, 10, 100), encounter_name = h.kind .. '_hunt' }
+   inst:_spawn_commence(ctx, h.mission)
+   RNG.force = nil
+   return inst._sv.party.members, ctx
+end
+-- every hunt with its smallest and its largest party: the despawn:after_day count per animal must be want(lone)
+local function check_hunts(WGS, want, label)
+   local lone_n, many_n = 0, 0
+   for _, h in ipairs(HUNTS) do
+      for _, force in ipairs({ 'min', 'max' }) do
+         local members = hunter_spawn(WGS, h, force)
+         local lone = #members == 1
+         if lone then lone_n = lone_n + 1 else many_n = many_n + #members end
+         expect(#members >= 1, label .. ': ' .. h.kind .. ' hunt spawned')
+         for _, e in ipairs(members) do
+            local n = e.buffs[AFTER_DAY] or 0
+            expect(n == want(lone) and not has(e, DESPAWN),
+                   label .. ': ' .. h.kind .. ' hunt of ' .. #members .. ': ' .. n .. ' tags (want ' .. want(lone) .. ')')
+         end
+      end
+   end
+   return lone_n, many_n
+end
+local function one() return 1 end
+local function cy_alone(lone) return lone and 0 or 1 end
+do   -- H1: both mods: one tag per animal; Hunter Tweaks tags its lists, ours the lone animals
+   local m = apply({ mods = CY_MODS })
+   local WGS = hunter_world(m, { cy = true })
+   expect(WGS._spawn_commence == m.AD.cy_wrap
+          and hasl('animal_despawn: with Hunter Tweaks (cy_hunter_changes): it tags The Hunter\'s hunt animals itself (cy_hunter_changes/monkey_patches/cy_wild_game_spawn.lua), so ours stands down there and tags only the ones it leaves untagged'),
+          'H1: with Hunter Tweaks: its slot wrapped at the first game loop, logged')
+   local lone_n, many_n = check_hunts(WGS, one, 'H1 (both mods)')
+   expect(lone_n == 6 and m.AD.n.cy_hunts == 18 and m.AD.n.cy_ours == lone_n and m.AD.n.cy_theirs == many_n,
+          'H1: counts (' .. m.AD.n.cy_hunts .. ' hunts, ' .. m.AD.n.cy_theirs .. ' by Hunter Tweaks, ' .. m.AD.n.cy_ours .. ' by ours)')
+   expect(hasl('animal_despawn: The Hunter\'s hunt boar_hunt: 0 animals tagged by Hunter Tweaks, 1 by ours (left untagged by it); 1 hunts so far (0 / 1)'),
+          'H1: the first hunt logged')
+   local lone = hunter_spawn(WGS, HUNTS[1], 'min')
+   local many = hunter_spawn(WGS, HUNTS[1], 'max')
+   advance(23)
+   expect(idle(m, lone[1]) == 'no despawn action' and idle(m, many[1]) == 'no despawn action', 'H1: there after 23 h')
+   advance(1)
+   expect(idle(m, lone[1]) == 'despawned' and idle(m, many[1]) == 'despawned', 'H1: both leave after 24 h at an idle moment')
+   expect(hunt(m, CTX_NA)[1].buffs[AFTER_DAY] == 1, 'H1: everything else as usual: a base-game hunt animal tagged by ours, once')
+   -- H2: switched off (live) = Hunter Tweaks alone: its lists tagged, a lone animal left untagged (what ours adds)
+   m.cfg.animal_despawn = false
+   check_hunts(WGS, cy_alone, 'H2 (Hunter Tweaks alone: ours switched off)')
+   m.cfg.animal_despawn = true
+   check_hunts(WGS, one, 'H2 (ours on again)')
+end
+do   -- H3: The Hunter without Hunter Tweaks: ours tags every hunt animal; switched off: none (The Hunter alone)
+   local m = apply({ mods = HUNTER_MODS })
+   local WGS, _, own = hunter_world(m)
+   local cy_loops = 0
+   for _, l in ipairs(W.loops) do if l.name:find('Hunter Tweaks', 1, true) then cy_loops = cy_loops + 1 end end
+   expect(cy_loops == 0 and WGS._spawn_commence == own and not hasl('with Hunter Tweaks'), 'H3: no Hunter Tweaks: nothing taken')
+   check_hunts(WGS, one, 'H3 (The Hunter, ours)')
+   m.cfg.animal_despawn = false
+   check_hunts(WGS, function() return 0 end, 'H3 (The Hunter alone: ours switched off)')
+end
+do   -- H4: Hunter Tweaks in the mod list, its function not in the slot: ours as usual
+   local m = apply({ mods = CY_MODS })
+   local WGS, _, own = hunter_world(m)
+   expect(WGS._spawn_commence == own and m.AD.cy_wrap == nil
+          and hasl('animal_despawn: Hunter Tweaks (cy_hunter_changes) is in the mod list, but The Hunter\'s WildGameSpawn:_spawn_commence is not its function (hunter/services/server/game_master/controllers/scripts/wild_game_spawn_script.lua:91-97): ours tags those hunt animals as usual'),
+          'H4: its function not in the slot: left, logged')
+   check_hunts(WGS, one, 'H4 (ours as usual)')
+end
+do   -- H5: its patch from a Workshop folder (backslashes): recognised
+   local m = apply({ mods = CY_MODS })
+   local WGS = hunter_world(m, { cy = 'workshop' })
+   expect(WGS._spawn_commence == m.AD.cy_wrap and hasl('so ours stands down there'), 'H5: a Workshop path: recognised')
+   check_hunts(WGS, one, 'H5')
+end
+do   -- H6: the hunt part off: nothing taken (Hunter Tweaks alone)
+   local m = apply({ mods = CY_MODS, cfg = { animal_despawn = true, animal_despawn_hunt = false } })
+   local WGS = hunter_world(m, { cy = true })
+   expect(m.AD.cy_wrap == nil and debug.getinfo(WGS._spawn_commence, 'S').source:find('cy_wild_game_spawn', 1, true)
+          and hasl('the hunt part is not in ('), 'H6: hunt part off: Hunter Tweaks\' function left in the slot')
+   check_hunts(WGS, cy_alone, 'H6 (the hunt part off)')
+end
+do   -- H7: The Hunter's script not found: logged, nothing taken
+   local m = apply({ mods = CY_MODS })
+   hunter_world(m, { no_hunter = true })
+   expect(m.AD.cy_wrap == nil and hasl('is not its function (The Hunter\'s script not found: nil): ours tags those hunt animals as usual'),
+          'H7: no Hunter script: logged')
+end
+do   -- H8: a released dog companion: the base game's release_pet tags it (and Hunter Tweaks), ours never
+   local PARTS_OFF = { animal_despawn = true, animal_despawn_hunt = false, animal_despawn_trap = false, animal_despawn_pet = false,
+                       animal_despawn_guard = false }
+   local function released(m, cy)
+      local _, DCC = hunter_world(m, { cy = cy })
+      W.Pclass = m.P
+      local owner = new_entity('stonehearth:humans:male', 'player_1')
+      local dog = new_entity('hunter:dog_companion', 'player_1')
+      radiant.terrain.place_entity(dog, Point3(2, 5, 2))
+      dog:add_component('stonehearth:pet'):convert_to_pet('player_1')
+      setmetatable({ _entity = owner, _sv = { _companion = dog } }, DCC):destroy()   -- the hunter is gone: The Hunter releases its dog
+      return dog
+   end
+   for _, cy in ipairs({ false, true }) do
+      local stock = released(apply({ mods = cy and CY_MODS or HUNTER_MODS, cfg = PARTS_OFF }), cy)
+      local ours = released(apply({ mods = cy and CY_MODS or HUNTER_MODS }), cy)
+      local want = cy and 2 or 1
+      expect(stock.player == 'animals' and stock.buffs[AFTER_DAY] == want and ours.buffs[AFTER_DAY] == want,
+             'H8: released dog companion' .. (cy and ' (with Hunter Tweaks: its tag and the base game\'s)' or ' (the base game\'s tag)') ..
+             ': ours adds none (' .. tostring(stock.buffs[AFTER_DAY]) .. ' / ' .. tostring(ours.buffs[AFTER_DAY]) .. ')')
+   end
+end
+stonehearth.population = real_population
+print('H ok')
 print('PASS')

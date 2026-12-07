@@ -7,7 +7,7 @@
 --  B. the leader at its waypoint, the member elsewhere: +inf, capped by stock at :66: both the cap
 --  C. both at their waypoints (0/0): stock gives the mover NaN (the bug); patched the patrol cap; log line 1st / 100th
 --  D. a NaN leader speed: stock NaN, patched the cap
---  E. on by default; set false / AOC / a moved stock function: not applied
+--  E. on by default; set false / a moved stock function: not applied (AOC installed: applied, AOC has no fix of this bug; aoc-best-of)
 -- Usage: luarun.exe <lua dll> formation_speed_nan_test.lua <extracted stonehearth.smod root> <stonehearth_expanded_bugfix_server.lua> [mutation]
 --   mutation = no_guard   the NaN check never fires: must FAIL
 local ROOT, MOD_PATH, MUTATION = arg[1], arg[2], arg[3]
@@ -103,7 +103,7 @@ expect(has('formation_speed_nan: applied') and D0._get_intercept_speed ~= d0_fn,
 local S, stock_fn = apply({ cfg = { formation_speed_nan = false } })
 expect(has('formation_speed_nan: NOT applied (off (mods.stonehearth_expanded_bugfix.formation_speed_nan = false; default true))') and S._get_intercept_speed == stock_fn, 'E: off when set false')
 local A2, f2 = apply({ aoc = true })
-expect(has('formation_speed_nan: NOT applied (AOC is installed)') and A2._get_intercept_speed == f2, 'E: AOC')
+expect(has('formation_speed_nan: applied') and A2._get_intercept_speed ~= f2, 'E: AOC: applied (AOC has no fix of this bug)')
 local M2, f3 = apply({ moved = true })
 expect(has('formation_speed_nan: NOT applied (WalkInFormation is not the stock one') and M2._get_intercept_speed == f3, 'E: moved')
 local M, mstock = apply()

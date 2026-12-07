@@ -1,4 +1,4 @@
--- Offline test for stonehearth_expanded_ace PATCH 80-84 and 98-101 (AOC 0.97.9 / ACE upstream batch 4, all on by default) on the
+-- Offline test for stonehearth_expanded_ace PATCH 80-84 and 98-100 (AOC 0.97.9 / ACE upstream batch 4, all on by default) on the
 -- real Workshop ACE 0.9.6.21b files and the stock files they patch, loaded under their real names so the span checks see
 -- the real code and lines. Each case runs ACE's code (switch 0) and the patched code (default) on the same mocks, and a
 -- changed ACE file (every line one lower) must stand the fix down with its reason:
@@ -10,9 +10,13 @@
 -- 100 egg_hunt_nil_spot         an egg try near a hearthling not in the world / with no landing location: ACE raises in
 --                               find_closest_standable_point_to; fixed: that egg destroyed, another try placed; no spot
 --                               ever: no egg after 60 tries, no egg entity left unplaced; normal spot the same
--- 101 tentacle_trap_require     ACE's start raises (WeightedSet nil, require resolved as radiant/lib/env.lua does);
---                               fixed: the tentacle is made, placed at the hearthling, state spawning; ACE's require
---                               resolving: ACE left alone
+-- 197 egg_hunt_spacing          (aoc0992-fixes, AOC list V-842; on by default since 2026-12-05, off with its switch at
+--                               0) ACE's start_hunt fills the egg list from
+--                               its top, so _create_egg's 15-block check never sees an egg: four tries 2 blocks apart are
+--                               all taken; on: each egg sees the ones before it, spaced eggs, ACE's final order (the last
+--                               made first); a tight map: at most 30 spacing retries per egg, then the next dry spot;
+--                               needs PATCH 100's copy; AOC's V-842 / V-1160 stand-ins already in _create_egg (AOC
+--                               loaded first): PATCH 100 takes the slot, 197 applies, AOC's stand-ins are never called
 --  80 party_destroy_patrol      a party destroyed with members (ACE's class library, as in game): ACE raises in
 --                               unregister_patroller, members stay, no disband; fixed: all removed, disbanded, timer
 --                               table nil again
@@ -23,13 +27,15 @@
 --                               all-requirements event as ACE; a live bulletin the same row
 --  83 universal_storage_transfer_typo  the load-time transfer: ACE adds the items and clears the queues but never resets
 --                               a filter cache (its reset loop never runs); fixed: one reset per filled storage; works
---                               together with PATCH 67
+--                               together with PATCH 67; a storage not activated yet (no filter caches; aoc0992-fixes nil
+--                               guard) is skipped without an error, the others reset
 --  84 craft_order_self_list     linked orders (ACE's class library): ACE keeps each destroyed order's own list, itself
 --                               included; fixed: dropped after ACE's destroy, the live orders' lists as ACE
 -- Usage: luarun.exe <lua dll> ace_batch4_fixes_test.lua <stock stonehearth dir> <ACE stonehearth_ace dir>
 --        <stonehearth_expanded_ace_server.lua> [mutation]
---   mutation = rain | delivery | eggdestroy | eggcap | wset | acealone | patrol | partyspan | population | bulletin |
---              destroyedbulletin | reset | selflist | orderspan   (each removes one essential part of one fix): must FAIL
+--   mutation = rain | delivery | eggdestroy | eggcap | patrol | partyspan | population | bulletin |
+--              destroyedbulletin | reset | selflist | orderspan | nilguard | eggspacingcap | eggorder
+--              (each removes one essential part of one fix): must FAIL
 --              | rain22 (only PATCH 98's 0.9.6.22 part: must FAIL with an ACE 0.9.6.22 extract, changes nothing on 0.9.6.21b)
 local K, A, MOD_PATH, MUTATION = arg[1], arg[2], arg[3], arg[4]
 local function read(p) local f = assert(io.open(p, 'rb')); local s = f:read('*a'); f:close(); return (s:gsub('\r', '')) end
@@ -46,19 +52,17 @@ local MUTATIONS = {
    delivery = { '         if not (container and container:is_valid()) then\n            ran()\n            n.aborted', '         if false then\n            ran()\n            n.aborted' },
    eggdestroy = { '            radiant.entities.destroy_entity(egg)                      -- [stonehearth_expanded]\n', '' },
    eggcap = { '            if tries_without_spot >= EGG_SPOT_TRIES then              -- [stonehearth_expanded]', '            if false then' },
-   wset = { "   local WeightedSet = host_module('stonehearth.lib.algorithms.weighted_set')", "   local WeightedSet = host_module('lib.algorithms.weighted_set')" },
-   acealone = { '   if ace_gets ~= nil then\n', '   if false then\n' },
    patrol = { '      local timers = {}\n      self._stop_patrolling_timers = timers\n', '      local timers = {}\n' },
    partyspan = { "local ace_destroy = rawget(PC, '__user_destroy') or PC.destroy", 'local ace_destroy = PC.destroy' },
    population = { "      if type(player_id) == 'string' and stonehearth.population:get_population(player_id) == nil then", '      if false then' },
    bulletin = { '      if self._sv.bulletin and not bulletin_live(self._sv.bulletin) then', '      if false then' },
    destroyedbulletin = { '         if bulletin.__destroyed then\n            return false\n         end\n', '' },
    reset = { '         destination = destination or (items and storage) or nil', '         destination = destination' },
+   nilguard = { '         if has_filter_caches(destination) then', '         if true then' },
+   eggspacingcap = { 'local cap = stonehearth_expanded_ace._egg_spacing_tries', 'local cap = nil' },
+   eggorder = { 'while i < j do                                                  -- [stonehearth_expanded]', 'while false do' },
    selflist = { '         sv.associated_orders = nil                                   -- ace_craft_order.lua:675', '         -- (mutated)' },
    orderspan = { "local ace_destroy = rawget(CO, '__user_destroy') or CO.destroy", 'local ace_destroy = CO.destroy' },
-   -- the ACE 0.9.6.22 stand-down of the double fix 101 (fails with the 0.9.6.22 extract / the 0.9.6.21b one only)
-   nostanddown = { "   if v and (compare_versions(v, '0.9.6.22') or -1) >= 0 then\n", "   if false then\n" },
-   alwaysstanddown = { "   if v and (compare_versions(v, '0.9.6.22') or -1) >= 0 then\n", "   if v then\n" },
 }
 if MUTATION then
    local m = MUTATIONS[MUTATION]
@@ -134,15 +138,9 @@ local function citizens_of(list)
       return { each = function() local i = 0; return function() i = i + 1; local c = list[i]; if c then return c:get_id(), c end end end }
    end }
 end
--- ACE's own version (the extract's stonehearth_ace/version.json), served by radiant.resources.load_json: the double fix
--- 101 stands down on 0.9.6.22 (ACE fixed it itself); NO_VERSION = true serves none (unreadable: ours applies)
-local ACE_VERSION = read(A .. '/version.json'):match('"version"%s*:%s*"([^"]+)"')
-assert(ACE_VERSION, 'no version in ' .. A .. '/version.json')
-local ACE22 = ACE_VERSION ~= nil and ACE_VERSION:match('^0%.9%.6%.22%a*$') ~= nil   -- 0.9.6.22 and its hotfixes (0.9.6.22b), as the mod's compare_versions
-local NO_VERSION = false
 local function world(config)
    W = { log = {}, modules = {}, made = {}, calls = {}, config = config or {}, n = 0, seq = {}, rng_calls = 0, job_infos = {},
-         json = { ['stonehearth_ace/version.json'] = (not NO_VERSION) and { version = ACE_VERSION } or nil } }
+         json = {} }
    _G.stonehearth_expanded_ace, _G.aoc = nil, nil
    _G.class = class
    local rng = {
@@ -394,55 +392,75 @@ do
    expect(stood_down(sd.status), '100: a changed ACE file stands it down: ' .. tostring(sd.status))
 end
 
--- 101 ---------------------------------------------------------------------------------------------------------------------
-local TENT_STOCK = 'stonehearth/data/gm/campaigns/titan_gary/arcs/trigger/titan_gary/encounters/tentacle_trap_spawn_script.lua'
-local TENT_ACE = 'stonehearth_ace/monkey_patches/ace_tentacle_trap_spawn_script.lua'
-local TENT_MODULE = 'stonehearth.data.gm.campaigns.titan_gary.arcs.trigger.titan_gary.encounters.tentacle_trap_spawn_script'
-local function tentacle_case(config, ace_resolves, ace_src)
+-- 197 (aoc0992-fixes; on by default since 2026-12-05) ---------------------------------------------------------------------
+local SPACING_OFF = { ['mods.stonehearth.stonehearth_expanded_egg_hunt_spacing'] = 0 }
+-- tries: { {x, z}, ... } wild spots (placement 6, egg kind 1); o: no100, aoc, src
+local function hunt_case(config, tries, amount, o)
+   o = o or {}
    world(config)
-   local WS = load(K .. '/lib/algorithms/weighted_set.lua', 'stonehearth/lib/algorithms/weighted_set.lua')
-   W.modules['stonehearth.lib.algorithms.weighted_set'] = WS
-   if ace_resolves then W.modules['stonehearth_ace.lib.algorithms.weighted_set'] = WS end
-   local TTS = load(K .. '/data/gm/campaigns/titan_gary/arcs/trigger/titan_gary/encounters/tentacle_trap_spawn_script.lua', TENT_STOCK)
-   mixin(TTS, load(A .. '/monkey_patches/ace_tentacle_trap_spawn_script.lua', TENT_ACE, ace_src))
-   W.modules[TENT_MODULE] = TTS
-   local status = load_mod().tentacle_trap_require()
-   local hearthling = ent('hearthling', { _comps = { mob = { loc = Point3(4, 1, 4) }, ['stonehearth:job'] = { get_roles = function() return {} end } } })
-   W.pops = { A = citizens_of({ hearthling }) }
-   W.landing, W.distance = Point3(0, 1, 0), 5
-   local ctx = { player_id = 'A' }
-   local script = setmetatable({ _sv = {} }, { __index = TTS })
-   local ok, err = pcall(script.start, script, ctx, { uri = 'stonehearth:monsters:titan:tentacle', enemy_player_id = 'titans', ctx_registration_variable = 'tentacle' })
-   local t = ctx.tentacle
-   return { status = status, result = outcome(ok, err), tentacle = t and tostring(t._placed) or 'none', state = script._sv.state,
-            target = script._sv.target == hearthling, calls = table.concat(W.calls, ','), log = logs() }
+   for _, t in ipairs(tries) do for _, v in ipairs({ 6, 1, t[1], t[2] }) do W.seq[#W.seq + 1] = v end end
+   local EH = load(A .. '/services/server/game_master/controllers/encounters/firstbloom/egg_hunt_encounter.lua', EGG, o.src)
+   W.modules['stonehearth_ace.services.server.game_master.controllers.encounters.firstbloom.egg_hunt_encounter'] = EH
+   local fixes = load_mod()
+   local aoc_calls = { n = 0 }
+   if o.aoc then                         -- AOC loaded first: stand-ins (ours) named like AOC's V-842, V-1160 over it
+      local make = function(file)
+         local f = assert(loadstring('local inner, c = ...\nreturn function(...) c.n = c.n + 1; return inner(...) end', '@aoc/patches/' .. file))
+         return f(EH._create_egg, aoc_calls)
+      end
+      EH._create_egg = make('v842_eggspacing.lua')
+      if o.aoc == 'both' then EH._create_egg = make('v1160_eggplace.lua') end
+   end
+   local s100 = fixes.egg_hunt_nil_spot()
+   local status = fixes.egg_hunt_spacing()
+   radiant.entities.distance_between = function(e, at) local q = e._placed; return math.sqrt((q.x - at.x) ^ 2 + (q.z - at.z) ^ 2) end
+   radiant.bind = function() return function() end end
+   stonehearth.calendar.set_persistent_timer = function() return { destroy = function() end } end
+   local hunt = setmetatable({ _sv = { ctx = { player_id = 'A' }, eggs = {}, _info = {} }, __saved_variables = { mark_changed = function() end } }, { __index = EH })
+   local ok, err = pcall(EH.start_hunt, hunt, { amount = amount, uri = 'egg:hunt', hidden_uris = { town = { 'egg:basket' }, wild = { 'egg:wild' } } }, '1d')
+   -- the list in index order up to its highest index (ACE's counted-down table.insert leaves a hole once the table
+   -- rehashes, Lua 5.1: 4 eggs -> e4,nil,e3,e2,e1), and the eggs' spots sorted (the encounter's other uses walk it with pairs)
+   local list = hunt._sv.eggs
+   local xs, spots, min_gap = {}, {}, math.huge
+   for i = 1, table.maxn(list) do xs[i] = list[i] and list[i]._placed and tostring(list[i]._placed.x) or 'nil' end
+   for _, e in pairs(list) do
+      for _, x in ipairs(spots) do min_gap = math.min(min_gap, math.abs(e._placed.x - x)) end
+      spots[#spots + 1] = e._placed.x
+   end
+   table.sort(spots)
+   return { s100 = s100, status = status, result = ok and 'ok' or ('error: ' .. tostring(err)), order = table.concat(xs, ','), min_gap = min_gap,
+            spots = table.concat(spots, ','), aoc_calls = aoc_calls.n, log = logs(),
+            n = stonehearth_expanded_ace._egg_hunt_spacing, capped = stonehearth_expanded_ace._egg_spacing_capped or 0, rng = W.rng_calls }
 end
 do
-   local ace = tentacle_case(off('stonehearth_expanded_tentacle_trap_require'))
-   expect(ace.status and ace.status:find('off', 1, true), '101: switch 0 off: ' .. tostring(ace.status))
-   if ace.result == 'ok' then   -- ACE 0.9.6.22 requires the weighted set by its full name itself: ours stands down there
-      expect(ACE22, '101: ACE spawns the tentacle itself only in 0.9.6.22 (extract ' .. ACE_VERSION .. ')')
-      expect(ace.tentacle == '(4,1,4)' and ace.state == 'spawning', '101: ACE 0.9.6.22 spawns the tentacle itself (' .. ace.tentacle .. ')')
-      local own = tentacle_case({})
-      expect(own.status == 'stands down: ACE 0.9.6.22 fixed it (ACE version ' .. ACE_VERSION .. ')' and own.result == 'ok' and own.tentacle == '(4,1,4)',
-             '101: ACE 0.9.6.22: ours stands down by default, ACE\'s start spawns: ' .. tostring(own.status) .. ' / ' .. own.result)
-      NO_VERSION = true   -- the cases below test our code: on 0.9.6.22 only with ACE's version unreadable (ours applies)
-   else
-      expect(not ACE22, '101: ACE 0.9.6.22 spawns the tentacle itself')
-      expect(ace.result:find("attempt to call upvalue 'WeightedSet'", 1, true) and ace.tentacle == 'none', '101: ACE: start raises, no tentacle: ' .. ace.result)
+   local TRIES = { { 10, 20 }, { 12, 20 }, { 40, 20 }, { 42, 20 }, { 70, 20 }, { 90, 20 } }
+   local ace, fix = hunt_case(SPACING_OFF, TRIES, 4), hunt_case({}, TRIES, 4)
+   expect(ace.status and ace.status:find('off (mods.stonehearth.stonehearth_expanded_egg_hunt_spacing = 0', 1, true) == 1 and fix.status == nil and fix.s100 == nil,
+          '197: on by default, off with its switch at 0: ' .. tostring(ace.status) .. ' / ' .. tostring(fix.status))
+   expect(ace.result == 'ok' and ace.spots == '10,12,40,42' and ace.min_gap == 2 and ace.order == '42,nil,40,12,10',
+          '197 ACE: the check never sees an egg: the first four tries taken, 2 blocks apart (' .. ace.spots .. '; list ' .. ace.order .. ')')
+   expect(fix.result == 'ok' and fix.order == '90,70,40,10' and fix.min_gap > 15 and fix.n.hunts == 1 and fix.n.eggs == 4,
+          '197 on: spaced eggs, the last made first, no hole: ' .. fix.order .. ', gap ' .. tostring(fix.min_gap))
+   local tight = {}
+   for i = 1, 63 do tight[i] = { 10, 20 } end
+   local t = hunt_case({}, tight, 3)
+   expect(t.result == 'ok' and t.order == '10,10,10' and t.capped == 2 and t.rng == 63 * 4,
+          '197 on, a tight map: 30 spacing retries per egg, then the next dry spot (' .. t.result .. ', ' .. t.order .. ', capped ' .. t.capped .. ', rng ' .. t.rng .. ')')
+   local no100 = hunt_case({ ['mods.stonehearth.stonehearth_expanded_egg_hunt_nil_spot'] = 0 }, TRIES, 4)
+   expect(no100.status and no100.status:find('needs egg_hunt_nil_spot (PATCH 100)', 1, true) and no100.spots == '10,12,40,42',
+          '197 without PATCH 100: not applied, ACE\'s eggs: ' .. tostring(no100.status))
+   for _, which in ipairs({ 'v842', 'both' }) do
+      local aoc = hunt_case({}, TRIES, 4, { aoc = which })
+      expect(aoc.s100 == nil and aoc.status == nil and aoc.order == '90,70,40,10' and aoc.aoc_calls == 0
+             and aoc.log:find('AOC loaded first: ours took EggHunt:_create_egg', 1, true),
+             '197 + 100, AOC loaded first (' .. which .. '): ours take the slot, spaced eggs, AOC\'s stand-ins never called ('
+             .. tostring(aoc.s100) .. ' / ' .. tostring(aoc.status) .. '; ' .. aoc.order .. '; AOC calls ' .. aoc.aoc_calls .. ')')
    end
-   local fix = tentacle_case({})
-   expect(fix.status == nil and fix.log:find('tentacle_trap_require: on', 1, true), '101: on by default: ' .. tostring(fix.status))
-   expect(fix.result == 'ok' and fix.tentacle == '(4,1,4)' and fix.state == 'spawning' and fix.target
-          and fix.calls:find('add_buff hearthling stonehearth:buffs:tentacle_snared', 1, true)
-          and fix.calls:find('stonehearth_ace:buffs:invulnerability', 1, true) and fix.calls:find('run_effect made:stonehearth:monsters:titan:tentacle spawn', 1, true),
-          '101: fixed: the tentacle grabs the hearthling (' .. fix.result .. ', ' .. fix.tentacle .. ', ' .. tostring(fix.state) .. ')\n   ' .. fix.calls)
-   local works = tentacle_case({}, true)
-   expect(works.status and works.status:find('not needed', 1, true) and works.result == 'ok' and works.tentacle == '(4,1,4)',
-          '101: ACE\'s require resolving: ACE left alone and working: ' .. tostring(works.status) .. ' / ' .. works.result)
-   local sd = tentacle_case({}, false, shifted(A .. '/monkey_patches/ace_tentacle_trap_spawn_script.lua'))
-   expect(stood_down(sd.status), '101: a changed ACE file stands it down: ' .. tostring(sd.status))
-   NO_VERSION = false
+   local aoc_off = hunt_case(SPACING_OFF, TRIES, 4, { aoc = 'both' })
+   expect(aoc_off.s100 == nil and aoc_off.spots == '10,12,40,42' and aoc_off.aoc_calls == 0,
+          '197 off, AOC loaded first: PATCH 100 still holds the slot, no spacing fix (' .. aoc_off.spots .. ')')
+   local sd = hunt_case({}, TRIES, 4, { src = shifted(A .. '/services/server/game_master/controllers/encounters/firstbloom/egg_hunt_encounter.lua') })
+   expect(sd.status and sd.status:find(' not the ACE', 1, true), '197: a changed ACE file stands it down: ' .. tostring(sd.status))
 end
 
 -- 80 ----------------------------------------------------------------------------------------------------------------------
@@ -580,7 +598,9 @@ end
 
 -- 83 ----------------------------------------------------------------------------------------------------------------------
 local USF = 'stonehearth_ace/services/server/universal_storage/universal_storage.lua'
-local function transfer_case(config, also67, ace_src)
+-- the storages model ACE's: activate makes _storage_filter_cache (ace_storage_component.lua 69), reset walks it (344-349);
+-- inactive = a storage not activated yet: no such table, and ACE's walk raises
+local function transfer_case(config, also67, ace_src, inactive)
    world(config)
    local US = load(A .. '/services/server/universal_storage/universal_storage.lua', USF, ace_src)
    W.modules['stonehearth_ace.services.server.universal_storage.universal_storage'] = US
@@ -590,9 +610,14 @@ local function transfer_case(config, also67, ace_src)
    local status = fixes.universal_storage_transfer_typo()
    local added, resets = {}, {}
    local function storage(name, id)
-      return ent(name, { _id = id, _comps = { ['stonehearth:storage'] = {
+      local comp = {
          add_item = function(_, item, force) added[#added + 1] = name .. ':' .. item._name .. (force and '!' or '') end,
-         reset_storage_filter_caches = function() resets[#resets + 1] = name end } } })
+         reset_storage_filter_caches = function(self)
+            for _, cache in pairs(self._storage_filter_cache) do cache.passed = {} end
+            resets[#resets + 1] = name
+         end }
+      if name ~= inactive then comp._storage_filter_cache = { { passed = { 1 } } } end
+      return ent(name, { _id = id, _comps = { ['stonehearth:storage'] = comp } })
    end
    local function items(...) local t = {}; for _, nm in ipairs({ ... }) do t[#t + 1] = ent(nm) end; return t end
    local sa, sb = storage('us_a', 50), storage('us_b', 51)
@@ -601,7 +626,8 @@ local function transfer_case(config, also67, ace_src)
    local result = outcome(pcall(us._transfer_all_queued_items, us))
    table.sort(added); table.sort(resets)
    return { status = status, s67 = s67, result = result, added = table.concat(added, ','), resets = table.concat(resets, ','),
-            queues = next(us._queued_items) == nil and next(us._queued_destination_storage) == nil }
+            queues = next(us._queued_items) == nil and next(us._queued_destination_storage) == nil,
+            n = stonehearth_expanded_ace._universal_storage_transfer_typo }
 end
 do
    local ace, fix = transfer_case(off('stonehearth_expanded_universal_storage_transfer_typo')), transfer_case({})
@@ -615,6 +641,13 @@ do
    expect(both.s67 == nil and both.status == nil and both.resets == 'us_a,us_b', '83: together with PATCH 67: ' .. tostring(both.s67) .. ' / ' .. tostring(both.status))
    local sd = transfer_case({}, false, shifted(A .. '/services/server/universal_storage/universal_storage.lua'))
    expect(stood_down(sd.status), '83: a changed ACE file stands it down: ' .. tostring(sd.status))
+   -- nil guard (aoc0992-fixes): us_b has not activated yet (no filter caches): skipped, no error, us_a still reset
+   local early = transfer_case({}, false, nil, 'us_b')
+   expect(early.result == 'ok' and early.added == ADDED and early.resets == 'us_a' and early.queues
+          and early.n and early.n.refreshed == 1 and early.n.not_active == 1,
+          '83: a storage not activated yet is skipped without an error, the other reset (' .. early.result .. ' [' .. early.resets .. '])')
+   local _, lines = logs():gsub('has no filter caches yet %(not activated%); nothing to refresh there %(1 times%)', '')
+   expect(lines == 1, '83: one log line for the skipped storage (' .. lines .. ')')
 end
 
 -- 84 ----------------------------------------------------------------------------------------------------------------------
@@ -674,11 +707,11 @@ do
    local fixes = load_mod()
    local order_block = MOD_SRC:match('local ORDER = (%b{})') or ''
    local missing = {}
-   for _, name in ipairs({ 'water_rain_evaporate', 'drop_off_delivery_gone', 'egg_hunt_nil_spot', 'tentacle_trap_require', 'party_destroy_patrol',
+   for _, name in ipairs({ 'water_rain_evaporate', 'drop_off_delivery_gone', 'egg_hunt_nil_spot', 'party_destroy_patrol',
                            'crafter_info_no_population', 'quest_storage_bulletin_gone', 'universal_storage_transfer_typo', 'craft_order_self_list' }) do
       if type(fixes[name]) ~= 'function' or not order_block:find("'" .. name .. "'", 1, true) then missing[#missing + 1] = name end
    end
-   expect(#missing == 0, 'all nine in APPLY and ORDER (missing: ' .. table.concat(missing, ', ') .. ')')
+   expect(#missing == 0, 'all eight in APPLY and ORDER (missing: ' .. table.concat(missing, ', ') .. ')')
 end
 
 print(string.format('%d passed, %d failed', passes, fails))

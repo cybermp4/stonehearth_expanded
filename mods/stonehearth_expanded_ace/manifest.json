@@ -7,10 +7,17 @@
    "dependencies": [
       "stonehearth_ace"
    ],
+   "default_locale": "en",
    "server_init_script": "file(stonehearth_expanded_ace_server)",
    "client_init_script": "file(stonehearth_expanded_ace_client)",
    "overrides": {
       "stonehearth/services/server/catalog/catalog_service.lua": "file(services/server/catalog/catalog_service_shim.lua)"
+   },
+   "functions": {
+      "set_menu_music": {
+         "controller": "file(call_handlers/menu_music_call_handler.lua)",
+         "endpoint": "client"
+      }
    },
    "ui": {
       "js": [

@@ -44,7 +44,7 @@ Code read for the two candidates (stock + ACE 0.9.6.22, no leak found):
 
 ## 2. The whole-heap census (this branch)
 
-- `radiant_heapcensus` (native\lua51\src\lradiant_census.c, an extra export of our source-built lua dll): walks every
+- `radiant_heapcensus` (hook\lua51\src\lradiant_census.c, an extra export of our source-built lua dll): walks every
   collectable object of the server's global_State (`g->rootgc`, with the userdata after the main thread, and the string
   table) and groups:
   - tables with a metatable by the metatable, named from `package.loaded` / the globals two levels deep (a radiant class
@@ -71,7 +71,7 @@ Code read for the two candidates (stock + ACE 0.9.6.22, no leak found):
   `lua_heap_census.tsv` + a hook.log line per census. Stalls the server for the walk (estimate ~1 s for a few million
   objects).
 - `tools\heap_census_diff.ps1 -Run <run folder>`: totals and the largest growth per section between two censuses, per hour.
-- Offline test `native\test\heap_census_test.cpp` (build_heap_census_test.cmd): known objects (3000 class instances, 2000
+- Offline test `hook\test\heap_census_test.cpp` (build_heap_census_test.cmd): known objects (3000 class instances, 2000
   shaped tables, 1500 closures from one site, userdata, strings) grouped as expected, and a census after every step of
   a whole incremental GC cycle (sweep states included) with counts always between the live and the earlier number.
 

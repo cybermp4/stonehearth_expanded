@@ -16,7 +16,7 @@
 --     5. a new order for the soldier (a move) replaces the rescue order: stock's handling, and a later recovery of the
 --        hearthling changes nothing
 --     6. move and attack orders finish exactly as in stock
---  C. stand-downs: a moved stock file and AOC -> not applied
+--  C. stand-downs: a moved stock file -> not applied (AOC installed: applied, AOC has no fix of this bug; aoc-best-of)
 -- Usage: luarun.exe <lua dll> rescue_order_done_test.lua <stock combat_server_commands_service.lua>
 --        <stock combat_commands_lib.lua> <stonehearth_expanded_bugfix_server.lua>
 local SVC_PATH, LIB_PATH, MOD_PATH = arg[1], arg[2], arg[3]
@@ -367,7 +367,7 @@ do
    expect(has('rescue_order_done: NOT applied (CombatServerCommandsService is not the stock one'), 'C: moved stock file -> not applied')
    local CSC2 = load_svc()
    apply(CSC2, on_cfg(), true)
-   expect(has('rescue_order_done: NOT applied (AOC is installed)'), 'C: AOC -> not applied')
+   expect(has('rescue_order_done: applied'), 'C: AOC -> applied (AOC has no fix of this bug)')
 end
 print('C ok')
 print('PASS')

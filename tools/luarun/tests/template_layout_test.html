@@ -1,0 +1,523 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>template grid and folders test</title></head>
+<body style="margin:0;background:#1b1b1b">
+<!-- Offline test of patches/smod_new/stonehearth/ui/stonehearth_expanded/template_layout.js + .less (Public release 1.0
+     item 36, Settings > Gameplay "Template grid and folders") on the REAL template list of the building designer: the
+     build menu's system menu (view, template, LESS) with the template list in it, of the base game, of ACE 0.9.6.22c
+     (its App.View and building_designer_3.less; ACE does not change the template list) and of the user's Building
+     Expansion mod (cy_build_expansion: its template_list.html / .less in place of the base game's + its
+     cy_template_folders.js / .less, the layout's source), with real Ember 1.8.1, the game's LESS 1.3.3 (style.less + the
+     designer's files + ours, compiled together as app.js does), i18next with the game's and the mod's English, the real
+     radiant object.js / trace.js / data_trace.js on the fake engine (the building client service is a trace). Serve
+     over http (file:// pages cannot fetch the scripts):
+       /repo/    = this worktree
+       /src/     = the extracted stock smods (%TEMP%\stonehearth_expanded_luatests: stock/stonehearth/..., radiant/radiant/...)
+       /ace/     = C:\Dev\ace_workshop_0.9.6.22c\stonehearth_ace
+       /cybuild/ = the Building Expansion mod folder (Workshop 3766836432; a copy in
+                   C:\Dev\user_mod_refs\cy_build_expansion_3766836432\cy_build_expansion); not served: its runs are
+                   skipped with a note
+     and open /repo/tools/luarun/tests/template_layout_test.html (a window about 1400 px wide). Each run is a fresh
+     iframe: one list (stock / ace / cybuild), one saved value of mods.stonehearth.stonehearth_expanded_template_layout
+     and one copy of our files:
+       none       our files not loaded (the base game's list every "off" step must equal, value for value)
+       off / off_word / off_over_default_on / default_off / junk_default_off   saved false / " Off " / false with
+                  a defaults.json that says true (a saved Off wins) / nothing with a defaults.json that says false /
+                  "maybe" (no switch value: the default) with a defaults.json that says false: OFF
+       on / on_word / default / junk / no_defaults / default_on / on_over_default_off   saved true / "on" / nothing
+                  (the repo's defaults.json: ON since 2026-12-06) / "maybe" (the default) / nothing and no defaults.json
+                  to read (the script's own literal: ON) / nothing with a defaults.json that says true / true with a
+                  defaults.json that says false (a saved On wins): ON
+       mutation:N  our script, LESS or the package's defaults.json with mutation N (run as the setting it names): that
+                  run's checks must FAIL
+     Per run, in order (the same clicks and keys in every run; a folder click finds the folder title by its name, so
+     it does nothing where there are none): the list opens (the build menu's Templates button) and the templates
+     arrive (3 of yours, 9 of the base game's of which one needs a mason and one town tier 3, 2 of the Ascendancy, 2
+     of the Rayya's Children kingdom (hidden: another kingdom), 2 of a mod "Archipelago Biome" and 2 of "bantonia");
+     every closed folder clicked open; yours clicked closed; searches "barn", "bantonia" (a mod's name), "zzz" (no
+     match) and the search cleared; the sort label clicked (Z-A); the town reaches tier 3; a mason joins; a new
+     template of yours arrives; the folders clicked back to the start (yours open, the others closed); the setting
+     switched live (on, off, on); a template clicked (it loads, the list closes); the list opened again; a delete
+     button clicked; then the whole menu destroyed and drawn again (the open folders are kept). Each step records the
+     list as drawn: every shown tile, folder title, the search bar and the panel (positions and sizes to 1/100 px, the
+     colours and fonts), and what of ours is on it. Checks:
+       base game / ACE lists: each step with the setting off = the none run's same step, value for value (nothing of
+       ours on the list); each step with it on = the Building Expansion run's (its own files, ours not loaded) same
+       step, value for value (folders, order, counts, open / closed, every tile, colours), with ours showing its
+       "Your Templates" folder as "All Templates" through the translation hook (our English is checked apart); a
+       template click loads that template and closes the list, a folder click loads nothing and plays the menu sound,
+       a delete button asks to delete; one template list registered after the menu is drawn again.
+       Building Expansion's list: every run = its none run, value for value, our setting on or off: nothing of ours on
+       it (no class, no title, no order), modLayout() true, one stand-down console line.
+     Shows PASS or the failed checks in #out and as the page title (ALL OK / FAILED n); ?frame=<name> runs only that
+     list; ?run=... is one iframe run. -->
+<pre id="out" style="color:#ddd;font:12px Consolas,monospace;white-space:pre-wrap">running</pre>
+<div id="area" style="position:absolute;left:0;top:0;width:1400px;height:900px"></div>
+<script>
+var out = document.getElementById('out');
+function param(name, dflt) { var m = new RegExp('[?&]' + name + '=([^&]*)').exec(location.search); return m ? decodeURIComponent(m[1]) : dflt; }
+var OURS_JS = '/repo/patches/smod_new/stonehearth/ui/stonehearth_expanded/template_layout.js';
+var OURS_LESS = '/repo/patches/smod_new/stonehearth/ui/stonehearth_expanded/template_layout.less';
+var DEFAULTS = '/repo/mods/stonehearth_expanded_bugfix/defaults.json';
+var CFG = 'mods.stonehearth.stonehearth_expanded_template_layout';
+var STOCK = '/src/stock/stonehearth/ui/';
+var BD3 = STOCK + 'game/modes/build_mode/building_designer_3/';
+var BASE = ['/src/radiant/radiant/js/external/jquery-2.1.4.js', '/src/radiant/radiant/js/external/underscore-1.5.2.js',
+            '/src/radiant/radiant/js/external/simple_class.js', '/src/radiant/radiant/js/radiant/core.js',
+            '/repo/tools/luarun/tests/ui_fake_engine.js', '/src/radiant/radiant/js/radiant/object.js',
+            '/repo/patches/smod/radiant/js/radiant/trace.js', STOCK + 'game/traces/data_trace.js',
+            STOCK + 'root/js/libs/jquery-ui-1.10.3.min.js', '/repo/patches/smod/stonehearth/ui/root/js/libs/jquery.tooltipster.js',
+            STOCK + 'root/js/libs/i18next-1.10.1.js', STOCK + 'root/js/libs/handlebars-v1.3.0.js',
+            STOCK + 'root/js/libs/ember-1.8.1.min.js', STOCK + 'root/js/libs/less-1.3.3.js'];
+var FRAMES = {
+   stock:   { view: STOCK + 'root/js/stonehearth/view.js', helpers: STOCK + 'root/js/helpers.js',
+              html: [BD3 + 'system_menu/system_menu.html', BD3 + 'template_list/template_list.html'],
+              js: [BD3 + 'system_menu/system_menu.js', BD3 + 'template_list/template_list.js'],
+              less: [BD3 + 'building_designer_3.less', BD3 + 'system_menu/system_menu.less', BD3 + 'template_list/template_list.less'] },
+   ace:     { view: '/ace/ui/root/js/stonehearth/view.js', helpers: '/ace/ui/root/js/helpers.js', ace: true,
+              html: [BD3 + 'system_menu/system_menu.html', BD3 + 'template_list/template_list.html'],
+              js: [BD3 + 'system_menu/system_menu.js', BD3 + 'template_list/template_list.js'],
+              less: [BD3 + 'building_designer_3.less', '/ace/ui/game/modes/build_mode/building_designer_3/building_designer_3.less',
+                     BD3 + 'system_menu/system_menu.less', BD3 + 'template_list/template_list.less'] },
+   // Building Expansion replaces the list's html and stylesheet (its manifest overrides) and adds its folders script
+   cybuild: { view: '/ace/ui/root/js/stonehearth/view.js', helpers: '/ace/ui/root/js/helpers.js', ace: true, mod: true,
+              html: [BD3 + 'system_menu/system_menu.html', '/cybuild/ui/game/modes/build_mode/building_designer_3/template_list/template_list.html'],
+              js: [BD3 + 'system_menu/system_menu.js', BD3 + 'template_list/template_list.js', '/cybuild/ui/cy_template_folders/cy_template_folders.js'],
+              less: [BD3 + 'building_designer_3.less', '/ace/ui/game/modes/build_mode/building_designer_3/building_designer_3.less',
+                     BD3 + 'system_menu/system_menu.less', '/cybuild/ui/game/modes/build_mode/building_designer_3/template_list/template_list.less',
+                     '/cybuild/ui/cy_template_folders/cy_template_folders.less'] }
+};
+var MOD_LOCALE = '/cybuild/locales/en.json', STOCK_LOCALE = '/src/stock/stonehearth/locales/en.json';
+// the saved value per variant (undefined: none saved) and the package default the run's defaults.json says
+// (undefined: the repo's file; null: none to read)
+var SAVED = { none: false, off: false, off_word: ' Off ', default: undefined, junk: 'maybe', no_defaults: undefined,
+              off_over_default_on: false, on: true, on_word: 'on', default_on: undefined, default_off: undefined,
+              junk_default_off: 'maybe', on_over_default_off: true, mutation: true };
+var DEFAULTS_SAY = { no_defaults: null, off_over_default_on: true, default_on: true, default_off: false, junk_default_off: false,
+                     on_over_default_off: false };
+var ON_VARIANTS = { default: 1, junk: 1, no_defaults: 1, on: 1, on_word: 1, default_on: 1, on_over_default_off: 1 };
+var VARIANTS = ['none', 'off', 'off_word', 'default', 'junk', 'no_defaults', 'off_over_default_on', 'on', 'on_word', 'default_on',
+                'default_off', 'junk_default_off', 'on_over_default_off'];
+// [from, to, the variant it runs as (default 'on'), the frames it applies to (default stock + ace), the file it edits
+// (default our script; 'less': our stylesheet; 'defaults': the package's defaults.json)]
+var MUTATIONS = [
+   ["var modOwns = typeof view._cyBuildGroups === 'function';", 'var modOwns = false;', 'on', ['cybuild']],           // 0 no stand-down for Building Expansion
+   ['      root.addClass(ROOT);\n', ''],                                                                               // 1 no grid
+   ['if (deletable) { return YOURS; }', 'void 0;'],                                                                  // 2 no folder of yours
+   ['return key === YOURS ? 0 : key === BASE_GAME ? 1 : 2;', 'return key === BASE_GAME ? 0 : key === YOURS ? 1 : 2;'],   // 3 folder order
+   ['var isOpen = searching || !!open[key];', 'var isOpen = !!open[key];'],                                          // 4 a search does not open folders
+   ["if (el.style.display !== 'none') { shown++; }", 'shown++;'],                                                    // 5 the count includes hidden templates
+   ['         C.refresh();\n', ''],                                                                                     // 6 no live switch
+   ["list.children('.' + TILE).removeClass(TILE + ' ' + FOLDED).css('order', '');", 'void 0;'],                     // 7 off leaves the tiles in folders
+   ["if (d && typeof d.template_layout === 'boolean') { C.def = d.template_layout; }", 'void 0;', 'default_off'],     // 8 defaults.json ignored
+   ['C.set(v === null ? undefined : v);', 'C.set(undefined);', 'off'],                                              // 9 saved value ignored (the default wins)
+   ['def: true,', 'def: false,', 'no_defaults'],                                                                    // 10 script default Off
+   ['"template_layout": true', '"template_layout": false', 'default', null, 'defaults'],                            // 11 package default Off
+   ['      V.reopen(mixin);', '      void 0;'],                                                                        // 12 never installed
+   ['         > span {\n            background-color: transparent;   // (the base game\'s :nth-child rows would paint them)\n         }\n',
+    '', 'on', null, 'less'],                                                                                         // 13 the base game's row colour on the titles' texts
+   ['display: none !important;   // (over the list filter\'s inline display)', 'display: none;', 'on', null, 'less'],   // 14 the filter's show() opens closed folders
+   ["head.append($('<span class=\"shexpTplArrow\"></span>'), document.createTextNode(' '),",
+    "head.append($('<span class=\"shexpTplArrow\"></span>'),"],                                                       // 15 the title's spacing
+   ["radiant.call('radiant:play_sound', { track: 'stonehearth:sounds:building_select_menu' });", 'void 0;'],         // 16 no folder sound
+   ["return !!(V && typeof V.proto === 'function' && typeof V.proto()._cyBuildGroups === 'function');", 'return false;', 'on', ['cybuild']],   // 17 the Settings note never shown
+   ['            top: auto;\n               left: auto;\n               width: 100%;\n               padding: 3px 4px 1px 4px;',
+    '            width: 100%;\n               padding: 3px 4px 1px 4px;\n               position: absolute;', 'on', null, 'less'],   // 18 names placed as in the base game
+   ['      if (i >= 0) { C.views.splice(i, 1); }\n', ''],                                                              // 19 a destroyed list stays registered
+   ['open[key] = !open[key];', 'open[key] = true;']                                                                 // 20 a folder never closes
+];
+function mutationVariant(spec) { return spec.variant === 'mutation' ? (MUTATIONS[spec.mutation][2] || 'on') : spec.variant; }
+function mutationFrames(m) { return m[3] || ['stock', 'ace']; }
+
+// ---- one run, inside an iframe --------------------------------------------------------------------------------------
+function loadScript(src) {
+   return new Promise(function (resolve, reject) {
+      var s = document.createElement('script'); s.src = src; s.onload = resolve;
+      s.onerror = function () { reject('could not load ' + src); };
+      document.head.appendChild(s);
+   });
+}
+function fetchText(src) { return fetch(src, { cache: 'no-store' }).then(function (r) { if (!r.ok) { throw 'could not fetch ' + src; } return r.text(); }); }
+function inject(text, name) { var s = document.createElement('script'); s.textContent = text + '\n//# sourceURL=' + name; document.head.appendChild(s); }
+function replaceOnce(text, from, to, what) {
+   var i = text.indexOf(from);
+   if (i < 0 || text.indexOf(from, i + 1) >= 0) { throw what + ': edit text not found exactly once: ' + from; }
+   return text.substring(0, i) + to + text.substring(i + from.length);
+}
+function compileLess(urls, texts) {   // texts: url -> the text to use instead of the file (a LESS mutation)
+   return fetchText(STOCK + 'root/css/style.less').then(function (data) {
+      urls.forEach(function (u) { if (!texts[u]) { data += '\n@import "' + u + '";'; } });
+      urls.forEach(function (u) { if (texts[u]) { data += '\n' + texts[u]; } });
+      return new Promise(function (resolve, reject) {
+         new less.Parser({ paths: [STOCK + 'root/css/'] }).parse(data, function (err, tree) {
+            if (err) { reject('LESS: ' + JSON.stringify(err)); return; }
+            $('<style/>').html(tree.toCSS()).appendTo('head');
+            resolve();
+         });
+      });
+   });
+}
+function icon(color) {   // a template's preview picture
+   var c = document.createElement('canvas'); c.width = 64; c.height = 64;
+   var g = c.getContext('2d'); g.fillStyle = color; g.fillRect(4, 4, 56, 56);
+   return c.toDataURL();
+}
+// the building client service's data: custom_templates (yours: mod_type 0 + is_custom_template; a mod's: mod_type 3)
+// and default_templates (categories; a kingdom's carries required_kingdom, its headers the kingdom's i18n name)
+var COLORS = 0;
+function header(file, name, extra) {
+   var h = { name: file, display_name: '', custom_name: name, file_name: 'templates/' + file, preview_image: icon('hsl(' + ((COLORS++ * 47) % 360) + ',60%,50%)') };
+   return $.extend(h, extra || {});
+}
+function serviceData(stage) {
+   var custom = {
+      my_barn: header('my_barn', 'My Barn', { mod_type: 0, is_custom_template: true }),
+      cottage_two: header('cottage_two', 'Cottage Two', { mod_type: 0, is_custom_template: true }),
+      old_tower: header('old_tower', 'Old Tower with a long name that runs over two lines', { mod_type: 0, is_custom_template: true }),
+      arch_hut: header('arch_hut', 'Island Hut', { mod_type: 3, is_custom_template: true, mod_name: 'Archipelago Biome' }),
+      arch_dock: header('arch_dock', 'Long Dock', { mod_type: 3, is_custom_template: true, mod_name: 'Archipelago Biome' }),
+      ban_house: header('ban_house', 'Bantonia House', { mod_type: 3, is_custom_template: true, mod_name: 'bantonia' }),
+      ban_barn: header('ban_barn', 'Bantonia Barn', { mod_type: 3, is_custom_template: true, mod_name: 'bantonia' })
+   };
+   if (stage >= 1) { custom.new_shed = header('new_shed', 'New Shed', { mod_type: 0, is_custom_template: true }); }
+   var base = ['small_barn:Small Barn', 'large_house:Large House', 'watchtower:Watchtower', 'bakery:Bakery', 'cottage:Cottage',
+               'farmhouse:Farmhouse', 'storehouse:Storehouse', 'stone_keep:Stone Keep'];
+   var cat = function (list, kingdomName, more) {
+      var c = { template_headers: [], templates: {} };
+      list.forEach(function (s) {
+         var p = s.split(':');
+         c.template_headers.push(header(p[0], p[1], { mod_name: kingdomName || '' }));
+         c.templates[p[0]] = { file: 'templates/' + p[0] };
+      });
+      return $.extend(c, more || {});
+   };
+   var houses = cat(base);
+   houses.templates.stone_keep.unlock_requirement = { type: 'has_job', value: 'stonehearth:jobs:mason' };
+   return {
+      custom_templates: custom,
+      default_templates: {
+         houses: houses,
+         halls: cat(['town_hall:Town Hall'], '', { required_city_tier: 3 }),
+         'stonehearth:kingdoms:ascendancy_houses': cat(['asc_manor:Ascendancy Manor', 'asc_barn:Ascendancy Barn'], 'stonehearth:kingdoms.ascendancy',
+                                                        { required_kingdom: 'stonehearth:kingdoms:ascendancy' }),
+         'stonehearth:kingdoms:rayyas_children_houses': cat(['ray_tent:Desert Tent', 'ray_hall:Sand Hall'], 'stonehearth:kingdoms.rayyas_children',
+                                                            { required_kingdom: 'stonehearth:kingdoms:rayyas_children' })
+      }
+   };
+}
+function rect(el, area) {
+   var r = el.getBoundingClientRect(), r2 = function (x) { return Math.round(x * 100) / 100; };
+   return [r2(r.left - area.left), r2(r.top - area.top), r2(r.width), r2(r.height)].join(',');
+}
+// what the list shows now
+function measure(listView) {
+   var area = document.getElementById('area').getBoundingClientRect();
+   var root = listView.$('#templateListRoot'), list = listView.$('#templateList');
+   var cs = function (el, props) { var s = getComputedStyle(el); return props.map(function (p) { return s.getPropertyValue(p); }).join('|'); };
+   var m = { shown: listView.$().is(':visible') && root.is(':visible') };
+   if (!m.shown) { return m; }
+   m.root = rect(root[0], area) + ' ' + cs(root[0], ['position', 'background-color']);
+   m.parts = ['#templateListContents', '#searchbar', '#title', '.searchInput', '#templateSortingLabel'].map(function (s) {
+      var e = listView.$(s)[0]; return e ? rect(e, area) : '-';
+   }).join(' ');
+   m.sortLabel = $.trim(listView.$('#templateSortingLabel').text());
+   m.list = rect(list[0], area) + ' ' + list[0].scrollHeight + ' ' + cs(list[0], ['display', 'flex-wrap', 'overflow-y']);
+   var heads = list.find('.cyGroupHeader, .shexpTplHead').filter(':visible').get();
+   m.heads = heads.map(function (h) {
+      var $h = $(h), name = $h.find('.cyGroupName, .shexpTplName'), count = $h.find('.cyGroupCount, .shexpTplCount'), arrow = $h.find('.cyGroupArrow, .shexpTplArrow');
+      var closed = $h.hasClass('shexpTplClosed') || $h.parent().hasClass('cyCollapsed');
+      return { name: $.trim(name.text()), count: $.trim(count.text()), closed: closed, at: rect(h, area),
+               parts: [arrow, name, count].map(function ($e) { return rect($e[0], area) + ' ' + cs($e[0], ['background-color', 'color']); }).join(' '),
+               arrow: getComputedStyle(arrow[0], ':before').getPropertyValue('content'),
+               style: cs(h, ['background-color', 'color', 'font-size', 'font-weight', 'font-family', 'padding-top', 'padding-left', 'border-bottom-width', 'border-bottom-color']) };
+   }).sort(function (a, b) { var pa = a.at.split(','), pb = b.at.split(','); return (+pa[1] - +pb[1]) || (+pa[0] - +pb[0]); });
+   var tiles = list.find('.template').filter(':visible').get();
+   m.tiles = tiles.map(function (t) {
+      var $t = $(t), del = $t.find('.templateDeleteButton')[0];
+      return { name: String($t.attr('data-name')), at: rect(t, area), bg: cs(t, ['background-color', 'border-bottom-width', 'border-bottom-color', 'overflow']),
+               img: rect($t.find('.templateImage')[0], area), label: rect($t.find('.templateName')[0], area) + ' ' + cs($t.find('.templateName')[0], ['font-size', 'line-height', 'text-align', 'color', 'background-color']),
+               mod: rect($t.find('.templateModLabel')[0], area) + ' ' + cs($t.find('.templateModLabel')[0], ['font-size', 'text-align', 'white-space', 'color']),
+               del: getComputedStyle(del).visibility === 'hidden' ? 'hidden' : rect(del, area) };
+   }).sort(function (a, b) { var pa = a.at.split(','), pb = b.at.split(','); return (+pa[1] - +pb[1]) || (+pa[0] - +pb[0]); });
+   // ours on the list: classes, titles, inline orders
+   var mine = 0;
+   listView.$('*').add(root).each(function () {
+      if (/(^|\s)shexp/.test(this.className || '') || (this.style && this.style.order !== '')) { mine++; }
+   });
+   m.ours = mine;
+   return m;
+}
+
+async function runOne(spec) {
+   var F = FRAMES[spec.frame];
+   for (var i = 0; i < BASE.length; i++) { await loadScript(BASE[i]); }
+   var variant = mutationVariant(spec), saved = SAVED[variant];
+   var mu = spec.variant === 'mutation' ? MUTATIONS[spec.mutation] : null;
+   FakeEngine.handlers['radiant:get_config'] = function (k) { var o = {}; o[k] = k === CFG ? saved : undefined; return o; };
+   // our script reads /stonehearth/stonehearth_expanded/defaults.json: the repo's, or one that says what the variant
+   // needs (true / none: the request fails), or the repo's with a 'defaults' mutation
+   var defaultsText = null;
+   if (mu && mu[4] === 'defaults') { defaultsText = replaceOnce((await fetchText(DEFAULTS)).replace(/\r/g, ''), mu[0], mu[1], 'mutation ' + spec.mutation); }
+   var say = DEFAULTS_SAY[variant];
+   var realAjax = jQuery.ajax;
+   jQuery.ajax = function (opts) {
+      if (opts && opts.url === '/stonehearth/stonehearth_expanded/defaults.json') {
+         var fake = typeof say === 'boolean' ? { template_layout: say } : defaultsText !== null ? JSON.parse(defaultsText) : null;
+         if (fake || say === null) {
+            var d = jQuery.Deferred();
+            setTimeout(function () { if (fake) { d.resolve(fake); } else { d.reject({ status: 404 }, 'error', 'Not Found'); } }, 0);
+            return d.promise();
+         }
+         opts = $.extend({}, opts, { url: DEFAULTS });
+      }
+      return realAjax.call(this, opts);
+   };
+   // i18n as the game sets it up (namespace per mod), with the game's and the mod's English
+   var stockEn = JSON.parse(await fetchText(STOCK_LOCALE));
+   var resStore = { en: { stonehearth: stockEn } };
+   if (F.mod) { resStore.en.cy_build_expansion = JSON.parse(await fetchText(MOD_LOCALE)); }
+   i18n.init({ lng: 'en', fallbackLng: false, ns: 'stonehearth', resStore: resStore, getAsync: false,
+               parseMissingKey: function (k) { return k; } });
+   // our texts: the English (as app.js gives it without a translation), but the folder of your templates as the mod
+   // names it ("All Templates"), so the two lists can be compared pixel for pixel; every text asked for is recorded
+   var asked = {};
+   window.stonehearthExpandedText = function (key, english) {
+      asked[key] = english;
+      return key === 'template_layout.your_templates' ? 'All Templates' : String(english);
+   };
+   var logs = [], consoleLog = console.log;
+   console.log = function () { logs.push(Array.prototype.join.call(arguments, ' ')); return consoleLog.apply(console, arguments); };
+   var tier = 1, mason = 0, added = [];
+   window.App = Ember.Namespace.create({
+      stonehearth: { modalStack: [] },
+      hotkeyManager: { bindActionsWithin: function () {}, unbindActionsWithin: function () {}, makeTooltipWithHotkeys: function () {} },
+      tooltipHelper: { createDynamicTooltip: function () {}, createTooltip: function () { return '<div></div>'; } },
+      guiHelper: { createDynamicTooltip: function () {}, getTooltipOptions: function () { return {}; }, createUriTooltip: function () { return '<div></div>'; } },
+      stonehearthClient: { getPlayerId: function () { return 'player_1'; }, showTip: function () {}, hideTip: function () {} },
+      constants: { mods: { mod_type: { BASE_MODULE: 0, ZIP_MODULE: 1, DIRECTORY_MODULE: 2, WORKSHOP_MODULE: 3 } },
+                   building: { templates: { RECENTLY_USED: 5 } } },
+      jobController: { jobHasMembers: function (job) { return job === 'stonehearth:jobs:mason' ? mason > 0 : true; },
+                       getJobMemberCounts: function () { return { 'stonehearth:jobs:mason': mason }; } },
+      population: { getKingdom: function () { return 'stonehearth:kingdoms:ascendancy'; }, getCityTier: function () { return tier; } },
+      getModuleData: function () { return F.mod ? { stonehearth: {}, stonehearth_ace: {}, cy_build_expansion: {} } : F.ace ? { stonehearth: {}, stonehearth_ace: {} } : { stonehearth: {} }; },
+      gameView: { addView: function (type, opts) { added.push(opts && opts.title); } }
+   });
+   window.StonehearthInputHelper = function () {};
+   var SERVICE = 'object://game/building_client_service';
+   FakeEngine.handlers['stonehearth:get_client_service'] = function () { return { result: SERVICE }; };
+   FakeEngine.push(SERVICE, serviceData(0));
+   await loadScript(F.view);
+   await loadScript(F.helpers);
+   for (var h = 0; h < F.html.length; h++) {
+      (await fetchText(F.html[h])).replace(/<script type="text\/x-handlebars" data-template-name="([^"]+)">([\s\S]*?)<\/script>/g, function (all, name, body) {
+         Ember.TEMPLATES[name] = Ember.Handlebars.compile(body);
+      });
+   }
+   for (var j = 0; j < F.js.length; j++) { await loadScript(F.js[j]); }
+   var lessTexts = {};
+   if (spec.variant !== 'none') {
+      var text = (await fetchText(OURS_JS)).replace(/\r/g, '');
+      if (mu && !mu[4]) { text = replaceOnce(text, mu[0], mu[1], 'mutation ' + spec.mutation); }
+      inject(text, OURS_JS);
+      if (mu && mu[4] === 'less') { lessTexts[OURS_LESS] = replaceOnce((await fetchText(OURS_LESS)).replace(/\r/g, ''), mu[0], mu[1], 'mutation ' + spec.mutation); }
+   }
+   await compileLess(F.less.concat(spec.variant === 'none' ? [] : [OURS_LESS]), lessTexts);
+   await new Promise(function (r) { $(r); });
+   await FakeEngine.settle(6);   // defaults.json + the saved value
+
+   var d = { steps: {}, order: [], errors: [], sounds: 0, loads: [], deletes: 0 };
+   window.addEventListener('error', function (e) { d.errors.push(String(e.message)); });
+   // the build menu as the designer draws it (building_designer_3.html: .buildingTopRight > .buildingSystemMenu)
+   $('#area').html('<div id="buildingDesigner" class="gui"><div class="buildingTopRow"><div class="buildingTopRight">' +
+                   '<div class="buildingSystemMenu" id="menuSlot"></div></div></div></div>');
+   var menu = null, listView = null;
+   var drawMenu = async function () {
+      menu = App.StonehearthBuildingSystemMenuView.create({ container: Ember.Application.buildContainer(App) });
+      Ember.run(function () { menu.appendTo('#menuSlot'); });
+      await FakeEngine.settle(6);
+      listView = menu.get('childViews').filter(function (v) { return v.templateName === 'templateList'; })[0];
+   };
+   await drawMenu();
+   var step = async function (name, fn) {
+      try { if (fn) { await fn(); } } catch (e) { d.errors.push(name + ': ' + (e && e.message || e)); }
+      await FakeEngine.settle(4);
+      d.steps[name] = measure(listView);
+      d.order.push(name);
+   };
+   var openList = function () { Ember.run(function () { menu.send('templateList'); }); };
+   // a folder's title by its name (ours or the mod's); none (base game list): nothing to click
+   var folder = function (name) {
+      return listView.$('#templateList').find('.cyGroupHeader, .shexpTplHead').filter(function () {
+         return $.trim($(this).find('.cyGroupName, .shexpTplName').text()) === name;
+      });
+   };
+   var clickFolder = function (name) { var f = folder(name); if (f.length) { f.trigger('click'); } };
+   var search = function (text) { listView.$('.searchInput').val(text).trigger('keyup'); };
+   var sounds = function () { return FakeEngine.calls.filter(function (c) { return c.fn === 'radiant:play_sound' && c.args[0] && c.args[0].track === 'stonehearth:sounds:building_select_menu'; }).length; };
+   var OTHERS = ['Stonehearth', 'Ascendancy', 'Archipelago Biome', 'Bantonia'];
+   await step('open', function () { openList(); });
+   var before = sounds();
+   await step('expand', function () { OTHERS.forEach(clickFolder); });
+   d.folderSounds = sounds() - before;
+   d.loadsAfterFolders = FakeEngine.calls.filter(function (c) { return c.fn === 'do_tool_command'; }).length;
+   await step('fold_yours', function () { clickFolder('All Templates'); });
+   await step('search_barn', function () { search('barn'); });
+   await step('search_mod', function () { search('bantonia'); });
+   await step('search_none', function () { search('zzz'); });
+   await step('search_clear', function () { search(''); });
+   await step('sort', function () { listView.$('#templateSortingLabel').trigger('click'); });
+   await step('tier3', function () { tier = 3; FakeEngine.push(SERVICE, serviceData(0)); });
+   await step('mason', function () { mason = 1; FakeEngine.push(SERVICE, serviceData(0)); });
+   await step('new_template', function () { FakeEngine.push(SERVICE, serviceData(1)); });
+   await step('folders_back', function () { clickFolder('All Templates'); OTHERS.forEach(clickFolder); });
+   var C = window.stonehearthExpandedTemplateLayout;
+   await step('live_a', function () { if (C) { C.set(true); } });
+   await step('live_b', function () { if (C) { C.set(false); } });
+   await step('live_c', function () { if (C) { C.set(true); } });
+   // a template clicked: it loads and the list closes; then the list again; then a delete button (one of yours)
+   await step('load', function () { listView.$('.template[data-name="Cottage Two"] .templateRepresentation').trigger('click'); });
+   d.loads = FakeEngine.calls.filter(function (c) { return c.fn === 'do_tool_command'; }).map(function (c) { return c.args.join(' '); });
+   await step('reopen', function () { openList(); });
+   await step('delete', function () { listView.$('.template[data-name="My Barn"] .templateDeleteButton').trigger('click'); });
+   d.deletes = added.length;
+   // the whole menu drawn again (leaving build mode and coming back): the open folders are kept
+   await step('redrawn', async function () {
+      Ember.run(function () { menu.destroy(); });
+      await FakeEngine.settle(2);
+      await drawMenu();
+      openList();
+   });
+   d.registered = C ? C.views.length : null;
+   d.modLayout = C ? C.modLayout() : null;
+   d.asked = asked;
+   d.standDownLog = logs.filter(function (l) { return l.indexOf('ours stands down') >= 0; }).length;
+   console.log = consoleLog;
+   return d;
+}
+
+// ---- checks -----------------------------------------------------------------------------------------------------------
+var LIVE_ON = { live_a: 1, live_c: 1, load: 1, reopen: 1, delete: 1, redrawn: 1 }, LIVE_OFF = { live_b: 1 };
+// a step's state without what only says whose it is (ours counts apart)
+function view(s) { var c = Object.assign({}, s); delete c.ours; return JSON.stringify(c); }   // (the orchestrator has no jQuery)
+function check(frame, variant, d, base, modBase) {
+   var f = [], want = function (ok, what) { if (!ok) { f.push(what); } };
+   var mod = FRAMES[frame].mod, mine = variant !== 'none';
+   want(!d.errors.length, 'no script errors (' + d.errors.slice(0, 3).join(' | ') + ')');
+   if (!d.steps || !d.order) { return f.concat(['no steps']); }
+   var on = variant in ON_VARIANTS;
+   d.order.forEach(function (name) {
+      var s = d.steps[name];
+      // ours draws the list: in an on run every step but the live "off"; in any run with our files the steps after a
+      // live "on"; never on Building Expansion's list
+      var oursOn = !mod && mine && !LIVE_OFF[name] && (on || LIVE_ON[name]);
+      if (mod || !oursOn) {
+         want(!s.shown || s.ours === 0, name + ': nothing of ours on the list (' + s.ours + ')');
+         var b = base && base.steps[name];
+         if (b) { want(view(b) === view(s), name + ': as without our files\n    base ' + view(b) + '\n    this ' + view(s)); }
+      } else {
+         var m = modBase && modBase.steps[name];
+         if (m) { want(view(m) === view(s), name + ': = Building Expansion\'s list\n    mod  ' + view(m) + '\n    ours ' + view(s)); }
+         else { want(false, name + ': no Building Expansion run to compare with (its frame was not served)'); }
+      }
+   });
+   // the flows of the list work as without our files: a template click loads it; a folder click loads nothing, it
+   // plays the menu sound (where there are folders); a delete button asks
+   want(d.loads.length === 1 && d.loads[0] === 'load_building_command false templates/cottage_two', 'one load, of the clicked template (' + d.loads.join(' / ') + ')');
+   want(d.loadsAfterFolders === 0, 'folder clicks load no template (' + d.loadsAfterFolders + ')');
+   var folders = mod || (mine && on);
+   want(d.folderSounds === (folders ? 4 : 0), 'the menu sound per folder click: ' + d.folderSounds);
+   want(d.deletes === 1, 'the delete button asks (' + d.deletes + ')');
+   want(!d.steps.load.shown, 'the list closes after a template click');
+   if (mine) {
+      want(d.modLayout === !!mod, 'modLayout() says ' + d.modLayout + ' (Building Expansion\'s list: ' + !!mod + ')');
+      want(d.registered === 1, 'one template list registered after the menu is drawn again (' + d.registered + ')');
+      if (mod) { want(d.standDownLog === 1, 'one stand-down console line (' + d.standDownLog + ')'); }
+      else {
+         want(d.standDownLog === 0, 'no stand-down line without Building Expansion (' + d.standDownLog + ')');
+         want(d.asked['template_layout.your_templates'] === 'Your Templates' && d.asked['template_layout.base_game'] === 'Stonehearth',
+              'our folder names asked in English: ' + JSON.stringify(d.asked));
+      }
+   }
+   return f;
+}
+// the base game's list itself: what the steps must show (a check of the test data, so equal runs cannot both be empty)
+function sanity(frame, d) {
+   var f = [], want = function (ok, what) { if (!ok) { f.push(what); } };
+   var names = function (s) { return (s.tiles || []).map(function (t) { return t.name; }).sort().join('/'); };
+   if (FRAMES[frame].mod) {
+      var h = function (s) { return (s.heads || []).map(function (x) { return x.name + ' ' + x.count + (x.closed ? ' closed' : ''); }).join(' / '); };
+      want(h(d.steps.open) === 'All Templates (3) / Stonehearth (7) closed / Archipelago Biome (2) closed / Ascendancy (2) closed / Bantonia (2) closed',
+           'Building Expansion at the start: ' + h(d.steps.open));
+      want(h(d.steps.expand) === 'All Templates (3) / Stonehearth (7) / Archipelago Biome (2) / Ascendancy (2) / Bantonia (2)', 'all open: ' + h(d.steps.expand));
+      want(h(d.steps.search_barn) === 'All Templates (1) / Stonehearth (1) / Ascendancy (1) / Bantonia (1)', 'search "barn": ' + h(d.steps.search_barn));
+      want(h(d.steps.search_none) === '', 'search "zzz": no folder (' + h(d.steps.search_none) + ')');
+      want(h(d.steps.new_template) === 'All Templates (4) closed / Stonehearth (9) / Archipelago Biome (2) / Ascendancy (2) / Bantonia (2)', 'after the new template: ' + h(d.steps.new_template));
+      want(h(d.steps.redrawn) === h(d.steps.folders_back), 'the folders kept after the menu is drawn again: ' + h(d.steps.redrawn));
+      want(d.steps.expand.tiles.length === 16 && d.steps.expand.tiles[0].name === 'Cottage Two', 'all open: 16 tiles, yours first (' + names(d.steps.expand) + ')');
+   } else {
+      want(d.steps.open.tiles.length === 16, 'the base game list shows 16 templates at the start (' + names(d.steps.open) + ')');
+      want(d.steps.tier3.tiles.length === 17 && d.steps.mason.tiles.length === 18 && d.steps.new_template.tiles.length === 19,
+           'tier 3 / a mason / a new template show 17 / 18 / 19');
+      want(d.steps.search_barn.tiles.length === 4, 'search "barn": 4 (' + names(d.steps.search_barn) + ')');
+   }
+   return f;
+}
+
+// ---- the orchestrator -----------------------------------------------------------------------------------------------
+function runInFrame(spec) {
+   return new Promise(function (resolve) {
+      var fr = document.createElement('iframe'); fr.style.cssText = 'position:absolute;left:0;top:0;width:1400px;height:900px;visibility:hidden';
+      var done = false;
+      var timer = setTimeout(function () { if (!done) { done = true; fr.remove(); resolve({ error: 'timeout' }); } }, 90000);
+      window.addEventListener('message', function onMsg(ev) {
+         if (done || ev.source !== fr.contentWindow) { return; }
+         done = true; clearTimeout(timer); window.removeEventListener('message', onMsg); fr.remove(); resolve(ev.data);
+      });
+      fr.src = location.pathname + '?run=' + encodeURIComponent(JSON.stringify(spec));
+      document.body.appendChild(fr);
+   });
+}
+var RUN = param('run', '');
+if (RUN) {
+   // (opened on its own, not in the orchestrator's iframe: the run's record in #out, for a look at one run)
+   var send = function (r) { if (parent !== window) { parent.postMessage(r, '*'); } else { out.textContent = JSON.stringify(r, null, 1); document.title = 'RUN DONE'; } };
+   runOne(JSON.parse(RUN)).then(send, function (e) { send({ error: String(e && e.stack || e) }); });
+} else {
+   (async function () {
+      var only = param('frame', ''), lines = [], fails = [], notes = [], modBase = null;
+      // Building Expansion's list first: its none run is what ours must draw
+      var names = ['cybuild', 'stock', 'ace'].filter(function (n) { return !only || n === only || (n === 'cybuild' && only !== 'cybuild'); });
+      for (var fi = 0; fi < names.length; fi++) {
+         var frame = names[fi], base = null;
+         if (FRAMES[frame].mod && !(await fetch(FRAMES[frame].js[2], { cache: 'no-store' })).ok) { notes.push('note: ' + frame + ' skipped (' + FRAMES[frame].js[2] + ' not served)'); continue; }
+         var compareOnly = only && frame !== only;   // (the mod's none run only, as the reference)
+         var specs = (compareOnly ? ['none'] : VARIANTS).map(function (v) { return { frame: frame, variant: v }; });
+         for (var mi = 0; mi < MUTATIONS.length && !compareOnly; mi++) {
+            if (mutationFrames(MUTATIONS[mi]).indexOf(frame) >= 0) { specs.push({ frame: frame, variant: 'mutation', mutation: mi }); }
+         }
+         for (var si = 0; si < specs.length; si++) {
+            var s = specs[si], runStart = Date.now(), r = await runInFrame(s), bad = [];
+            var label = frame + ' ' + s.variant + (s.mutation !== undefined ? ' ' + s.mutation : '');
+            if (r.error) { bad.push('error: ' + String(r.error).split(/\n/).slice(0, 3).join(' / ')); }
+            else if (s.variant === 'none') {
+               base = r; if (FRAMES[frame].mod) { modBase = r; }
+               bad = check(frame, 'none', r, null, null).concat(sanity(frame, r));
+            } else if (s.variant === 'mutation') {
+               var mf = check(frame, mutationVariant(s), r, base, modBase);
+               if (!mf.length) { bad.push('mutation not caught'); } else { label += '  caught: ' + mf[0].split('\n')[0].substring(0, 110); }
+            } else { bad = check(frame, s.variant, r, base, modBase); }
+            lines.push((bad.length ? 'FAIL ' : 'ok   ') + label + '  (' + ((Date.now() - runStart) / 1000).toFixed(1) + ' s)');
+            out.textContent = 'running ' + (si + 1) + '/' + specs.length + ' of ' + frame + '\n' + lines.join('\n');   // (progress)
+            if (bad.length) { fails.push(label + ':\n  ' + bad.join('\n  ')); }
+            if (s.variant === 'on' && r.steps) {
+               lines.push('      ' + frame + ' on expand: ' + (r.steps.expand.heads || []).length + ' folders, ' + (r.steps.expand.tiles || []).length +
+                          ' tiles, first ' + JSON.stringify((r.steps.expand.tiles || [])[0]) + '\n      root ' + r.steps.expand.root);
+               lines.push('      ' + frame + ' none expand: root ' + (base && base.steps.expand.root) + ', first ' + JSON.stringify(base && base.steps.expand.tiles[0]));
+            }
+         }
+      }
+      out.textContent = (fails.length ? 'FAILED ' + fails.length + '\n' + fails.join('\n') + '\n\n' : 'PASS\n') + notes.concat(lines).join('\n');
+      document.title = fails.length ? 'FAILED ' + fails.length : 'ALL OK';
+   })().catch(function (e) { out.textContent = 'FAILED: the test page itself threw\n' + String(e && e.stack || e) + '\n\n' + out.textContent; document.title = 'FAILED 1'; });
+}
+</script>
+</body></html>

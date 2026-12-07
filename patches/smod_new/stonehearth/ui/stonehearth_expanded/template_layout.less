@@ -1,0 +1,139 @@
+// Stonehearth Expanded: template grid and folders (Public release 1.0 item 36, Settings > Gameplay, on by default). The
+// class shexpTplLayout is set on #templateListRoot by template_layout.js (only while the setting is on and Building
+// Expansion is not installed); without it nothing here applies. The layout is the user's Building Expansion mod's
+// (cy_build_expansion template_list.less + cy_template_folders.less): the panel 800 px wide at the right edge of the
+// build menu with the search bar at its right, the templates as tiles of 1/6 of a row (a 100 px picture, name and source
+// centred below), each folder's title across the whole row. The base game's template_list.less stays loaded under it,
+// so every value of the base game's file that the mod's file does not have is set back here (positions, offsets,
+// widths, the :nth-child backgrounds): the result is the mod's file on its own (tools/luarun/tests/
+// template_layout_test.html compares the two element by element). Compiled after the game's, ACE's and mods'
+// stylesheets (app.js _shexpBakedUi); every selector here has one class more than the base game's.
+
+#templateListRoot.shexpTplLayout {
+   width: 800px;
+   position: absolute;
+   right: 0;
+
+   #templateListContents {
+      width: 800px;
+   }
+
+   #searchbar {
+      width: 350px;
+      text-align: right;
+      margin-left: 440px;
+   }
+
+   #templateList {
+      height: 546px;
+      display: flex;
+      flex-wrap: wrap;
+      align-content: flex-start;
+
+      .template {
+         width: 16.666%;
+         height: 170px;
+         overflow: hidden;
+         box-sizing: border-box;
+         background-color: @paperDarkBlue;   // (also over the base game's :nth-child rows)
+         border-bottom: 1px solid #192e38;
+
+         &:hover {
+            background-color: @paperBorderBlue;
+         }
+
+         .templateRepresentation {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            padding: 6px 4px 20px 4px;
+            box-sizing: border-box;
+
+            .templateImage {
+               display: block;
+               height: 100px;
+               width: 100px;
+               float: none;
+            }
+
+            .templateName {
+               position: static;
+               top: auto;
+               left: auto;
+               width: 100%;
+               padding: 3px 4px 1px 4px;
+               font-size: 11px;
+               line-height: 13px;
+               max-height: 26px;
+               overflow: hidden;
+               text-align: center;
+               word-break: break-word;
+            }
+
+            .templateModLabel {
+               position: static;
+               top: auto;
+               left: auto;
+               font-size: 10px;
+               line-height: 12px;
+               padding: 0 4px;
+               width: 100%;
+               text-align: center;
+               overflow: hidden;
+               white-space: nowrap;
+            }
+         }
+
+         .templateDeleteButton {
+            height: 22px;
+            width: 22px;
+         }
+
+         &.shexpTplFolded {
+            display: none !important;   // (over the list filter's inline display)
+         }
+      }
+
+      // a folder's title (template_layout.js), across the whole row
+      .shexpTplHead {
+         .paperBasicFont;
+         box-sizing: border-box;
+         width: 100%;
+         padding: 6px 10px;
+         color: @paperWhite;
+         font-size: 14px;
+         font-weight: bold;
+         background-color: #192e38;
+         border-bottom: 1px solid @paperBorderBlue;
+
+         &:hover {
+            background-color: @paperBorderBlue;
+         }
+
+         > span {
+            background-color: transparent;   // (the base game's :nth-child rows would paint them)
+         }
+
+         .shexpTplArrow:before {
+            content: '\25BC';
+            display: inline-block;
+            width: 16px;
+            font-size: 10px;
+         }
+
+         .shexpTplCount {
+            color: @paperDarkerBorderBlue;
+            font-weight: normal;
+            margin-left: 4px;
+         }
+
+         &.shexpTplClosed .shexpTplArrow:before {
+            content: '\25B6';
+         }
+
+         &.shexpTplEmpty {
+            display: none !important;
+         }
+      }
+   }
+}

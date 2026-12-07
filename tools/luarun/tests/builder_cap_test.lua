@@ -2,7 +2,7 @@
 -- Loads the real stock chunk.lua (1.1.0.949) with stubs for its file-level requires, then:
 --  A. builder_cap = false: off, Chunk._update_max_workers untouched (still the stock function); default settings: applied
 --     (one builder per 4 blocks)
---  B. builder_cap = 8 (stock), bad values (0, 65, 'abc'), AOC installed: not applied, function untouched, says why
+--  B. builder_cap = 8 (stock), bad values (0, 65, 'abc'): not applied, function untouched, says why (AOC installed: applied, AOC's V-914 is off by default)
 --  C. builder_cap = true: one builder per 4 blocks; for every band volume 0-2000 the cap passed to set_max_workers is
 --     ceil(volume / 4); the stock function on the same input passes ceil(volume / 8); never lower than stock
 --  D. builder_cap = 3 and = 5: ceil(volume / N); "patched code is running" logged once
@@ -130,8 +130,8 @@ for _, bad in ipairs({ 65, -3, 1.5, 'abc', 'yes' }) do
    expect(has('builder_cap: applied') and stonehearth_expanded_buildfix._builder_cap_per == 4, 'B: ' .. tostring(bad) .. ' = the default (on, 4 blocks)')
 end
 world({ builder_cap = true }, nil, true)
-expect(has('builder_cap: NOT applied (AOC is installed'), 'B: AOC')
-expect(W.Chunk._update_max_workers == W.stock_fn, 'B: untouched with AOC')
+expect(has('builder_cap: applied'), 'B: AOC installed: applied (AOC\'s V-914 is off by default; on, its pin skips while ours holds the slot)')
+expect(W.Chunk._update_max_workers ~= W.stock_fn, 'B: applied with AOC')
 print('B ok')
 
 -- C

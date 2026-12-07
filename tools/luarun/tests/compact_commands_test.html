@@ -1,0 +1,449 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>compact command buttons test</title></head>
+<body style="margin:0;background:#1b1b1b">
+<!-- Offline test of patches/smod_new/stonehearth/ui/stonehearth_expanded/compact_commands.js + .less (Public release 1.0
+     item 16, Settings > Gameplay "Compact command buttons") on the REAL unit frames: the view, template and stylesheet of
+     the base game, of ACE 0.9.6.22c and of the user's Combat Expansion mod (cy_weapon_expansion, the layout's source),
+     with real Ember 1.8.1, the game's LESS 1.3.3 (style.less + the frames' files + ours, compiled together as app.js
+     does) and the fake engine. Serve over http (file:// pages cannot fetch the scripts):
+       /repo/  = this worktree
+       /src/   = the extracted stock smods (%TEMP%\stonehearth_expanded_luatests: stock/stonehearth/..., radiant/radiant/...)
+       /ace/   = C:\Dev\ace_workshop_0.9.6.22c\stonehearth_ace
+       /cyexp/ = the Combat Expansion mod folder (C:\Dev\user_mod_refs\cy_weapon_expansion_zip\x\cy_weapon_expansion);
+                 not served: its runs are skipped with a note
+     and open /repo/tools/luarun/tests/compact_commands_test.html (a window about 1400 px wide). Each run is a fresh
+     iframe: one frame (stock / ace / cyexp), one saved value of mods.stonehearth.stonehearth_expanded_compact_commands
+     and one copy of our files:
+       none       our files not loaded (the base layout every "off" run must equal exactly)
+       off / off_word / default_off      saved false / " Off " / nothing with a defaults.json that says false: OFF (a
+                                         saved Off wins over the package default On)
+       on / on_word / default / junk / no_defaults   saved true / "on" / nothing (the repo's defaults.json: ON since
+                                         2026-12-05, user) / "maybe" (no switch value: the default) / nothing and no
+                                         defaults.json to read (the script's own literal: ON)
+       mutation:N saved true (or the setting the mutation names), our script - or the package's defaults.json - with
+                  mutation N: that setting's checks must FAIL (18 / 19: the default-Off build: FAILS)
+     Per run the same unit frame shows, in order (player_1 = this client's player): soldiers (combat class) with 6
+     commands (ACE: 7 of which 2 form a group = 6 buttons), 4, 3, 8 and 5; workers with 6, 4, 5 and 8; crafters
+     (carpenter) with 6 (ACE: 7, 2 grouped) and 8; units that are NOT this player's hearthlings, each with 6: another
+     player's worker, a goblin (its own player, an NPC combat job), a player_1 unit with an NPC job, an animal, a pet and
+     an item (no job); a soldier whose job arrives after its commands; a worker that changes owner to player_1 in place
+     (a traveler joining); a worker whose job turns into a combat class in place; then the setting switched live (a
+     soldier: off, then on again as the Settings row's OK does; a worker shown while on, then off, then on again). For
+     each it records the classes of #commandButtons, the button size, the rows and columns of the buttons on screen,
+     whether every button is inside the frame's command block and the frame's width. Checks:
+       off runs = the none run, value for value; on runs: compact (38 px buttons, 2 rows, 3 columns for 5-6 buttons,
+       4 for 7+) for every hearthling of player_1 with MORE than 4 buttons, whatever its job; 4 or fewer, and every
+       unit that is not player_1's hearthling, as the none run; live switching follows at once.
+       cyexp: Combat Expansion's own compact layout for combat units (its rule: 4 or more buttons, also a goblin's),
+       ours stands down for those (no classes of ours, the none run's values, our setting on or off), and ours covers
+       the hearthlings that its frame leaves in one row (workers, crafters) exactly as on the ACE frame; a crafter /
+       worker drawn by ours there = Combat Expansion's own layout for a soldier with as many buttons.
+     Shows PASS or the failed checks in #out; ?frame=<name> runs only that frame; ?run=... is one iframe run. -->
+<pre id="out" style="color:#ddd;font:12px Consolas,monospace;white-space:pre-wrap">running</pre>
+<div id="area"></div>
+<script>
+var out = document.getElementById('out');
+function param(name, dflt) { var m = new RegExp('[?&]' + name + '=([^&]*)').exec(location.search); return m ? decodeURIComponent(m[1]) : dflt; }
+var OURS_JS = '/repo/patches/smod_new/stonehearth/ui/stonehearth_expanded/compact_commands.js';
+var OURS_LESS = '/repo/patches/smod_new/stonehearth/ui/stonehearth_expanded/compact_commands.less';
+var DEFAULTS = '/repo/mods/stonehearth_expanded_bugfix/defaults.json';
+var CFG = 'mods.stonehearth.stonehearth_expanded_compact_commands';
+var STOCK = '/src/stock/stonehearth/ui/';
+var BASE = ['/src/radiant/radiant/js/external/jquery-2.1.4.js', '/src/radiant/radiant/js/external/underscore-1.5.2.js',
+            '/src/radiant/radiant/js/external/simple_class.js', '/src/radiant/radiant/js/radiant/core.js',
+            '/repo/tools/luarun/tests/ui_fake_engine.js', '/src/radiant/radiant/js/radiant/object.js',
+            '/repo/patches/smod/radiant/js/radiant/trace.js',
+            STOCK + 'root/js/libs/jquery-ui-1.10.3.min.js', '/repo/patches/smod/stonehearth/ui/root/js/libs/jquery.tooltipster.js',
+            STOCK + 'root/js/libs/i18next-1.10.1.js', STOCK + 'root/js/libs/handlebars-v1.3.0.js',
+            STOCK + 'root/js/libs/ember-1.8.1.min.js', STOCK + 'root/js/libs/less-1.3.3.js'];
+var FRAMES = {
+   stock: { view: STOCK + 'root/js/stonehearth/view.js', helpers: STOCK + 'root/js/helpers.js',
+            js: STOCK + 'game/unit_frame/unit_frame.js', html: STOCK + 'game/unit_frame/unit_frame.html',
+            less: [STOCK + 'game/unit_frame/unit_frame.less'] },
+   ace:   { view: '/ace/ui/root/js/stonehearth/view.js', helpers: '/ace/ui/root/js/helpers.js', ace: true,
+            js: '/ace/ui/game/unit_frame/unit_frame.js', html: '/ace/ui/game/unit_frame/unit_frame.html',
+            less: [STOCK + 'game/unit_frame/unit_frame.less', '/ace/ui/game/unit_frame/unit_frame.less'] },
+   // Combat Expansion replaces the frame's js / html and ACE's stylesheet (its manifest overrides)
+   cyexp: { view: '/ace/ui/root/js/stonehearth/view.js', helpers: '/ace/ui/root/js/helpers.js', ace: true, mod: true,
+            js: '/cyexp/ui/game/unit_frame/unit_frame.js', html: '/cyexp/ui/game/unit_frame/unit_frame.html',
+            less: [STOCK + 'game/unit_frame/unit_frame.less', '/cyexp/ui/game/unit_frame/unit_frame.less'] }
+};
+// the saved value per variant (undefined: none saved); defaults.json is the repo's (ON since 2026-12-05) but in
+// default_off (one that says false) and no_defaults (none to read: the script's own literal)
+var SAVED = { none: false, off: false, off_word: ' Off ', default_off: undefined, on: true, on_word: 'on', default: undefined,
+              junk: 'maybe', no_defaults: undefined, mutation: true };
+var ON_VARIANTS = { on: 1, on_word: 1, default: 1, junk: 1, no_defaults: 1 };
+// [from, to, the variant it runs as (default 'on'), the frames it applies to (default stock + ace), the file it edits
+// (default our script; 'defaults': the package's defaults.json)]
+var COMPACT_LINE = 'var compact = C.on && !modOwns && count >= MIN_BUTTONS && citizen(view);';
+var MOD_OWNS_LINE = "var modOwns = typeof view._updateCompactCommands === 'function' && combat;";
+var MUTATIONS = [
+   [COMPACT_LINE, 'var compact = C.on && !modOwns && count >= MIN_BUTTONS;'],                                       // 0 every unit, not only hearthlings
+   [COMPACT_LINE, 'var compact = C.on && !modOwns && count >= MIN_BUTTONS && citizen(view) && combat;'],            // 1 combat units only (the first version)
+   ['var MIN_BUTTONS = 5;', 'var MIN_BUTTONS = 4;'],                                                                // 2 4 buttons too (2 x 2)
+   ['var MIN_BUTTONS = 5;', 'var MIN_BUTTONS = 6;'],                                                                // 3 5 buttons not
+   ['columns: function (count) { return count <= 6 ? 3 : 4; }', 'columns: function (count) { return 3; }'],         // 4 always rows of 3
+   ["if (!me || view.get('model.player_id') != me) { return false; }", 'if (!me) { return false; }'],               // 5 another player's units too
+   ["if (!view.get('model.stonehearth:job')) { return false; }", 'void 0;'],                                        // 6 no job too (animals, pets, items)
+   ['if (job && job.description && job.description.is_npc_job) { return false; }', 'void 0;'],                     // 7 NPC jobs too
+   ["var list = ace ? view.get('groupedCommands') : view.get('commands');",
+    "var list = radiant.map_to_array(view.get('model.stonehearth:commands.commands') || {});", 'on', ['ace', 'cyexp']],   // 8 ACE groups not counted as one
+   ["'groupedCommands', 'model.player_id',\n", "'groupedCommands',\n"],                                            // 9 a new owner in place not seen
+   ["'model.stonehearth:job.job_uri', 'model.stonehearth:job.curr_job_controller.is_combat_class'),",
+    "'model.stonehearth:commands'),"],                                                                               // 10 a job arriving later not seen
+   [", 'model.stonehearth:job.curr_job_controller.is_combat_class'),", '),', 'on', ['cyexp']],                        // 11 combat class in place not seen
+   ['         view._resetCommandsWidthCheck();\n', '', 'on', ['ace']],                                                // 12 ACE keeps its old width
+   ['         C.refresh();\n', ''],                                                                                     // 13 no live switch
+   ['if (d && typeof d.compact_commands === \'boolean\') { C.def = d.compact_commands; }', 'void 0;', 'default_off'],  // 14 defaults.json ignored
+   ['      V.reopen(mixin);', '      void 0;'],                                                                        // 15 never installed
+   [MOD_OWNS_LINE, 'var modOwns = false;', 'on', ['cyexp']],                                                         // 16 Combat Expansion: no stand-down
+   [MOD_OWNS_LINE, "var modOwns = typeof view._updateCompactCommands === 'function';", 'on', ['cyexp']],            // 17 Combat Expansion: stands down for all
+   // the default-Off build (before 2026-12-05): the package's defaults.json, and the script's own literal
+   ['"compact_commands": true', '"compact_commands": false', 'default', null, 'defaults'],                          // 18 package default Off
+   ['def: true,', 'def: false,', 'no_defaults'],                                                                    // 19 script default Off
+   ['C.set(v === null ? undefined : v);', 'C.set(undefined);', 'off']                                               // 20 saved value ignored (the default wins)
+];
+function mutationVariant(spec) { return spec.variant === 'mutation' ? (MUTATIONS[spec.mutation][2] || 'on') : spec.variant; }
+function mutationFrames(m) { return m[3] || ['stock', 'ace']; }
+
+// ---- one run, inside an iframe --------------------------------------------------------------------------------------
+function loadScript(src) {
+   return new Promise(function (resolve, reject) {
+      var s = document.createElement('script'); s.src = src; s.onload = resolve;
+      s.onerror = function () { reject('could not load ' + src); };
+      document.head.appendChild(s);
+   });
+}
+function fetchText(src) { return fetch(src, { cache: 'no-store' }).then(function (r) { if (!r.ok) { throw 'could not fetch ' + src; } return r.text(); }); }
+function inject(text, name) { var s = document.createElement('script'); s.textContent = text + '\n//# sourceURL=' + name; document.head.appendChild(s); }
+function replaceOnce(text, from, to, what) {
+   var i = text.indexOf(from);
+   if (i < 0 || text.indexOf(from, i + 1) >= 0) { throw what + ': edit text not found exactly once: ' + from; }
+   return text.substring(0, i) + to + text.substring(i + from.length);
+}
+function compileLess(urls) {
+   return fetchText(STOCK + 'root/css/style.less').then(function (data) {
+      urls.forEach(function (u) { data += '\n@import "' + u + '";'; });
+      return new Promise(function (resolve, reject) {
+         new less.Parser({ paths: [STOCK + 'root/css/'] }).parse(data, function (err, tree) {
+            if (err) { reject('LESS: ' + JSON.stringify(err)); return; }
+            $('<style/>').html(tree.toCSS()).appendTo('head');
+            resolve();
+         });
+      });
+   });
+}
+function icon(color) {   // a 60 x 60 command icon (the game's are about that size)
+   var c = document.createElement('canvas'); c.width = 60; c.height = 60;
+   var g = c.getContext('2d'); g.fillStyle = color; g.fillRect(8, 8, 44, 44);
+   return c.toDataURL();
+}
+function commands(n, grouped) {
+   var o = {};
+   for (var i = 0; i < n; i++) {
+      var name = 'cmd' + i;
+      o[name] = { name: name, display_name: 'Command ' + i, description: 'd', icon: icon('hsl(' + (i * 40) + ',70%,50%)'),
+                  enabled: true, ordinal: 100 - i, hotkey_action: '', visible_to_all_players: true };
+      if (grouped && i < grouped) { o[name].group = 'g1'; }
+   }
+   return o;
+}
+// opts: grouped (the first N commands form a group), noJob, player (default player_1, this client's), job (a job uri;
+// default footman / worker by combat), pet
+var JOB_NAMES = { 'stonehearth:jobs:footman': 'Footman', 'stonehearth:jobs:worker': 'Worker', 'stonehearth:jobs:carpenter': 'Carpenter',
+                  'stonehearth:jobs:npc:goblin_thug': 'Thug', 'stonehearth:jobs:npc:caravan_guard': 'Guard' };
+function model(id, nCommands, combat, opts) {
+   opts = opts || {};
+   var player = opts.player || 'player_1';
+   var m = { __self: 'object://game/' + id, uri: 'stonehearth:footman', player_id: player,
+             'stonehearth:commands': { commands: commands(nCommands, opts.grouped), disabled: false },
+             'stonehearth:unit_info': { display_name: 'Unit ' + id, custom_name: 'Unit ' + id, description: 'a unit', player_id: player },
+             'stonehearth:ai': { status_text_key: '', status_text_data: {} } };
+   if (!opts.noJob) {
+      var job = opts.job || (combat ? 'stonehearth:jobs:footman' : 'stonehearth:jobs:worker');
+      m['stonehearth:job'] = { curr_job_name: JOB_NAMES[job], job_uri: job, curr_job_controller: { is_combat_class: combat, no_levels: true } };
+   }
+   if (opts.pet) { m['stonehearth:pet'] = { is_pet: true }; }
+   return m;
+}
+// what the frame shows now
+function measure(view) {
+   var cb = view.$('#commandButtons'), frame = view.$('#unitFrame');
+   var cbr = cb[0].getBoundingClientRect();
+   var btns = cb.find('.commandButton').filter(function () { return !$(this).closest('.groupedCommands').length; });
+   var tops = {}, lefts = {}, inside = true, sizes = {};
+   btns.each(function () {
+      var r = this.getBoundingClientRect();
+      tops[Math.round(r.top)] = 1; lefts[Math.round(r.left)] = 1; sizes[Math.round(r.width) + 'x' + Math.round(r.height)] = 1;
+      if (r.right > cbr.right + 1 || r.left < cbr.left - 1) { inside = false; }
+   });
+   var ours = (cb.attr('class') || '').split(/\s+/).filter(function (c) { return /^shexp/.test(c); }).sort().join(' ');
+   var mods = (cb.attr('class') || '').split(/\s+/).filter(function (c) { return /^cy-/.test(c); }).sort().join(' ');
+   var fr = frame[0].getBoundingClientRect();
+   return { buttons: btns.length, ours: ours, mod: mods, size: Object.keys(sizes).sort().join(','), rows: Object.keys(tops).length,
+            cols: Object.keys(lefts).length, inside: inside, frameWidth: Math.round(fr.width),
+            block: [Math.round(cbr.left - fr.left), Math.round(cbr.top - fr.top), Math.round(cbr.width), Math.round(cbr.height)].join(','),
+            more: view.$('#moreCommandsIndicator').is(':visible') };
+}
+
+async function runOne(spec) {
+   var F = FRAMES[spec.frame];
+   for (var i = 0; i < BASE.length; i++) { await loadScript(BASE[i]); }
+   var variant = mutationVariant(spec), saved = SAVED[variant];
+   var mu = spec.variant === 'mutation' ? MUTATIONS[spec.mutation] : null;
+   FakeEngine.handlers['radiant:get_config'] = function (k) { var o = {}; o[k] = k === CFG ? saved : undefined; return o; };
+   // our script reads /stonehearth/stonehearth_expanded/defaults.json: the repo's (default_off: one that says false;
+   // no_defaults: none, the request fails; a 'defaults' mutation: the repo's with that edit)
+   var defaultsText = null;
+   if (mu && mu[4] === 'defaults') { defaultsText = replaceOnce((await fetchText(DEFAULTS)).replace(/\r/g, ''), mu[0], mu[1], 'mutation ' + spec.mutation); }
+   var realAjax = jQuery.ajax;
+   jQuery.ajax = function (opts) {
+      if (opts && opts.url === '/stonehearth/stonehearth_expanded/defaults.json') {
+         var fake = variant === 'default_off' ? { compact_commands: false } : defaultsText !== null ? JSON.parse(defaultsText) : null;
+         if (fake || variant === 'no_defaults') {
+            var d = jQuery.Deferred();
+            setTimeout(function () { if (fake) { d.resolve(fake); } else { d.reject({ status: 404 }, 'error', 'Not Found'); } }, 0);
+            return d.promise();
+         }
+         opts = $.extend({}, opts, { url: DEFAULTS });
+      }
+      return realAjax.call(this, opts);
+   };
+   i18n.init({ lng: 'en', resStore: { en: { translation: {} } }, fallbackLng: false, getAsync: false });
+   var logs = [], consoleLog = console.log;
+   console.log = function () { logs.push(Array.prototype.join.call(arguments, ' ')); return consoleLog.apply(console, arguments); };
+   var player = 'player_1', frameView = null;
+   window.App = Ember.Namespace.create({
+      stonehearth: { modalStack: [] },
+      hotkeyManager: { bindActionsWithin: function () {}, unbindActionsWithin: function () {}, makeTooltipWithHotkeys: function () {} },
+      tooltipHelper: { createDynamicTooltip: function () {}, createTooltip: function () { return '<div></div>'; } },
+      guiHelper: { createDynamicTooltip: function () {}, getTooltipOptions: function () { return {}; }, createUriTooltip: function () { return '<div></div>'; } },
+      stonehearthClient: { getPlayerId: function () { return player; }, showPetCharacterSheet: function () {} },
+      catalog: { getCatalogData: function () { return { display_name: 'x', icon: '' }; } },
+      bulletinBoard: { tryShowBulletin: function () {} },
+      jobConstants: { 'stonehearth:jobs:footman': { description: { is_npc_job: false } }, 'stonehearth:jobs:worker': { description: { is_npc_job: false } },
+                      'stonehearth:jobs:carpenter': { description: { is_npc_job: false } },
+                      'stonehearth:jobs:npc:goblin_thug': { description: { is_npc_job: true } }, 'stonehearth:jobs:npc:caravan_guard': { description: { is_npc_job: true } } },
+      getModuleData: function () { return F.mod ? { stonehearth: {}, stonehearth_ace: {}, cy_weapon_expansion: {} } : F.ace ? { stonehearth: {}, stonehearth_ace: {} } : { stonehearth: {} }; },
+      gameView: { getView: function () { return frameView; }, getDateTime: function () { return { hour: 6, minute: 30 }; } }
+   });
+   window.StonehearthInputHelper = function () {};
+   window.stonehearth_ace = { getCommandGroup: function (g) { return g === 'g1' ? { icon: icon('#888'), ordinal: 50, display_name: 'Group' } : null; },
+                              getModConfigSetting: function () {} };
+   await loadScript(F.view);
+   await loadScript(F.helpers);
+   var html = await fetchText(F.html);
+   html.replace(/<script type="text\/x-handlebars" data-template-name="([^"]+)">([\s\S]*?)<\/script>/g, function (all, name, body) {
+      Ember.TEMPLATES[name] = Ember.Handlebars.compile(body);
+   });
+   await loadScript(STOCK + 'game/widgets/buff_item/buff_item.js');   // (the template's itemView="stonehearthBuffItem")
+   await loadScript(F.js);
+   if (spec.variant !== 'none') {
+      var text = (await fetchText(OURS_JS)).replace(/\r/g, '');
+      if (mu && mu[4] !== 'defaults') { text = replaceOnce(text, mu[0], mu[1], 'mutation ' + spec.mutation); }
+      inject(text, OURS_JS);
+   }
+   await compileLess(F.less.concat(spec.variant === 'none' ? [] : [OURS_LESS]));
+   await new Promise(function (r) { $(r); });
+   await FakeEngine.settle(6);   // defaults.json + the saved value
+
+   var d = { steps: {}, errors: [] };
+   window.addEventListener('error', function (e) { d.errors.push(String(e.message)); });
+   frameView = App.StonehearthUnitFrameView.create({ container: Ember.Application.buildContainer(App) });   // (templateName and itemView="..." are looked up through a container, as in the game)
+   Ember.run(function () { frameView.appendTo('#area'); });
+   await FakeEngine.settle(2);
+   var show = async function (name, m) {
+      try { Ember.run(function () { frameView.set('model', m); }); } catch (e) { d.errors.push(name + ': ' + (e && e.message || e)); }
+      await FakeEngine.settle(2);
+      d.steps[name] = measure(frameView);
+   };
+   await show('soldier6', model(1, F.ace ? 7 : 6, true, { grouped: F.ace ? 2 : 0 }));
+   await show('soldier4', model(2, 4, true));
+   await show('soldier3', model(3, 3, true));
+   await show('worker6', model(4, 6, false));
+   await show('soldier8', model(5, 8, true));
+   await show('soldier5', model(8, 5, true));
+   // workers and crafters (not a combat class)
+   await show('worker4', model(11, 4, false));
+   await show('worker5', model(12, 5, false));
+   await show('worker8', model(13, 8, false));
+   await show('crafter6', model(14, F.ace ? 7 : 6, false, { job: 'stonehearth:jobs:carpenter', grouped: F.ace ? 2 : 0 }));
+   await show('crafter8', model(15, 8, false, { job: 'stonehearth:jobs:carpenter' }));
+   // not this player's hearthlings (6 commands each, all visible to every player): never changed
+   await show('other6', model(16, 6, false, { player: 'player_2' }));                                      // another player's worker
+   await show('goblin6', model(17, 6, true, { player: 'goblins', job: 'stonehearth:jobs:npc:goblin_thug' }));   // a monster
+   await show('npcJob6', model(18, 6, false, { job: 'stonehearth:jobs:npc:caravan_guard' }));             // player_1's, an NPC job
+   await show('animal6', model(19, 6, false, { player: 'animals', noJob: true }));                        // an animal
+   await show('pet6', model(20, 6, false, { noJob: true, pet: true }));                                   // player_1's pet
+   await show('item6', model(22, 6, false, { noJob: true }));                                             // player_1's item
+   await show('jobLate_before', model(6, 5, true, { noJob: true }));
+   var late = model(6, 5, true);
+   try { Ember.run(function () { frameView.set('model.stonehearth:job', late['stonehearth:job']); }); } catch (e) { d.errors.push('jobLate: ' + e.message); }
+   await FakeEngine.settle(2);
+   d.steps.jobLate_after = measure(frameView);
+   // a worker that becomes this player's in place (a traveler joining the town: only player_id changes)
+   await show('ownerLate_before', model(21, 5, false, { player: 'player_2' }));
+   try { Ember.run(function () { frameView.set('model.player_id', 'player_1'); }); } catch (e) { d.errors.push('ownerLate: ' + e.message); }
+   await FakeEngine.settle(2);
+   d.steps.ownerLate_after = measure(frameView);
+   // a job controller that turns into a combat class in place (only the flag changes)
+   await show('combatLate_before', model(9, 5, false));
+   try { Ember.run(function () { frameView.set('model.stonehearth:job.curr_job_controller.is_combat_class', true); }); } catch (e) { d.errors.push('combatLate: ' + e.message); }
+   await FakeEngine.settle(2);
+   d.steps.combatLate_after = measure(frameView);
+   await show('live_start', model(7, 6, true));
+   var C = window.stonehearthExpandedCompactCommands;
+   if (C) { C.set(false); await FakeEngine.settle(2); }
+   d.steps.live_off = measure(frameView);
+   if (C) { C.set(true); await FakeEngine.settle(2); }
+   d.steps.live_on = measure(frameView);
+   // a worker shown while the setting is on (any run with our files: switched on just above), then off and on again
+   await show('live_w_on', model(23, 6, false));
+   if (C) { C.set(false); await FakeEngine.settle(2); }
+   d.steps.live_w_off = measure(frameView);
+   if (C) { C.set(true); await FakeEngine.settle(2); }
+   d.steps.live_w_again = measure(frameView);
+   d.modFrame = C ? C.modFrame() : null;
+   d.standDownLog = logs.filter(function (l) { return l.indexOf('ours stands down') >= 0; }).length;
+   console.log = consoleLog;
+   return d;
+}
+
+// ---- checks -----------------------------------------------------------------------------------------------------------
+// the steps our layout changes (this player's hearthlings with more than 4 buttons, any job), and the columns they get
+var OURS = { soldier6: 3, soldier8: 4, soldier5: 3, worker5: 3, worker6: 3, worker8: 4, crafter6: 3, crafter8: 4,
+             jobLate_after: 3, ownerLate_after: 3, combatLate_before: 3, combatLate_after: 3,
+             live_start: 3, live_on: 3, live_w_on: 3, live_w_again: 3 };
+// the steps whose unit is a combat class (on Combat Expansion's frame: its own rule, ours stands down)
+var COMBAT = { soldier6: 1, soldier4: 1, soldier3: 1, soldier8: 1, soldier5: 1, goblin6: 1, jobLate_after: 1, combatLate_after: 1,
+               live_start: 1, live_off: 1, live_on: 1 };
+// Combat Expansion's own compact layout on its frame (combat class, 4 or more buttons; it does not watch the in-place
+// flag change of combatLate: no game update does that, the trace replaces the whole job data, and a new job is jobLate)
+var MOD = { soldier6: 3, soldier4: 2, soldier8: 4, soldier5: 3, goblin6: 3, jobLate_after: 3, live_start: 3, live_off: 3, live_on: 3 };
+// never ours, in any run: not this player's hearthlings (and a unit before its job / its owner arrives)
+var NOT_CITIZEN = { other6: 1, goblin6: 1, npcJob6: 1, animal6: 1, pet6: 1, item6: 1, jobLate_before: 1, ownerLate_before: 1 };
+var LIVE_ON = { live_on: 1, live_w_on: 1, live_w_again: 1 }, LIVE_OFF = { live_off: 1, live_w_off: 1 };
+function oursCols(frame, name) { return FRAMES[frame].mod && COMBAT[name] ? 0 : (OURS[name] || 0); }
+function layoutOf(s) {   // the command block itself (not where the frame puts it)
+   var b = String(s.block).split(',');
+   return JSON.stringify({ buttons: s.buttons, ours: s.ours, mod: s.mod, size: s.size, rows: s.rows, cols: s.cols, inside: s.inside, more: s.more, w: b[2], h: b[3] });
+}
+function check(frame, variant, d, base) {
+   var f = [], want = function (ok, what) { if (!ok) { f.push(what); } };
+   var mod = FRAMES[frame].mod;
+   want(!d.errors.length, 'no script errors (' + d.errors.slice(0, 3).join(' | ') + ')');
+   var on = variant in ON_VARIANTS;   // (a mutation run is checked as the setting it runs as: mutationVariant)
+   // the layout never depends on whether the job arrived with the commands or after them, or whether the unit was
+   // this player's from the start
+   want(JSON.stringify(d.steps.jobLate_after) === JSON.stringify(d.steps.soldier5),
+        'job after the commands = both together\n    after ' + JSON.stringify(d.steps.jobLate_after) + '\n    fresh ' + JSON.stringify(d.steps.soldier5));
+   want(layoutOf(d.steps.ownerLate_after) === layoutOf(d.steps.worker5),
+        'owner changed in place = this player\'s from the start\n    after ' + layoutOf(d.steps.ownerLate_after) + '\n    fresh ' + layoutOf(d.steps.worker5));
+   Object.keys(d.steps).forEach(function (name) {
+      var s = d.steps[name], b = base && base.steps[name], cols = oursCols(frame, name);
+      var tag = name + ' ' + JSON.stringify(s);
+      // ours: in an "on" run every step of OURS (on Combat Expansion's frame not its combat units); in any run with our
+      // files, the steps after a live "on" (as the Settings row's OK does); after a live "off" never
+      var compact = cols && !LIVE_OFF[name] && (on || (LIVE_ON[name] && variant !== 'none'));
+      if (NOT_CITIZEN[name]) { want(s.ours === '', tag + ': not this player\'s hearthling: no class of ours'); }
+      if (compact) {
+         var classes = ['shexpCompact', FRAMES[frame].ace ? 'shexpCmdAce' : 'shexpCmdStock', 'shexpCols' + cols].sort().join(' ');
+         want(s.ours === classes, tag + ': our classes, ' + cols + ' columns');
+         want(s.size === '42x42', tag + ': 38 px buttons (42 with the border)');
+         want(s.rows === 2 && s.cols === cols, tag + ': 2 rows of ' + cols);
+         want(s.inside && !s.more, tag + ': every button inside the block, nothing trimmed');
+         if (b) { want(s.frameWidth <= b.frameWidth, tag + ': the frame no wider than with the base layout (' + b.frameWidth + ')'); }
+      } else if (b) {
+         var a = JSON.stringify(b), c = JSON.stringify(s);
+         want(a === c, name + ': as without our files\n    base ' + a + '\n    this ' + c);
+      }
+      if (mod) {
+         // its own layout where its rule says so, in every run (ours on or off), and nothing of ours on those
+         var modWant = MOD[name] ? ['cy-compact', 'cy-cols-' + MOD[name]].sort().join(' ') : '';
+         want(s.mod === modWant, tag + ': Combat Expansion\'s own classes \'' + modWant + '\'');
+         if (COMBAT[name]) { want(s.ours === '', tag + ': Combat Expansion\'s frame, a combat unit: no class of ours'); }
+      } else {
+         want(s.mod === '', tag + ': no Combat Expansion classes');
+      }
+   });
+   if (variant !== 'none') {
+      want(d.modFrame === !!mod, 'modFrame() says ' + d.modFrame + ' (Combat Expansion\'s frame: ' + !!mod + ')');
+      if (mod) { want(d.standDownLog === 1, 'one stand-down console line (' + d.standDownLog + ')'); }
+   }
+   return f;
+}
+
+// ---- the orchestrator -----------------------------------------------------------------------------------------------
+function runInFrame(spec) {
+   return new Promise(function (resolve) {
+      var fr = document.createElement('iframe'); fr.style.cssText = 'position:absolute;left:0;top:0;width:1400px;height:900px;visibility:hidden';
+      var done = false;
+      var timer = setTimeout(function () { if (!done) { done = true; fr.remove(); resolve({ error: 'timeout' }); } }, 60000);
+      window.addEventListener('message', function onMsg(ev) {
+         if (done || ev.source !== fr.contentWindow) { return; }
+         done = true; clearTimeout(timer); window.removeEventListener('message', onMsg); fr.remove(); resolve(ev.data);
+      });
+      fr.src = location.pathname + '?run=' + encodeURIComponent(JSON.stringify(spec));
+      document.body.appendChild(fr);
+   });
+}
+var RUN = param('run', '');
+if (RUN) {
+   runOne(JSON.parse(RUN)).then(function (r) { parent.postMessage(r, '*'); },
+                                function (e) { parent.postMessage({ error: String(e && e.stack || e) }, '*'); });
+} else {
+   (async function () {
+      var only = param('frame', ''), lines = [], fails = [], notes = [], onRuns = {};
+      var names = Object.keys(FRAMES).filter(function (n) { return !only || n === only; });
+      for (var fi = 0; fi < names.length; fi++) {
+         var frame = names[fi], base = null;
+         if (FRAMES[frame].mod && !(await fetch(FRAMES[frame].js, { cache: 'no-store' })).ok) { notes.push('note: ' + frame + ' skipped (' + FRAMES[frame].js + ' not served)'); continue; }
+         var specs = ['none', 'off', 'off_word', 'default_off', 'on', 'on_word', 'default', 'junk', 'no_defaults'].map(function (v) { return { frame: frame, variant: v }; });
+         for (var mi = 0; mi < MUTATIONS.length; mi++) {
+            if (mutationFrames(MUTATIONS[mi]).indexOf(frame) >= 0) { specs.push({ frame: frame, variant: 'mutation', mutation: mi }); }
+         }
+         for (var si = 0; si < specs.length; si++) {
+            var s = specs[si], r = await runInFrame(s), bad = [];
+            var label = frame + ' ' + s.variant + (s.mutation !== undefined ? ' ' + s.mutation : '');
+            if (r.error) { bad.push('error: ' + String(r.error).split(/\n/).slice(0, 3).join(' / ')); }
+            else if (s.variant === 'none') { base = r; bad = check(frame, 'none', r, null); }
+            else if (s.variant === 'mutation') {
+               var mf = check(frame, mutationVariant(s), r, base);
+               if (!mf.length) { bad.push('mutation not caught'); } else { label += '  caught: ' + mf[0].split('\n')[0].substring(0, 110); }
+            } else { bad = check(frame, s.variant, r, base); }
+            lines.push((bad.length ? 'FAIL ' : 'ok   ') + label);
+            if (bad.length) { fails.push(label + ':\n  ' + bad.join('\n  ')); }
+            if (s.variant === 'on' && r.steps) { onRuns[frame] = r; }
+            if (s.variant === 'none' && FRAMES[frame].mod && r.steps) { onRuns.modBase = r; }
+            if (s.variant === 'on' && r.steps) {
+               ['soldier6', 'worker6', 'worker4'].forEach(function (n) { lines.push('      ' + frame + ' on ' + n + ' ' + JSON.stringify(r.steps[n]) + ' / base ' + JSON.stringify(base && base.steps[n])); });
+            }
+         }
+      }
+      // ours on ACE's frame = Combat Expansion's own layout (its frame, ours not active), button for button
+      if (onRuns.ace && onRuns.modBase) {
+         ['soldier6', 'soldier8', 'soldier5'].forEach(function (n) {
+            var a = Object.assign({}, onRuns.ace.steps[n]), b = Object.assign({}, onRuns.modBase.steps[n]);
+            a.ours = b.ours = a.mod = b.mod = '';
+            var ok = JSON.stringify(a) === JSON.stringify(b);
+            lines.push((ok ? 'ok   ' : 'FAIL ') + 'ace on ' + n + ' = Combat Expansion\'s layout');
+            if (!ok) { fails.push('ace on ' + n + ' differs from Combat Expansion\'s layout\n    ours ' + JSON.stringify(a) + '\n    mod  ' + JSON.stringify(b)); }
+         });
+      } else if (!only) { notes.push('note: the ACE-vs-Combat Expansion layout comparison needs both frames'); }
+      // ours on Combat Expansion's frame (a crafter / worker it leaves in one row) = its own layout for a soldier with as
+      // many buttons (the command block itself: where the frame places it depends on the unit's texts)
+      if (onRuns.cyexp && onRuns.modBase) {
+         [['crafter6', 'soldier6'], ['worker5', 'soldier5'], ['worker8', 'soldier8']].forEach(function (p) {
+            var a = JSON.parse(layoutOf(onRuns.cyexp.steps[p[0]])), b = JSON.parse(layoutOf(onRuns.modBase.steps[p[1]]));
+            a.ours = b.ours = a.mod = b.mod = '';
+            var ok = JSON.stringify(a) === JSON.stringify(b);
+            lines.push((ok ? 'ok   ' : 'FAIL ') + 'cyexp on ' + p[0] + ' (ours) = Combat Expansion\'s own ' + p[1]);
+            if (!ok) { fails.push('cyexp on ' + p[0] + ' differs from Combat Expansion\'s own ' + p[1] + '\n    ours ' + JSON.stringify(a) + '\n    mod  ' + JSON.stringify(b)); }
+         });
+      }
+      out.textContent = (fails.length ? 'FAILED ' + fails.length + '\n' + fails.join('\n') + '\n\n' : 'PASS\n') + notes.concat(lines).join('\n');
+      document.title = fails.length ? 'FAILED ' + fails.length : 'ALL OK';
+   })();
+}
+</script>
+</body></html>

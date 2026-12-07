@@ -123,7 +123,7 @@ space). Default: delete it as stock does.
 
 ## Built: option A (`save_keep_old`, user yes 2026-11-22; merged 00265a0, no-dot names 676930f; in-game check PASS 2026-11-22 22:04)
 
-- **Code** `native\hook\save_keep.h`, switch `save_keep_old=1` (default on) in `native\features.ini` and
+- **Code** `hook\src\save_keep.h`, switch `save_keep_old=1` (default on) in `hook\features.ini` and
   `packaging\features.player.ini` (`shexp_payload --check-features`: valid player file).
 - **Two call sites**, both `patch_call`, byte-checked against the dumped 1.1.0.949 bytes:
   - **0x236855** (`remove_all` in `Client::Save`): the preceding `xor edx,edx; lea rcx,[rbp-48h]`, the `status` call
@@ -174,7 +174,7 @@ space). Default: delete it as stock does.
       override that only touches the id and leaves the shown name, which keeps the dots, as it is. Already-made dotted
       autosaves would still need a rename, and that rename would change player files, so it would be offered, never
       done silently.
-- **Offline test** `native\test\save_keep_test.cpp` + `build_save_keep_test.cmd`:
+- **Offline test** `hook\test\save_keep_test.cpp` + `build_save_keep_test.cmd`:
   - **Every leftover combination**: the folder absent / complete / unfinished x `_stonehearth_expanded_prev`, `_stonehearth_expanded_prev2`,
     `_stonehearth_expanded_incomplete_*` each present or not x the rename works / fails 3 times / always fails x the save finishes /
     dies before the server / dies before `metadata.json` / `metadata.json` not written. 288 cases, each compared with

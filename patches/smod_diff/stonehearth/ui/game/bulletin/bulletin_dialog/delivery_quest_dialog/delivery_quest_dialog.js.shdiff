@@ -1,0 +1,29 @@
+SHEXPDIFF 1
+base DC16E3A9B653613282064B8A036FE00757A5B578B041D488F4DA2F6025B3C1E4 357
+result F727EE282844F435403A35E6F12F0F0F8CB4271AB914D3F24B9F30FBA70B362A 380
+@ 0 0 19
+// Stonehearth Expanded delivery_traces_once (AOC list V-1062, our words; on by default): _startTraces (an observer of the
+// quest's requirements) took "already started" from the number of traces, and most traces are added only when their
+// server call answers: a second update of the quest before that started every trace again, and each change was then
+// handled twice while the window was open. The traces are now started once per window. The switch
+// mods.stonehearth.stonehearth_expanded_delivery_traces_once (the same as the fix of ACE's copy of this file) is read once
+// at load by the rule of all our mods (off = false / 0 / "0" / "false" / "off", on = true / 1 / "1" / "true" / "on", unset
+// = on, anything else = on with a console line); the fix is on until the answer says off.
+var shexpDeliveryTracesOnce = { on: true, counts: {} };
+(function (key) {
+   radiant.call('radiant:get_config', key).done(function (o) {
+      var v = o ? o[key] : undefined, s = typeof v === 'string' ? v.replace(/^\s+|\s+$/g, '').toLowerCase() : v;
+      if (s === false || s === 0 || s === '0' || s === 'false' || s === 'off') { shexpDeliveryTracesOnce.on = false; return; }
+      if (!(v === undefined || v === null || s === true || s === 1 || s === '1' || s === 'true' || s === 'on')) {
+         console.log('Stonehearth Expanded: setting ' + key + ' = ' + String(v) + ' is not a switch value (off: false / 0 / "0" / ' +
+               '"false" / "off"; on: true / 1 / "1" / "true" / "on"); its default (on) is used');
+      }
+   });
+})('mods.stonehearth.stonehearth_expanded_delivery_traces_once');
+
+@ 39 0 3
+      } else if (self._shexpTracesStarted && shexpDeliveryTracesOnce.on) {   // [stonehearth_expanded] delivery_traces_once
+         shexpDeliveryTracesOnce.counts['second start left out'] = (shexpDeliveryTracesOnce.counts['second start left out'] || 0) + 1;
+         return;  // started, the answers not in yet
+@ 40 0 1
+      self._shexpTracesStarted = true;   // [stonehearth_expanded] delivery_traces_once

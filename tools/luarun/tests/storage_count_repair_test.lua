@@ -2,7 +2,7 @@
 -- after loading, but the storage still counts 1"). Loads the REAL stock 1.1.0.949
 -- stonehearth/components/storage/storage_component.lua (its restore, 76-83, runs as it is), then stonehearth_expanded_bugfix (which sets
 -- the fix when it loads, as in the game, before any storage is restored).
---  A. applied at load by default; off with false; AOC in the mod list; a moved restore -> stands down
+--  A. applied at load by default; off with false; a moved restore -> stands down (AOC in the mod list: applied)
 --  B. 3000 random consistent storages (count == valid items): fixed == stock (count, items, what the tracker got), no log
 --  C. a count higher than the items held (the forum case): stock keeps it; fixed recounts, one log line each
 --  D. a dead entry still in the table: stock's restore raises (the tracker asserts on it); fixed drops it, recounts, no error
@@ -96,7 +96,7 @@ world({ config = { ['mods.stonehearth_expanded_bugfix.storage_count_repair'] = f
 expect(has('storage_count_repair: NOT applied (off (mods.stonehearth_expanded_bugfix.storage_count_repair = false; default true))')
        and W.SC.restore == W.stock_restore, 'A: off when set false')
 world({ mods = { 'radiant', 'stonehearth', 'aoc' } })
-expect(has('storage_count_repair: NOT applied (AOC is installed)') and W.SC.restore == W.stock_restore, 'A: AOC')
+expect(has('storage_count_repair: applied at load') and W.SC.restore ~= W.stock_restore, 'A: AOC in the mod list: applied (AOC has no fix of this bug)')
 world({ stock_src = '\n' .. STOCK_SRC })
 expect(has('storage_count_repair: NOT applied (StorageComponent:restore is not the stock one') and W.SC.restore == W.stock_restore, 'A: moved')
 print('A ok (applied at load; off; AOC; moved)')

@@ -57,12 +57,12 @@ crash).
 
 ## Switch
 
-`session_file=1` (default on, user rule): `native\features.ini` and `packaging\features.player.ini`. 0 = no file. Only
+`session_file=1` (default on, user rule): `hook\features.ini` and `packaging\features.player.ini`. 0 = no file. Only
 player mode writes anything, so `bench_run.ps1` needs no entry.
 
 ## Tests
 
-Offline: `native\test\build_session_test.cmd`, then `native\build\test\session_test.exe`. Each end runs in its own child
+Offline: `hook\test\build_session_test.cmd`, then `hook\build\test\session_test.exe`. Each end runs in its own child
 process; the parent checks the file's exact format, pid, state, phase, code, heartbeat and the child's exit code:
 - in process: running / menu / null at start, heartbeats every period, world written at once, no temp file left, ours
   is the top-level filter;

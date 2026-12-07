@@ -386,6 +386,6 @@ for _, name in ipairs({ 'permit_earliest_expiry', 'safety_point_shared', 'talk_u
    expect(has(name .. ': NOT applied (') and not has(name .. ': applied'), 'F: ' .. name .. ' stands down on moved code')
 end
 world({ config = ON, aoc = {} })
-expect(has('permit_earliest_expiry: NOT applied (AOC'), 'F: AOC stands down')
+expect(has('permit_earliest_expiry: applied'), 'F: AOC without ACE: applied (AOC installs its V-973 in ACE games only)')
 
 if fails > 0 then print('FAIL: ' .. fails .. (MUTATION and (' (mutation ' .. MUTATION .. ')') or '')) else print('PASS' .. (MUTATION and (' (mutation ' .. MUTATION .. ')') or '')) end

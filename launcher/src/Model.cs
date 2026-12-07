@@ -116,7 +116,22 @@ public class Settings {
     public bool OpensslFixInStock = false;
     public bool LaunchOptionOffered = false;   // the after-Install question about Steam's Play button was asked (once)
     public string BackupDir = "";          // the save backups' folder the player chose ("" = Documents\Stonehearth Expanded\Save backups)
+    public string Language = L.Auto;       // the launcher's language (Settings -> Language): auto (Windows' language) | en | a language file's code
+    public bool UpdateCheck = true;        // at the window's start, ask GitHub's release list for a newer release (UpdateCheck.cs; 0 = never)
+    // the last check's result (written by the launcher): the newest release seen, its page, when (UTC); Steam's Play with the
+    // launch option uses it at once (section 37)
+    public string UpdateSeen = "", UpdateSeenUrl = "", UpdateSeenAt = "";
+    // the Mods page (WorkshopMods.cs, section 39): the first-start defaults were offered (once: a mod the player later
+    // unsubscribes is never asked for again); the changes not written into user_settings.json yet ("<id>:subscribe |
+    // unsubscribe | clear", comma-separated: the game was running); the ACE switch not written yet ("on" / "off" / "")
+    public bool WorkshopDefaultsOffered = false;
+    public string WorkshopPending = "", AceSwitchPending = "";
+    public bool AceSubscribeAtPlay = false;   // the first-start default for ACE not installed: the next PLAY asks the game to subscribe to it
+    // the ACE-only mods' copies the launcher switched off at a PLAY without ACE ("<source>:<name>", comma-separated):
+    // only these go back on once ACE runs again (a mod the player switched off stays off)
+    public string AceModsTurnedOff = "";
     string _path;
+    static readonly object SaveGate = new object();   // the update check saves from its own thread (RememberRelease)
 
     public static Settings Load(string path) {
         var s = new Settings { _path = path };
@@ -134,11 +149,34 @@ public class Settings {
                 case "openssl_fix_in_stock": s.OpensslFixInStock = b; break;
                 case "launch_option_offered": s.LaunchOptionOffered = b; break;
                 case "backup_dir": s.BackupDir = v; break;
+                case "language": s.Language = v.Length > 0 ? v.ToLowerInvariant() : L.Auto; break;
+                case "update_check": s.UpdateCheck = b; break;
+                case "update_seen": s.UpdateSeen = v; break;
+                case "update_seen_url": s.UpdateSeenUrl = v; break;
+                case "update_seen_at": s.UpdateSeenAt = v; break;
+                case "workshop_defaults_offered": s.WorkshopDefaultsOffered = b; break;
+                case "workshop_pending": s.WorkshopPending = v; break;
+                case "ace_switch_pending": s.AceSwitchPending = v.ToLowerInvariant(); break;
+                case "ace_subscribe_at_play": s.AceSubscribeAtPlay = b; break;
+                case "ace_mods_turned_off": s.AceModsTurnedOff = v; break;
             }
         }
         return s;
     }
+    // the update check's result for the next start (its own thread; the newest release seen, newer or not; null = none).
+    // (plain strings: shexp_payload.exe builds this file without UpdateCheck.cs)
+    public void RememberRelease(string version, string url) {
+        lock (SaveGate) {
+            UpdateSeen = version ?? "";
+            UpdateSeenUrl = url ?? "";
+            UpdateSeenAt = DateTime.UtcNow.ToString("yyyy-MM-dd'T'HH:mm:ss'Z'", System.Globalization.CultureInfo.InvariantCulture);
+            Save();
+        }
+    }
     public void Save(string path = null) {
+        lock (SaveGate) SaveLocked(path);
+    }
+    void SaveLocked(string path) {
         path = path ?? _path; if (path == null) return; _path = path;
         Fs.WriteAllText(path,
             "# Stonehearth Expanded launcher settings (the launcher's Settings window writes this file)\r\n" +
@@ -148,13 +186,30 @@ public class Settings {
             "openssl_fix_in_stock=" + (OpensslFixInStock ? 1 : 0) + "\r\n" +
             "launch_option_offered=" + (LaunchOptionOffered ? 1 : 0) + "\r\n" +
             "# the save backups' folder (Settings -> Saves... -> Change...); empty = Documents\\Stonehearth Expanded\\Save backups\r\n" +
-            "backup_dir=" + (BackupDir ?? "").Trim() + "\r\n");
+            "backup_dir=" + (BackupDir ?? "").Trim() + "\r\n" +
+            "# the launcher's language (Settings -> Language): auto = Windows' language when the launcher has it, en, ru\r\n" +
+            "language=" + (string.IsNullOrWhiteSpace(Language) ? L.Auto : Language.Trim()) + "\r\n" +
+            "# the update check: at the window's start one request to GitHub's list of Stonehearth Expanded releases (nothing about\r\n" +
+            "# you is sent); a newer release turns PLAY into UPDATE, which opens its download page. 0 = never ask\r\n" +
+            "update_check=" + (UpdateCheck ? 1 : 0) + "\r\n" +
+            "# the last check's result (written by the launcher): the newest release seen, its page and when\r\n" +
+            "update_seen=" + (UpdateSeen ?? "").Trim() + "\r\n" +
+            "update_seen_url=" + (UpdateSeenUrl ?? "").Trim() + "\r\n" +
+            "update_seen_at=" + (UpdateSeenAt ?? "").Trim() + "\r\n" +
+            "# Settings -> Mods (written by the launcher): the first-start Workshop requests were offered (once); changes waiting\r\n" +
+            "# for the game to close before they go into user_settings.json\r\n" +
+            "workshop_defaults_offered=" + (WorkshopDefaultsOffered ? 1 : 0) + "\r\n" +
+            "workshop_pending=" + (WorkshopPending ?? "").Trim() + "\r\n" +
+            "ace_switch_pending=" + (AceSwitchPending ?? "").Trim() + "\r\n" +
+            "ace_subscribe_at_play=" + (AceSubscribeAtPlay ? 1 : 0) + "\r\n" +
+            "# the ACE-only mods the launcher switched off because ACE did not run at a PLAY (on again once it does)\r\n" +
+            "ace_mods_turned_off=" + (AceModsTurnedOff ?? "").Trim() + "\r\n");
     }
     // is the segment heap wanted now? note = why not, if it is on but unavailable
     public bool SegmentHeapWanted(out string note) {
         string why = ShExp.SegHeap.Availability(); note = null;
         if (SegmentHeap == "off") return false;
-        if (why != null) { note = "Lower memory use is " + why + "."; return false; }
+        if (why != null) { note = L.F("set.lowmem_unavailable", "Lower memory use is {0}.", why); return false; }
         return true;
     }
 }

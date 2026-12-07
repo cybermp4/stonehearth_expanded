@@ -44,7 +44,7 @@ queue is empty, ordinary terrain changes during play cost ~0.35 ms per frame on 
 `terrain_recolor_once=1` also logs, per colour change, the tile and layer counts; with `gfx_diag=1` a file
 `terrain_remesh.req` in the run folder makes the hook re-mesh every layer at once with the current palette (the vanilla
 non-progressive path), for a before/after screenshot check that the fixed pass left exactly what a full re-mesh gives.
-Offline (`native/test/client_perf_test.cpp`): the layer key groups 200,000 random tile pairs exactly like the engine's
+Offline (`hook/test/client_perf_test.cpp`): the layer key groups 200,000 random tile pairs exactly like the engine's
 floor division (negative coordinates included).
 
 **In game (run `20261119_095845`, 200 save copy, `terrain_recolor_once=1`).** Log: `colour change #1: 6530 tiles in 18
@@ -81,7 +81,7 @@ animation" 20.4 % inclusive, pose step 18.2 %, per-bone set + bone-name lookup 1
 close view 18.2 / 16.0 / - / 13.7 %. Screenshots: `docs/img/client_probe/` (`probe_town.png`, `probe_close.png`;
 the far view is in the run folder).
 
-**Fix (visual only), built: `anim_offscreen_skip=1`** (`native/hook/client_perf.h`, off by default). A hook on the pose
+**Fix (visual only), built: `anim_offscreen_skip=1`** (`hook/src/client_perf.h`, off by default). A hook on the pose
 step (0xBC1630) keeps the clock step (it runs before, in 0xBC52D0, so an entity is at the right point of its animation
 when it comes back into view) and skips only the pose when nobody can see the entity:
 
@@ -140,7 +140,7 @@ could show its last pose instead of the current one. Game logic does not use the
 `anim_probe=1` (measurement only) writes `anim_probe.txt`: the cameras (frustum planes, kind, pipeline name), the sun's
 matrices, then for 60 animated entities the first bone, the nodes their pose moved and the chain above the first one
 (type, handle, box, position, inside / outside each camera, position in each shadow cascade) with the node the skip
-would test and its verdict. Offline (`native/test/client_perf_test.cpp`): the frustum test with the planes of the
+would test and its verdict. Offline (`hook/test/client_perf_test.cpp`): the frustum test with the planes of the
 three cameras seen in game, and the climb rule on fake node chains (mesh under a bone, model above joints, an empty
 box at the origin, a box wider than 96 blocks, fixed levels).
 

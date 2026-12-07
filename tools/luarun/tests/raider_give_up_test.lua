@@ -9,7 +9,7 @@
 --  C. a raider that leaves normally (destroyed, observer destroyed) cancels the timer: nothing later; a raider that is
 --     no longer an NPC (a player's entity) is never removed; a load (post_activate with departing set) continues the
 --     saved deadline instead of starting a new day
---  D. stand-downs: a moved observer file and AOC -> not applied
+--  D. stand-downs: a moved observer file -> not applied (AOC installed: applied, AOC has no fix of this bug; aoc-best-of)
 -- Usage: luarun.exe <lua dll> raider_give_up_test.lua <stock raid_timeout_observer.lua>
 --        <ACE depart_visible_area_action.lua> <stonehearth_expanded_bugfix_server.lua>
 local RTO_PATH, DVA_PATH, MOD_PATH = arg[1], arg[2], arg[3]
@@ -204,7 +204,7 @@ do
    local Ra = load_rto()
    local ca = Ra._create_depart_task
    apply(Ra, { ['mods.stonehearth_expanded_bugfix.raider_give_up'] = true }, true)
-   expect(has('raider_give_up: NOT applied (AOC is installed)') and Ra._create_depart_task == ca, 'D: AOC -> not applied')
+   expect(has('raider_give_up: applied') and Ra._create_depart_task ~= ca, 'D: AOC -> applied (AOC has no fix of this bug)')
 end
 print('D ok')
 print('PASS')

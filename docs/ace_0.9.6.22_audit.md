@@ -211,3 +211,20 @@ Every fix below works on both versions: a player on 0.9.6.21b keeps beta 2's beh
 - **Off by default:** restock_probe (PATCH 20, a diagnostic).
 - 0 script errors since the save's load, 0 JS error lines, 0 hook REFUSED / FAILED. Not seen in 10 minutes: the
   patched code of the daily report and presence beacon fixes running (no report finished, no player joined).
+
+## Removed 2026-12-06 (user: 'No you can remove them')
+Branch `remove-dead-ace-fixes` (from main 0c54e379). These fixes only stood down on ACE 0.9.6.22 / 22c ("ACE 0.9.6.22
+fixed it"): ACE 0.9.6.22 and later fix the same bugs itself, so they are gone from the code. Players still on ACE
+0.9.6.21b or older lose them (accepted).
+- Server (`stonehearth_expanded_ace_server.lua`): PATCH 45 drink_sated_at_max, 47 field_growth_refresh, 66
+  storage_owner_change, 90 shepherd_promote_once, 91 healing_tracker_per_item, 92 damage_received_target, 93
+  feed_quality_key, 94 pet_activate_not_iconic, 95 hunt_toggle, 96 egg_hunt_duration, 101 tentacle_trap_require, the
+  shared stand-down helper `ace_fixed_it_itself`, and the locals only they used (FIELD_ACE_FILE, US_SERVICE_ACE_FILE);
+  their header entries and ORDER / APPLY registrations.
+- UI (`ui/expanded_ace_ui.js`): PATCH 85 is_material_guard (ACE's half), and PATCH 56 component_panel_traces' 0.9.6.21b
+  variant (both halves, with its own `_destroyTraces`); the 0.9.6.22 variant stays.
+- Their offline test parts and mutations (`ace_batch2` / `3` / `4` / `5` tests, `ace_ui_fixes_test.html`) and the
+  expectations in the game-test tools (`ace22_load_check`, `ace22_ui_game_test`, `aoc0979_game_test`,
+  `aoc_fixes_game_test`, `beta3_aoc_load_test`, `playtest`).
+- Kept: `ace_version` / `compare_versions` (PATCH 207's version check), PATCH 100 egg_hunt_nil_spot, the stock
+  `object.js` is_material_guard and its switch, `stonehearth_expanded_bugfix` party_attack_hostile_only.

@@ -1,4 +1,4 @@
--- Offline test for stonehearth_expanded_ace PATCH 40-49 + 51 (AOC batch 2; all on by default since 2026-11-22) on the real
+-- Offline test for stonehearth_expanded_ace PATCH 40-44, 46, 48, 49 + 51 (AOC batch 2; all on by default since 2026-11-22) on the real
 -- Workshop ACE 0.9.6.21b files (loaded under their real names, so the span checks see ACE's code), the stock files ACE mixes
 -- into, and radiant's effect manager. Each case runs ACE's own code (switch 0) and the patched code (switch on) on the same mocks:
 --  40 storage_rating_free     a storage whose matches are all reserved rates 0 (ACE: 1 / the best item's rating)
@@ -10,9 +10,7 @@
 --                             30-minute interval; destroy() before the start stops both; calendar method restored
 --  44 best_item_consistent    a better item found after the search ran out is not replaced by the old item at the next
 --                             exhausted(); an identical re-publish is skipped
---  45 drink_sated_at_max      a full drink level is sated (ACE: neutral); the other levels as ACE
 --  46 consumable_use_once     the consumable is destroyed before the use effect (ACE: after)
---  47 field_growth_refresh    a flood or frost change refreshes the growth factors once
 --  48 cistern_roof_recheck    a roof built / removed during rain changes the fill rate at the next 30-minute check;
 --                             the tap state is not touched; the check stops with the rain
 --  49 graze_needs_feed        the grazing filter turns down the seed (no feed data), keeps ACE's other answers, and the
@@ -38,19 +36,11 @@ if MUTATION == 'rating' then mutate("                  if not stonehearth.ai:can
 elseif MUTATION == 'realign' then mutate('         self._best_item, self._best_rating = item, rating\n         self._stonehearth_expanded_rating = rating', '         self._stonehearth_expanded_rating = rating')
 elseif MUTATION == 'space' then mutate('               else\n                  room_again(self, key)\n', '')
 elseif MUTATION == 'destroyspan' then mutate("(rawget(WSC, '__user_destroy') or WSC.destroy)", 'WSC.destroy')
-elseif MUTATION == 'nostanddown' then mutate("   if v and (compare_versions(v, '0.9.6.22') or -1) >= 0 then\n", "   if false then\n")
-elseif MUTATION == 'alwaysstanddown' then mutate("   if v and (compare_versions(v, '0.9.6.22') or -1) >= 0 then\n", "   if v then\n")
 elseif MUTATION then error('unknown mutation') end
 debug.getupvalue, debug.setupvalue, debug.sethook, debug.getregistry, debug.setlocal = nil, nil, nil, nil, nil
 
 local fails = 0
 local function expect(c, m) if not c then fails = fails + 1; print('FAIL: ' .. m) end end
--- ACE's own version (stonehearth_ace/version.json of the extract), served to the mod by radiant.resources.load_json:
--- the double fixes 45 / 47 stand down on 0.9.6.22 (ACE fixed them itself); NO_VERSION = true serves none (unreadable)
-local ACE_VERSION = read(A .. '/version.json'):match('"version"%s*:%s*"([^"]+)"')
-assert(ACE_VERSION, 'no version in ' .. A .. '/version.json')
-local ACE22 = ACE_VERSION ~= nil and ACE_VERSION:match('^0%.9%.6%.22%a*$') ~= nil   -- 0.9.6.22 and its hotfixes (0.9.6.22b), as the mod's compare_versions
-local NO_VERSION = false
 -- ACE's class library, loaded once from the Workshop file under its real name; the globals it sets are put back
 local function ace_class_lib(ace_dir)
    local names = { 'class', 'typeof', 'classof', 'implements', 'is_a', 'shared' }
@@ -104,7 +94,7 @@ local function ent(name, extra)
 end
 local function world(on, ace_cls)
    W = { log = {}, listen = {}, modules = {}, made = {}, loops = {}, events = {}, timers = {}, now = 0, calls = {}, lease_free = {},
-         config = {}, json = { ['stonehearth_ace/version.json'] = (not NO_VERSION) and { version = ACE_VERSION } or nil } }
+         config = {}, json = {} }
    _G.stonehearth_expanded_ace, _G.aoc = nil, nil
    _G.class = class
    _G._radiant = { om = { Entity = 'Entity' }, sim = { Path = 'Path', topology = { are_connected = function() return true end } },
@@ -174,7 +164,6 @@ local function world(on, ace_cls)
                              return m and tonumber(m) * 60 or (h and tonumber(h) * 3600) or tonumber(s) end,
          get_elapsed_time = function() return W.now end,
       },
-      town = { get_environmental_growth_time_modifier = function(_, ...) W.calls[#W.calls + 1] = 'growth ' .. table.concat({ tostring((select(4, ...))), tostring((select(5, ...))) }, ' '); return 1 end },
       weather = { get_current_weather = function() return { is_rain = function() return W.rain end, get_humidity = function() return 0.5 end } end },
       terrain = { is_sheltered = function() return W.sheltered end },
       hydrology = { unregister_water_processor = function() end },
@@ -195,20 +184,15 @@ local function world(on, ace_cls)
    end
    -- modules (the files ACE requires at their top)
    local stock_fb = {}
-   local consumption = { _on_hourly = function() end }
-   local farmer_field = {}
    local inventory_cls = {}
    W.director_made = 0
    local RD_STUB = function() W.director_made = W.director_made + 1; return { destroy = function() end, has_items_in_queue = function() return false end } end
    local REQ = {
       ['stonehearth.ai.actions.find_best_reachable_entity_by_type'] = stock_fb,
-      ['stonehearth.components.consumption.consumption_component'] = consumption,
-      ['stonehearth.components.farmer_field.farmer_field_component'] = farmer_field,
       ['stonehearth.services.server.inventory.inventory'] = inventory_cls,
       ['stonehearth.services.server.inventory.restock_director'] = RD_STUB,
       ['stonehearth.constants'] = CONSTANTS, constants = CONSTANTS,
       ['stonehearth.components.material.material'] = {}, ['stonehearth.lib.entity_forms.entity_forms_lib'] = {},
-      ['stonehearth_ace.lib.pattern.pattern_calculator'] = {}, ['stonehearth_ace.lib.resources.resources_lib'] = {},
       ['stonehearth.services.server.inventory.nearby_item_search'] = {},
       ['stonehearth.ai.lib.consumables_lib'] = { use_consumable = function() return W.use_ok end,
                                                  get_consumable_data = function() return { use_effect = 'drink' } end },
@@ -235,20 +219,10 @@ local function world(on, ace_cls)
    mixin(stock_fb, load(A .. '/monkey_patches/ace_find_best_reachable_entity_by_type.lua', 'stonehearth_ace/monkey_patches/ace_find_best_reachable_entity_by_type.lua'))
    W.FB = stock_fb
    W.modules['stonehearth/ai/actions/find_best_reachable_entity_by_type.lua'] = stock_fb
-   -- 45
-   local ACC = load(A .. '/monkey_patches/ace_consumption_component.lua', 'stonehearth_ace/monkey_patches/ace_consumption_component.lua')
-   mixin(consumption, ACC)
-   W.C, W.ACC = consumption, ACC
-   W.modules['stonehearth.components.consumption.consumption_component'] = consumption
-   W.modules['stonehearth_ace.monkey_patches.ace_consumption_component'] = ACC
    -- 46
    W.UEC = load(A .. '/ai/actions/use_equipped_consumable_action.lua', 'stonehearth_ace/ai/actions/use_equipped_consumable_action.lua')
    W.modules['stonehearth_ace/ai/actions/use_equipped_consumable_action.lua'] = W.UEC
    W.modules['stonehearth.ai.lib.consumables_lib'] = REQ['stonehearth.ai.lib.consumables_lib']
-   -- 47
-   mixin(farmer_field, load(A .. '/monkey_patches/ace_farmer_field_component.lua', 'stonehearth_ace/monkey_patches/ace_farmer_field_component.lua'))
-   W.FF = farmer_field
-   W.modules['stonehearth.components.farmer_field.farmer_field_component'] = farmer_field
    -- 48 (ace_cls: built by ACE's class library, as in game)
    _G.class = ace_cls and ACE_CLASS or class
    W.WSC = load(A .. '/components/water_tools/water_sponge_component.lua', 'stonehearth_ace/components/water_tools/water_sponge_component.lua')
@@ -263,7 +237,7 @@ local function world(on, ace_cls)
 
    if on ~= 'default' then                                         -- on by default since 2026-11-22: off is 0
       for _, name in ipairs({ 'storage_rating_free', 'storage_lease_wake', 'restock_wake_on_space', 'restock_watchdog_spread',
-                              'best_item_consistent', 'drink_sated_at_max', 'consumable_use_once', 'field_growth_refresh',
+                              'best_item_consistent', 'consumable_use_once',
                               'cistern_roof_recheck', 'graze_needs_feed', 'rabbit_chop_length' }) do
          W.config['mods.stonehearth.stonehearth_expanded_' .. name] = on and 1 or 0
       end
@@ -271,7 +245,7 @@ local function world(on, ace_cls)
    assert(loadstring(MOD_SRC, '@stonehearth_expanded_ace_server.lua'))()
    local apply = stonehearth_expanded_ace._fixes
    for _, name in ipairs({ 'storage_rating_free', 'storage_lease_wake', 'restock_wake_on_space', 'restock_watchdog_spread',
-                           'best_item_consistent', 'drink_sated_at_max', 'consumable_use_once', 'field_growth_refresh',
+                           'best_item_consistent', 'consumable_use_once',
                            'cistern_roof_recheck', 'graze_needs_feed', 'rabbit_chop_length' }) do
       local ok, why = pcall(apply[name])
       W.log[#W.log + 1] = name .. ': ' .. ((not ok and ('ERROR ' .. tostring(why))) or (why and ('NOT applied (' .. why .. ')')) or 'applied')
@@ -291,30 +265,21 @@ local function fire_due(until_t)
    W.now = until_t
 end
 
--- (45 / 47 are double fixes on ACE 0.9.6.22: there they stand down with one line naming ACE's version)
-local DOUBLE22 = { drink_sated_at_max = true, field_growth_refresh = true }
-local function applied_or_stood_down(name, what)
-   if ACE22 and DOUBLE22[name] then
-      expect(has(name .. ': NOT applied (stands down: ACE 0.9.6.22 fixed it (ACE version ' .. ACE_VERSION .. '))'),
-             name .. ' stands down ' .. what .. ' on ACE 0.9.6.22: ' .. table.concat(W.log, ' / '))
-   else
-      expect(has(name .. ': applied'), name .. ' applied ' .. what .. ': ' .. table.concat(W.log, ' / '))
-   end
+local function applied(name, what)
+   expect(has(name .. ': applied'), name .. ' applied ' .. what .. ': ' .. table.concat(W.log, ' / '))
 end
 world(true)
 for _, name in ipairs({ 'storage_rating_free', 'storage_lease_wake', 'restock_wake_on_space', 'restock_watchdog_spread',
-                        'best_item_consistent', 'drink_sated_at_max', 'consumable_use_once', 'field_growth_refresh',
+                        'best_item_consistent', 'consumable_use_once',
                         'cistern_roof_recheck', 'graze_needs_feed', 'rabbit_chop_length' }) do
-   applied_or_stood_down(name, 'on the Workshop ACE files')
+   applied(name, 'on the Workshop ACE files')
 end
 world('default')
 for _, name in ipairs({ 'storage_rating_free', 'storage_lease_wake', 'restock_wake_on_space', 'restock_watchdog_spread',
-                        'best_item_consistent', 'drink_sated_at_max', 'consumable_use_once', 'field_growth_refresh',
+                        'best_item_consistent', 'consumable_use_once',
                         'cistern_roof_recheck', 'graze_needs_feed', 'rabbit_chop_length' }) do
-   applied_or_stood_down(name, 'by default')
+   applied(name, 'by default')
 end
-world(false)   -- off stays off on both versions (the switch is read first)
-expect(has('drink_sated_at_max: NOT applied (off') and has('field_growth_refresh: NOT applied (off'), '45 / 47 off with 0 on every version')
 world(false)
 expect(has('storage_rating_free: NOT applied (off'), 'off with 0')
 
@@ -462,28 +427,6 @@ local e0, e1 = best(false), best(true)
 expect(e0 == 'set item_a 0.5, clear, set item_b 0.8, clear, set item_a 0.8', 'PATCH 44: ACE publishes the old item with the new rating: ' .. e0)
 expect(e1 == 'set item_a 0.5, clear, set item_b 0.8', 'PATCH 44: ours keeps item_b, skips the identical re-publish: ' .. e1)
 
--- 45 ----------------------------------------------------------------------------------------------------------------------
-local function thirst(on, v)
-   world(on)
-   local c = setmetatable({ _thirst_sated_threshold = 100, _very_thirsty_threshold = 10, _thirsty_threshold = 40,
-                            _expendable_resources_component = { get_value = function() return v end } }, { __index = W.C })
-   return c:get_drink_satiety_state()
-end
-local function ace_own(fn, file) local i = type(fn) == 'function' and debug.getinfo(fn, 'S'); return i and i.source:find(file, 1, true) ~= nil end
-if thirst(false, 100) == 1 then   -- ACE 0.9.6.22 fixed it itself (>= the sated level): ours stands down there
-   expect(ACE22, 'PATCH 45: ACE is sated at a full level itself only in 0.9.6.22 (extract ' .. ACE_VERSION .. ')')
-   local sated = thirst(true, 100)
-   expect(sated == 1 and has('drink_sated_at_max: NOT applied (stands down: ACE 0.9.6.22 fixed it (ACE version ' .. ACE_VERSION .. '))')
-          and ace_own(W.C.get_drink_satiety_state, 'ace_consumption_component'), 'PATCH 45: ACE 0.9.6.22: ours stands down, ACE\'s own answer: sated')
-   NO_VERSION = true   -- ACE's version not readable: ours applies as before (a double fix, the same answer)
-   expect(thirst(true, 100) == 1 and has('drink_sated_at_max: applied'), 'PATCH 45: ACE 0.9.6.22, version unreadable: ours applies, sated')
-   NO_VERSION = false
-else
-   expect(not ACE22, 'PATCH 45: ACE 0.9.6.22 is sated at a full level itself')
-   expect(thirst(false, 100) == 2 and thirst(true, 100) == 1 and has('drink_sated_at_max: applied'), 'PATCH 45: a full drink level: ACE neutral, ours sated')
-end
-for _, v in ipairs({ 5, 30, 50, 99 }) do expect(thirst(false, v) == thirst(true, v), 'PATCH 45: level ' .. v .. ' as ACE') end
-
 -- 46 ----------------------------------------------------------------------------------------------------------------------
 local function drink(on, usable)
    world(on)
@@ -497,41 +440,6 @@ end
 expect(drink(false, true) == 'effect drink, destroy potion', 'PATCH 46: ACE destroys after the effect: ' .. drink(false, true))
 expect(drink(true, true) == 'destroy potion, effect drink', 'PATCH 46: ours destroys first: ' .. drink(true, true))
 expect(drink(true, false) == '' and drink(false, false) == '', 'PATCH 46: not usable: nothing, as ACE')
-
--- 47 ----------------------------------------------------------------------------------------------------------------------
-local function field(on, what)
-   world(on)
-   local f = setmetatable({ _sv = { flooded = false, frozen = false, humidity_level = 0, sunlight_level = 1, _water_level = 0, size = { x = 0, y = 0 },
-                                    current_crop_details = { preferred_climate = 'x', flood_period_multiplier = 2, frozen_period_multiplier = 3 } },
-                            __saved_variables = { mark_changed = function() end },
-                            _sky_visibility = 1, _biome_sunlight = 1, _season_sunlight = 1, _weather_sunlight = 1, _light_elevation_modifier = 1,
-                            _biome_humidity = 0, _season_humidity = 0, _weather_humidity = 0, _humidity_elevation_modifier = 1, _weather_frozen = false },
-                          { __index = W.FF })
-   f._update_effective_humidity_level = function() end
-   if what == 'flood' then f:_set_flooded(true)
-   elseif what == 'frost' then f._weather_frozen = true; f:_update_climate()
-   elseif what == 'both' then f._weather_frozen = true; f._biome_humidity = 1; f:_update_climate() end
-   return table.concat(W.calls, ', ')
-end
-for _, what in ipairs({ 'flood', 'frost' }) do
-   local want = what == 'flood' and 'growth 2 false' or 'growth false 3'
-   local ace = field(false, what)
-   if ace ~= '' then   -- ACE 0.9.6.22 refreshes the growth factors itself: ours stands down there
-      expect(ACE22, 'PATCH 47: ACE refreshes itself only in 0.9.6.22 (extract ' .. ACE_VERSION .. ')')
-      local mine = field(true, what)
-      expect(ace == want and mine == want and has('field_growth_refresh: NOT applied (stands down: ACE 0.9.6.22 fixed it'),
-             'PATCH 47: ' .. what .. ': ACE 0.9.6.22 refreshes once itself, ours stands down: ' .. ace .. ' / ' .. mine)
-      NO_VERSION = true   -- ACE's version not readable: ours applies as before, a second refresh with the same values
-      local double = field(true, what)
-      expect(double == want .. ', ' .. want and has('field_growth_refresh: applied'),
-             'PATCH 47: ' .. what .. ': version unreadable: ours applies, a second refresh, same values: ' .. double)
-      NO_VERSION = false
-   else
-      expect(not ACE22, 'PATCH 47: ACE 0.9.6.22 refreshes itself')
-      expect(field(true, what) == want and has('field_growth_refresh: applied'), 'PATCH 47: ' .. what .. ': ACE no refresh, ours once: ' .. field(true, what))
-   end
-end
-expect(field(false, 'both') == 'growth false 3' and field(true, 'both') == 'growth false 3', 'PATCH 47: frost + humidity: one refresh both')
 
 -- 48 ----------------------------------------------------------------------------------------------------------------------
 local function cistern(on, ace_cls)
@@ -641,7 +549,7 @@ end
 expect(chop(false) == 'chop_block_2=true chop_block_3=true chop_block_1=true chop_typed=true human=true', 'PATCH 51: ACE keeps every track')
 expect(chop(true) == 'chop_block_2=false chop_block_3=false chop_block_1=true chop_typed=true human=true', 'PATCH 51: only the two rabbit effects lose sound2: ' .. chop(true))
 
--- the shared ACE version compare (stonehearth_expanded_ace_server.lua, used by the 0.9.6.22 stand-downs) -----------------
+-- the shared ACE version compare (stonehearth_expanded_ace_server.lua, used by PATCH 207's version check) ----------------
 do
    world(true)
    local cmp = stonehearth_expanded_ace._compare_versions

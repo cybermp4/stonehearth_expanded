@@ -12,7 +12,7 @@
 --     for the destroyed party
 --  D. ACE 0.9.6.21b mixed in (it does not override the function): the same results, in both patch orders
 --  E. ACE shipping its own version (a function from ACE's monkey patch file): patched before us -> NOT applied (span);
---     patched after us -> the first game loop logs that ours is replaced; a moved stock file -> NOT applied; AOC; off
+--     patched after us -> the first game loop logs that ours is replaced; a moved stock file -> NOT applied; AOC: applied; off
 -- Usage: luarun.exe <lua dll> stock_batch5_behaviour_test.lua <stock stonehearth dir> <ACE stonehearth_ace dir>
 --        <stonehearth_expanded_bugfix_server.lua> [mutation]
 --   mutations (each must FAIL): any_target (the hostile check removed), unkillable (the health check removed),
@@ -269,7 +269,7 @@ expect(rawget(_G, 'FUTURE_CALLS') == 1 and #W.tasks == 0, 'E: ACE\'s version is 
 world({ src = '\n' .. SVC_SRC })
 expect(has('party_attack_hostile_only: NOT applied (CombatServerCommandsService:party_attack_target_entity is not the stock one'), 'E: a moved stock file: not applied')
 world({ aoc = {} })
-expect(has('party_attack_hostile_only: NOT applied (AOC is installed)'), 'E: AOC: not applied')
+expect(has('party_attack_hostile_only: applied'), 'E: AOC: applied (AOC has no fix of this bug)')
 world({ config = OFF })
 expect(has('party_attack_hostile_only: NOT applied (off (mods.stonehearth_expanded_bugfix.party_attack_hostile_only = false; default true)'), 'E: off when set false')
 world({ config = { ['mods.stonehearth_expanded_bugfix.party_attack_hostile_only'] = 'off' } })

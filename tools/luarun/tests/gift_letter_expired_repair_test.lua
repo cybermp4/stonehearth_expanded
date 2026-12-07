@@ -20,7 +20,7 @@
 --  G5 a script error in one encounter's next step: logged, the other still moves on
 --  G6 an encounter made after the load whose letter expires (gift_letter_expiry off): not looked at in that session; the
 --     next load moves it on once
---  G7 on by default, off when set to false, AOC, a stock file moved: not applied
+--  G7 on by default, off when set to false, a stock file moved: not applied (AOC installed: applied, AOC has no fix of this bug; aoc-best-of)
 -- ACE game (the stock part stands down):
 --  A1 ACE's listener lost by a load, the letter expired, the quest waiting (PATCH 39 off); the repair moves it on once
 --  A2 the same with PATCH 39 on in the repair session: its re-made listener on the dead letter is removed, exactly once
@@ -295,7 +295,7 @@ expect(has('gift_letter_expired_repair: applied'), 'G7: applied by default')
 new_game(); session()
 expect(has('gift_letter_expired_repair: NOT applied (off (mods.stonehearth_expanded_bugfix.gift_letter_expired_repair = false; default true))'), 'G7: off when set to false')
 new_game(); session({ cfg = { [REPAIR] = true }, aoc = true })
-expect(has('gift_letter_expired_repair: NOT applied (AOC is installed)'), 'G7: AOC')
+expect(has('gift_letter_expired_repair: applied'), 'G7: AOC: applied (AOC has no fix of this bug)')
 new_game(); session({ cfg = { [REPAIR] = true }, dde_prefix = '\n' })
 expect(has('gift_letter_expired_repair: NOT applied (DonationDialogEncounter is not the stock one'), 'G7: stock file moved -> not applied')
 new_game(); session({ ace = true, defaults = true })

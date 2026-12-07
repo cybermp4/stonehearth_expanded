@@ -29,8 +29,8 @@
       discordBanner: 'https://discord.com/invite/GmRGnuyyxT', // the Discord banner: the project's Discord (user)
       kofiBanner: 'https://ko-fi.com/projectcyber'            // the Ko-fi banner: the project's own Ko-fi (user, 2026-11-23)
    };
-   // The hook's names for these links (native\hook\open_url.h kLinks, where the hook keeps the same addresses; the
-   // offline test native\test\open_url_test.cpp checks that both lists match).
+   // The hook's names for these links (hook\src\open_url.h kLinks, where the hook keeps the same addresses; the
+   // offline test hook\test\open_url_test.cpp checks that both lists match).
    var ROUTE_NAMES = { aceKofi: 'ace_kofi', aceDiscord: 'ace_discord', discordBanner: 'project_discord', kofiBanner: 'project_kofi' };
    var IMG = '/stonehearth/ui/stonehearth_expanded/images/';
    var ACE_MS = 60000, BANNER_MS = 30000, ICON_MS = 30000;
@@ -51,7 +51,7 @@
       build: null, update: null, state: null
    };
    // A link opens in the player's default browser: GET .../open_url/<name>, and the hook opens the address IT has for
-   // that name (native\hook\open_url.h; the page never sends an address). Its reply: "ok" (opened), "dry" (test run),
+   // that name (hook\src\open_url.h; the page never sends an address). Its reply: "ok" (opened), "dry" (test run),
    // "busy" (a link was opened less than 2 s ago: nothing more). The Steam overlay (radiant:open_url_external, as before)
    // when the hook does not run, has no such route (an older hook: the request fails) or says "refused" / "fail".
    var ROUTE = '/stonehearth/ui/stonehearth_expanded_hook/open_url/';

@@ -63,7 +63,7 @@ dump has no heap to prove it), but it fits: the same load passed twice before, a
 
 ## Does Stonehearth Expanded hit it?
 
-Not this cause: the hook's `json_fix=1` (on in native\features.ini and in the player file packaging\features.player.ini)
+Not this cause: the hook's `json_fix=1` (on in hook\features.ini and in the player file packaging\features.player.ini)
 pins all 8 shared nodes and skips their release, so none of them can be freed. Play Vanilla is the stock game by design
 (no hook, no fixes), so a player may see this crash there, as in the base game. Nothing to fix on our side; the clean
 -install test reports such a crash as a FAIL of the vanilla step (it is a real crash) and the later game steps then have

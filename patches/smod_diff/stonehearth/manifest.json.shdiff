@@ -1,0 +1,8 @@
+SHEXPDIFF 1
+base 105DEF66F6A1900F81FC7A3F43AB06FC286960E9D745F12539A58303764DBE99 5113
+result 321F5298E04710D5B2AC43EA19D3DE3EB3CD95DF40C54007CE59A0F85FBFB34C 5117
+@ 3420 0 4
+      "stonehearth_expanded_toggle_names": {
+         "controller": "file(stonehearth_expanded/names_client.lua)",
+         "endpoint": "client"
+      },

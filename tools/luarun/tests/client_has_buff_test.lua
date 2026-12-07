@@ -7,7 +7,7 @@
 --  B. on: has_buff true for a buff with count > 0; false for count 0 (left by remove_buff), a missing buff, no buffs
 --     component, nil ref_counts; the old datastore form keeps stock's answer; the Move filter now accepts the own downed
 --     hearthling and still ignores a downed hearthling of another player and a healthy one; log line
---  C. stand-downs: a moved client_entities.lua and AOC -> not applied
+--  C. stand-downs: a moved client_entities.lua -> not applied (AOC installed: applied, AOC has no fix of this bug; aoc-best-of)
 -- Usage: luarun.exe <lua dll> client_has_buff_test.lua <client_entities.lua> <stock combat_commands_service.lua>
 --        <stonehearth_expanded_bugfix_client.lua>
 local CE_PATH, CCS_PATH, MOD_PATH = arg[1], arg[2], arg[3]
@@ -138,7 +138,7 @@ do
    local Ea = load_entities()
    local ha = Ea.has_buff
    apply({ ['mods.stonehearth_expanded_bugfix.client_has_buff'] = true }, true)
-   expect(has('client_has_buff: NOT applied (AOC is installed)') and Ea.has_buff == ha, 'C: AOC -> not applied')
+   expect(has('client_has_buff: applied') and Ea.has_buff ~= ha, 'C: AOC -> applied (AOC has no fix of this bug)')
 end
 print('C ok')
 print('PASS')

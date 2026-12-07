@@ -1,0 +1,14 @@
+{
+	"shaders" : {
+		"DEBUG_SHAPES" : {
+			"state" : "states/voxel/blend_nodepthtest.state",
+			"shader" : "fonts/shexp_name_bubble.shader"
+		}
+	},
+	"samplers" : [
+		{
+			"name" : "albedoMap",
+			"map" : "fonts/shexp_name_bubble.png"
+		}
+	]
+}

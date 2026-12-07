@@ -4,9 +4,9 @@
 # Shipped third-party code (roadmap section 9 "Licences / redistribution", docs\distribution_plan.md section 5):
 #   Stonehearth (Radiant)        - our fix scripts and line patches contain code modified from the game's Lua / JS
 #   Stonehearth ACE (MIT)        - the stonehearth_expanded_ace mod contains code modified from ACE
-#   mimalloc 3.6.1 (MIT)         - linked into stonehearth_expanded.dll (native\build.cmd, third_party\mimalloc)
-#   Lua 5.1.5 (MIT), modified    - x64\lua-5.1.5.dll built from native\lua51 (GC prefetch, registry cards, stats export)
-#   LuaCoco 1.1.9 (MIT)          - compiled into the same DLL (native\lua51\src\lcoco.c, build_lua.cmd)
+#   mimalloc 3.6.1 (MIT)         - linked into stonehearth_expanded.dll (hook\build.cmd, third_party\mimalloc)
+#   Lua 5.1.5 (MIT), modified    - x64\lua-5.1.5.dll built from hook\lua51 (GC prefetch, registry cards, stats export)
+#   LuaCoco 1.1.9 (MIT)          - compiled into the same DLL (hook\lua51\src\lcoco.c, build_lua.cmd)
 #   CEF 156 + Chromium (BSD + Chromium third-party notices in CREDITS.html; FFmpeg inside libcef is LGPL 2.1: the exact
 #                                  source versions are named) - ShUiHost.exe + libcef.dll and its files
 #   OpenSSL 1.0.2u (OpenSSL + SSLeay licences) - x64\libeay32.dll / ssleay32.dll built from source (tools\openssl)
@@ -34,7 +34,7 @@ function ReadmeField([string] $name) {
 }
 $cefVer = ReadmeField 'CEF Version'; $cefUrl = ReadmeField 'CEF URL'; $crVer = ReadmeField 'Chromium Version'; $crUrl = ReadmeField 'Chromium URL'
 # LuaCoco's licence: the comment block at the top of lcoco.c (lines starting with "**")
-$coco = [IO.File]::ReadAllLines("$root\native\lua51\src\lcoco.c")
+$coco = [IO.File]::ReadAllLines("$root\hook\lua51\src\lcoco.c")
 $cocoText = (($coco | Select-Object -First 30 | Where-Object { $_ -match '^\*\*' } | ForEach-Object { ($_ -replace '^\*\* ?', '') }) -join "`n").Trim()
 if ($cocoText -notmatch 'Copyright \(C\) 2004-2016 Mike Pall' -or $cocoText -notmatch 'MIT license') { throw 'lcoco.c: the licence block is not the expected LuaCoco MIT text' }
 $mit = @'
@@ -64,7 +64,7 @@ $parts = @(
     @{ name = 'Stonehearth (Radiant Entertainment)'; use = "Stonehearth is (c) Radiant Entertainment. The fix scripts this package adds to the game's archives`n(stonehearth/stonehearth_expanded/*.lua, the UI scripts under stonehearth/ui/stonehearth_expanded/) and the line patches it applies to the`ngame's scripts contain code modified from Stonehearth's Lua and JavaScript, as Stonehearth mods do. Stonehearth`nExpanded is not affiliated with or endorsed by Radiant Entertainment or Riot Games."; text = $null },
     @{ name = 'Stonehearth ACE (The Stonehearth ACE Team) - MIT License'; use = "The fixes for Stonehearth ACE (the stonehearth_expanded_ace mod) contain code modified from Stonehearth ACE`n(Authorized Community Expansion)."; text = $mit },
     @{ name = 'mimalloc 3.6.1 (Microsoft Corporation, Daan Leijen) - MIT License'; use = 'Linked into stonehearth_expanded.dll.'; file = "$($mi.FullName)\LICENSE" },
-    @{ name = 'Lua 5.1.5 (Lua.org, PUC-Rio) - MIT License'; use = "lua-5.1.5.dll is built from the Lua 5.1.5 sources with changes by this project (GC prefetch, registry cards, statistics export).`nThe functions Stonehearth's engine expects from its own Lua build were re-created by this project for compatibility, not copied."; file = "$root\native\lua51\COPYRIGHT" },
+    @{ name = 'Lua 5.1.5 (Lua.org, PUC-Rio) - MIT License'; use = "lua-5.1.5.dll is built from the Lua 5.1.5 sources with changes by this project (GC prefetch, registry cards, statistics export).`nThe functions Stonehearth's engine expects from its own Lua build were re-created by this project for compatibility, not copied."; file = "$root\hook\lua51\COPYRIGHT" },
     @{ name = 'LuaCoco 1.1.9 (Mike Pall) - MIT License'; use = 'Compiled into lua-5.1.5.dll (C coroutines for Lua, as in the Lua build the game ships with).'; text = $cocoText },
     @{ name = 'Chromium Embedded Framework 156 (Marshall A. Greenblatt, Google Inc.) - BSD License'; use = "ShUiHost.exe uses libcef.dll and its files. Chromium and its third-party components are listed with their licences in CREDITS.html, shipped next to this file.`nlibcef.dll and its files are the unmodified CEF binary distribution: CEF $cefVer ($cefUrl), Chromium $crVer ($crUrl).`nlibcef.dll contains FFmpeg, parts of which are under the GNU Lesser General Public License version 2.1 (see the ffmpeg entry in CREDITS.html); its source is the one of the Chromium version named above."; file = "$($cef.FullName)\LICENSE.txt" },
     @{ name = 'OpenSSL 1.0.2u - OpenSSL License and original SSLeay License'; use = "libeay32.dll and ssleay32.dll are built from the unmodified OpenSSL 1.0.2u sources.`nThis product includes software developed by the OpenSSL Project for use in the OpenSSL Toolkit (http://www.openssl.org/).`nThis product includes cryptographic software written by Eric Young (eay@cryptsoft.com)."; file = "$root\tools\openssl\LICENSE.openssl-1.0.2u.txt" }

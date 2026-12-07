@@ -73,6 +73,10 @@ public class GameCandidate {
 
 public static class Steam {
     public static string SteamDir() {
+        // Wine / Proton: the Linux Steam client's folder first (a Proton prefix's registry names a stand-in folder without
+        // libraries; Platform.cs). Not found = the registry's, then the window's "Choose folder"
+        string linux = Platform.LinuxSteamDir();
+        if (linux != null) return linux;
         foreach (var (hive, key, val) in new[] {
             (Registry.CurrentUser, @"Software\Valve\Steam", "SteamPath"),
             (Registry.LocalMachine, @"SOFTWARE\WOW6432Node\Valve\Steam", "InstallPath"),
@@ -106,6 +110,7 @@ public static class Steam {
             int n; if (!int.TryParse(kv.Key, out n)) continue;
             string p = kv.Value is string ? (string)kv.Value : Vdf.Str(kv.Value as Dictionary<string, object>, "path");
             if (string.IsNullOrEmpty(p)) continue;
+            if (Platform.IsWine) p = Platform.WinPath(p);   // the Linux client's "/home/<user>/..." libraries, through Z:
             try { p = Path.GetFullPath(p); } catch { continue; }
             if (!libs.Any(x => string.Equals(x.TrimEnd('\\'), p.TrimEnd('\\'), StringComparison.OrdinalIgnoreCase))) libs.Add(p);
         }
@@ -114,6 +119,9 @@ public static class Steam {
 
     public static List<GameCandidate> FindGame(string steamDir) {
         var r = new List<GameCandidate>();
+        // Wine / Proton: the game folder Steam named for this start (STEAM_COMPAT_INSTALL_PATH), first
+        string started = Platform.SteamGameDir();
+        if (started != null) r.Add(new GameCandidate { Dir = Fs.Full(started), Library = null, BuildId = null });
         foreach (var lib in Libraries(steamDir)) {
             string acf = Path.Combine(lib, "steamapps", "appmanifest_" + Product.AppId + ".acf");
             if (!File.Exists(acf)) continue;
@@ -122,7 +130,7 @@ public static class Steam {
                 string inst = Vdf.Str(st, "installdir");
                 if (string.IsNullOrEmpty(inst)) continue;
                 string dir = Path.Combine(lib, "steamapps", "common", inst);
-                if (File.Exists(Path.Combine(dir, "x64", "Stonehearth.exe")))
+                if (File.Exists(Path.Combine(dir, "x64", "Stonehearth.exe")) && !r.Any(x => string.Equals(x.Dir, Fs.Full(dir), StringComparison.OrdinalIgnoreCase)))
                     r.Add(new GameCandidate { Dir = Fs.Full(dir), Library = lib, BuildId = Vdf.Str(st, "buildid") });
             } catch (Exception e) { Log.W("could not read " + acf + ": " + e.Message); }
         }

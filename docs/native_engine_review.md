@@ -1,7 +1,7 @@
 # Native engine review (2026-11-21)
 
 The user asked to extend the overhaul to native C++ engine work, building on what exists, and to judge it by simulation
-speed and population scaling. Read-only review of `docs\`, `native\features.ini`, the hook, the side worktrees and the
+speed and population scaling. Read-only review of `docs\`, `hook\features.ini`, the hook, the side worktrees and the
 shared notes. Each point is tagged **V** (verified: measured, with its run, or seen in code, the decompile or a log) or
 **H** (hypothesis: inferred, not measured). The engine is x64 `stonehearthd.dll` of 1.1.0.949 (stamp 0x5C33BC76).
 
@@ -25,7 +25,7 @@ Sources for the developers' statements: Stonehearth forum, "DT: Performance" (to
 
 ## 1. Native systems already found, measured or changed (V unless marked)
 
-All are in-memory detours in `stonehearth_expanded.dll`, each with its own `native\features.ini` switch.
+All are in-memory detours in `stonehearth_expanded.dll`, each with its own `hook\features.ini` switch.
 - **Memory:** Lua slab allocator + private heap (about -530 MB), trace registry, display-object cache drop
   (about -550 MB), navgrid subspace leak, A* shrink, segment heap (exe manifest, -226 to -386 MB). Together about
   -1.1 GB at 480 s. Rejected: mimalloc, JSON cache eviction, generational GC (archived).

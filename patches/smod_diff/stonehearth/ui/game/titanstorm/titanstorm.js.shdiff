@@ -1,0 +1,118 @@
+SHEXPDIFF 1
+base 36D140C55BD75386077252BAC7C4BD9ED1D2CBF60175A4726104519A6346D769 77
+result 30213BBE814575CBEB39A3211E15DFFC7646FABB359F77873F6927F42B0CB225 169
+@ 0 0 25
+// Stonehearth Expanded titanstorm_bar_once (AOC list V-476, catalogue B12, our words; VISUAL; on by default): the Titanstorm health
+// bar started one 2.5 s timer per health update and each timer queued one more 700 ms animation of the yellow damage bar,
+// so after a burst of hits the yellow bar crept down through every old width one after another, seconds behind the purple
+// bar; an update with unchanged health (the storm script marks itself changed when the titan appears) counted as a hit
+// too, and the timers outlived the storm's end, a heal and the view itself (a timer firing on a destroyed view threw).
+// Now (_shexpTitanBar below): a hit (lower health) sets the purple bar at once, stopping its own animation, and keeps ONE
+// timer per view; when it fires, the yellow bar's queue is stopped and it slides to the newest width in one 700 ms
+// animation. Unchanged health does nothing. A heal or a full-health refill, the storm's end and destroy drop the timer and
+// both bars' queues first (the full-health opening fill, 12 s, is stock's). ACE does not replace this file. With AOC:
+// AOC's own V-476 fix checks this view's stock code before it installs; our copy is not stock, so AOC's skips and ours
+// runs (switch off: the stock behaviour, AOC's fix stays skipped). The switch
+// mods.stonehearth.stonehearth_expanded_titanstorm_bar_once is read once at load by the rule of all our mods (off = false / 0 / "0" /
+// "false" / "off", on = true / 1 / "1" / "true" / "on", unset = on, anything else = on with a console line).
+var shexpTitanstormBarOnce = { on: true, counts: { hits: 0, merged: 0, slid: 0, dropped: 0, stale: 0 } };
+(function (key) {
+   radiant.call('radiant:get_config', key).done(function (o) {
+      var v = o ? o[key] : undefined, s = typeof v === 'string' ? v.replace(/^\s+|\s+$/g, '').toLowerCase() : v;
+      if (s === false || s === 0 || s === '0' || s === 'false' || s === 'off') { shexpTitanstormBarOnce.on = false; return; }
+      if (!(v === undefined || v === null || s === true || s === 1 || s === '1' || s === 'true' || s === 'on')) {
+         console.log('Stonehearth Expanded: setting ' + key + ' = ' + String(v) + ' is not a switch value (off: false / 0 / "0" / ' +
+               '"false" / "off"; on: true / 1 / "1" / "true" / "on"); its default (on) is used');
+      }
+   });
+})('mods.stonehearth.stonehearth_expanded_titanstorm_bar_once');
+
+@ 10 0 1
+      this._shexpTitanBarDrop();   // [stonehearth_expanded] titanstorm_bar_once
+@ 44 11 2
+                              if (shexpTitanstormBarOnce.on) {
+                                 self._shexpTitanBar(titanState, widthString);   // [stonehearth_expanded] titanstorm_bar_once
+@ 56 6 1
+                                 self._shexpTitanBarStock(titanState, widthString);
+@ 68 0 1
+                     self._shexpTitanBarDrop();   // [stonehearth_expanded] titanstorm_bar_once
+@ 76 0 79
+
+   // [stonehearth_expanded] the stock body of the bar update (switch off), as it was in didInsertElement
+   _shexpTitanBarStock: function (titanState, widthString) {
+      var self = this;
+      if (titanState.titan_health > self._previousTitanHealth) {
+         if (titanState.titan_health == titanState.max_titan_health) {
+            // if the titan is at full health, fill the bar menacingly
+            //this roughly lines up with the delay+animation at 1.0 game speed
+            self.$('.healthbarFill').animate({'width':widthString}, 12000, "linear");
+            self.$('.healthbarDamageIndicator').animate({'width':widthString}, 12100, "linear");
+         } else {
+            // otherwise, we're just loading a save or something, so set the width directly
+            self.$('.healthbarFill').css('width', widthString);
+            self.$('.healthbarDamageIndicator').css('width', widthString);
+         }
+      } else {
+         // when dealing damage, shrink the purple part of the bar instantly, exposing the yellow bar behind it
+         self.$('.healthbarFill').css('width', widthString);
+         // then, after a delay, shrink the yellow bar slowly to match the purple one
+         setTimeout(function() {
+            self.$('.healthbarDamageIndicator').animate({'width': widthString}, 700, "linear");
+         }, 2500);
+      }
+   },
+
+   // [stonehearth_expanded] titanstorm_bar_once: the bar update with one timer per view (see the top of the file)
+   _shexpTitanBar: function (titanState, widthString) {
+      var self = this, counts = shexpTitanstormBarOnce.counts;
+      var health = titanState.titan_health, previous = self._previousTitanHealth;
+      if (health > previous) {
+         self._shexpTitanBarDrop();
+         if (health == titanState.max_titan_health) {
+            // full health: stock's menacing fill
+            self.$('.healthbarFill').animate({'width': widthString}, 12000, 'linear');
+            self.$('.healthbarDamageIndicator').animate({'width': widthString}, 12100, 'linear');
+         } else {
+            // a heal or a loaded save: both bars at the width at once
+            self.$('.healthbarFill').css('width', widthString);
+            self.$('.healthbarDamageIndicator').css('width', widthString);
+         }
+         return;
+      }
+      if (health == previous) {
+         return;   // not a hit: nothing to show (stock started a timer and queued an animation)
+      }
+      // a hit: the purple bar at once (stopping its own running fill, which would overwrite it), the yellow bar once later
+      counts.hits++;
+      self.$('.healthbarFill').stop(true, false).css('width', widthString);
+      self._shexpTitanWidth = widthString;
+      if (self._shexpTitanTimer) {
+         counts.merged++;   // the timer already waiting slides to the newest width
+         return;
+      }
+      self._shexpTitanTimer = setTimeout(function () {
+         self._shexpTitanTimer = null;
+         if (self.isDestroyed || self.isDestroying || !self.$()) {
+            counts.stale++;
+            return;
+         }
+         counts.slid++;
+         self.$('.healthbarDamageIndicator').stop(true, false).animate({'width': self._shexpTitanWidth}, 700, 'linear');
+      }, 2500);
+   },
+
+   // [stonehearth_expanded] titanstorm_bar_once: drop the waiting timer and both bars' animation queues
+   _shexpTitanBarDrop: function () {
+      if (!shexpTitanstormBarOnce.on) {
+         return;
+      }
+      if (this._shexpTitanTimer) {
+         clearTimeout(this._shexpTitanTimer);
+         this._shexpTitanTimer = null;
+         shexpTitanstormBarOnce.counts.dropped++;
+      }
+      var el = this.$ && this.$();
+      if (el) {
+         el.find('.healthbarFill, .healthbarDamageIndicator').stop(true, false);
+      }
+   }

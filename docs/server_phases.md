@@ -1,9 +1,9 @@
 # Server phases: physics, trace firing, real-time timers (2026-11-18)
 
 Branch `server-phases` (worktree `C:\Dev\StonehearthPerf-phys`). Roadmap section 4, entry "2026-11-18 (user: other parts
-of the engine worth decompiling)". Code: `native\hook\server_phases.h` (+ `sensor_dedup_core.h`), small wiring edits in
-`native\hook\stonehearth_expanded.cpp` (feature switches, a phase marker in `hk_phase`, two lines in the native sampler, include /
-install / per-minute log). Offline test `native\test\sensor_dedup_test.cpp`. Report tool `tools\phase_stacks_report.ps1`.
+of the engine worth decompiling)". Code: `hook\src\server_phases.h` (+ `sensor_dedup_core.h`), small wiring edits in
+`hook\src\stonehearth_expanded.cpp` (feature switches, a phase marker in `hk_phase`, two lines in the native sampler, include /
+install / per-minute log). Offline test `hook\test\sensor_dedup_test.cpp`. Report tool `tools\phase_stacks_report.ps1`.
 
 **State:** analysis from the decompile + the existing profiles; fixes built and offline-tested. **On by default since
 2026-11-18** (user OK after the final combined runs, main 89a765e): hook `sensor_dedup=1`, `sensor_tile_skip=1`,
@@ -82,7 +82,7 @@ The set is synced from the engine's own vector (so it holds exactly the ids the 
 starts with an empty vector) -> the answer is identical for every test; the engine still pushes the id itself. The stub
 saves r8-r11 and xmm0-5 and leaves rdx = vector size like the engine's code; no jump target lies inside the 6 patched
 bytes (scanned +-8 KB). Verify mode also runs the engine's search and uses its answer, counting mismatches.
-Offline test `native\test\sensor_dedup_test.cpp`: **23.7 M random tests, 0 mismatches**; the real stub run in a harness
+Offline test `hook\test\sensor_dedup_test.cpp`: **23.7 M random tests, 0 mismatches**; the real stub run in a harness
 **4.5 M times: right exit every time, r8-r11 / xmm0-5 / rbx / r14 / r15 / rsp unchanged, rdx = size**.
 Log line `sensor de-dup:` (updates, tests, ids the linear search would have scanned, max ids per update).
 
@@ -164,7 +164,7 @@ the strict sense of the sensor fixes):
   before every use: a reloaded state can reuse the old registry address) instead of `lua_pushcclosure` on every
   C++ -> Lua call. The handler 0xC6A8E0 only reads its argument (no upvalues, no environment). Affects every luabind
   call on every thread; shares the 0x10D6240 hook with the phase_diag census.
-- Offline test `native\test\lua_cb_test.cpp`, run against **both** the game's original lua-5.1.5.dll and our rebuild:
+- Offline test `hook\test\lua_cb_test.cpp`, run against **both** the game's original lua-5.1.5.dll and our rebuild:
   12 function shapes (params, vararg, upvalues, nested, C functions) -> layout + eligibility right; every eligible
   function returns the same with and without the argument; **60,000 paired pcalls** (results, string / table / runtime
   errors, nested pcall, coroutines, a second thread, two handlers, no handler, 2 state reloads incl. one at the same
@@ -278,7 +278,7 @@ otherwise.
   Transform argument): identical engine calls, callback calls + arguments, objects. Three deliberately wrong variants
   (update without callback, extra argument, callback with nil) are each caught.
 - Census probe: `lua_cb_core.h` `lc_grid_probe` / `lc_grid_after`, used by `phase_diag`; test section E of
-  `native\test\lua_cb_test.cpp` fires both wrappers through the engine's pcall algorithm with the probe around it.
+  `hook\test\lua_cb_test.cpp` fires both wrappers through the engine's pcall algorithm with the probe around it.
 
 ## 3. Real-time timers (`timers_real`, 0x793F70 with this = Simulation+0x1690)
 
@@ -532,7 +532,7 @@ local hash map and the Map diff write nothing.
   (the engine logs per entry), map unreadable.
 - **Verify (= 2):** the original always runs after the decision. A mismatch is a "no change" decision followed by a
   Map add or remove, or a re-scan whose ids differ from the Map the original leaves. Log line `sensor nochange`.
-- **Offline test** `native\test\sensor_nochange_test.cpp` (core in `native\hook\sensor_nochange_core.h`): random worlds
+- **Offline test** `hook\test\sensor_nochange_test.cpp` (core in `hook\src\sensor_nochange_core.h`): random worlds
   laid out like the engine's memory against a model of `0x683C50`. Covers tile order, refused bad layouts, the scan's
   ids and order (including entities whose entries in different tiles point at different trackers, and dead trackers),
   the no-change decision for equal / +1 / -1 / swapped / size-only Maps, balanced use counts, a cache kept through list
@@ -666,3 +666,50 @@ frames >= 50 / >= 75 ms and t/s. Both go through the coordinator; the default fl
   - Per update: `sensor_incr` skips 3.09 M of 4.18 M updates at 4.3 us (re-testing 14.4 entries), `sensor_nochange`
     skips 0.51 M at 7.7 us. ~0.57 M (14 %) run the original after a wasted re-scan (8.6 us).
   - The engine's average update was ~18.5 us.
+### 6.8 `sensor_mt` (item 22, built 2026-12-04 on branch sensor-mt; off by default, needs `sensor_nochange`, 2 = verify)
+- **Why:** 405 save at 4x (run 20261204_151903): physics 8.65 ms/t, contents updates 7.74 ms/t (453 per tick). Still
+  sensors 6.4 ms/t (4.85 M of 5.49 M unchanged by `sensor_incr` at 7.7 us; 0.64 M changed -> original), moving sensors
+  0.36 M at 46 us. The tick ends at 48.2 ms, past the job deadline at 43.9 ms.
+- **Hook:** `0x662030` (the dirty-sensor loop; prologue 6 bytes stolen). Its list is the NavGrid's dirty
+  `unordered_set<shared_ptr<SensorTracker>>` (grid+0x420: head pointer +0x428, size +0x430; node {next, prev,
+  shared_ptr}); the original move-constructs it (`0x63F3C0`, order kept) and calls `0x683C50` per node in list order.
+  - **Prep** (server thread): read the list; serial = Sensor gone, a second tracker of the same Sensor (later in the
+    list), tile cache unreadable; tile caches and `sensor_incr` eligibility from the `sensor_nochange` records (the
+    records are built in one pass, read in a second; a drop in between -> the tick runs serially).
+  - **Phase A** (up to 3 workers = physical cores - 2, plus the server thread, claiming sensors one by one):
+    `sensor_mt_core.h` `mt_compute` = `sensor_incr`'s check when eligible, else the full scan with the passing entities'
+    weak_ptr values; Map equal -> no change; else the entities in the engine's local-map order.
+  - **Phase B** (`hk_sensor_update`, list order): no change -> +0xF8 cleared under the perfmon state (as
+    `sensor_nochange`'s skip); changed -> `mt_apply` = the engine's own diff with the engine's functions: Sensor lock
+    `0x687E30`, node copies (weak + 1), per entity in local-map order "find, not there -> `dm_map_adding`" (thunk
+    `0x3F1D9`), the Map walked with the engine's iterator thunks (`0x58602` begin, `0x237C7` end, `0x7E541` !=,
+    `0x7B29C` *, `0x4CF5F` ++) AFTER the adds, `dm_map_removing` (thunk `0x18525`, key by value) in that order, then the
+    node and Sensor releases. Same calls, arguments and order as `0x683C50` from `0x684A28` on.
+- **The local map's order (`0x683C50`):** a tr1-style hash map on a node pool, B = `0x2D23A0`(lower_bound) of
+  `0x2D24C0(0x41)` (largest table prime <= 0x41) over the 256-entry table at `0x1B8F070` = **61** (read at install and
+  logged), max load factor 10000 (rehash only past 610,000 elements; refused at B * 5000). New node at the HEAD of
+  bucket `(uint64)(int64)id % B`; iteration = buckets 0..B-1, each chain from its head -> bucket ascending, scan order
+  descending.
+- **Exactness guard (world epoch `g_mtWorld`, server thread):** bumped by tile notifications, sensor tile walks, nav
+  tile constructors, SensorTracker destructors, contents Map loads / clears and any luabind pcall (`0x10D6240`) while
+  the loop runs (a synchronous trace; stock and ACE trace sensors asynchronously). Off-thread record drops count too.
+  From the first sensor whose turn comes after it moved, or whose list position does not match, the rest of the tick
+  runs the serial path. Serial ticks: log level >= 5, fewer than 16 sensors, list unreadable, records dropped in prep,
+  after a phase A fault (then for good).
+- **Records:** an applied sensor's record is left as the serial path leaves it (notifications taken before the apply,
+  validated after, this update's multi-tracker list). The `sensor nochange` / `sensor incr` log lines now count the
+  serial path's updates only; threaded ones are in `sensor mt`.
+- **Verify (= 2):** phase A runs, the original applies with its Map calls recorded at the census call sites: no change
+  -> no calls; changed -> the adds (key, weak value, order) equal phase A's prediction, removes = the Map's count minus
+  the kept ids, distinct, none passing; the Map afterwards holds exactly the passing ids. Mode 1 checks that last
+  point after every apply ("post-apply bad").
+- **Offline test** `hook\test\sensor_mt_test.cpp` (`build_sensor_mt_test.cmd`, mutants `sensor_mt_mutants.ps1`):
+  engine model of `0x683C50` (linear de-dup, head-insertion buckets, Map model whose order changes as it grows or
+  loses keys, iterator functions) vs prep + phase A on 0 or 3 threads + phase B, 3,200 ticks with `sensor_incr`
+  records across ticks (notified changes plus unnotified multi-tracker record changes), shared Sensors, dead
+  Sensors, negative ids: same Map calls in the same order, same end Maps, use / weak counts and +0xF8 flags; a
+  synchronous callback inside an add that changes the world: the fallback matches, without it 552 of 1,147 ticks
+  differ.
+- **Log:** hook.log `sensor mt` (per minute): ticks threaded / serial by reason, updates threaded (by workers), no
+  change (by `sensor_incr`) / changed (adds, removes), serial updates by reason, prep + phase A / phase B / loop ms per
+  threaded tick, post-apply bad, verify mismatches by kind. summary.txt `sensor_mt_*` rows.

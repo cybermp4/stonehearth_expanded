@@ -1,0 +1,325 @@
+SHEXPDIFF 1
+base A470B4778D82B5DBBB91080DE420113DFF735DB2C3B1C2E0498EDB01ED396654 207
+result 260456E7A853CAD47D765B8012154B2E2C27F5F553B239ABF7CD779AA3622F1A 514
+@ 0 0 303
+// Stonehearth Expanded multiplayer chat (Public release 1.0 item 8, user 2026-11-28; docs\release_1.1_plan.md):
+//  - Sound: a new message from ANOTHER player plays the game's own chat sound (constants
+//    multiplayer.communication.CHAT_SOUND = stonehearth:sounds:chat_message_posted) through radiant:play_sound at
+//    volume CHAT_VOLUME of 100 (stock: the call's default 50); the engine multiplies it by the game's Effects volume, as
+//    for every interface sound. At most one per 2 s, one at a time, never for your own messages, not while you are
+//    typing in the chat (the message appears right in front of you; alt-tabbed away counts as not typing) and not for
+//    the history that is there when the game loads. Settings > Gameplay "Chat sound for new messages": ON by default
+//    (stonehearth/stonehearth_expanded/defaults.json chat_sound); saved as mods.stonehearth.stonehearth_expanded_chat_sound
+//    (true / false, this PC only, read with the switch rule; a saved value always wins); Off = no chat sound at all.
+//    Stock bug: the check compared message times (the host's clock) with a mark the trace callback never moved (`this`
+//    there is not the view), so after the first message from someone else EVERY later chat update played the sound
+//    again, your own messages included. New messages are now found by comparing the list with the last one (the server
+//    only appends and drops the oldest: chat_service.lua, 128 kept).
+//  - Emojis: codes in the text are shown as emojis: :name: (NAMED below, e.g. :smile: :thumbsup: :heart:) and the
+//    classic :) :( :D ;) :P :O :'( <3 </3 XD :| standing alone (line start or a space before; a space, the end or
+//    . , ! ? after). The message keeps the code (plain ASCII on the wire), so a player without Stonehearth Expanded
+//    sees the code as typed. The button right of the input opens a picker that adds a code at the cursor. The emojis
+//    are drawn from text nodes (createTextNode) and spans whose text is an emoji from the list: the message's text
+//    never goes through HTML (as in stock, where {{ }} escapes it). Font "Segoe UI Emoji" (Windows' colour emoji font)
+//    first. An interface engine that cannot draw them (a canvas probe at the first chat window: an emoji must not look
+//    like a character no font has) keeps the codes as text and gets no picker.
+//  - Length: the server keeps the first 1024 BYTES of a message (chat_service.lua string.sub,
+//    MAX_CHAT_MESSAGE_SIZE); a message is cut on a character boundary before it is sent, so it never ends in half a
+//    character (an emoji is 4 bytes in UTF-8; the engine's JSON passes UTF-8 bytes through unchanged).
+// ES5 only (the Classic interface engine is Chrome 54). window.stonehearthExpandedChat: the Settings row (set) and tests.
+var shexpChat = (function () {
+   var CFG = 'mods.stonehearth.stonehearth_expanded_chat_sound';
+   var CHAT_VOLUME = 30;       // of 100 (radiant:play_sound's default, which stock used, is 50), times the Effects volume
+   var MIN_GAP_MS = 2000;      // at most one chat sound per 2 s
+   var MAX_BYTES = 1024;       // constants multiplayer.communication.MAX_CHAT_MESSAGE_SIZE: bytes (Lua string.sub)
+
+   function E(cp, vs16) {      // the emoji of a code point (+ U+FE0F: emoji style for a character that has a text style)
+      var s = cp > 0xFFFF ? String.fromCharCode(0xD800 + ((cp - 0x10000) >> 10), 0xDC00 + ((cp - 0x10000) & 0x3FF))
+                          : String.fromCharCode(cp);
+      return vs16 ? s + String.fromCharCode(0xFE0F) : s;
+   }
+   // :name: codes. Single characters of Unicode 9 or older: Windows 10's emoji font has every one.
+   var NAMED = {
+      smile: E(0x1F604), smiley: E(0x1F603), grin: E(0x1F601), joy: E(0x1F602), rofl: E(0x1F923), laughing: E(0x1F606),
+      sweat_smile: E(0x1F605), slight_smile: E(0x1F642), upside_down: E(0x1F643), wink: E(0x1F609), blush: E(0x1F60A),
+      heart_eyes: E(0x1F60D), sunglasses: E(0x1F60E), cool: E(0x1F60E), thinking: E(0x1F914), neutral_face: E(0x1F610),
+      confused: E(0x1F615), slight_frown: E(0x1F641), cry: E(0x1F622), sob: E(0x1F62D), angry: E(0x1F620),
+      rage: E(0x1F621), open_mouth: E(0x1F62E), scream: E(0x1F631), sleeping: E(0x1F634), stuck_out_tongue: E(0x1F61B),
+      tongue: E(0x1F61B), skull: E(0x1F480), eyes: E(0x1F440), zzz: E(0x1F4A4),
+      thumbsup: E(0x1F44D), '+1': E(0x1F44D), thumbsdown: E(0x1F44E), '-1': E(0x1F44E), clap: E(0x1F44F),
+      wave: E(0x1F44B), pray: E(0x1F64F), muscle: E(0x1F4AA), ok_hand: E(0x1F44C), raised_hands: E(0x1F64C),
+      heart: E(0x2764, true), broken_heart: E(0x1F494), fire: E(0x1F525), star: E(0x2B50), sparkles: E(0x2728),
+      tada: E(0x1F389), '100': E(0x1F4AF), check: E(0x2705), white_check_mark: E(0x2705), x: E(0x274C),
+      warning: E(0x26A0, true), question: E(0x2753), exclamation: E(0x2757), hourglass: E(0x23F3),
+      crossed_swords: E(0x2694, true), swords: E(0x2694, true), shield: E(0x1F6E1, true), hammer: E(0x1F528),
+      pick: E(0x26CF, true), house: E(0x1F3E0), tree: E(0x1F333), evergreen_tree: E(0x1F332), ear_of_rice: E(0x1F33E),
+      wheat: E(0x1F33E), apple: E(0x1F34E), bread: E(0x1F35E), beer: E(0x1F37A), moneybag: E(0x1F4B0), gem: E(0x1F48E),
+      crown: E(0x1F451), sheep: E(0x1F411), chicken: E(0x1F414), rabbit: E(0x1F407), wolf: E(0x1F43A),
+      goblin: E(0x1F47A), sun: E(0x2600, true), sunny: E(0x2600, true), moon: E(0x1F319), snowflake: E(0x2744, true)
+   };
+   // the picker, in this order (4 rows of 8)
+   var PICKER = ['smile', 'joy', 'slight_smile', 'wink', 'sunglasses', 'thinking', 'cry', 'angry',
+                 'open_mouth', 'sleeping', 'thumbsup', 'thumbsdown', 'clap', 'wave', 'pray', 'muscle',
+                 'heart', 'fire', 'tada', 'star', 'check', 'x', 'warning', 'eyes',
+                 'crossed_swords', 'shield', 'hammer', 'pick', 'house', 'ear_of_rice', 'beer', 'goblin'];
+   // classic emoticons (only standing alone: see EMO_RE)
+   var EMOTICONS = {
+      ':)': NAMED.slight_smile, ':-)': NAMED.slight_smile, ':(': NAMED.slight_frown, ':-(': NAMED.slight_frown,
+      ':D': NAMED.smiley, ':-D': NAMED.smiley, ';)': NAMED.wink, ';-)': NAMED.wink,
+      ':P': NAMED.tongue, ':-P': NAMED.tongue, ':p': NAMED.tongue, ':-p': NAMED.tongue,
+      ':O': NAMED.open_mouth, ':-O': NAMED.open_mouth, ':o': NAMED.open_mouth, ':-o': NAMED.open_mouth,
+      ':\'(': NAMED.cry, '<3': NAMED.heart, '</3': NAMED.broken_heart, 'XD': NAMED.laughing, 'xD': NAMED.laughing,
+      ':|': NAMED.neutral_face, ':-|': NAMED.neutral_face
+   };
+   // one pattern for both: a :name: code (group 1), or an emoticon (group 3) after the line start or a space (group 2)
+   // and before the end, a space or . , ! ? (looked at, not taken)
+   var CODE_RE = (function () {
+      var emo = Object.keys(EMOTICONS).sort(function (a, b) { return b.length - a.length; })
+                      .map(function (k) { return k.replace(/[.*+?^${}()|[\]\\\/-]/g, '\\$&'); });
+      return new RegExp(':([A-Za-z0-9_+\\-]{1,32}):|(^|\\s)(' + emo.join('|') + ')(?=$|[\\s.,!?])', 'g');
+   })();
+
+   // the text as parts: { t: text } or { e: emoji, code: the code as written }
+   function parse(text) {
+      var parts = [], s = String(text), at = 0, m, emoji;
+      CODE_RE.lastIndex = 0;
+      while ((m = CODE_RE.exec(s)) !== null) {
+         if (m[1] !== undefined) {
+            emoji = NAMED.hasOwnProperty(m[1].toLowerCase()) ? NAMED[m[1].toLowerCase()] : null;
+            if (!emoji) { CODE_RE.lastIndex = m.index + 1; continue; }   // (not a code: its last ':' may start one)
+            if (m.index > at) { parts.push({ t: s.slice(at, m.index) }); }
+            parts.push({ e: emoji, code: m[0] });
+         } else {
+            var start = m.index + m[2].length;
+            if (start > at) { parts.push({ t: s.slice(at, start) }); }
+            parts.push({ e: EMOTICONS[m[3]], code: m[3] });
+         }
+         at = CODE_RE.lastIndex;
+      }
+      if (at < s.length) { parts.push({ t: s.slice(at) }); }
+      return parts;
+   }
+
+   // the longest start of s whose UTF-8 is at most max bytes (never half a character)
+   function cutBytes(s, max) {
+      var bytes = 0, i = 0, n, w, c;
+      s = String(s);
+      while (i < s.length) {
+         c = s.charCodeAt(i); w = 1;
+         if (c < 0x80) { n = 1; }
+         else if (c < 0x800) { n = 2; }
+         else if (c >= 0xD800 && c <= 0xDBFF && i + 1 < s.length && (s.charCodeAt(i + 1) & 0xFC00) === 0xDC00) { n = 4; w = 2; }
+         else { n = 3; }   // (a lone surrogate goes out as U+FFFD: 3 bytes)
+         if (bytes + n > max) { break; }
+         bytes += n; i += w;
+      }
+      return s.slice(0, i);
+   }
+
+   // Can this engine draw the emojis? A character no font has (U+10FFFD) is drawn as the missing-glyph box (or nothing):
+   // an emoji drawn the same way means no emoji font reaches the page. Asked once; no canvas = assume yes.
+   var drawable;
+   function canDraw() {
+      if (drawable !== undefined) { return drawable; }
+      drawable = true;
+      var how = 'no canvas, assumed';
+      try {
+         var c = document.createElement('canvas'), g = c.getContext && c.getContext('2d');
+         if (g) {
+            c.width = c.height = 32;
+            g.font = '24px "Segoe UI Emoji", "Segoe UI Symbol", "Apple Color Emoji", "Noto Color Emoji", sans-serif';
+            g.textBaseline = 'top';
+            var draw = function (ch) {
+               g.clearRect(0, 0, 32, 32); g.fillStyle = '#000'; g.fillText(ch, 2, 2);
+               return g.getImageData(0, 0, 32, 32).data;
+            };
+            var a = draw(E(0x1F642)), b = draw(E(0x10FFFD)), same = true, ink = false, colour = false;
+            for (var i = 0; i < a.length; i += 4) {
+               if (a[i + 3]) { ink = true; if (a[i] !== a[i + 1] || a[i + 1] !== a[i + 2]) { colour = true; } }
+               if (same && (a[i] !== b[i] || a[i + 1] !== b[i + 1] || a[i + 2] !== b[i + 2] || a[i + 3] !== b[i + 3])) { same = false; }
+            }
+            drawable = ink && !same;
+            how = drawable ? (colour ? 'colour' : 'one colour') : (ink ? 'missing-glyph boxes' : 'nothing drawn');
+         }
+      } catch (err) {
+         drawable = true; how = 'probe failed (' + err + '), assumed';
+      }
+      console.log('stonehearth_expanded: chat emojis ' + (drawable ? 'on (' + how + ')' : 'off: this interface engine draws ' + how + ' (codes stay text, no picker)'));
+      C.emojiProbe = how;
+      return drawable;
+   }
+
+   // our texts in the game's language (app.js stonehearthExpandedText, docs\translation.md), else the English given
+   function T(key, english, values) {
+      if (window.stonehearthExpandedText) { return window.stonehearthExpandedText(key, english, values); }
+      return String(english).replace(/__([A-Za-z0-9_]+)__/g, function (m, k) { return values && values[k] !== undefined ? String(values[k]) : m; });
+   }
+
+   // A saved value the way the Settings row reads it (stonehearth_expanded_settings.js switchValue, the one rule):
+   // off = false / 0 / "0" / "false" / "off", on = true / 1 / "1" / "true" / "on", anything else = the default.
+   function switchValue(v, def) {
+      if (v === false || v === 0) { return false; }
+      if (v === true || v === 1) { return true; }
+      if (typeof v === 'string') {
+         var s = v.replace(/^\s+|\s+$/g, '').toLowerCase();
+         if (s === '0' || s === 'false' || s === 'off') { return false; }
+         if (s === '1' || s === 'true' || s === 'on') { return true; }
+      }
+      return def;
+   }
+
+   // Typing in the chat: its input has the focus and so has the game window (alt-tabbed away = not typing). jQuery's
+   // own :focus rule, asked directly (jQuery hands ':focus' to the engine's selector, which tests cannot stand in for).
+   function typing(el) { return !!el && document.activeElement === el && (!document.hasFocus || document.hasFocus()); }
+
+   function fingerprint(m) { return m ? m.timestamp + '|' + m.player_id + '|' + m.chat_text : ''; }
+   // The messages of `list` that were not in the last list (`prev`: its fingerprints). The server appends and drops the
+   // oldest, so the last list without its first d entries is the start of this one; nothing in common (not the server's
+   // way, e.g. more than 127 new ones at once) counts as nothing new: no sound rather than a wrong one.
+   function newSince(prev, cur, list) {
+      if (!prev.length) { return list.slice(0); }
+      for (var d = 0; d < prev.length; d++) {
+         var n = prev.length - d, same = n <= cur.length;
+         for (var i = 0; same && i < n; i++) { same = prev[d + i] === cur[i]; }
+         if (same) { return list.slice(n); }
+      }
+      return [];
+   }
+
+   var C = {
+      on: false,          // the setting (false until the saved value is read)
+      def: true,          // the package default (defaults.json chat_sound: ON; this literal only if it cannot be read)
+      saved: undefined,   // the saved value as read (undefined: none)
+      lastSound: -1e15,   // Date.now() of the last chat sound
+      sounds: 0,          // chat sounds played (tests)
+      volume: CHAT_VOLUME, minGapMs: MIN_GAP_MS, maxBytes: MAX_BYTES,
+      named: NAMED, picker: PICKER, emoticons: EMOTICONS,
+      parse: parse, cutBytes: cutBytes, canDraw: canDraw, newSince: newSince, typing: typing, text: T,
+      // the Settings row (onSave) and tests: the new value, in effect at once
+      set: function (v) { C.saved = v; C.on = switchValue(v, C.def) === true; },
+
+      // A new list of messages from the chat service's trace (StonehearthChatView): the sound, if a new one is from
+      // another player. The first list of a chat window is the history: seen, no sound.
+      onMessages: function (view, list) {
+         list = $.isArray(list) ? list : [];
+         var cur = list.map(fingerprint), prev = view._shexpChatSeen;
+         view._shexpChatSeen = cur;
+         if (!prev) { return 'history'; }
+         var me = App.stonehearthClient && App.stonehearthClient.getPlayerId ? App.stonehearthClient.getPlayerId() : null;
+         if (me === null || me === undefined) { return 'no player id'; }
+         var fromOthers = newSince(prev, cur, list).filter(function (m) { return m && m.player_id != me; }).length;
+         if (!fromOthers) { return 'nothing new from others'; }
+         if (!C.on) { return 'setting off'; }
+         var input = view.$ && view.$('#input');
+         if (input && input.length && typing(input[0])) { return 'typing in the chat'; }
+         var now = Date.now();
+         if (now - C.lastSound < MIN_GAP_MS) { return 'within 2 s of the last'; }
+         C.lastSound = now;
+         C.sounds++;
+         radiant.call('radiant:play_sound', { track: App.constants.multiplayer.communication.CHAT_SOUND, volume: CHAT_VOLUME, max_instances: 1 });
+         return 'sound';
+      },
+
+      // StonehearthChatMessageView: the message's text with its codes as emojis, next to the stock text (hidden then).
+      // Built from text nodes and emoji spans only; a message without codes keeps the stock text as it is.
+      render: function (view) {
+         var text = view.message && view.message.chat_text;
+         if (typeof text !== 'string' || !text || !canDraw()) { return false; }
+         var parts = parse(text);
+         if (!parts.some(function (p) { return p.e; })) { return false; }
+         var stock = view.$('.chatMessage > span').last();
+         if (!stock.length || view.$('.shexpChatText').length) { return false; }
+         var out = document.createElement('span');
+         out.className = 'shexpChatText';
+         parts.forEach(function (p) {
+            if (p.e) {
+               var e = document.createElement('span');
+               e.className = 'shexpEmoji';
+               e.title = p.code;
+               e.appendChild(document.createTextNode(p.e));
+               out.appendChild(e);
+            } else {
+               out.appendChild(document.createTextNode(p.t));
+            }
+         });
+         stock.after(out).hide();
+         return true;
+      },
+
+      // StonehearthChatView: the emoji button right of the input and its picker (a code is added at the cursor).
+      addPicker: function (view) {
+         var $input = view.$('#input'), $box = $input.parent();
+         if (!$input.length || view.$('.shexpEmojiButton').length || !canDraw()) { return false; }
+         var $panel = $('<div class="shexpEmojiPanel"></div>').hide();
+         PICKER.forEach(function (name) {
+            $('<div class="shexpEmojiPick"></div>').text(NAMED[name]).attr('title', ':' + name + ':').attr('data-code', ':' + name + ':').appendTo($panel);
+         });
+         var $button = $('<div class="shexpEmojiButton"></div>').text(NAMED.slight_smile)
+            .attr('title', T('chat.emoji_button', 'Emojis (typed codes such as :) or :smile: work too)'));
+         $box.addClass('shexpHasEmoji').append($button);
+         view.$('#chat').append($panel);
+         // mousedown + preventDefault: the input keeps the focus (and its cursor)
+         $button.on('mousedown', function (e) {
+            e.preventDefault(); e.stopPropagation();
+            $panel.toggle();
+            if (document.activeElement !== $input[0]) { $input.focus(); }
+         });
+         $panel.on('mousedown', function (e) { e.preventDefault(); e.stopPropagation(); });
+         $panel.on('click', '.shexpEmojiPick', function () {
+            C.insert($input[0], $(this).attr('data-code'));
+            $panel.hide();
+         });
+         $input.on('blur.shexpChat', function () { $panel.hide(); });
+         return true;
+      },
+      closePicker: function (view) { if (view.$) { view.$('.shexpEmojiPanel').hide(); } },
+
+      // the code at the input's cursor (replacing a selection), with a space before it if it would touch a word and one after
+      insert: function (input, code) {
+         var v = String(input.value || ''), a = input.selectionStart, b = input.selectionEnd;
+         if (typeof a !== 'number' || typeof b !== 'number') { a = b = v.length; }
+         var before = v.slice(0, a), after = v.slice(b);
+         var add = (before && !/\s$/.test(before) ? ' ' : '') + code + (/^\s/.test(after) ? '' : ' ');
+         input.value = before + add + after;
+         var pos = before.length + add.length;
+         try { input.setSelectionRange(pos, pos); } catch (err) { }
+         if (document.activeElement !== input) { input.focus(); }
+      }
+   };
+
+   // The package default, then the saved choice, which always wins over the default (only nothing saved, or a value
+   // that is no switch value, gives the default).
+   var readSaved = function () {
+      if (!window.radiant || !radiant.call) { return; }
+      radiant.call('radiant:get_config', CFG).done(function (o) {
+         var v = o ? o[CFG] : undefined;
+         if (C.saved === undefined) { C.set(v === null ? undefined : v); }   // (a Settings OK meanwhile wins)
+      }).fail(function () {
+         if (C.saved === undefined) { C.set(undefined); }   // (no answer: the default, as the Settings row shows it)
+      });
+   };
+   $.ajax({ url: '/stonehearth/stonehearth_expanded/defaults.json', dataType: 'json', cache: false })
+      .done(function (d) { if (d && typeof d.chat_sound === 'boolean') { C.def = d.chat_sound; } })
+      .always(readSaved);
+   return C;
+})();
+window.stonehearthExpandedChat = shexpChat;
+
+@ 123 8 3
+                  // [stonehearth_expanded] chat sound: only for new messages from other players, quiet, at most one
+                  // per 2 s, not while typing in the chat, Settings > Gameplay (shexpChat.onMessages, top of this file)
+                  self._shexpChatSound = shexpChat.onMessages(self, service.chat_messages);
+@ 134 0 3
+      // [stonehearth_expanded] chat emojis: the picker button right of the input
+      shexpChat.addPicker(self);
+
+@ 137 1 3
+            shexpChat.closePicker(self);   // [stonehearth_expanded]
+            // [stonehearth_expanded] at most the 1024 bytes the server keeps, cut on a character boundary
+            var message = shexpChat.cutBytes($(this).val(), shexpChat.maxBytes);
+@ 147 0 1
+            shexpChat.closePicker(self);   // [stonehearth_expanded]
+@ 205 0 3
+
+      // [stonehearth_expanded] chat emojis: codes shown as emojis (shexpChat.render, top of this file)
+      shexpChat.render(self);

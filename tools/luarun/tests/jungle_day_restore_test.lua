@@ -9,7 +9,7 @@
 --  C. a load while the weather is not there yet: both change nothing, no event
 --  D. the next day: a new weather state (x1 from its JSON) and a new Jungle Day: 1/3 again, and a load of that keeps 1/3;
 --     a weather JSON without the field (nil) counts as 1, as in stock
---  E. on by default; set false / AOC / a moved stock function: not applied, stock untouched
+--  E. on by default; set false / a moved stock function: not applied, stock untouched (AOC without ACE: applied)
 -- Usage: luarun.exe <lua dll> jungle_day_restore_test.lua <extracted stonehearth.smod root> <stonehearth_expanded_bugfix_server.lua> [mutation]
 --   mutation = always_divide   the patched function divides on a restore too (the fix broken): must FAIL
 local ROOT, MOD_PATH, MUTATION = arg[1], arg[2], arg[3]
@@ -137,7 +137,7 @@ expect(has('jungle_day_restore: applied') and J.on_buff_added ~= stock_fn, 'E: a
 J, stock_fn = apply({ cfg = { jungle_day_restore = false } })
 expect(has('jungle_day_restore: NOT applied (off (mods.stonehearth_expanded_bugfix.jungle_day_restore = false; default true))') and J.on_buff_added == stock_fn, 'E: off when set false')
 J, stock_fn = apply({ aoc = true })
-expect(has('jungle_day_restore: NOT applied (AOC is installed)') and J.on_buff_added == stock_fn, 'E: AOC')
+expect(has('jungle_day_restore: applied') and J.on_buff_added ~= stock_fn, 'E: AOC without ACE: applied (AOC installs its V-369 in ACE games only)')
 J, stock_fn = apply({ moved = true })
 expect(has('jungle_day_restore: NOT applied (JungleDayBuffScript is not the stock one') and J.on_buff_added == stock_fn, 'E: moved')
 

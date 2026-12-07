@@ -92,6 +92,7 @@ local function new_world(seed, fixed, opts)
          end
          return nil end,
                load_script = function(p) error('not stubbed ' .. p) end },
+      on_game_loop_once = function(why, fn) if tostring(why):find('subject_no_stream', 1, true) then W.loop = fn end; return { destroy = function() end } end,
    }
    env.stonehearth = {
       calendar = { get_elapsed_time = function() return W.time end, parse_duration = function(_, s) return 100 end },
@@ -116,6 +117,7 @@ local function new_world(seed, fixed, opts)
       setfenv(assert(loadstring(MOD_SRC, '@stonehearth/stonehearth_expanded/aifix_server.lua')), env)()
       W.required_loaded()
       env.aoc = nil
+      if W.loop then W.loop() end           -- with AOC: decided at the first game loop (aoc-best-of-2)
       W.mod = env.stonehearth_expanded_aifix
    end
    -- the transform functions an op can set (the same index in both worlds)
@@ -166,8 +168,13 @@ do
       expect(has(F, 'subject_no_stream: NOT applied (off (mods.stonehearth_expanded_aifix.subject_no_stream = false))'), 'A: off with ' .. tostring(off), F)
       for k, v in pairs(F.SM) do expect(v == F.stock_fns[k], 'A: off: ' .. k .. ' untouched', F) end
    end
+   -- aoc-best-of-2: with AOC decided at the first game loop; AOC's V-1379 not in the class -> all five (V-1379 cases:
+   -- aoc_best_of2_ai_test)
    F = new_world(1, true, { aoc = true })
-   expect(has(F, 'subject_no_stream: NOT applied (AOC is installed)'), 'A: AOC', F)
+   expect(has(F, 'subject_no_stream: AOC is installed: decided at the first game loop') and has(F, 'subject_no_stream: applied at the first game loop'), 'A: AOC', F)
+   for k, v in pairs(F.SM) do
+      if type(v) == 'function' and REPLACED[k] then expect(debug.getinfo(v, 'S').source == '@stonehearth/stonehearth_expanded/aifix_server.lua', 'A: AOC: ' .. k .. ' replaced', F) end
+   end
    F = new_world(1, true, { src = '\n' .. SM_SRC })
    expect(has(F, 'subject_no_stream: NOT applied (SubjectMatterComponent:') and has(F, 'is not the stock one'), 'A: moved file', F)
    F = new_world(1, true, { extra_fn = true })

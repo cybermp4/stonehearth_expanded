@@ -25,7 +25,9 @@
 -- 11. open ground, standing still for 60 checks: engine queries (standable + entity) per check, first version vs new.
 -- Usage: luarun.exe <lua dll> trapped_ladder_test.lua <stonehearth_expanded_buildfix_server.lua> [mutation]
 --   mutations (each must FAIL): rt (real-time clock), no_standdown, no_user_clear, no_hold, always_user,
---   no_level_check, no_witness_target, no_ladder_small, witness_always
+--   no_level_check, no_witness_target, no_ladder_small, witness_always, ground_default_on, no_ground_request,
+--   no_ground_fallback
+-- 12. rescue_ladder_ground (off by default; plan item 32): a rescue ladder's base found through building scaffolding.
 local MOD, MUTATION = arg[1], arg[2]
 local function read(p) local f = assert(io.open(p, 'rb')); local s = f:read('*a'); f:close(); return s end
 local MSRC = read(MOD)
@@ -39,6 +41,9 @@ local MUT = {
    no_witness_target = { "         if not standable_at(entity, x, y, z) then\n            return false\n         end\n", "" },
    no_ladder_small = { "         if has_ladder_at(probe) then\n            return nil\n         end\n", "" },
    witness_always = { "         if witness_holds(entity, start, w.witness) then", "         if true then" },
+   ground_default_on = { "config('rescue_ladder_ground', false)", "config('rescue_ladder_ground', true)" },
+   no_ground_request = { "      local options = { category = 'common', ignore_scaffolding = base_options.ignore_scaffolding }", "      local options = { category = 'common' }" },
+   no_ground_fallback = { "local tries = ground and { GROUND_OPTIONS, PLAIN_OPTIONS } or { PLAIN_OPTIONS }", "local tries = ground and { GROUND_OPTIONS } or { PLAIN_OPTIONS }" },
 }
 if MUTATION then
    local m = assert(MUT[MUTATION], 'unknown mutation ' .. tostring(MUTATION))
@@ -56,20 +61,35 @@ local REMOVE = 'stonehearth:commands:remove_ladder'
 
 local function world(opts)
    opts = opts or {}
-   local W = { solid = {}, ladders = {}, requests = {}, builders = {}, now = 0, log = {}, once = {}, cfg = opts.cfg or {} }
+   local W = { solid = {}, ladders = {}, requests = {}, builders = {}, now = 0, log = {}, once = {}, cfg = opts.cfg or {},
+               scaf = {} }
    local function k(x, y, z) return x .. ',' .. y .. ',' .. z end
    function W.set(x, y, z, v) W.solid[k(x, y, z)] = v and true or nil end
    function W.is_solid(p) return p.y < 0 or W.solid[k(p.x, p.y, p.z)] == true end
+   -- building scaffolding (stonehearth:build2:entities:scaffolding, a PLATFORM shape): not solid, carries whoever stands
+   -- on top; with W.scaf_occupies a cell inside it is not standable either (section 12's fallback)
+   function W.set_scaf(x, y, z, v) W.scaf[k(x, y, z)] = v and true or nil end
+   local function is_scaf(p) return W.scaf[k(p.x, p.y, p.z)] == true end
    -- standable for an entity of height h (default 2): free cells p .. p + h - 1, solid below. With h = 1 the step up
    -- (+1) and the step down (-1) can both be standable in one column, so the level order matters (section 10)
    local function standable(p, h)
       h = h or 2
-      for i = 0, h - 1 do if W.is_solid(P3(p.x, p.y + i, p.z)) then return false end end
-      return W.is_solid(P3(p.x, p.y - 1, p.z))
+      for i = 0, h - 1 do
+         local c = P3(p.x, p.y + i, p.z)
+         if W.is_solid(c) or (W.scaf_occupies and is_scaf(c)) then return false end
+      end
+      local below = P3(p.x, p.y - 1, p.z)
+      return W.is_solid(below) or is_scaf(below)
    end
-   local function ladder_base(to)                 -- stock rule: down while the cell is free
+   W.standable = standable
+   -- stock rule (build_util.lua:1411-1479): down while the cell is free; building scaffolding stops it unless
+   -- options.ignore_scaffolding
+   local function ladder_base(to, options)
+      options = options or {}
       local base, cur = nil, P3(to.x, to.y, to.z)
-      while cur.y >= 0 and not W.is_solid(cur) do base = cur; cur = P3(cur.x, cur.y - 1, cur.z) end
+      while cur.y >= 0 and not W.is_solid(cur) and (options.ignore_scaffolding or not is_scaf(cur)) do
+         base = cur; cur = P3(cur.x, cur.y - 1, cur.z)
+      end
       return base
    end
    -- stock ladder request handle (ladder_builder_destructor.lua)
@@ -130,13 +150,13 @@ local function world(opts)
    end
    function W.request(owner, to, options)         -- stock ladder_manager.lua:18-51
       options = options or {}
-      local base = ladder_base(to)
+      local base = ladder_base(to, options)
       if not base then return destructor(nil, nil) end
       local b = W.builders[base:key_value()]
       if not b then b = new_builder(base); W.builders[base:key_value()] = b end
       return b:add_point(to, options)
    end
-   function W.builder_at(to) local base = ladder_base(to); return base and W.builders[base:key_value()] end
+   function W.builder_at(to, options) local base = ladder_base(to, options); return base and W.builders[base:key_value()] end
    function W.tick()                              -- 10 s of game time, unpaused (real time passes as well)
       if W.gs then W.gs.fn() end
       if W.rt then W.rt.fn() end
@@ -167,7 +187,7 @@ local function world(opts)
       set_realtime_interval = function(reason, ms, fn) W.rt = { ms = ms, fn = fn }; return { destroy = function() end } end,
       gamestate = { set_interval = function(reason, ms, fn) W.gs = { ms = ms, fn = fn }; return { destroy = function() end } end },
       mods = { require = function(name)
-         if name == 'stonehearth.lib.build_util' and not opts.no_build_util then return { get_ladder_base = function(to) return ladder_base(to) end } end
+         if name == 'stonehearth.lib.build_util' and not opts.no_build_util then return { get_ladder_base = function(to, o) return ladder_base(to, o) end } end
          return nil
       end },
    }
@@ -504,5 +524,55 @@ do
    print(string.format('11. open ground, 60 checks: first version %.1f standable + %.1f entity queries per check, new %.1f + %.1f',
       old_c.standable / 60, old_c.entities / 60, calls.standable / 60, calls.entities / 60))
    expect(calls.entities == 0 and calls.standable < old_c.standable, '11: the new flood must make fewer queries')
+end
+
+-- 12: rescue_ladder_ground (docs\build_stall_ladders.md, plan item 32, cause L1): building scaffolding one block high on
+-- both sides of the window gap. Off (default): the rescue ladder stands on the scaffolding, and once the scaffolding is
+-- gone its foot is not standable (nobody can take it down from the base). On: the base is found through the
+-- scaffolding (ignore_scaffolding, also in the request, so the manager's builder is at that base); when that base is
+-- not standable the old one is used; without scaffolding the ladder is the same as off.
+do
+   local function scaffold_world(o)
+      local W = gap_world(o)
+      W.set_scaf(8, 1, 9, true); W.set_scaf(8, 1, 11, true)
+      return W
+   end
+   local function rescue(W)
+      W.citizen(1, P3(8, 4, 10), true)
+      for _ = 1, 3 do W.tick() end
+      expect(#W.requests == 1, '12: expected one rescue request, got ' .. #W.requests)
+      return W.requests[1]
+   end
+   -- off
+   local W = scaffold_world()
+   local r = rescue(W)
+   expect(r.to.x == 8 and r.to.y == 3 and r.to.z == 11, '12 off: ladder at ' .. tostring(r.to))
+   expect(r.opts.ignore_scaffolding == nil, '12 off: the request must not ignore scaffolding (switch is off by default)')
+   expect(W.builders['8,2,11'] ~= nil, '12 off: the ladder stands on the scaffolding (base 8,2,11)')
+   expect(not W.has_log('rescue_ladder_ground on'), '12 off: no "on" line')
+   W.set_scaf(8, 1, 11, false)
+   expect(not W.standable(P3(8, 2, 11)), '12 off: with the scaffolding gone the base is in the air')
+   -- on
+   W = scaffold_world({ cfg = { rescue_ladder_ground = true } })
+   r = rescue(W)
+   expect(W.has_log('rescue_ladder_ground on'), '12 on: the "on" line')
+   expect(r.opts.ignore_scaffolding == true and r.opts.category == 'common', '12 on: the request must ignore scaffolding')
+   expect(W.builders['8,1,11'] ~= nil and W.builders['8,2,11'] == nil, '12 on: the ladder must stand on the ground (base 8,1,11)')
+   expect(W.has_log('(base (8,1,11), below scaffolding)'), '12 on: the request line names the base')
+   W.set_scaf(8, 1, 11, false)
+   expect(W.standable(P3(8, 1, 11)), '12 on: with the scaffolding gone the base is still standable')
+   -- on, the ground base not standable (the scaffolding occupies it): the old base, plain request
+   W = scaffold_world({ cfg = { rescue_ladder_ground = true } })
+   W.scaf_occupies = true
+   r = rescue(W)
+   expect(r.opts.ignore_scaffolding == nil and W.builders['8,2,11'] ~= nil, '12 on: fallback to the base on the scaffolding')
+   -- on, no scaffolding: the same ladder as off
+   local W_off = gap_world()                      -- one world at a time: each world() sets the globals anew
+   local r_off = rescue(W_off)
+   local W_on = gap_world({ cfg = { rescue_ladder_ground = true } })
+   local r_on = rescue(W_on)
+   expect(r_off.to == r_on.to and W_off.builders['8,1,11'] ~= nil and W_on.builders['8,1,11'] ~= nil,
+      '12: without scaffolding the switch must not change the ladder')
+   print('12. rescue_ladder_ground: off = base on the scaffolding (in the air once it is gone), on = base on the ground, fallback kept')
 end
 print('PASS')

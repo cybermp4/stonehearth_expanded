@@ -1041,8 +1041,8 @@ User OK "Yes, check it" (make 8 the default if it holds). Same switches as final
   final_speed_100 and both jb8_200 runs it stood down. Other runs: the duplicate think output also appears with trim 5
   (comb_check_100: 175, cef156_100: 32, no CHECKs) and with trim 8 on the 200 save (6 each, no CHECKs); the base game
   had 2 CHECKs in load_base_200. So trim 8 is a weak suspect, not ruled out. The AI chat investigates; the trim-8 default
-  (native/features.ini + tools/bench_run.ps1 defaults) waits for its verdict.
-- **Update (2026-11-18, later): trim 8 is the default** (`native/features.ini` + `tools/bench_run.ps1` defaults; user OK
+  (hook/features.ini + tools/bench_run.ps1 defaults) waits for its verdict.
+- **Update (2026-11-18, later): trim 8 is the default** (`hook/features.ini` + `tools/bench_run.ps1` defaults; user OK
   "make it the default if it holds"). The AI chat found the identical CHECK cascade + crash in run 20261118_074912
   (par7_w4_ab_100: no trim switch, no pcall_reuse, no grid_trace, no aifix; 134 CHECKs), so trim 8 is not required for it.
   Open: a rare AI cascade (2 of 211 runs), cause still unknown.
@@ -1076,7 +1076,7 @@ to 44. The question: does v7 (more A* per millisecond of job phase) pay there?
   therefore compare like with like. Players get the segment heap (D5), so the absolute ticks/s here are not the players'
   numbers.
 - On = `astar_parallel=2, astar_ro=1, astar_workers=4`.
-- Builds: main e7a19ff for par400_off; 86c5a76 for the other three. Between the two, only `native/uihost`,
+- Builds: main e7a19ff for par400_off; 86c5a76 for the other three. Between the two, only `hook/uihost`,
   `tools/make_release.ps1` and docs changed, so the 400 pair shares one game-side build.
 - Smoke run first: par_smoke_200 (20261123_010935, 200 save, 10 min, `astar_ro=2` verify).
   - v7 was ON with 4 workers.

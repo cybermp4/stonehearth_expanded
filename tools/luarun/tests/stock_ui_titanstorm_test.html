@@ -1,0 +1,248 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>stock UI titanstorm bar test</title></head>
+<body>
+<!-- Offline test of our baked copy of the stock Titanstorm bar (AOC list V-476, catalogue B12; docs\aoc_gameplay_fixes_data.md):
+       titanstorm_bar_once     patches/smod/stonehearth/ui/game/titanstorm/titanstorm.js (App.StonehearthTitanstormView)
+     Serve /repo/ (this worktree) and /src/ (the extracted stock smods: stock/stonehearth/..., radiant/radiant/...) over http
+     and open /repo/tools/luarun/tests/stock_ui_titanstorm_test.html. Each run is a fresh iframe with jQuery, underscore,
+     simple_class, the stock core.js + object.js on ui_fake_engine.js, our baked trace.js, Ember 1.8.1, the stock view.js and
+     one copy of the file under test:
+       stock      the stock file
+       off        our copy, switch mods.stonehearth.stonehearth_expanded_titanstorm_bar_once = 0: every value must equal the stock run
+       on         our copy, switch 1: the fixed checks
+       default    our copy, switch unset (on by default): the fixed checks
+       off_word / on_word / junk   " Off " (= off), "TRUE" (= on), "maybe" (not a switch value: on, with a console line)
+       mutation:N our copy, switch on, with mutation N: the fixed checks must FAIL
+     jQuery's animation clock is stopped (jQuery.fx.interval: no tick runs during a run), so a bar's animation queue is
+     read as it stands; the view's 2.5 s timers are held (a setTimeout of 1 s or more) and fired by the run itself.
+     The weather service, the weather state and the storm script are FakeEngine objects; the storm: full health, the
+     "titan appeared" update (health unchanged), ten hits, a hit then a heal, a hit then the storm's end, the storm again,
+     a hit, then the view destroyed.
+     Shows PASS or the failed checks in #out; ?case=<name> runs only that case; ?run=... is one iframe run. -->
+<pre id="out">running</pre>
+<div id="area"></div>
+<script>
+var out = document.getElementById('out');
+function param(name, dflt) { var m = new RegExp('[?&]' + name + '=([^&]*)').exec(location.search); return m ? decodeURIComponent(m[1]) : dflt; }
+var BASE = ['/src/radiant/radiant/js/external/jquery-2.1.4.js', '/src/radiant/radiant/js/external/underscore-1.5.2.js',
+            '/src/radiant/radiant/js/external/simple_class.js', '/src/radiant/radiant/js/radiant/core.js',
+            '/repo/tools/luarun/tests/ui_fake_engine.js', '/src/radiant/radiant/js/radiant/object.js'];
+var EMBER = ['/repo/patches/smod/radiant/js/radiant/trace.js', '/src/stock/stonehearth/ui/root/js/libs/handlebars-v1.3.0.js',
+             '/src/stock/stonehearth/ui/root/js/libs/ember-1.8.1.min.js'];
+var VIEW = '/src/stock/stonehearth/ui/root/js/stonehearth/view.js';
+function stockUrl(entry) { return '/src/stock/' + entry; }
+function oursUrl(entry) { return '/repo/patches/smod/' + entry; }
+function attempt(fn) { try { Ember.run(fn); return 'ok'; } catch (e) { return 'error: ' + (e && e.message || e); } }
+function newApp() {
+   window.App = Ember.Namespace.create({ stonehearth: { modalStack: [] },
+      hotkeyManager: { bindActionsWithin: function () {}, unbindActionsWithin: function () {}, makeTooltipWithHotkeys: function () {} } });
+}
+
+var CASES = {};
+
+// ---- titanstorm_bar_once (V-476) ------------------------------------------------------------------------------------
+CASES.titanstorm_bar_once = {
+   entry: 'stonehearth/ui/game/titanstorm/titanstorm.js',
+   mutations: [
+      ['if (self._shexpTitanTimer) {', 'if (false) {'],                                           // a timer per hit again
+      ['if (health == previous) {', 'if (false) {'],                                              // unchanged health counts as a hit
+      ["self.$('#titanstorm').hide();\n                     self._shexpTitanBarDrop();", "self.$('#titanstorm').hide();"],   // the storm's end keeps the timer
+      ['this._shexpTitanBarDrop();   // [stonehearth_expanded] titanstorm_bar_once\n      if (this._weatherTrace) {', 'if (this._weatherTrace) {'],   // destroy keeps it
+      ['if (health > previous) {\n         self._shexpTitanBarDrop();', 'if (health > previous) {']   // a heal keeps the old hit's timer
+   ],
+   run: async function () {
+      var E = FakeEngine, d = {}, held = [], errors = [], anims = [];
+      var realSet = window.setTimeout, realClear = window.clearTimeout, nextId = 900000;
+      window.setTimeout = function (fn, ms) {
+         if (ms >= 1000) { var id = nextId++; held.push({ id: id, fn: fn }); return id; }
+         return realSet.apply(window, arguments);
+      };
+      window.clearTimeout = function (id) {
+         for (var i = 0; i < held.length; i++) { if (held[i].id === id) { held.splice(i, 1); return; } }
+         return realClear.apply(window, arguments);
+      };
+      var fire = function () {
+         var list = held.splice(0, held.length);
+         list.forEach(function (t) { try { t.fn(); } catch (e) { errors.push(String(e && e.message || e)); } });
+         return list.length;
+      };
+      var realAnimate = $.fn.animate;
+      $.fn.animate = function (props, dur) {
+         anims.push((this.attr('class') === 'healthbarFill' ? 'fill' : 'dmg') + ' ' + props.width + ' ' + dur);
+         return realAnimate.apply(this, arguments);
+      };
+      var takeAnims = function () { return anims.splice(0, anims.length).join(' | '); };
+      E.handlers['stonehearth:get_service'] = function () { return { result: 'object://game/weather' }; };
+      var storm = { uri: 'stonehearth:weather:titanstorm', script_controller: 'object://game/titan' };
+      var health = function (h) { E.push('object://game/titan', { titan_title: 'Titan', titan_name: 'Gary', titan_health: h, max_titan_health: 1000 }); };
+      E.push('object://game/ws', storm);
+      E.push('object://game/weather', { current_weather_state: 'object://game/ws' });
+      health(1000);
+      var tpl = Ember.Handlebars.compile('<div id="titanstorm"><div class="healthbar"><div class="healthbarDamageIndicator"></div>' +
+                                         '<div class="healthbarFill"></div></div></div>');
+      var v = App.StonehearthTitanstormView.create({ template: tpl });
+      d.insert = attempt(function () { v.appendTo('#area'); });
+      await E.settle(10);
+      var fill = function () { return v.$('.healthbarFill')[0]; }, dmg = function () { return v.$('.healthbarDamageIndicator')[0]; };
+      var queued = function (el) { return $(el).queue('fx').length; };
+      d.opening = takeAnims();
+      // the "titan appeared" update: the health is unchanged
+      health(1000); await E.settle();
+      d.same = held.length + ' / ' + queued(dmg());
+      // ten hits
+      for (var h = 990; h >= 900; h -= 10) { health(h); await E.settle(); }
+      d.hitsHeld = held.length;
+      d.hitsFill = fill().style.width + ' ' + queued(fill());
+      d.hitsFired = fire();
+      d.hitsAnims = takeAnims();
+      d.hitsQueue = queued(dmg());
+      // a hit, then a heal before its timer fires
+      health(890); await E.settle();
+      health(920); await E.settle();
+      d.healHeld = held.length;
+      d.healWidths = fill().style.width + ' ' + dmg().style.width + ' ' + queued(dmg());
+      fire();
+      d.healAnims = takeAnims();
+      // a hit, then the storm ends
+      health(880); await E.settle();
+      E.push('object://game/ws2', { uri: 'stonehearth:weather:sunny' });   // the weather service moves to a new state entity
+      E.push('object://game/weather', { current_weather_state: 'object://game/ws2' }); await E.settle(10);
+      d.endHeld = held.length + ' / ' + queued(dmg()) + ' / ' + $('#titanstorm').css('display');
+      fire();
+      d.endAnims = takeAnims();
+      // the storm again (the titan's health as it was), a hit, then the view is destroyed
+      E.push('object://game/ws3', storm);
+      E.push('object://game/weather', { current_weather_state: 'object://game/ws3' }); await E.settle(10);
+      d.againHeld = held.length;
+      health(870); await E.settle();
+      d.destroy = attempt(function () { v.destroy(); });
+      d.destroyHeld = held.length;
+      fire();
+      d.destroyAnims = takeAnims();
+      d.errors = errors.length;
+      d.oneError = errors[0] || '';
+      window.setTimeout = realSet; window.clearTimeout = realClear; $.fn.animate = realAnimate;
+      return d;
+   },
+   counts: function () { return window.shexpTitanstormBarOnce ? shexpTitanstormBarOnce.counts : null; },
+   check: function (variant, d) {
+      var f = [], want = function (ok, what) { if (!ok) { f.push(what + ' (' + JSON.stringify(d) + ')'); } };
+      want(d.insert === 'ok' && d.destroy === 'ok', 'the view opens and closes without an error');
+      want(d.opening === 'fill 100% 12000 | dmg 100% 12100', 'full health: the menacing 12 s fill of both bars');
+      want(d.hitsFill.indexOf('90% ') === 0, 'after ten hits the purple bar shows 90 %');
+      if (variant === 'fixed') {
+         want(d.same === '0 / 1', 'unchanged health: no timer, nothing queued (the opening fill keeps running)');
+         want(d.hitsHeld === 1 && d.hitsFired === 1, 'ten hits: one timer waiting');
+         want(d.hitsFill === '90% 0', 'a hit stops the purple bar\'s running fill');
+         want(d.hitsAnims === 'dmg 90% 700' && d.hitsQueue === 1, 'the timer: the yellow bar slides to the newest width once, nothing else queued');
+         want(d.healHeld === 0 && d.healWidths === '92% 92% 0' && d.healAnims === '', 'a heal drops the waiting timer; both bars at the healed width');
+         want(d.endHeld === '0 / 0 / none' && d.endAnims === '', 'the storm\'s end drops the timer and the queues');
+         want(d.againHeld === 0, 'the storm again with unchanged health: no timer');
+         want(d.destroyHeld === 0 && d.destroyAnims === '' && d.errors === 0, 'destroy drops the timer: nothing runs on the closed view');
+      } else {
+         want(d.same === '1 / 1', 'stock: unchanged health starts a timer');
+         want(d.hitsHeld === 11 && d.hitsFired === 11, 'stock: one timer per update (11)');
+         want(d.hitsQueue === 12, 'stock: eleven 700 ms animations queued behind the opening one');
+         want(d.healHeld === 1 && d.healAnims === 'dmg 89% 700', 'stock: the old hit\'s timer pulls the yellow bar below the healed purple bar');
+         want(d.endHeld.indexOf('1 / ') === 0, 'stock: the storm\'s end keeps the timer');
+         want(d.againHeld === 1, 'stock: the storm again with unchanged health starts a timer');
+         want(d.destroyHeld === 2 && d.errors === 2, 'stock: both timers (the unchanged-health one and the hit) outlive the view and throw on it');
+      }
+      return f;
+   }
+};
+
+// ---- one run, inside an iframe --------------------------------------------------------------------------------------
+function loadScript(src) {
+   return new Promise(function (resolve, reject) {
+      var s = document.createElement('script'); s.src = src; s.onload = resolve;
+      s.onerror = function () { reject('could not load ' + src); };
+      document.head.appendChild(s);
+   });
+}
+function fetchText(src) { return fetch(src, { cache: 'no-store' }).then(function (r) { if (!r.ok) { throw 'could not fetch ' + src; } return r.text(); }); }
+function inject(text, name) { var s = document.createElement('script'); s.textContent = text + '\n//# sourceURL=' + name; document.head.appendChild(s); }
+function replaceOnce(text, from, to, what) {
+   var i = text.indexOf(from);
+   if (i < 0 || text.indexOf(from, i + 1) >= 0) { throw what + ': edit text not found exactly once: ' + from; }
+   return text.substring(0, i) + to + text.substring(i + from.length);
+}
+async function runOne(spec) {
+   var c = CASES[spec.case];
+   for (var i = 0; i < BASE.length; i++) { await loadScript(BASE[i]); }
+   jQuery.fx.interval = 1e9;   // no animation tick during a run: the queues stay as they are
+   var key = 'mods.stonehearth.stonehearth_expanded_' + spec.case;
+   var SET = { off: 0, off_word: ' Off ', on: 1, on_word: 'TRUE', junk: 'maybe', mutation: 1 };
+   FakeEngine.handlers['radiant:get_config'] = function (k) { var o = {}; o[k] = k === key && SET.hasOwnProperty(spec.variant) ? SET[spec.variant] : undefined; return o; };
+   var logs = [], consoleLog = console.log;
+   console.log = function () { var l = Array.prototype.join.call(arguments, ' '); if (l.indexOf('is not a switch value') >= 0) { logs.push(l); } return consoleLog.apply(console, arguments); };
+   var text = (await fetchText(spec.variant === 'stock' ? stockUrl(c.entry) : oursUrl(c.entry))).replace(/\r/g, '');
+   if (spec.variant === 'mutation') { var m = c.mutations[spec.mutation]; text = replaceOnce(text, m[0], m[1], 'mutation ' + spec.mutation); }
+   for (i = 0; i < EMBER.length; i++) { await loadScript(EMBER[i]); }
+   newApp();
+   window.i18n = { t: function (k) { return String(k); }, lng: function () { return 'en'; } };
+   await loadScript(VIEW);
+   inject(text, c.entry);
+   await new Promise(function (r) { $(r); });
+   await FakeEngine.settle(4);   // the switch answer
+   var data = await c.run(spec);
+   console.log = consoleLog;
+   return { data: data, counts: c.counts ? c.counts() : null, logs: logs };
+}
+
+// ---- the orchestrator -----------------------------------------------------------------------------------------------
+function runInFrame(spec) {
+   return new Promise(function (resolve) {
+      var fr = document.createElement('iframe'); fr.style.display = 'none';
+      var done = false;
+      var timer = setTimeout(function () { if (!done) { done = true; fr.remove(); resolve({ error: 'timeout' }); } }, 30000);
+      window.addEventListener('message', function onMsg(ev) {
+         if (done || ev.source !== fr.contentWindow) { return; }
+         done = true; clearTimeout(timer); window.removeEventListener('message', onMsg); fr.remove(); resolve(ev.data);
+      });
+      fr.src = location.pathname + '?run=' + encodeURIComponent(JSON.stringify(spec));
+      document.body.appendChild(fr);
+   });
+}
+var RUN = param('run', '');
+if (RUN) {
+   runOne(JSON.parse(RUN)).then(function (r) { parent.postMessage(r, '*'); },
+                                function (e) { parent.postMessage({ error: String(e && e.stack || e) }, '*'); });
+} else {
+   (async function () {
+      var only = param('case', ''), lines = [], fails = [];
+      var names = Object.keys(CASES).filter(function (n) { return !only || only.split(',').indexOf(n) >= 0; });
+      for (var ci = 0; ci < names.length; ci++) {
+         var name = names[ci], c = CASES[name], stock = null;
+         var specs = ['stock', 'off', 'on', 'default', 'off_word', 'on_word', 'junk'].map(function (v) { return { case: name, variant: v }; });
+         for (var mi = 0; mi < c.mutations.length; mi++) { specs.push({ case: name, variant: 'mutation', mutation: mi }); }
+         for (var si = 0; si < specs.length; si++) {
+            var s = specs[si], r = await runInFrame(s), bad = [];
+            var label = name + ' ' + s.variant + (s.mutation !== undefined ? ' ' + s.mutation : '');
+            if (r.error) { bad.push('error: ' + r.error); }
+            else if (s.variant === 'stock') { stock = r.data; bad = c.check('stock', r.data); }
+            else if (s.variant === 'off' || s.variant === 'off_word') {
+               var a = JSON.stringify(stock), b = JSON.stringify(r.data);
+               if (a !== b) { bad.push('differs from stock:\n  stock ' + a + '\n  this  ' + b); }
+               if (r.logs.length) { bad.push('console: ' + r.logs[0]); }
+            } else if (s.variant === 'on' || s.variant === 'default' || s.variant === 'on_word') {
+               bad = c.check('fixed', r.data);
+               if (r.logs.length) { bad.push('console: ' + r.logs[0]); }
+            } else if (s.variant === 'junk') {
+               bad = c.check('fixed', r.data);
+               var want = 'setting mods.stonehearth.stonehearth_expanded_' + name + ' = maybe is not a switch value';
+               if (!r.logs.some(function (l) { return l.indexOf(want) >= 0; })) { bad.push('no console line: ' + want); }
+            } else {
+               var mf = c.check('fixed', r.data);
+               if (!mf.length) { bad.push('mutation not caught'); } else { label += '  caught: ' + mf[0].substring(0, 90); }
+            }
+            lines.push((bad.length ? 'FAIL ' : 'ok   ') + label + (s.variant === 'on' ? '  counts ' + JSON.stringify(r.counts) : ''));
+            if (bad.length) { fails.push(label + ': ' + bad.join(' / ')); }
+         }
+      }
+      out.textContent = (fails.length ? 'FAILED\n' + fails.join('\n') + '\n\n' : 'PASS\n') + lines.join('\n');
+      document.title = fails.length ? 'FAILED ' + fails.length : 'ALL OK';
+   })();
+}
+</script>
+</body></html>

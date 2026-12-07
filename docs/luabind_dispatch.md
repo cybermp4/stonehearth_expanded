@@ -5,7 +5,7 @@ game (0 mismatches over 11.6 M verified calls), but caching cannot pay: the over
 on the 200 save (upper bound), and computing the key costs more than that (section 5). Offline test passes on both
 lua-5.1.5.dll builds; the coordinator's review findings (report thread reading dead objects, unlocked sort, test coverage,
 census bias) are fixed.
-Code: `native\hook\lbd_cache.h` (own header), `native\test\lbd_cache_test.cpp`. Branch `luabind-dispatch`.
+Code: `hook\src\lbd_cache.h` (own header), `hook\test\lbd_cache_test.cpp`. Branch `luabind-dispatch`.
 
 ## 1. How a Lua -> C++ call goes through luabind (engine build)
 
@@ -134,7 +134,7 @@ allocated by `install()`, so an unused hook costs no memory.
   window is the difference of the rows at its bounds.
 - `lbd_chains.tsv`: per chain (thread, Lua state generation, positions, costs, the elements' RTTI names).
 
-## 4. Offline test (`native\test\lbd_cache_test.cpp`)
+## 4. Offline test (`hook\test\lbd_cache_test.cpp`)
 
 luabind emulation with the engine's layouts (static_asserts), real `luabind::detail::pointer_holder<P, void const>` RTTI
 names, luabind's add_overload / invoke semantics, **one entry_point per function object** (each checks that it was given

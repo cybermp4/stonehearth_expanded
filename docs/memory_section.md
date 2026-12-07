@@ -118,7 +118,7 @@ free (lua_slab.h style, with a lock), or the long-lived factories into one. Clie
 the trace fix (server only): ~87k expired trace entries at 18 min (~15-20 MB) - a client-thread prune is a small,
 separate follow-up.
 
-## 4. Engine JSON file cache (`json_cache=1` census, `2` = + eviction; `native\hook\json_cache.h`)
+## 4. Engine JSON file cache (`json_cache=1` census, `2` = + eviction; `hook\src\json_cache.h`)
 Lead from the building-templates chat (2026-11-18): the resource manager keeps every JSON file it ever parsed, ~180-210 MB
 live in a 105-hearthling run (20261116_193431), never freed. libjson parses lazily, but a Lua `load_json` converts the whole
 file, so the full tree stays in the cache (and radiant.resources.load_json also keeps the converted Lua table).

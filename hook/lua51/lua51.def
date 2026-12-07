@@ -1,0 +1,160 @@
+; Exports of the game's lua-5.1.5.dll (1.1.0.949 x64, TDS 0x5B4032D6): exactly these 126 names.
+; 122 stock Lua 5.1.5 API + lua_newcthread (Coco 1.1.9) + lua_setalloc2f / lua_getalloc2f / lua_setGChook (Radiant).
+LIBRARY lua-5.1.5
+EXPORTS
+    luaL_addlstring
+    luaL_addstring
+    luaL_addvalue
+    luaL_argerror
+    luaL_buffinit
+    luaL_callmeta
+    luaL_checkany
+    luaL_checkinteger
+    luaL_checklstring
+    luaL_checknumber
+    luaL_checkoption
+    luaL_checkstack
+    luaL_checktype
+    luaL_checkudata
+    luaL_error
+    luaL_findtable
+    luaL_getmetafield
+    luaL_gsub
+    luaL_loadbuffer
+    luaL_loadfile
+    luaL_loadstring
+    luaL_newmetatable
+    luaL_newstate
+    luaL_openlib
+    luaL_openlibs
+    luaL_optinteger
+    luaL_optlstring
+    luaL_optnumber
+    luaL_prepbuffer
+    luaL_pushresult
+    luaL_ref
+    luaL_register
+    luaL_typerror
+    luaL_unref
+    luaL_where
+    lua_atpanic
+    lua_call
+    lua_checkstack
+    lua_close
+    lua_concat
+    lua_cpcall
+    lua_createtable
+    lua_dump
+    lua_equal
+    lua_error
+    lua_gc
+    lua_getalloc2f
+    lua_getallocf
+    lua_getfenv
+    lua_getfield
+    lua_gethook
+    lua_gethookcount
+    lua_gethookmask
+    lua_getinfo
+    lua_getlocal
+    lua_getmetatable
+    lua_getstack
+    lua_gettable
+    lua_gettop
+    lua_getupvalue
+    lua_insert
+    lua_iscfunction
+    lua_isnumber
+    lua_isstring
+    lua_isuserdata
+    lua_lessthan
+    lua_load
+    lua_newcthread
+    lua_newstate
+    lua_newthread
+    lua_newuserdata
+    lua_next
+    lua_objlen
+    lua_pcall
+    lua_pushboolean
+    lua_pushcclosure
+    lua_pushfstring
+    lua_pushinteger
+    lua_pushlightuserdata
+    lua_pushlstring
+    lua_pushnil
+    lua_pushnumber
+    lua_pushstring
+    lua_pushthread
+    lua_pushvalue
+    lua_pushvfstring
+    lua_rawequal
+    lua_rawget
+    lua_rawgeti
+    lua_rawset
+    lua_rawseti
+    lua_remove
+    lua_replace
+    lua_resume
+    lua_setGChook
+    lua_setalloc2f
+    lua_setallocf
+    lua_setfenv
+    lua_setfield
+    lua_sethook
+    lua_setlocal
+    lua_setmetatable
+    lua_settable
+    lua_settop
+    lua_setupvalue
+    lua_status
+    lua_toboolean
+    lua_tocfunction
+    lua_tointeger
+    lua_tolstring
+    lua_tonumber
+    lua_topointer
+    lua_tothread
+    lua_touserdata
+    lua_type
+    lua_typename
+    lua_xmove
+    lua_yield
+    luaopen_base
+    luaopen_debug
+    luaopen_io
+    luaopen_math
+    luaopen_os
+    luaopen_package
+    luaopen_string
+    luaopen_table
+    ; [perf] extra (not in the game's dll): atomic() pause statistics for the stonehearth_expanded hook (src\lradiant_stats.c)
+    radiant_gcstats
+    ; [perf] extra: atomic() by phase + the sepsweep counters (item 21; src\lradiant_stats.c RadiantGCPhases)
+    radiant_gcphases
+    ; [perf] extra: object lifetime probe (RADIANT_LUA_GCLIFE builds; NULL otherwise)
+    radiant_gclife
+    ; [perf] extra: gen-mode entry permission (2026-11-17; now the same as radiant_gc_setmode, lradiant_stats.c)
+    radiant_gc_allowgen
+    ; [perf] extra: the player's "generational Lua GC" choice, set by the stonehearth_expanded hook (lradiant_stats.c, lgc.c luaC_genapply)
+    radiant_gc_setmode
+    ; [perf] extra: save_gc_lazy, set by the stonehearth_expanded hook around the save's full GC (lgc.c luaC_fullgc)
+    radiant_fullgc_lazy
+    ; [perf] extra: fast_ref, set by the stonehearth_expanded hook at start (lapi.c luaA_ref / luaA_unref behind luaL_ref / luaL_unref)
+    radiant_fastref
+    ; [perf] extra: exact VM fast paths (pairs/next, C calls, number -> string): per-state counters + the run-time switch,
+    ; set by the stonehearth_expanded hook from features.ini lua_fastpaths (src\lradiant_fast.c)
+    radiant_fastpaths
+    radiant_fastpaths_set
+    ; [perf] extra: the hash gate - the hook registers its two mod-hash detours through it (src\lradiant_hookload.c)
+    radiant_hookgate
+    radiant_hookgate_stats
+    ; [perf] extra: heap census (src\lradiant_census.c), called by the stonehearth_expanded hook when lua_heap_census is on
+    radiant_heapcensus
+    ; [perf] extra: cpcall_reuse, set by the stonehearth_expanded hook at start (lapi.c lua_cpcall on cached closures) + its counters
+    radiant_cpcall_reuse
+    radiant_cpcall_stats
+    ; [perf] extra: GC step probe (lua_gc_stepprobe): incremental step cost by state / caller + sampled frees (src\lradiant_stats.c)
+    radiant_gcsteps
+    ; [perf] extra: GC 2a weak-table cards (lua_gc_weakcards): weak tables re-traversed in atomic(), verify counts
+    radiant_gcweak

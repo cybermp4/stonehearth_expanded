@@ -12,7 +12,7 @@
 --   datastore);
 -- - after the flush comes the client send (snapshot + changed flags);
 -- - then the game loop.
---  A. on by default; set false / AOC / a moved stock function / no TraceCategories: not applied
+--  A. on by default; set false / a moved stock function / no TraceCategories: not applied (AOC installed: applied, AOC has no fix of this bug; aoc-best-of)
 --  B. 300 random scripts (2 players + an NPC + the total territory; structures, buildings that toggle active, territory
 --     banners, plain entities; 6 flushes each with removals of valid and destroyed entities, adds, active toggles and
 --     readers interleaved, sometimes a cascade round): every reader result, every end-of-flush snapshot (region cubes in
@@ -341,7 +341,7 @@ do
    new_world({ patched = true, cfg = { territory_batch = false } })
    expect(has('territory_batch: NOT applied (off (mods.stonehearth_expanded_bugfix.territory_batch = false; default true))'), 'A: off when set false')
    new_world({ patched = true, cfg = ON, aoc = true })
-   expect(has('territory_batch: NOT applied (AOC is installed)'), 'A: AOC')
+   expect(has('territory_batch: applied'), 'A: AOC: applied (AOC has no fix of this bug)')
    new_world({ patched = true, cfg = ON, moved = true })
    expect(has('territory_batch: NOT applied (Territory is not the stock one (' .. TFILE .. ' remove_entity :94-103))'), 'A: moved span')
    new_world({ patched = true, cfg = ON, no_tc = true })
@@ -432,7 +432,7 @@ local MUT = {
    { 'M2 readers do not rebuild first', { { 'if waiting%[self%] then\n            stats%.for_reader', 'if false then\n            stats.for_reader' } } },
    { 'M3 rebuild through a re-made structures table', { { '      territory:_recalculate_region_and_hull%(%)\n',
       '      local s, c, ids = territory._sv._structures, {}, {}\n      for id in pairs(s) do ids[#ids + 1] = id end\n      table.sort(ids)\n      for _, id in ipairs(ids) do c[id] = s[id] end\n      territory._sv._structures = c\n      territory:_recalculate_region_and_hull()\n' } } },
-   { 'M4 add_entity does not rebuild first', { { "'get_convex_hull', 'add_entity', '_on_entity_changed'", "'get_convex_hull', '_on_entity_changed'" } } },
+   { 'M4 add_entity does not rebuild first', { { "'get_convex_hull', '_get_footprint_hull', '_on_entity_changed'", "'get_convex_hull', '_on_entity_changed'" } } },
 }
 for _, m in ipairs(MUT) do
    local caught

@@ -130,13 +130,13 @@ public static class SteamConfig {
         if (Fs.DevGuard) throw new GuardException("dev build: the real Steam is never closed (tests set SHEXP_TEST_STEAM_RUNNING)");
         if (!Running()) return true;
         string exe = steamDir != null ? Path.Combine(steamDir, "steam.exe") : null;
-        if (exe == null || !File.Exists(exe)) throw new StopException("Steam's steam.exe was not found, so it cannot be asked to close. Close Steam yourself (Steam menu -> Exit), then try again.");
+        if (exe == null || !File.Exists(exe)) throw new StopException(L.T("steam.no_exe", "Steam's steam.exe was not found, so it cannot be asked to close. Close Steam yourself (Steam menu -> Exit), then try again."));
         Log.W("steam launch option: asking Steam to close (steam.exe -shutdown)");
         Process.Start(new ProcessStartInfo(exe, "-shutdown") { UseShellExecute = false });
         var end = DateTime.UtcNow.AddSeconds(seconds);
         while (DateTime.UtcNow < end) {
             if (!Running()) { Log.W("steam launch option: Steam has closed"); Thread.Sleep(1500); return true; }   // (a moment for its files)
-            progress?.Invoke("Waiting for Steam to close… " + (int)(end - DateTime.UtcNow).TotalSeconds + " s");
+            progress?.Invoke(L.F("steam.waiting_close", "Waiting for Steam to close… {0} s", (int)(end - DateTime.UtcNow).TotalSeconds));
             Thread.Sleep(1000);
         }
         return false;
@@ -206,7 +206,7 @@ public static class SteamConfig {
     }
     // the whole Steam folder, before anything in it is read for a change (a dev build: never the real one)
     public static void GuardSteamDir(string steamDir) {
-        if (steamDir == null) throw new StopException("Steam's folder was not found.");
+        if (steamDir == null) throw new StopException(L.T("steam.no_dir", "Steam's folder was not found."));
         GuardWrite(Path.Combine(steamDir, "userdata"));
     }
     static void GuardWrite(string f) {
@@ -228,9 +228,9 @@ public static class SteamConfig {
         try { text = ReadText(f, out enc, out bom); toks = VdfText.Lex(text); root = VdfText.Parse(toks); }
         catch (Exception e) when (!(e is StopException) && !(e is GuardException)) { throw new StopException(f + " could not be read as Steam settings (" + e.Message + "): not changed."); }
         var app = AppNode(root);
-        if (app == null) throw new StopException("Stonehearth is not in " + f);
+        if (app == null) throw new StopException(L.F("steam.no_app_in", "Stonehearth is not in {0}", f));
         var key = app.Kid("LaunchOptions");
-        if (key != null && key.ValTok == null) throw new StopException("LaunchOptions is a block in " + f + ": not touched");
+        if (key != null && key.ValTok == null) throw new StopException(L.F("steam.block", "LaunchOptions is a block in {0}: not touched", f));
         hadKey = key != null;
         string prev = key?.ValTok.Value;
         string nl = text.Contains("\r\n") ? "\r\n" : "\n";
@@ -255,7 +255,7 @@ public static class SteamConfig {
         // the copy first, then the new text, then check it from the disk; any doubt: the copy goes back
         try { Fs.CheckUserFile(backup); File.Copy(f, backup, false); }
         catch (GuardException) { throw; }
-        catch (Exception e) { throw new StopException("A copy of " + f + " could not be made (" + e.Message + "): not changed."); }
+        catch (Exception e) { throw new StopException(L.F("steam.copy_failed", "A copy of {0} could not be made ({1}): not changed.", f, e.Message)); }
         try {
             var outBytes = enc.GetBytes(edited);
             File.WriteAllBytes(f, bom ? new byte[] { 0xEF, 0xBB, 0xBF }.Concat(outBytes).ToArray() : outBytes);
@@ -272,8 +272,8 @@ public static class SteamConfig {
             if (!a.SequenceEqual(b)) throw new Exception("something else in the file changed (" + a.Count + " / " + b.Count + " entries)");
             if (bom2 != bom) throw new Exception("the byte order mark changed");
         } catch (Exception e) {
-            try { File.Copy(backup, f, true); } catch (Exception e2) { throw new StopException("Writing " + f + " went wrong (" + e.Message + ") and the copy could not be put back (" + e2.Message + "). The copy is " + backup + ": copy it over " + File_ + " with Steam closed."); }
-            throw new StopException("Writing " + f + " went wrong (" + e.Message + "); the file was put back from its copy, nothing changed.");
+            try { File.Copy(backup, f, true); } catch (Exception e2) { throw new StopException(L.F("steam.write_failed_stuck", "Writing {0} went wrong ({1}) and the copy could not be put back ({2}). The copy is {3}: copy it over {4} with Steam closed.", f, e.Message, e2.Message, backup, File_)); }
+            throw new StopException(L.F("steam.write_failed", "Writing {0} failed ({1}). The file was put back from its copy, so nothing changed.", f, e.Message));
         }
         return prev;
     }
@@ -302,16 +302,16 @@ public static class SteamConfig {
     static readonly System.Text.RegularExpressions.Regex OurCopy =
         new System.Text.RegularExpressions.Regex(@"^localconfig\.vdf\.shexp_\d{8}_\d{6}(_\d+)?\.bak$", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
     public static string Invalid(Change c, string steamDir) {
-        if (c == null || string.IsNullOrWhiteSpace(c.File)) return "no file named";
+        if (c == null || string.IsNullOrWhiteSpace(c.File)) return L.T("steam.inv_no_file", "no file named");
         string f, ud;
-        try { f = Fs.Full(c.File); ud = Fs.Full(Path.Combine(steamDir, "userdata")); } catch { return "not a usable path: " + c.File; }
+        try { f = Fs.Full(c.File); ud = Fs.Full(Path.Combine(steamDir, "userdata")); } catch { return L.F("steam.inv_path", "not a usable path: {0}", c.File); }
         var m = System.Text.RegularExpressions.Regex.Match(f, "^" + System.Text.RegularExpressions.Regex.Escape(ud) + @"\\(\d+)\\config\\" + System.Text.RegularExpressions.Regex.Escape(File_) + "$",
                                                            System.Text.RegularExpressions.RegexOptions.IgnoreCase);
-        if (!m.Success) return "not a Steam settings file of this PC: " + c.File;
+        if (!m.Success) return L.F("steam.inv_not_steam", "not a Steam settings file of this PC: {0}", c.File);
         if (c.Backup != null) {
-            string b; try { b = Fs.Full(c.Backup); } catch { return "its copy is not a usable path: " + c.Backup; }
+            string b; try { b = Fs.Full(c.Backup); } catch { return L.F("steam.inv_copy_path", "its copy is not a usable path: {0}", c.Backup); }
             if (!string.Equals(Path.GetDirectoryName(b), Path.GetDirectoryName(f), StringComparison.OrdinalIgnoreCase) || !OurCopy.IsMatch(Path.GetFileName(b)))
-                return "its copy is not one Stonehearth Expanded makes: " + c.Backup;
+                return L.F("steam.inv_copy_foreign", "its copy is not one Stonehearth Expanded makes: {0}", c.Backup);
         }
         return null;
     }
@@ -321,7 +321,7 @@ public static class SteamConfig {
             if (why == null) continue;
             rec.Changes.Remove(c);
             Log.W("steam launch option: a record entry ignored (" + why + ")");
-            lines.Add("A recorded launch option change was ignored: " + why + ".");
+            lines.Add(L.F("steam.record_ignored", "A recorded launch option change was ignored: {0}.", why));
         }
     }
     // after a put back: every copy of ours of that account's file goes (Set's copy from before, the safety copies of
@@ -335,20 +335,24 @@ public static class SteamConfig {
         if (n > 0) Log.W("steam launch option: removed " + n + " copy(ies) of " + file);
         return n;
     }
+    public static string WineText { get { return L.T("steam.lo_wine", "Under Wine / Proton (Linux, Steam Deck) the launcher does not set Steam's launch option: Steam's Play already starts Expanded."); } }
     // returns the lines to show; throws StopException when nothing could be done at all
     public static List<string> Set(string steamDir, string sh, string launcherExe) {
         Elevation.Refuse("Set it for me");   // (security review M2: Steam's settings are the player's, not an administrator's)
+        // Wine / Proton (Platform.cs): the Linux Steam client runs launch options itself; "<launcher>" %command% with a
+        // Windows path would break Steam's Play there. Steam's Play already starts the game with Stonehearth Expanded
+        if (Platform.IsWine) { Log.W("launch option: refused under Wine / Proton"); throw new StopException(WineText); }
         GuardSteamDir(steamDir);
-        if (Running()) throw new StopException("Steam is running. Steam must be closed while its settings are changed (it writes them back when it exits).");
+        if (Running()) throw new StopException(SteamRunningText);
         var accts = Accounts(steamDir, launcherExe);
-        if (accts.All(a => !a.HasApp && a.Kind != "unreadable")) throw new StopException("No Steam account on this PC has Stonehearth in its settings yet (start it from Steam once), so there is nothing to set.");
+        if (accts.All(a => !a.HasApp && a.Kind != "unreadable")) throw new StopException(L.T("steam.no_account", "No Steam account on this PC has Stonehearth in its settings yet (start it from Steam once), so there is nothing to set."));
         var rec = Load(sh); var lines = new List<string>(); int done = 0;
         DropInvalid(rec, steamDir, lines);   // (L2)
         foreach (var a in accts) {
             if (a.Kind == "no_app") continue;
-            if (a.Kind == "unreadable") { lines.Add("Account " + a.Id + ": its Steam settings could not be read (" + a.Error + "): not changed."); continue; }
-            if (a.Kind == "ours") { lines.Add("Account " + a.Id + ": already set."); continue; }
-            if (a.Kind == "other") { lines.Add("Account " + a.Id + ": another tool already wraps the game (" + a.Value + "): not changed. Remove it in Steam first if you want this one."); continue; }
+            if (a.Kind == "unreadable") { lines.Add(L.F("steam.acct_unreadable", "Account {0}: its Steam settings could not be read ({1}): not changed.", a.Id, a.Error)); continue; }
+            if (a.Kind == "ours") { lines.Add(L.F("steam.acct_already", "Account {0}: already set.", a.Id)); continue; }
+            if (a.Kind == "other") { lines.Add(L.F("steam.acct_other", "Account {0}: another tool already wraps the game ({1}): not changed. Remove it in Steam first if you want this one.", a.Id, a.Value)); continue; }
             string ours = LauncherValue(launcherExe) + (string.IsNullOrWhiteSpace(a.Value) ? "" : " " + a.Value.Trim());
             string backup = BackupName(a.File);
             try {
@@ -358,9 +362,10 @@ public static class SteamConfig {
                 rec.Changes.Add(new Change { File = a.File, Account = a.Id, HadKey = hadKey, Previous = prev, Ours = ours, Backup = backup, When = DateTime.Now.ToString("s"),
                                              WrittenSha = written, OriginalSha = original });
                 Save(sh, rec); done++;
-                lines.Add("Account " + a.Id + ": set" + (string.IsNullOrWhiteSpace(prev) ? "" : " (your own options kept after it: " + prev.Trim() + ")") + ". Copy of the file: " + backup);
+                lines.Add(string.IsNullOrWhiteSpace(prev) ? L.F("steam.acct_set", "Account {0}: set. Copy of the file: {1}", a.Id, backup)
+                                                          : L.F("steam.acct_set_kept", "Account {0}: set (your own options kept after it: {1}). Copy of the file: {2}", a.Id, prev.Trim(), backup));
                 Log.W("steam launch option: set for " + a.File + " (previous " + (hadKey ? "'" + prev + "'" : "none") + "), copy " + backup);
-            } catch (StopException e) { lines.Add("Account " + a.Id + ": " + e.Message); Log.W("steam launch option: " + e.Message); }
+            } catch (StopException e) { lines.Add(L.F("steam.acct_error", "Account {0}: {1}", a.Id, e.Message)); Log.W("steam launch option: " + e.Message); }
         }
         Log.W("steam launch option: set for " + done + " account(s)");
         return lines;
@@ -371,32 +376,35 @@ public static class SteamConfig {
         if (rec.Changes.Count == 0) return lines;
         string steamDir = SteamDir();
         if (steamDir == null) {   // nothing can be checked (L2) or put back: said, with what to do by hand; the record stays
-            lines.Add("Steam's folder was not found, so Stonehearth's launch option was not put back. By hand (Steam: Stonehearth -> Properties -> General -> Launch options):");
+            lines.Add(L.T("steam.remove_no_dir", "Steam's folder was not found, so Stonehearth's launch option was not put back. By hand (Steam: Stonehearth -> Properties -> General -> Launch options):"));
             lines.Add(ManualUndo(rec));
             return lines;
         }
         DropInvalid(rec, steamDir, lines);   // (L2) before anything it names is touched
         foreach (var c in rec.Changes) GuardWrite(c.File);   // (a dev build: never a file in the real Steam folder)
-        if (Running()) throw new StopException("Steam is running. Steam must be closed while its settings are changed (it writes them back when it exits).");
+        if (Running()) throw new StopException(SteamRunningText);
         foreach (var c in rec.Changes.ToList()) {
             try {
-                if (!File.Exists(c.File)) { lines.Add("Account " + c.Account + ": its settings file is gone; nothing to put back."); rec.Changes.Remove(c); continue; }
+                if (!File.Exists(c.File)) { lines.Add(L.F("steam.acct_file_gone", "Account {0}: its settings file is gone; nothing to put back.", c.Account)); rec.Changes.Remove(c); continue; }
                 Encoding enc; bool bom;
                 var app = AppNode(VdfText.Parse(VdfText.Lex(ReadText(c.File, out enc, out bom))));
                 string now = app?.Kid("LaunchOptions")?.ValTok?.Value;
-                if (now != c.Ours) { lines.Add("Account " + c.Account + ": the launch option was changed since (now: " + (now ?? "none") + "): left as it is."); rec.Changes.Remove(c); continue; }
+                if (now != c.Ours) { lines.Add(now == null ? L.F("steam.acct_changed_none", "Account {0}: the launch option was changed since (now: none): left as it is.", c.Account)
+                                                           : L.F("steam.acct_changed", "Account {0}: the launch option was changed since (now: {1}): left as it is.", c.Account, now)); rec.Changes.Remove(c); continue; }
                 // still exactly what Set wrote (Steam has not rewritten it): the copy from before Set goes back byte for byte;
                 // else only the value is put back (Edit: every other entry checked unchanged)
                 if (c.WrittenSha != null && c.OriginalSha != null && File.Exists(c.Backup) && Hash.Eq(Hash.Sha256File(c.File), c.WrittenSha) && Hash.Eq(Hash.Sha256File(c.Backup), c.OriginalSha))
                     RestoreOriginal(c);
                 else { bool hadKey; Edit(c.File, c.HadKey ? (c.Previous ?? "") : null, BackupName(c.File), out hadKey); }
                 int copies = RemoveOurCopies(c.File);   // (security review: the copies were never removed)
-                lines.Add("Account " + c.Account + ": put back " + (c.HadKey ? (string.IsNullOrEmpty(c.Previous) ? "(an empty launch option)" : "'" + c.Previous + "'") : "(no launch option, as before)") +
-                          (copies > 0 ? "; the launcher's " + (copies == 1 ? "copy" : copies + " copies") + " of the file removed" : "") + ".");
+                string putBack = c.HadKey ? (string.IsNullOrEmpty(c.Previous) ? L.T("steam.put_back_empty", "(an empty launch option)") : "'" + c.Previous + "'") : L.T("steam.put_back_none", "(no launch option, as before)");
+                lines.Add(copies == 0 ? L.F("steam.acct_put_back", "Account {0}: put back {1}.", c.Account, putBack)
+                        : copies == 1 ? L.F("steam.acct_put_back_copy", "Account {0}: put back {1}; the launcher's copy of the file removed.", c.Account, putBack)
+                        : L.N("steam.acct_put_back_copies", "Account {1}: put back {2}; the launcher's {0} copies of the file removed.", "Account {1}: put back {2}; the launcher's {0} copies of the file removed.", copies, c.Account, putBack));
                 Log.W("steam launch option: put back for " + c.File);
                 rec.Changes.Remove(c);
-            } catch (StopException e) { lines.Add("Account " + c.Account + ": " + e.Message); }
-            catch (Exception e) { lines.Add("Account " + c.Account + ": " + e.Message); }
+            } catch (StopException e) { lines.Add(L.F("steam.acct_error", "Account {0}: {1}", c.Account, e.Message)); }
+            catch (Exception e) { lines.Add(L.F("steam.acct_error", "Account {0}: {1}", c.Account, e.Message)); }
         }
         Save(sh, rec);
         return lines;
@@ -408,26 +416,27 @@ public static class SteamConfig {
         var rec = Load(sh); var lines = new List<string>();
         if (rec.Changes.Count == 0) return lines;
         string steamDir = SteamDir();
-        if (steamDir == null) { lines.Add("Steam's folder was not found, so Stonehearth's launch option still names " + oldExe + ". Use Settings → Set it for me again."); return lines; }
+        if (steamDir == null) { lines.Add(L.F("steam.repoint_no_dir", "Steam's folder was not found, so Stonehearth's launch option still names {0}. Use Settings → Set it for me again.", oldExe)); return lines; }
         DropInvalid(rec, steamDir, lines);   // (L2)
-        if (Running()) { lines.Add("Steam is running, so Stonehearth's launch option still names " + oldExe + ". Close Steam, then use Settings → Set it for me again."); Save(sh, rec); return lines; }
+        if (Running()) { lines.Add(L.F("steam.repoint_running", "Steam is running, so Stonehearth's launch option still names {0}. Close Steam, then use Settings → Set it for me again.", oldExe)); Save(sh, rec); return lines; }
         foreach (var c in rec.Changes) {
             if (c.Ours == null || c.Ours.IndexOf(oldExe, StringComparison.OrdinalIgnoreCase) < 0) continue;
             try {
                 GuardWrite(c.File);
-                if (!File.Exists(c.File)) { lines.Add("Account " + c.Account + ": its settings file is gone; nothing to change."); continue; }
+                if (!File.Exists(c.File)) { lines.Add(L.F("steam.acct_file_gone_change", "Account {0}: its settings file is gone; nothing to change.", c.Account)); continue; }
                 Encoding enc; bool bom;
                 var app = AppNode(VdfText.Parse(VdfText.Lex(ReadText(c.File, out enc, out bom))));
                 string now = app?.Kid("LaunchOptions")?.ValTok?.Value;
-                if (now != c.Ours) { lines.Add("Account " + c.Account + ": the launch option was changed since (now: " + (now ?? "none") + "): left as it is."); continue; }
+                if (now != c.Ours) { lines.Add(now == null ? L.F("steam.acct_changed_none", "Account {0}: the launch option was changed since (now: none): left as it is.", c.Account)
+                                                           : L.F("steam.acct_changed", "Account {0}: the launch option was changed since (now: {1}): left as it is.", c.Account, now)); continue; }
                 int at = c.Ours.IndexOf(oldExe, StringComparison.OrdinalIgnoreCase);
                 string ours = c.Ours.Substring(0, at) + newExe + c.Ours.Substring(at + oldExe.Length);
                 bool hadKey; Edit(c.File, ours, BackupName(c.File), out hadKey);
                 c.Ours = ours; c.WrittenSha = Hash.Sha256File(c.File);
-                lines.Add("Account " + c.Account + ": Steam's launch option now starts " + newExe + ".");
+                lines.Add(L.F("steam.acct_repointed", "Account {0}: Steam's launch option now starts {1}.", c.Account, newExe));
                 Log.W("steam launch option: " + c.File + " now names " + newExe);
-            } catch (StopException e) { lines.Add("Account " + c.Account + ": " + e.Message); }
-            catch (Exception e) { lines.Add("Account " + c.Account + ": " + e.Message); }
+            } catch (StopException e) { lines.Add(L.F("steam.acct_error", "Account {0}: {1}", c.Account, e.Message)); }
+            catch (Exception e) { lines.Add(L.F("steam.acct_error", "Account {0}: {1}", c.Account, e.Message)); }
         }
         Save(sh, rec);
         return lines;
@@ -439,20 +448,22 @@ public static class SteamConfig {
         string safety = BackupName(c.File);
         try { Fs.CheckUserFile(safety); File.Copy(c.File, safety, false); }
         catch (GuardException) { throw; }
-        catch (Exception e) { throw new StopException("A copy of " + c.File + " could not be made (" + e.Message + "): not changed."); }
+        catch (Exception e) { throw new StopException(L.F("steam.copy_failed", "A copy of {0} could not be made ({1}): not changed.", c.File, e.Message)); }
         try {
             File.Copy(c.Backup, c.File, true);
             if (!Hash.Eq(Hash.Sha256File(c.File), c.OriginalSha)) throw new Exception("the file did not read back as the original");
         } catch (Exception e) {
-            try { File.Copy(safety, c.File, true); } catch (Exception e2) { throw new StopException("Writing " + c.File + " went wrong (" + e.Message + ") and its copy could not be put back (" + e2.Message + "). The copy is " + safety + ": copy it over " + File_ + " with Steam closed."); }
-            throw new StopException("Writing " + c.File + " went wrong (" + e.Message + "); the file was put back from its copy, nothing changed.");
+            try { File.Copy(safety, c.File, true); } catch (Exception e2) { throw new StopException(L.F("steam.restore_failed_stuck", "Writing {0} went wrong ({1}) and its copy could not be put back ({2}). The copy is {3}: copy it over {4} with Steam closed.", c.File, e.Message, e2.Message, safety, File_)); }
+            throw new StopException(L.F("steam.write_failed", "Writing {0} failed ({1}). The file was put back from its copy, so nothing changed.", c.File, e.Message));
         }
         Log.W("steam launch option: " + c.File + " is byte for byte its copy from before (" + c.Backup + ")");
     }
     // for a message when Steam could not be closed: what to type in Steam by hand to undo it
     public static string ManualUndo(Record r) {
-        return string.Join("\n", r.Changes.Select(c => "Account " + c.Account + ": " + (c.HadKey && !string.IsNullOrEmpty(c.Previous) ? "set Stonehearth's launch options back to: " + c.Previous : "clear Stonehearth's launch options")));
+        return string.Join("\n", r.Changes.Select(c => c.HadKey && !string.IsNullOrEmpty(c.Previous) ? L.F("steam.undo_set", "Account {0}: set Stonehearth's launch options back to: {1}", c.Account, c.Previous)
+                                                                                                     : L.F("steam.undo_clear", "Account {0}: clear Stonehearth's launch options", c.Account)));
     }
+    static string SteamRunningText { get { return L.T("steam.running", "Steam is running. Close it first, because Steam writes its settings back when it exits."); } }
 }
 
 }

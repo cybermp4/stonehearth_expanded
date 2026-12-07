@@ -42,7 +42,7 @@ For `radiant` and `stonehearth` only, from the launcher's own records (nothing g
 
 ## 3. Implementation
 
-- `native\hook\base_hash.h`, switch `base_hash_same` (default 1; `features.ini`, `bench_run.ps1` defaults and its
+- `hook\src\base_hash.h`, switch `base_hash_same` (default 1; `features.ini`, `bench_run.ps1` defaults and its
   `-Vanilla` list).
   - Decision part, self-contained (offline-tested): a small JSON reader for the launcher's JavaScriptSerializer files,
     `build_rules`, `same`, `ui_decide`.
@@ -75,7 +75,7 @@ For `radiant` and `stonehearth` only, from the launcher's own records (nothing g
 ## 5. Tests
 
 Offline (no game):
-- `native\test\build_base_hash_test.cmd`, then `native\build\test\base_hash_test.exe [<install.json> <payload.json>]`:
+- `hook\test\build_base_hash_test.cmd`, then `hook\build\test\base_hash_test.exe [<install.json> <payload.json>]`:
   **51 checks passed**. JSON reader (escapes, BOM, surrogates, malformed input, depth limit); rules (missing records,
   payload without radiant, installed = stock, case-duplicate `KnownOurs`); decision (stock save -> 1, earlier build -> 2,
   unknown build / modified archive / stock loaded / swapped / cross-package / wrong length / non-hex -> 0); window path
@@ -85,7 +85,7 @@ Offline (no game):
   a non-base mod is never asked about; equal hashes -> no question; the list waits for every answer (one same, one
   failed); empty saved hash -> stock; reply `" 1\n"` counts, `"10"` does not. The stock run shows the harness models the
   stock behaviour (radiant + stonehearth Modified, no questions).
-- Hook build clean (`native\build.cmd`).
+- Hook build clean (`hook\build.cmd`).
 
 In game (needs a **launcher-installed** test copy - the dev copy has no `install.json`; slot through the coordinator):
 1. Stock save: on the test copy, Play stock, make a save, switch back to Expanded, load it. Expect: no window;

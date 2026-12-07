@@ -11,14 +11,12 @@
 //   - writes its state to ShExpAceUi.status[<name>] ('applied', 'off (...)' or 'NOT applied: <why>') and to the console;
 //     ShExpAceUi.counts[<name>] counts what it did, for the in-game check (tools\aoc_fixes_game_test.ps1).
 // The fixes (PATCH numbers continue the server file's list, see patch_numbers.md):
-//   component_panel_traces PATCH 56 (on by default; AOC list V-941, catalogue B5): ACE's component panel never let go of a trace.
-//                          Its _destroyTraces read the global "self" (the window) instead of the view, so every selection
-//                          left the old entity's traces running for the rest of the session (and their late updates
-//                          wrote the old entity's data into the panel), and every update of the selected entity started
-//                          one more trace of its component-info object. Now the view's traces are destroyed on every new
-//                          selection and the component-info object is traced again only when its address changes.
-//                          Two variants: ACE 0.9.6.21b (both halves) and ACE 0.9.6.22 (ACE fixed the "self" half; only
-//                          the trace-once half, on top of ACE's own _destroyTraces). ShExpAceUi.variant says which applied.
+//   component_panel_traces PATCH 56 (on by default; AOC list V-941, catalogue B5): ACE's component panel started one more
+//                          trace of the selected entity's component-info object at every update of that entity. Now that
+//                          object is traced again only when its address changes, and its trace ends on every new
+//                          selection, on top of ACE's own _destroyTraces (ACE 0.9.6.22 fixed the other half of V-941
+//                          itself: its _destroyTraces ends the view's traces). The prints are ACE 0.9.6.22's (on 0.9.6.21b
+//                          it stands down). ShExpAceUi.variant says it applied.
 //   save_list_hidden       PATCH 57 (on by default; AOC list V-216 / V-810, catalogue B5): the in-game save list rebuilt all of
 //                          its rows (~0.5 s with ~200 saves) after every autosave while nobody looked at it, and twice
 //                          after each load (once from init, once when inserted). Now the list made while it is hidden is
@@ -51,11 +49,6 @@
 //   appeal_seen_on_open    PATCH 72 (on by default; the user's play test 2026-11-22): the character sheet's "new item
 //                          preference" pip on the appeal tab is cleared when the sheet shows a hearthling (opening it or
 //                          switching to another one), not only when the appeal tab is clicked.
-//   is_material_guard      PATCH 85 (error guard, on; AOC list V-1272): a click on a shop's wanted material raised a
-//                          TypeError at a listed item without materials (another mod's) or without catalog data, and
-//                          selected nothing. Such items are now no match. (Our baked radiant object.js guards
-//                          radiant.isMaterial itself, same switch.) ACE 0.9.6.22 fixed this itself (the same guard in
-//                          _scrollSellPalette): there the fix stands down on its own; kept for players on 0.9.6.21b.
 //   promotion_tree_no_date PATCH 86 (error guard, on; AOC list V-1246): the promotion window raised a TypeError at every
 //                          redraw while the game date was not known yet. The date stays empty until it is known.
 //   task_manager_chart_paragraphs PATCH 87 (on by default; AOC list V-726): every opening of the processing meter's
@@ -90,6 +83,42 @@
 //                          C, the stock amberstone geomancy / recipe sharing / titan weapon quests), which deleted them for
 //                          good. Their dialog has no Abandon button now; the server keeps them anyway (stonehearth_expanded_bugfix
 //                          dispatch_abandon_keep, the same switch). Quests with an abandon edge are unchanged.
+// AOC 0.99.1 list (2026-12-04; our own fixes, all on by default; prints of ACE 0.9.6.22c):
+//   workshop_amount_nan    PATCH 126 (error path, V-1488): Enter in a workshop order's amount box with no number in it sent
+//                          NaN (rejected by the server). It now sends nothing and closes the editor.
+//   town_no_population     PATCH 127 (error path, V-1398): the town window opened before the population was known raised
+//                          in init and did not open. It opens; the kingdom name is filled in when known.
+//   command_button_hotkeys PATCH 128 (leak, V-1357): every selection left its command buttons' hotkey handlers on the
+//                          document (each key press ran all of them). Each button now unbinds its own at destroy.
+//   party_rows_unbind      PATCH 129 (leak, V-1356): party editor rows kept their click handler (and the closed row) in
+//                          jQuery's data store. Unbound at destroy.
+//   bulletin_dialog_unbind PATCH 130 (leak, V-1356): bulletin dialogs kept their button handlers and ACE's item tooltip
+//                          handler (and the closed dialog). Removed at destroy.
+//   workshop_scroll_hold_once PATCH 131 (leak, V-1393): every order list build added a document mouseup handler for good.
+//                          One per workshop view, unbound at destroy.
+//   bulletin_list_drag_scroll PATCH 132 (leak, rare, V-1360): a bulletin list destroyed while dragged left jQuery UI's
+//                          scroll handlers on the page. Unbound at destroy during a drag.
+//   delivery_traces_once   PATCH 133 (V-1062): a delivery quest window could start its traces twice. Once now.
+//   farm_texts_late        PATCH 134 (V-1317): the field panel stayed empty when the field data came before its texts.
+//   farm_size_refresh      PATCH 135 (V-1318): another field of the same crop kept the first field's water range.
+//   farm_flood_rows        PATCH 136 (V-1319; behaviour, needs a play test): crops that ignore water now show the flood /
+//                          frost rows too (the server slows them when flooded / frozen).
+//   farm_light_edge        PATCH 137 (V-1320): light exactly at the top of the best range shows "average", as the server.
+//   cost_list_crafters_once PATCH 138 (V-1065): the cost list's "missing crafter" tooltip listed a job once per recipe.
+//   reembark_gold_copy     PATCH 139 (V-1491): the re-embark dialog wrote one bag's gold into the town's gold item data.
+//   character_sheet_esc_once PATCH 140 (V-1359): the character sheet went onto the Esc stack once more per hearthling.
+//   preset_enter_valid     PATCH 141 (V-1316): Enter loaded a preset with no material for the container (empty filter).
+//   pet_picker_real_pets   PATCH 142 (V-1313; behaviour, needs a play test): the pet owner picker followed a click on a
+//                          bed or other ownable object and then made it a "pet". It closes on a non-pet selection now.
+//   workshop_rebuild_handlers PATCH 205 (leak, V-1358 + V-683): every recipe-list change of a workshop bound its key,
+//                          hover, search and focus handlers once more (key presses ran N times per workshop), and a
+//                          rebuild during the search settings' hide check left that 100 ms interval running for good.
+//                          One set per workshop view now; the running check keeps its handle.
+// AOC gameplay fixes (2026-12-05, the user's yes; docs\aoc_gameplay_fixes_ace.md):
+//   planter_unlock_sort    PATCH 211 (V-794; gameplay UI, needs a play test): the herbalist planter's crop list, sorted
+//                          before the farmer job info arrived, kept unlocked crops between locked ones. It is sorted again
+//                          (ACE's order: unlocked first) once the unlock data is there.
+// Also a Settings row (no fix): Sound tab "Restore default main menu music" for PATCH 25 (1.1 item 1, at the end).
 (function () {
    var U = window.ShExpAceUi = window.ShExpAceUi || {};
    if (U.loaded) { console.log('stonehearth_expanded_ace ui: already loaded, this copy does nothing'); return; }
@@ -145,13 +174,10 @@
 
    // ---------------------------------------------------------------------------------------------------------------------
    // PATCH 56 component_panel_traces (V-941): ACE ui/game/component_info/component_info.js, App.ComponentInfoView.
-   // Two variants (the coordinator 2026-11-26: players on either ACE get the right fix):
-   //  - ACE 0.9.6.21b: both halves of the bug - _destroyTraces read the global "self" (nothing ended), and each update
-   //    of the selected entity traced its component-info object once more;
-   //  - ACE 0.9.6.22: ACE fixed the first half itself (_destroyTraces now ends the view's tracer), so only the second
-   //    is done here: its _destroyTraces is wrapped (our component-info tracer ends too) and _onEntitySelected traces the
-   //    component-info object once per address.
-   var installPanelTraces = function (C, name, ownDestroy) {
+   // ACE 0.9.6.22 fixed the first half of the bug itself (_destroyTraces now ends the view's tracer), so only the second
+   // (each update of the selected entity traced its component-info object once more) is done here: its _destroyTraces is
+   // wrapped (our component-info tracer ends too) and _onEntitySelected traces the component-info object once per address.
+   var installPanelTraces = function (C, name) {
          // the component-info trace of the selected entity: one RadiantTrace per address
          var dropInfo = function (view) {
             var info = view._shexpInfo;
@@ -160,16 +186,7 @@
             if (info && info.tracer) { info.tracer.destroy(); count(name, 'info trace ended'); }
          };
          C.reopen({
-            _destroyTraces: ownDestroy ? function () {
-               var view = this;
-               dropInfo(view);
-               if (view._tracer) {
-                  view._tracer.destroy();   // ends the entity trace (and anything traced through it)
-                  view._tracer = null;
-                  count(name, 'entity trace ended');
-               }
-               view.selectedEntityTrace = null;   // a jQuery Deferred (no destroy of its own)
-            } : function () {
+            _destroyTraces: function () {
                dropInfo(this);
                return this._super.apply(this, arguments);   // ACE 0.9.6.22's own: ends the view's tracer
             },
@@ -237,10 +254,8 @@
    fixes.push({
       name: 'component_panel_traces', guard: true, cls: 'ComponentInfoView',
       variants: [
-         { ace: '0.9.6.21b', expect: { _destroyTraces: '394/4f4e4063', _onEntitySelected: '1508/bc05b3dd' },
-           install: function (C, P, name) { installPanelTraces(C, name, true); } },
          { ace: '0.9.6.22', expect: { _destroyTraces: '222/5e453f70', _onEntitySelected: '1500/3ef92ac3' },
-           install: function (C, P, name) { installPanelTraces(C, name, false); } }
+           install: function (C, P, name) { installPanelTraces(C, name); } }
       ]
    });
 
@@ -604,59 +619,6 @@
                   radiant.call_obj(appeal, 'mark_item_preferences_seen_command');
                }
             }.observes('model')
-         });
-      }
-   });
-
-   // ---------------------------------------------------------------------------------------------------------------------
-   // PATCH 85 is_material_guard (AOC list V-1272): ACE ui/game/bulletin/bulletin_dialog/shop_bulletin_dialog/
-   // shop_bulletin_dialog.js, App.StonehearthShopBulletinDialog._scrollSellPalette (a click on a wanted item of a shop:
-   // scroll to and select the first owned item that matches it). For a wanted material it passed the catalog entry's
-   // materials of every listed item to radiant.isMaterial; an item without materials (another mod's) made that raise
-   // "Cannot read property 'length' of undefined", and the click selected nothing; an item without a catalog entry raised
-   // at catalogData.materials. Our baked radiant object.js guards radiant.isMaterial for every caller (same switch); this
-   // is ACE's function (MIT; stonehearth_ace 0.9.6.21b) with both reads guarded, so it holds on its own: such an item is
-   // not a match and the search goes on. Everything else is ACE's code as it was.
-   fixes.push({
-      name: 'is_material_guard', guard: true, cls: 'StonehearthShopBulletinDialog',
-      expect: { _scrollSellPalette: '1286/7b880a36' },
-      install: function (C, P, name) {
-         C.reopen({
-            _scrollSellPalette: function (item) {
-               // .shopItem elements in the palette will already be marked as wantedItem if they're wanted
-               // we could filter on that instead, but then it would stop working when they're no longer wanted
-               var self = this;
-               var shopItems = self.$('#sellList .shopItem').toArray();
-               var foundItem = null;
-               for (var i = 0; i < shopItems.length; i++) {
-                  var shopItem = $(shopItems[i]);
-                  var uri = shopItem.attr('uri');
-                  if (item.uri == uri) {
-                     foundItem = shopItem;
-                     break;
-                  }
-                  else if (item.material != null) {
-                     var catalogData = App.catalog.getCatalogData(uri);
-                     if (!catalogData || catalogData.materials === undefined || catalogData.materials === null) {
-                        count(name, 'item without materials skipped');   // ACE: a TypeError here, the click did nothing
-                        continue;
-                     }
-                     if (radiant.isMaterial(catalogData.materials, item.material)) {
-                        foundItem = shopItem;
-                        break;
-                     }
-                  }
-               }
-
-               if (foundItem != null) {
-                  var sellPalette = self.$('#sellList');
-                  var scrollPos = foundItem.offset().top - 500;
-                  sellPalette.animate({
-                     scrollTop: '+=' + scrollPos
-                  }, 250);
-                  foundItem.click();
-               }
-            }
          });
       }
    });
@@ -1087,6 +1049,961 @@
    });
 
    // ---------------------------------------------------------------------------------------------------------------------
+   // PATCH 126 workshop_amount_nan (AOC 0.99.1 list V-1488): ACE ui/game/show_workshop/show_team_workshop.js,
+   // App.StonehearthTeamCrafterView._setupModifyOrder (a click on a queued order opens a small editor with an amount box).
+   // Enter in that box sent Math.min(99, Math.max(1, parseInt(value))) to the server: an empty box (or one without a
+   // number) made that NaN, the server rejected it, and the editor closed as if it had worked. Enter on such a box now
+   // sends nothing and closes the editor, as ACE does after an Enter that changes nothing. ACE sends at the keyup; ours
+   // runs at the keydown before it and removes the editor, so that keyup never reaches the box.
+   fixes.push({
+      name: 'workshop_amount_nan', guard: true, cls: 'StonehearthTeamCrafterView',
+      expect: { _setupModifyOrder: '5092/5f34677c', _destroyModifyOrderDiv: '290/30ff8878' },
+      install: function (C, P, name) {
+         C.reopen({
+            _setupModifyOrder: function ($el) {
+               var r = this._super.apply(this, arguments);
+               var view = this;
+               var box = $el && typeof $el.find === 'function' ? $el.find('.modifyOrder .modifyOrderAmount') : $();
+               box.on('keydown.shexpAmountNaN', function (e) {
+                  if (e.key !== 'Enter' || !isNaN(parseInt($(this).val()))) { return; }
+                  count(name, 'no amount: nothing sent');
+                  view._destroyModifyOrderDiv();
+               });
+               return r;
+            }
+         });
+      }
+   });
+
+   // ---------------------------------------------------------------------------------------------------------------------
+   // PATCH 127 town_no_population (V-1398): ACE ui/game/town/town.js, App.StonehearthTownView.init. It read
+   // App.population.getPopulationData().kingdom.display_name; until the population trace's first answer that data is {}
+   // (stock traces/population.js), so the town window opened then raised a TypeError in init and did not open. Now it
+   // opens with the kingdom name empty and fills it in at that answer (a change callback of App.population, removed
+   // after it or when the window is destroyed). With the data there, ACE's init runs as it was.
+   fixes.push({
+      name: 'town_no_population', guard: true, cls: 'StonehearthTownView',
+      expect: { init: '2946/be86eb48' },
+      install: function (C, P, name) {
+         C.reopen({
+            init: function () {
+               var pop = window.App && App.population;
+               var data = pop && typeof pop.getPopulationData === 'function' ? pop.getPopulationData() : null;
+               if (!data || data.kingdom || typeof pop.addChangeCallback !== 'function') {
+                  return this._super.apply(this, arguments);
+               }
+               var view = this, orig = pop.getPopulationData;
+               var own = Object.prototype.hasOwnProperty.call(pop, 'getPopulationData');
+               pop.getPopulationData = function () {   // for ACE's init only: a kingdom without a name
+                  var d = orig.apply(this, arguments);
+                  return d && d.kingdom ? d : $.extend({}, d, { kingdom: { display_name: '' } });
+               };
+               var r;
+               try {
+                  r = this._super.apply(this, arguments);
+               } finally {
+                  if (own) { pop.getPopulationData = orig; } else { delete pop.getPopulationData; }
+               }
+               count(name, 'opened before the population was known');
+               this.set('kingdom', '');
+               var key = 'stonehearth_expanded_town_kingdom_' + Ember.guidFor(this);
+               this._shexpKingdomKey = key;
+               pop.addChangeCallback(key, function () {
+                  if (view.isDestroyed || view.isDestroying) { pop.removeChangeCallback(key); return; }
+                  var d = pop.getPopulationData();
+                  if (!d || !d.kingdom) { return; }
+                  pop.removeChangeCallback(key);
+                  view._shexpKingdomKey = null;
+                  view.set('kingdom', i18n.t(d.kingdom.display_name));
+                  count(name, 'kingdom name filled in');
+               });
+               return r;
+            },
+            destroy: function () {
+               var key = this._shexpKingdomKey;
+               this._shexpKingdomKey = null;
+               if (key && window.App && App.population && typeof App.population.removeChangeCallback === 'function') {
+                  App.population.removeChangeCallback(key);
+               }
+               return this._super.apply(this, arguments);
+            }
+         });
+      }
+   });
+
+   // ---------------------------------------------------------------------------------------------------------------------
+   // PATCH 128 command_button_hotkeys (V-1357): ACE ui/game/unit_frame/unit_frame.js, App.StonehearthCommandButtonView (the
+   // unit frame's command buttons, made again at every selection). App.View's didInsertElement binds a document keydown
+   // handler for the button's hotkey (App.hotkeyManager.bindActionsWithin); the button's own willDestroyElement replaces
+   // App.View's without calling it, so nothing unbound that handler: every selection left its buttons' handlers on the
+   // document for the session, and every key press ran all of them. App.View's unbind would not do either: it unbinds the
+   // hotkey's whole namespace, which the next selection's button of the same command shares. Now each button records the
+   // handlers bound for it (the document's keydown handlers before and after, taken when the hotkeys have started, as the
+   // binding is) and unbinds exactly those when it is destroyed. The same fix is in our stonehearth.smod for the stock file
+   // (same switch).
+   var docKeydowns = function () {
+      var ev = $._data(document, 'events'), list = ev && ev.keydown, out = [];
+      $.each(list || [], function (_, h) { if (!h.selector) { out.push(h.handler); } });
+      return out;
+   };
+   fixes.push({
+      name: 'command_button_hotkeys', guard: true, cls: 'StonehearthCommandButtonView',
+      expect: { didInsertElement: '257/064c896b', willDestroyElement: '79/a81b9e9a' },
+      install: function (C, P, name) {
+         var unbind = function (list) {
+            $.each(list || [], function (_, h) {
+               $(document).off('keydown', h);
+               count(name, 'hotkey handler unbound');
+            });
+         };
+         C.reopen({
+            didInsertElement: function () {
+               var view = this, hk = window.App && App.hotkeyManager;
+               var ready = hk && typeof hk.ready === 'function' ? hk.ready() : null;
+               if (!ready || typeof ready.done !== 'function') { return this._super.apply(this, arguments); }
+               var gen = view._shexpHotkeyGen || 0, before = null;
+               ready.done(function () { before = docKeydowns(); });
+               var r = this._super.apply(this, arguments);   // App.View's: bindActionsWithin binds in the same ready().done
+               ready.done(function () {
+                  if (!before) { return; }
+                  var mine = $.grep(docKeydowns(), function (h) { return before.indexOf(h) < 0; });
+                  if ((view._shexpHotkeyGen || 0) !== gen) {   // the element went before the hotkeys started
+                     unbind(mine);
+                     return;
+                  }
+                  view._shexpHotkeyHandlers = (view._shexpHotkeyHandlers || []).concat(mine);
+               });
+               return r;
+            },
+            willDestroyElement: function () {
+               var own = this._shexpHotkeyHandlers;
+               this._shexpHotkeyHandlers = null;
+               this._shexpHotkeyGen = (this._shexpHotkeyGen || 0) + 1;
+               unbind(own);
+               return this._super.apply(this, arguments);
+            }
+         });
+      }
+   });
+
+   // ---------------------------------------------------------------------------------------------------------------------
+   // PATCH 129 party_rows_unbind (V-1356, its party editor half): ACE ui/game/party_editor/party_editor.js, the party's
+   // member rows (App.StonehearthPartyMemberRowView) and the "add a member" rows (App.StonehearthPartyEditorEditRosterRowView).
+   // Each row binds a click handler directly on its .selectable_party_row element and never unbinds it. Ember 1.8 takes a
+   // view's elements out of the page without jQuery, so jQuery's data store kept that handler, the element and (through
+   // the handler) the closed row view for the rest of the session. The row's handler is now unbound when the row is
+   // destroyed, before App.View's willDestroyElement (the rows have none of their own). The same fix is in our
+   // stonehearth.smod for the stock file (same switch).
+   var PARTY_ROW_MARK = 'stonehearth:camera_look_at_entity';
+   fixes.push({
+      name: 'party_rows_unbind', guard: true,
+      locate: function () {
+         var A = window.App, R1 = A && A.StonehearthPartyMemberRowView, R2 = A && A.StonehearthPartyEditorEditRosterRowView;
+         if (!R1 || !R2 || typeof R1.proto !== 'function' || typeof R2.proto !== 'function') { return null; }
+         var p1 = R1.proto(), p2 = R2.proto();
+         return { proto: p1, prints: { 'member row didInsertElement': p1.didInsertElement, 'member row willDestroyElement': p1.willDestroyElement,
+                                       'roster row didInsertElement': p2.didInsertElement, 'roster row willDestroyElement': p2.willDestroyElement } };
+      },
+      // the rows' willDestroyElement is App.View's (ACE ui/root/js/stonehearth/view.js); a row with its own stands the fix down
+      expect: { 'member row didInsertElement': '261/e6250b32', 'member row willDestroyElement': '47/afa3bbec',
+                'roster row didInsertElement': '239/5a60d10f', 'roster row willDestroyElement': '47/afa3bbec' },
+      install: function (C, P, name) {
+         $.each([App.StonehearthPartyMemberRowView, App.StonehearthPartyEditorEditRosterRowView], function (_, R) {
+            R.reopen({
+               willDestroyElement: function () {
+                  var el = this.$ && this.$();
+                  if (el) {
+                     el.find('.selectable_party_row').each(function () {
+                        if (dropOwnHandlers(this, 'click', PARTY_ROW_MARK)) { count(name, 'row click handler unbound'); }
+                     });
+                  }
+                  return this._super.apply(this, arguments);
+               }
+            });
+            R.proto();   // re-applies the mixins (a fix with locate gets no class to do it for)
+         });
+      }
+   });
+
+   // ---------------------------------------------------------------------------------------------------------------------
+   // PATCH 130 bulletin_dialog_unbind (V-1356, its bulletin dialog half): ACE ui/game/bulletin/bulletin_dialog/
+   // base_bulletin_dialog.js, App.StonehearthBaseBulletinDialog. Every bulletin dialog binds its buttons' click handlers
+   // on its .bulletinDialog element (_wireButtonToCallback: OK / Next / Accept / Decline and each dialog's own; the
+   // dispatch dialog binds one more there directly), and ACE's createDynamicTooltips binds a '.uriEntry' tooltip handler
+   // on its .window that its willDestroyElement does not remove (it removes the other two). As with the party rows,
+   // jQuery's data store kept those handlers, and through them the closed dialog view, for the session. When a dialog is
+   // destroyed, every click handler on its .bulletinDialog element (its buttons: nothing can click them after) and that
+   // tooltip handler are now removed. The clean-up is a willDestroyElement listener of the view, set up at its first
+   // button: the subclasses replace willDestroyElement (each reaches this class's through _super, bound when the subclass
+   // was made), and a listener runs before all of them. The same fix is in our stonehearth.smod for the stock file (same
+   // switch; the stock dialog has no '.uriEntry' tooltip).
+   fixes.push({
+      name: 'bulletin_dialog_unbind', guard: true, cls: 'StonehearthBaseBulletinDialog',
+      expect: { _wireButtonToCallback: '320/937a9556', willDestroyElement: '476/c1f7b345', createDynamicTooltips: '1044/601cbde8' },
+      install: function (C, P, name) {
+         C.reopen({
+            _wireButtonToCallback: function () {
+               var view = this;
+               if (!view._shexpUnwireSet && typeof view.one === 'function') {
+                  view._shexpUnwireSet = true;
+                  view.one('willDestroyElement', function () { view._shexpUnwire(); });
+               }
+               return this._super.apply(this, arguments);
+            },
+            _shexpUnwire: function () {
+               var dialog = this.dialog && this.dialog[0];
+               var events = dialog && $._data(dialog, 'events');
+               if (events && events.click && events.click.length) {
+                  $(dialog).off('click');
+                  count(name, 'button handlers unbound');
+               }
+               var win = this.$ && this.$() ? this.$('.window') : null;
+               if (win && win.length && App.guiHelper && typeof App.guiHelper.removeDynamicTooltip === 'function') {
+                  App.guiHelper.removeDynamicTooltip(win, '.uriEntry');
+                  count(name, 'item tooltip handler removed');
+               }
+            }
+         });
+      }
+   });
+
+   // ---------------------------------------------------------------------------------------------------------------------
+   // PATCH 131 workshop_scroll_hold_once (V-1393): ACE ui/game/show_workshop/show_team_workshop.js,
+   // App.StonehearthTeamCrafterView._buildOrderList. Each build of the workshop's two order lists (at every change of its
+   // recipes) bound one more document mouseup handler (namespace aceScrollHold: stop holding a scroll button), and the
+   // window's willDestroyElement unbinds its keyup / keydown handlers but not these: they stayed for the session, each
+   // holding its closed workshop view. Now a workshop view keeps one such handler (they all do the same for that view)
+   // and unbinds it when it is destroyed. Other workshop views' handlers are left alone.
+   var SCROLL_HOLD_MARK = 'self._stopScrollHold()';
+   fixes.push({
+      name: 'workshop_scroll_hold_once', guard: true, cls: 'StonehearthTeamCrafterView',
+      expect: { _buildOrderList: '3435/2d7b38d4', willDestroyElement: '1666/eaf57ca0', _stopScrollHold: '380/63ce607a' },
+      install: function (C, P, name) {
+         var docMouseups = function () {
+            var ev = $._data(document, 'events'), list = ev && ev.mouseup, out = [];
+            $.each(list || [], function (_, h) {
+               if (!h.selector && h.namespace === 'aceScrollHold' && String(h.handler).indexOf(SCROLL_HOLD_MARK) >= 0) { out.push(h.handler); }
+            });
+            return out;
+         };
+         C.reopen({
+            _buildOrderList: function () {
+               var view = this, before = docMouseups();
+               var r = this._super.apply(this, arguments);
+               $.each(docMouseups(), function (_, h) {
+                  if (before.indexOf(h) >= 0) { return; }
+                  if (view._shexpScrollHoldUp) {
+                     $(document).off('mouseup', h);
+                     count(name, 'extra mouseup handler not kept');
+                  } else {
+                     view._shexpScrollHoldUp = h;
+                  }
+               });
+               return r;
+            },
+            willDestroyElement: function () {
+               var h = this._shexpScrollHoldUp;
+               this._shexpScrollHoldUp = null;
+               if (h) {
+                  $(document).off('mouseup', h);
+                  count(name, 'mouseup handler unbound');
+               }
+               return this._super.apply(this, arguments);
+            }
+         });
+      }
+   });
+
+   // ---------------------------------------------------------------------------------------------------------------------
+   // PATCH 132 bulletin_list_drag_scroll (V-1360): ACE ui/game/bulletin/bulletin_list/bulletin_list.js,
+   // App.StonehearthBulletinList (a jQuery UI draggable). At a drag's start jQuery UI's drag manager binds a
+   // 'scroll.droppable' handler on every ancestor of the list up to the body, and at its end unbinds it from the
+   // ancestors the list has then. A list destroyed during a drag has none by then (Ember took it out of the page), so
+   // the handlers stayed on the game's page elements, holding the list, until some later drag unbound them. When the
+   // list is destroyed during a drag, they are now unbound from its ancestors first.
+   fixes.push({
+      name: 'bulletin_list_drag_scroll', guard: true, cls: 'StonehearthBulletinList',
+      expect: { didInsertElement: '1251/f341b081', willDestroyElement: '118/c6baab4e' },
+      install: function (C, P, name) {
+         C.reopen({
+            willDestroyElement: function () {
+               var el = this.$ && this.$();
+               var drag = el && el.length ? el.data('ui-draggable') : null;
+               if (drag && drag._mouseStarted) {
+                  el.parentsUntil('body').unbind('scroll.droppable');
+                  count(name, 'destroyed while dragged: scroll handlers unbound');
+               }
+               return this._super.apply(this, arguments);
+            }
+         });
+      }
+   });
+
+   // ---------------------------------------------------------------------------------------------------------------------
+   // PATCH 133 delivery_traces_once (V-1062): ACE ui/game/bulletin/bulletin_dialog/delivery_quest_dialog/
+   // delivery_quest_dialog.js (ACE's copy of the stock file), App.StonehearthDeliveryQuestBulletinDialog._startTraces (an
+   // observer of the quest's requirements). Its "already started" check was the number of traces, and most traces are
+   // added only when their server call answers: a second update of the quest before that started every trace again, and
+   // each change was then handled twice while the window was open. The traces are now started once per window. The same
+   // fix is in our stonehearth.smod for the stock file (same switch).
+   fixes.push({
+      name: 'delivery_traces_once', guard: true, cls: 'StonehearthDeliveryQuestBulletinDialog',
+      expect: { _startTraces: '1198/cc34badb' },
+      install: function (C, P, name) {
+         C.reopen({
+            _startTraces: function () {
+               if (this._shexpTracesStarted) {
+                  if (this.get('model.data.requirements')) { count(name, 'second start left out'); }
+                  return;
+               }
+               var r = this._super.apply(this, arguments);
+               if (this.get('model.data.requirements')) { this._shexpTracesStarted = true; }
+               return r;
+            }.observes('model.data.requirements')
+         });
+      }
+   });
+
+   // ---------------------------------------------------------------------------------------------------------------------
+   // PATCH 134-137: ACE ui/game/modes/zones_mode/farm/farm.js, App.StonehearthFarmView (the field panel). Four fixes, each
+   // with its own switch.
+   // PATCH 134 farm_texts_late (V-1317): the crop properties are drawn by _selectedCropUpdated (an observer of the field's
+   // crop details), which returns while the panel's texts (farm_properties.json, fetched by init) have not arrived. When
+   // the field's data came first, nothing drew them once the texts came: the properties and statuses stayed empty until
+   // the field changed. They are now drawn when the texts arrive (ACE's _selectedCropUpdated, which draws nothing twice).
+   fixes.push({
+      name: 'farm_texts_late', guard: true, cls: 'StonehearthFarmView',
+      expect: { _selectedCropUpdated: '1271/82a0412c' },
+      install: function (C, P, name) {
+         C.reopen({
+            _shexpFarmTextsLate: function () {
+               if (this.isDestroying || this.isDestroyed || !this.get('propertyLocalizations') ||
+                   !this.get('model.stonehearth:farmer_field')) { return; }
+               var before = this.get('cropProperties');
+               this._selectedCropUpdated();
+               if (!before && this.get('cropProperties')) { count(name, 'drawn when the texts came'); }
+            }.observes('propertyLocalizations')
+         });
+      }
+   });
+
+   // PATCH 135 farm_size_refresh (V-1318): the panel is reused when the player clicks another field, and
+   // _selectedCropUpdated draws the properties again only when the crop changes. The water range in them is scaled by the
+   // field's size (_getSizeMult), so another field of the same crop kept the first field's numbers. They are now drawn
+   // again when the field's size differs from the one they were drawn for.
+   fixes.push({
+      name: 'farm_size_refresh', guard: true, cls: 'StonehearthFarmView',
+      expect: { _selectedCropUpdated: '1271/82a0412c', _doUpdateProperties: '6480/6dd6160f' },
+      install: function (C, P, name) {
+         C.reopen({
+            _selectedCropUpdated: function () {
+               var field = this.get('model.stonehearth:farmer_field'), size = field && field.size;
+               if (field && this.get('propertyLocalizations')) {
+                  var key = size ? size.x + 'x' + size.y : '';
+                  if (key !== this._shexpFarmSize && this._oldURI && this._oldURI == (field.current_crop_details || {}).uri) {
+                     this._oldURI = undefined;   // ACE's "same crop: nothing to draw"
+                     count(name, 'drawn again for another field size');
+                  }
+                  this._shexpFarmSize = key;
+               }
+               return this._super.apply(this, arguments);
+            }.observes('model.stonehearth:farmer_field.current_crop_details')
+         });
+      }
+   });
+
+   // PATCH 136 farm_flood_rows (V-1319; behaviour: the panel shows rows it hid): the flood / frost rows (the crop's flood
+   // preference and the field's flooded / frozen status) are made only for a crop whose water level matters (a water
+   // range). The server slows every crop on a flooded or frozen field by the crop's multipliers anyway
+   // (ace_farmer_field_component.lua _set_growth_factors; ACE's farming service gives each crop the defaults, x4 flooded,
+   // x10 frozen), so for the crops whose climate ignores water (temperate_staple and the other IRRELEVANT ones) the panel
+   // hid what slowed them. For such a crop the two rows are now made and shown too, when a multiplier is not 1 (or the
+   // crop needs flooding to grow), with ACE's own rules (the blocks below are ACE's, MIT, as in 0.9.6.22c), and a crop
+   // that needs flooding shows as stopped when it is not flooded, as ACE does for the others. The water rows stay hidden.
+   var farmFloodProperty = function (view, localizations, details) {
+      var floodType = view._FLOOD_ICONS.DRY;
+      var floodTooltip = localizations.flooded.prefers_not;
+      var requireFlooding = details.require_flooding_to_grow;
+      var floodingMultiplier = details.flood_period_multiplier;
+      var frozenMultiplier = details.frozen_period_multiplier;
+      if (requireFlooding) {
+         floodType = view._FLOOD_ICONS.REQUIRED;
+         floodTooltip = localizations.flooded.requires;
+      }
+      else if (floodingMultiplier < 1) {
+         floodType = view._FLOOD_ICONS.FASTER;
+         floodTooltip = localizations.flooded.prefers;
+      }
+      else if (floodingMultiplier > 1) {
+         floodType = view._FLOOD_ICONS.DRY;
+         floodTooltip = localizations.flooded.prefers_not;
+      }
+      return {
+         name: 'floodPreference',
+         tooltipTitle: localizations.flooded.property_name,
+         requireFlooding: requireFlooding,
+         floodingMultiplier: floodingMultiplier,
+         frozenMultiplier: frozenMultiplier,
+         icon: view._IMAGES_DIR + 'property_flood_' + floodType + '.png',
+         tooltip: floodTooltip
+      };
+   };
+   var farmFloodStatus = function (view, localizations, field, floodPreference) {
+      var is_flooded = field.flooded, is_frozen = field.frozen;
+      var status = view._STATUSES.AVERAGE;
+      var flood_icon = view._FLOOD_ICONS.DRY;
+      var flood_tooltip = localizations.flooded.current_not_flooded;
+      if (is_frozen) {
+         // frozen status takes precendence over flooding
+         flood_tooltip = localizations.frozen.current_frozen;
+         flood_icon = view._FLOOD_ICONS.FROZEN;
+         if (floodPreference.frozenMultiplier < 1) {
+            status = view._STATUSES.OPTIMAL;
+         }
+         else if (floodPreference.frozenMultiplier > 1) {
+            status = view._STATUSES.POOR;
+         }
+      }
+      else {
+         if (is_flooded) {
+            flood_tooltip = localizations.flooded.current_flooded;
+         }
+         if (floodPreference.requireFlooding) {
+            if (!is_flooded) {
+               status = view._STATUSES.BAD;
+               flood_icon = view._FLOOD_ICONS.DRY_STOPPED;
+            }
+            else {
+               status = view._STATUSES.OPTIMAL;
+               flood_icon = view._FLOOD_ICONS.REQUIRED;
+            }
+         }
+         else if (floodPreference.floodingMultiplier < 1) {
+            if (!is_flooded) {
+               status = view._STATUSES.POOR;
+               flood_icon = view._FLOOD_ICONS.DRY_SLOWER;
+            }
+            else {
+               status = view._STATUSES.OPTIMAL;
+               flood_icon = view._FLOOD_ICONS.FASTER;
+            }
+         }
+         else if (floodPreference.floodingMultiplier > 1) {
+            if (is_flooded) {
+               status = view._STATUSES.POOR;
+               flood_icon = view._FLOOD_ICONS.SLOWER;
+            }
+            else {
+               status = view._STATUSES.OPTIMAL;
+            }
+         }
+         else if (is_flooded) {
+            flood_icon = view._FLOOD_ICONS.REQUIRED;
+         }
+      }
+      return {
+         name: 'currentFlooded',
+         icon: view._IMAGES_DIR + 'property_flood_' + flood_icon + '.png',
+         status: status,
+         tooltipTitle: localizations.flooded.status_name,
+         tooltip: flood_tooltip,
+         i18n_data: {
+            flooded_status: 'text-' + status
+         }
+      };
+   };
+   fixes.push({
+      name: 'farm_flood_rows', guard: true, cls: 'StonehearthFarmView',
+      expect: { _doUpdateProperties: '6480/6dd6160f', _doUpdateStatuses: '9928/ce54651f' },
+      install: function (C, P, name) {
+         C.reopen({
+            _doUpdateProperties: function (localizations, field_sv) {
+               var props = this._super.apply(this, arguments);
+               this._shexpFloodOnly = false;
+               var details = field_sv && field_sv.current_crop_details;
+               if (props && !props.waterAffinity && details && localizations && localizations.flooded &&
+                   (details.require_flooding_to_grow ||
+                    (details.flood_period_multiplier != null && details.flood_period_multiplier != 1) ||
+                    (details.frozen_period_multiplier != null && details.frozen_period_multiplier != 1))) {
+                  var fp = farmFloodProperty(this, localizations, details);
+                  props.floodPreference = fp;
+                  this._setTooltipData(fp);
+                  this._createPropertyTooltip(this.$('#floodPreference'), fp.name);
+                  this._shexpFloodOnly = true;
+                  count(name, 'flood row of a crop without a water range');
+               }
+               Ember.run.scheduleOnce('afterRender', this, '_shexpFloodCells');
+               return props;
+            },
+            _doUpdateStatuses: function () {
+               var statuses = this._super.apply(this, arguments);
+               var props = this.get('cropProperties'), localizations = this.get('propertyLocalizations');
+               var field = this.get('model.stonehearth:farmer_field');
+               if (statuses && this._shexpFloodOnly && props && props.floodPreference && !props.waterAffinity && field && localizations) {
+                  var cf = farmFloodStatus(this, localizations, field, props.floodPreference);
+                  statuses.currentFlooded = cf;
+                  this._setTooltipData(cf);
+                  this._createPropertyTooltip(this.$('#currentFlooded'), cf.name);
+                  this._applyStatus(this.$('#currentFlooded'), cf.status);
+                  var rg = statuses.relativeGrowthTime;
+                  if (cf.status == this._STATUSES.BAD && rg) {   // ACE: a crop that needs flooding, not flooded: stopped
+                     rg.icon = this._IMAGES_DIR + 'property_growth_time_' + this._GROWTH_TIMES.LONGER + '.png';
+                     rg.tooltip = localizations.growth_time.stopped;
+                     rg.status = this._STATUSES.BAD;
+                     this._setTooltipData(rg);
+                     this._applyStatus(this.$('#relativeGrowthTime'), rg.status);
+                  }
+               }
+               Ember.run.scheduleOnce('afterRender', this, '_shexpFloodCells');
+               return statuses;
+            },
+            // the flood cells are bound to showWater (hidden without a water range); shown for these crops after each
+            // render (Ember sets that class in the render before)
+            _shexpFloodCells: function () {
+               if (this.isDestroying || this.isDestroyed || !this.$ || !this.$()) { return; }
+               var show = !!this.get('showWater') || !!this._shexpFloodOnly;
+               this.$('#floodPreference, #currentFlooded').closest('td').toggleClass('hidden', !show);
+            }
+         });
+      }
+   });
+
+   // PATCH 137 farm_light_edge (V-1320): the light status was "optimal" up to and including the top of the crop's best
+   // light range (ACE: level > max is "average"), but the server takes the next range from its lower bound on
+   // (ace_town_service.lua _get_modifier_from_level: level >= min_level), so a field exactly at that top grows with the
+   // next range's slower multiplier. A field exactly there now shows "average" when that range is slower.
+   fixes.push({
+      name: 'farm_light_edge', guard: true, cls: 'StonehearthFarmView',
+      expect: { _doUpdateStatuses: '9928/ce54651f', _getBestAffinityRange: '496/475e8c2f' },
+      install: function (C, P, name) {
+         C.reopen({
+            _doUpdateStatuses: function () {
+               var statuses = this._super.apply(this, arguments);
+               var props = this.get('cropProperties'), light = props && props.lightAffinity;
+               var cur = statuses && statuses.currentLightLevel, ranges = this._lightAffinities;
+               var level = this.get('model.stonehearth:farmer_field.sunlight_level');
+               if (cur && light && light.max_light_level != null && level === light.max_light_level &&
+                   cur.status === this._STATUSES.OPTIMAL && ranges && ranges.best_affinity && ranges.next_affinity &&
+                   ranges.next_affinity.period_multiplier > ranges.best_affinity.period_multiplier) {
+                  cur.status = this._STATUSES.AVERAGE;
+                  this._applyStatus(this.$('#currentLightLevel'), cur.status);
+                  count(name, 'light at the top of the range: average');
+               }
+               return statuses;
+            }
+         });
+      }
+   });
+
+   // ---------------------------------------------------------------------------------------------------------------------
+   // PATCH 138 cost_list_crafters_once (V-1065): ACE ui/game/modes/build_mode/building_designer_3/cost_list/cost_list.js,
+   // App.StonehearthBuildingCostListView._updateCraftableItems. It looks for the job's entry of an item with a loop to
+   // crafters.count, which an array does not have (undefined), so the loop never ran and every recipe of a job for that
+   // item added one more entry: the "missing crafter" tooltip listed such a job once per recipe. The loop now runs to
+   // .length, so a job is listed once, with the lowest level of its recipes for the item; that level comparison treats a
+   // recipe without a level as level 1 (as the level it sets does), so a merged entry keeps the lowest level. Otherwise
+   // ACE's function (MIT; stonehearth_ace 0.9.6.22c) as it was, the changed lines marked [stonehearth_expanded]. ACE only:
+   // our baked stock cost_list.js has no such loop.
+   fixes.push({
+      name: 'cost_list_crafters_once', guard: true, cls: 'StonehearthBuildingCostListView',
+      expect: { _updateCraftableItems: '2203/3b7933d6' },
+      install: function (C, P, name) {
+         C.reopen({
+            _updateCraftableItems: function() {
+               var self = this;
+
+               var craftableProducts = {};
+               var jobData = App.jobController.getJobControllerData();
+               if (!jobData || !jobData.jobs) {
+                  return;
+               }
+
+               _.forEach(jobData.jobs, function(jobControllerInfo, jobUri) {
+                  if (!jobControllerInfo.recipe_list) {
+                     return;
+                  }
+
+                  var highestLevel = jobControllerInfo.highest_level;
+
+                  _.forEach(jobControllerInfo.recipe_list, function(category) {
+                     _.forEach(category.recipes, function(recipe_info, recipe_key) {
+                        var recipe = recipe_info.recipe;
+
+                        if (recipe.manual_unlock && !jobControllerInfo.manually_unlocked[recipe.recipe_key]) {
+                           // do not show if no one can craft it
+                           return;
+                        }
+
+                        var product_uri = recipe.product_uri;
+                        var craftable = craftableProducts[product_uri];
+                        if (!craftable) {
+                           craftable = { crafters: [] };
+                           craftableProducts[product_uri] = craftable;
+                        }
+
+                        var jobCraftable;
+                        for (var i = 0; i < craftable.crafters.length; i++) {   // [stonehearth_expanded] ACE: crafters.count
+                           if (craftable.crafters[i].jobUri == jobUri) {
+                              jobCraftable = craftable.crafters[i];
+                              count(name, 'another recipe of the same job: one entry');   // [stonehearth_expanded]
+                              break;
+                           }
+                        }
+
+                        if (!jobCraftable) {
+                           jobCraftable = { jobUri: jobUri};
+                           craftable.crafters.push(jobCraftable);
+                        }
+
+                        if (!jobCraftable.level || jobCraftable.level > (recipe.level_requirement || 1)) {   // [stonehearth_expanded] ACE: > recipe.level_requirement
+                           jobCraftable.level = recipe.level_requirement || 1;
+                           jobCraftable.craftable = jobControllerInfo.num_members > 0 && jobCraftable.level <= highestLevel;
+                        }
+                     });
+                  });
+               });
+
+               radiant.each(craftableProducts, function(uri, craftable) {
+                  var isCraftable = false;
+                  _.forEach(craftable.crafters, function(jobCraftable) {
+                     isCraftable |= jobCraftable.craftable;
+                  });
+                  craftable.craftable = isCraftable;
+               });
+
+               self._craftableItems = craftableProducts;
+            }
+         });
+      }
+   });
+
+   // ---------------------------------------------------------------------------------------------------------------------
+   // PATCH 139 reembark_gold_copy (V-1491): ACE ui/game/bulletin/bulletin_dialog/reembarkation_dialog/reembarkation_dialog.js
+   // (ACE's copy of the stock file), App.StonehearthReembarkationBulletinDialog._updateItems. For the gold it lists it
+   // copies the town's first gold item (radiant.shallow_copy) and sets the copy's stack count to one bag's gold - but the
+   // shallow copy shares the item's stonehearth:stacks object, so that write went into the item tracker's own data: at the
+   // next update the town's gold was counted with that item at one bag (1,000 gold in one item: two bags, then one). The
+   // copy now gets its own stacks object. Otherwise ACE's function (MIT; stonehearth_ace 0.9.6.22c) as it was, the added
+   // line marked [stonehearth_expanded]. The same fix is in our stonehearth.smod for the stock file (same switch).
+   fixes.push({
+      name: 'reembark_gold_copy', guard: true, cls: 'StonehearthReembarkationBulletinDialog',
+      expect: { _updateItems: '3375/735b98b7' },
+      install: function (C, P, name) {
+         C.reopen({
+            _updateItems: function () {
+               var self = this;
+               var srcItems = {};
+
+               // Recreate the sellable item list.
+               radiant.each(self.get('sellableItemsTrackingData'), function (uriKey, uriEntry) {
+                  radiant.each(uriEntry.item_qualities, function (itemQualityKey, item) {
+                     var key = uriEntry.uri + App.constants.item_quality.KEY_SEPARATOR + itemQualityKey;
+                     srcItems[key] = radiant.shallow_copy(uriEntry);
+                     srcItems[key].count = item.count;
+                     srcItems[key].item_quality = itemQualityKey;
+                     srcItems[key].remove = true;
+                  });
+               });
+
+               // Add gold and special town bonus "items".
+               radiant.each(self.get('ownedItemsTrackingData'), function (uriKey, uriEntry) {
+                  if (uriKey == GOLD_URI) {
+                     var goldCount = 0;
+                     radiant.each(uriEntry.items, function (_, item) {
+                        goldCount += item['stonehearth:stacks'].stacks;
+                     });
+                     var goldBagsCount = Math.floor(goldCount / App.constants.reembarkation.gold_per_bag);
+                     var key = uriEntry.uri + App.constants.item_quality.KEY_SEPARATOR + '1';
+                     if (goldBagsCount > 0) {
+                        srcItems[key] = radiant.shallow_copy(uriEntry);
+                        srcItems[key].count = goldBagsCount;
+                        srcItems[key].item_quality = 1;
+
+                        srcItems[key].items = {};
+                        var itemKey = Object.keys(uriEntry.items)[0]
+                        srcItems[key].items[itemKey] = radiant.shallow_copy(uriEntry.items[itemKey]);
+                        srcItems[key].items[itemKey]['stonehearth:stacks'] = radiant.shallow_copy(uriEntry.items[itemKey]['stonehearth:stacks']);   // [stonehearth_expanded] the copy's own stacks
+                        srcItems[key].items[itemKey]['stonehearth:stacks'].stacks = App.constants.reembarkation.gold_per_bag;
+                     }
+                  } else {
+                     var catalogData = App.catalog.getCatalogData(uriEntry.uri);
+                     if (catalogData && catalogData.reembark_version) { // added nil check; should only matter if your inventory tracker is messed up
+                        radiant.each(uriEntry.item_qualities, function (itemQualityKey, item) {
+                           var key = catalogData.reembark_version + App.constants.item_quality.KEY_SEPARATOR + itemQualityKey;
+                           srcItems[key] = radiant.shallow_copy(uriEntry);
+                           srcItems[key].uri = catalogData.reembark_version;
+                           // ACE changed this line:
+                           srcItems[key].count = catalogData.reembark_max_count ? Math.min(item.count, catalogData.reembark_max_count) : 1;
+                           srcItems[key].item_quality = itemQualityKey;
+                           // ACE added these lines:
+                           srcItems[key].remove = catalogData.remove === false ? false : true;
+                           srcItems[key].remove_uri = uriEntry.uri
+                        });
+                     }
+                  }
+               });
+
+               // Remove dstItems that are no longer valid.
+               var dstItems = self.get('dstItems');
+               radiant.each(dstItems, function (key, entry) {
+                  if (!srcItems[key]) {
+                     delete dstItems[key];
+                  } else {
+                     var count = Math.min(srcItems[key].count, dstItems[key].count);
+                     dstItems[key].count = count;
+                     srcItems[key].count -= count;
+                     if (srcItems[key].count == 0) {
+                        delete srcItems[key];
+                     }
+                  }
+               });
+
+               self.set('srcItems', srcItems);
+               self.set('dstItems', dstItems);
+               self.notifyPropertyChange('srcItems');
+               self.notifyPropertyChange('dstItems');
+            }.observes('sellableItemsTrackingData', 'ownedItemsTrackingData')
+         });
+      }
+   });
+
+   // ---------------------------------------------------------------------------------------------------------------------
+   // PATCH 140 character_sheet_esc_once (V-1359): ACE ui/game/character_sheets/citizen_character_sheet/
+   // citizen_character_sheet.js, App.StonehearthCitizenCharacterSheetView. ACE keeps one character sheet and shows it
+   // for the next hearthling (show), and its show pushes the sheet onto the Esc stack (App.stonehearth.modalStack) each
+   // time, also when it is already there; its dismiss removes one entry. Each switch to another hearthling added one
+   // more: Esc then closed the sheet before a dialog opened over it, and later presses of Esc went to the hidden sheet's
+   // leftover entries. A sheet already on the stack is now not added again (it keeps its place).
+   fixes.push({
+      name: 'character_sheet_esc_once', guard: true, cls: 'StonehearthCitizenCharacterSheetView',
+      expect: { show: '85/5510d9e1', dismiss: '213/9856996c' },
+      install: function (C, P, name) {
+         C.reopen({
+            show: function () {
+               var stack = window.App && App.stonehearth && App.stonehearth.modalStack;
+               var had = !!stack && stack.indexOf(this) >= 0;
+               var r = this._super.apply(this, arguments);
+               if (had) {
+                  var last = stack.lastIndexOf(this);
+                  if (last > stack.indexOf(this)) {
+                     stack.splice(last, 1);
+                     count(name, 'already on the Esc stack: not added again');
+                  }
+               }
+               return r;
+            }
+         });
+      }
+   });
+
+   // ---------------------------------------------------------------------------------------------------------------------
+   // PATCH 141 preset_enter_valid (V-1316): ACE ui/game/modes/zones_mode/stockpile/stockpile.js,
+   // App.StonehearthStockpileView. The storage window's preset list shows only the presets with a material this
+   // container can take; Enter in its search box loaded the custom preset of that name anyway, and a preset without any
+   // such material set the container's filter to nothing (it then took no items). Loading such a preset now does
+   // nothing, as Enter on a name without a preset (the list never offers it).
+   fixes.push({
+      name: 'preset_enter_valid', guard: true, cls: 'StonehearthStockpileView',
+      expect: { _loadPreset: '346/17bc2355', _getPreset: '194/e0be81e1' },
+      install: function (C, P, name) {
+         C.reopen({
+            _loadPreset: function (preset) {
+               var real = preset ? this._getPreset(preset.name, preset.default) : null;
+               if (real && !(real.valid_materials && real.valid_materials.length)) {
+                  count(name, 'preset without a material for this container not loaded');
+                  return;
+               }
+               return this._super.apply(this, arguments);
+            }
+         });
+      }
+   });
+
+   // ---------------------------------------------------------------------------------------------------------------------
+   // PATCH 142 pet_picker_real_pets (V-1313; behaviour, needs a play test): ACE ui/game/people_picker/people_picker.js,
+   // App.StonehearthPeoplePickerView._onEntitySelected. The owner picker follows the selection: a newly selected entity
+   // with an ownable_object component (a bed, a chair) becomes its target, anything else closes it. ACE's pet owner
+   // picker (pet_ownership_picker.js, a pet's "change owner" command) is this view too, so with it open a click on a bed
+   // made the bed its target, and picking a hearthling then sent set_pet_owner for the bed (the server now refuses that:
+   // ACE PATCH 157 pet_owner_real_pets). In a picker whose target is a pet, a selection without a pet component now
+   // closes the picker, as ACE closes it for anything that cannot be owned (pets themselves have no ownable_object, so
+   // another pet closed it before too). Bed and other owner pickers are unchanged. Otherwise ACE's function (MIT;
+   // stonehearth_ace 0.9.6.22c) as it was, the changed lines marked [stonehearth_expanded].
+   fixes.push({
+      name: 'pet_picker_real_pets', guard: true, cls: 'StonehearthPeoplePickerView',
+      expect: { _onEntitySelected: '1067/1eafbfba' },
+      install: function (C, P, name) {
+         C.reopen({
+            _onEntitySelected: function(e) {
+               var self = this;
+               var entity = e.selected_entity
+
+               if (self.isDestroying || self.isDestroyed) {
+                  return;
+               }
+               var petPicker = !!self.get('model.stonehearth:pet');   // [stonehearth_expanded] its target is a pet
+
+               if (!entity) {
+                  self.destroy();
+               }
+
+               if (self.selectedEntityTrace) {
+                  self.selectedEntityTrace.destroy();
+               }
+
+               self.selectedEntityTrace = new StonehearthDataTrace(entity, self.components)
+                  .progress(function(result) {
+                     var ownable = result.get('stonehearth:ownable_object');
+                     if (ownable && petPicker && !result.get('stonehearth:pet')) {   // [stonehearth_expanded] not a pet
+                        count(name, 'not a pet: pet owner picker closed');
+                        ownable = null;
+                     }
+                     if (ownable) {
+                        self.set('uri', result.__self); // set uri for newly selected entity
+
+                        var pop = App.population.getPopulationData();
+                        if (pop) {
+                           if (pop.citizens && pop.citizens.size != null) {
+                              var citizens = radiant.map_to_array(pop.citizens, self._citizensMapFilter);
+                              self.set('citizensArrayData', citizens);
+                           }
+                        }
+                     } else {
+                        self.destroy();
+                     }
+                  })
+                  .fail(function(e) {
+                     console.log(e);
+                  });
+            }
+         });
+      }
+   });
+
+   // ---------------------------------------------------------------------------------------------------------------------
+   // PATCH 205 workshop_rebuild_handlers (V-1358, V-683; AOC fixes them, we did not: docs\aoc_missing_fixes.md):
+   // ACE ui/game/show_workshop/show_team_workshop.js, App.StonehearthTeamCrafterView._build_workshop_ui. It runs again at
+   // every change of a workshop's recipe list (_contentChanged observes 'recipes') and each run binds, with no off
+   // first: a document keyup / keydown handler (namespace show_team_workshop), the craft button's hover pair, the
+   // category rows' delegated mouseenter / mouseleave pair, the search box's keydown / keyup pair and the search area's
+   // focusin / focusout pair. Workshop views are kept for the whole session (one per job, never destroyed), so these
+   // piled up: after N rebuilds every key press anywhere ran _updateCraftInsertShown N times per workshop, and every key
+   // in the search box ran the recipe filter N times. Now after a rebuild only that rebuild's handlers stay at those
+   // sites: the previous build's ones of the same view are removed by their exact function (they do the same thing for
+   // the same view). Handlers of other workshop views, of other mods and PATCH 131's mouseup are not touched.
+   // Also (V-683): the build sets _focusCheckIntervalID = null; a rebuild while the search settings' 100 ms hide check
+   // ran lost that check's handle, so it was never cleared and set showSearchSettings false every 100 ms for the rest
+   // of the session (also while the search box had the focus again). The running check's handle is kept now, so the
+   // check ends itself as it does without a rebuild.
+   // AOC 0.99.2+ fixes both with its own replacements of the same function (assigned to the class prototype before the
+   // game loads): with those in the slot the print differs and this fix stands down (one fix runs); with ours in the
+   // slot, AOC's checks of ACE's function skip theirs.
+   var WS_SITES = [
+      { sel: null, types: ['keyup', 'keydown'], ns: 'show_team_workshop' },   // null: the document
+      { sel: '#craftButton', types: ['mouseenter', 'mouseleave'], ns: '' },
+      { sel: '.category', types: ['mouseenter', 'mouseleave'], ns: '', deleg: '.itemContainer' },
+      { sel: '#searchInput', types: ['keydown', 'keyup'], ns: '' },
+      { sel: '#searchContainer', types: ['focusin', 'focusout'], ns: '' }
+   ];
+   var wsHandlers = function (view) {
+      var out = [];
+      $.each(WS_SITES, function (_, site) {
+         var q = site.sel ? view.$(site.sel) : $(document);
+         $.each(q ? q.toArray() : [], function (_, el) {
+            $.each($._data(el, 'events') || {}, function (_, list) {
+               $.each(list || [], function (_, h) {
+                  if (site.types.indexOf(h.origType) < 0 || (h.namespace || '') !== site.ns || (h.selector || null) !== (site.deleg || null)) { return; }
+                  out.push({ el: el, type: h.origType, sel: h.selector, fn: h.handler });
+               });
+            });
+         });
+      });
+      return out;
+   };
+   var wsFind = function (list, el, type, fn) {
+      return $.grep(list, function (h) { return h.el === el && h.type === type && (fn === undefined || h.fn === fn); }).length > 0;
+   };
+   var installRebuildHandlers = function (C, name) {
+      C.reopen({
+         _build_workshop_ui: function () {
+            var view = this, before = wsHandlers(view), pending = view._focusCheckIntervalID;
+            try {
+               return this._super.apply(this, arguments);
+            } finally {
+               if (pending != null && view._focusCheckIntervalID == null) {
+                  view._focusCheckIntervalID = pending;   // the hide check that is running: it clears this handle itself
+                  count(name, 'running search hide check kept');
+               }
+               var added = $.grep(wsHandlers(view), function (h) { return !wsFind(before, h.el, h.type, h.fn); });
+               var root = view.$ && view.$(), rootEl = root && root[0], kept = [];
+               $.each(view._shexpWsBound || [], function (_, p) {
+                  if (wsFind(added, p.el, p.type)) {
+                     $(p.el).off(p.type, p.sel, p.fn);   // this build bound the same site again
+                     count(name, 'previous build\'s handler removed');
+                  } else if (p.el === document || (rootEl && $.contains(rootEl, p.el))) {
+                     kept.push(p);
+                  }   // else: its element left the view (re-rendered) and took its handlers with it
+               });
+               view._shexpWsBound = kept.concat(added);
+            }
+         }
+      });
+   };
+   fixes.push({
+      name: 'workshop_rebuild_handlers', guard: true, cls: 'StonehearthTeamCrafterView',
+      variants: [
+         { ace: '0.9.6.22 - 0.9.6.22c', expect: { _build_workshop_ui: '7604/bde68da1' },
+           install: function (C, P, name) { installRebuildHandlers(C, name); } },
+         { ace: '0.9.6.21b', expect: { _build_workshop_ui: '7414/c08cf038' },
+           install: function (C, P, name) { installRebuildHandlers(C, name); } }
+      ]
+   });
+
+   // ---------------------------------------------------------------------------------------------------------------------
+   // PATCH 211 planter_unlock_sort (GAMEPLAY UI, the user's yes 2026-12-05; V-794; docs\aoc_gameplay_fixes_ace.md):
+   // ACE ui/game/modes/planter/planter.js (the same in 0.9.6.21b-0.9.6.22c), App.AcePlanterTypePaletteView, the
+   // herbalist planter's crop list. Its crop-list answer (didInsertElement) marks each crop locked or not
+   // (_updateLockedCrops) and sorts the list once, unlocked crops first (_sortWithoutQuality). When that answer comes
+   // before the farmer job info (the view's model, traced from its uri), _isCropLocked answers "locked" for every crop
+   // ("Too early. We'll recheck later."), so the list was sorted as if all were locked. The recheck (_updateLockedCrops,
+   // observing model.manually_unlocked) then set the right locks but did not sort again: unlocked crops stayed between
+   // or after locked ones. Now every later run of _updateLockedCrops (not the first one with crops, which is the answer's
+   // own call, sorted by ACE right after it) sorts the list again with ACE's own comparator when its order changed. The
+   // locks, the comparator and the clicks are ACE's.
+   // With AOC: its V-794 (in its V-198 / V-199 palette code) makes the answer wait for the job info instead; it reopens
+   // didInsertElement, not the two functions checked here, so both run: with AOC's wait the order is already right and
+   // ours finds nothing to change; if AOC's wait gives up, ours sorts at the recheck.
+   var installPlanterUnlockSort = function (C, name) {
+      C.reopen({
+         _updateLockedCrops: function () {
+            var result = this._super.apply(this, arguments);
+            var crops = this.get('cropTypes');
+            if (crops && crops.length) {
+               if (!this._shexpLocksSeen) {
+                  this._shexpLocksSeen = true;   // the crop-list answer's own call: ACE sorts right after it
+               } else {
+                  var sorted = crops.slice().sort(this._sortWithoutQuality);
+                  var changed = false;
+                  for (var i = 0; i < sorted.length; i++) {
+                     if (sorted[i] !== crops[i]) { changed = true; break; }
+                  }
+                  if (changed) {
+                     this.set('cropTypes', sorted);
+                     count(name, 'crop list sorted again after the unlock data');
+                  }
+               }
+            }
+            return result;
+         }.observes('model.manually_unlocked')   // ACE's observer (a reopened method without it would lose it)
+      });
+   };
+   fixes.push({
+      name: 'planter_unlock_sort', guard: true, cls: 'AcePlanterTypePaletteView',
+      expect: { _updateLockedCrops: '954/700e637f', _sortWithoutQuality: '692/0be853c0' },
+      install: function (C, P, name) { installPlanterUnlockSort(C, name); }
+   });
+
+   // ---------------------------------------------------------------------------------------------------------------------
    function readSwitch(fix, done) {
       var key = 'mods.stonehearth.stonehearth_expanded_' + fix.name;
       var answered = false;
@@ -1210,6 +2127,40 @@
    U.fixes = fixes;
 
    $.each(fixes, function (_, fix) { if (fix.early) { installEarly(fix); } });
+
+   // Settings > Sound "Restore default main menu music" (1.1 item 1, user 2026-11-28). PATCH 25 (event_menu_music,
+   // stonehearth_expanded_ace_client.lua) plays the music of a switched-on ACE season event on the main menu; On brings
+   // back the game's own title music. Saved as PATCH 25's switch mods.stonehearth.stonehearth_expanded_event_menu_music
+   // (On = 0, Off = 1 = the default) and applied at once after OK through the client call
+   // stonehearth_expanded_ace:set_menu_music (call_handlers/menu_music_call_handler.lua). The row goes into the settings
+   // registry of stonehearth_expanded_settings (tab 'sound'); only this mod registers it, so without it there is no row.
+   // Registered when this file loads (the registry takes entries before and after the Settings window is made).
+   (function () {
+      var T = function (key, english) { return window.stonehearthExpandedText ? window.stonehearthExpandedText(key, english) : english; };
+      var OFF = { '0': 1, 'false': 1, 'off': 1 };
+      var entry = {
+         key: 'menu_music', cfg: 'mods.stonehearth.stonehearth_expanded_event_menu_music', tab: 'sound',
+         label: T('ace.menu_music.label', 'Restore default main menu music'), restart: false, def: 1,
+         // what PATCH 25 reads by its switch rule: an off value is On here; anything else (1, unset, an event name to preview) Off
+         savedAs: function (v) { return (v === 0 || v === false || OFF[String(v).toLowerCase().replace(/^\s+|\s+$/g, '')]) ? 0 : 1; },
+         text: T('ace.menu_music.text',
+                 'With ACE, the main menu plays the music of an active season event, such as Firstbloom.'),
+         options: [
+            { value: 0, label: T('ace.menu_music.on', 'On'), ram: 0, vram: 0,
+              text: T('ace.menu_music.on_text', 'Always the game\'s own title music.') },
+            { value: 1, label: T('ace.menu_music.off', 'Off'), ram: 0, vram: 0,
+              text: T('ace.menu_music.off_text', 'The active season event\'s music, else the title music.') }
+         ],
+         onSave: function (v) {
+            radiant.call('stonehearth_expanded_ace:set_menu_music', v)
+               .done(function (r) { console.log('stonehearth_expanded_ace: menu music from the Settings page: ' + (r && r.result)); })
+               .fail(function (e) { console.log('stonehearth_expanded_ace: set_menu_music failed: ' + JSON.stringify(e)); });
+         }
+      };
+      window.ShExpSettings = window.ShExpSettings || { entries: [] };
+      if (ShExpSettings.register) { ShExpSettings.register(entry); } else { ShExpSettings.entries.push(entry); }
+      U.menuMusicRow = entry;   // (in-game check)
+   })();
 
    if (window.App && typeof App.waitForGameLoad === 'function') {
       App.waitForGameLoad().then(U.installAll);

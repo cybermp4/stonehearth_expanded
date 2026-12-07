@@ -1,0 +1,9 @@
+{
+   "ai": {
+      "actions": {
+         "status_text": {
+            "equipping_gear": "Equipping Gear"
+         }
+      }
+   }
+}

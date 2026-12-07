@@ -12,7 +12,7 @@ param([Parameter(Mandatory)] [string] $Work,
       [Parameter(Mandatory)] [string] $Source,
       [Parameter(Mandatory)] [string] $Beta1,
       [string] $Hook = '',
-      [string] $Lua = 'C:\Dev\StonehearthPerf\native\lua51\build\lua-5.1.5.dll',
+      [string] $Lua = 'C:\Dev\StonehearthPerf\hook\lua51\build\lua-5.1.5.dll',
       [string] $OpenSsl = '',
       [string] $OldVersion = '1.0.0-beta1',   # the version the old build installs (a beta 2 worktree: 1.0.0-beta2)
       # the package test (coordinator 2026-11-27): the REAL release payloads instead of building them - the old one
@@ -23,7 +23,7 @@ param([Parameter(Mandatory)] [string] $Work,
       [string] $NewPayload = '')
 $ErrorActionPreference = 'Stop'
 $Repo = (Resolve-Path "$PSScriptRoot\..\..").Path
-if (-not $Hook) { $Hook = "$Repo\native\build\stonehearth_expanded.dll" }
+if (-not $Hook) { $Hook = "$Repo\hook\build\stonehearth_expanded.dll" }
 if (-not $OpenSsl) {   # the dev copy's OpenSSL build, under its new folder name or beta 1's (tools\rename_shperf.ps1 -DevCopy)
     $OpenSsl = @('C:\Dev\Stonehearth\stonehearth_expanded_openssl\1.0.2u', 'C:\Dev\Stonehearth\shperf_openssl\1.0.2u') |   # old-name-ok
         Where-Object { Test-Path -LiteralPath "$_\libeay32.dll" } | Select-Object -First 1
@@ -100,10 +100,10 @@ $PB1 = "$Work\payload_b1"; $PB2 = "$Work\payload_b2"; RemoveScratch $PB1; Remove
 $HookB1 = "$Work\hook_b1\shperf_hook.dll"   # old-name-ok (any DLL: the payload tool places it as beta 1's hook)
 New-Item -ItemType Directory -Force (Split-Path $HookB1) | Out-Null; Copy-Item -LiteralPath $Hook -Destination $HookB1 -Force
 $o = Invoke-Env "$Beta1\launcher\build\shexp_payload.exe" @{} @('--out', $PB1, '--version', $OldVersion, '--stock-smods', "$Source\mods", '--repo', $Beta1, '--hook', $HookB1,
-                                                              '--features', "$Beta1\native\features.ini", '--lua', $Lua, '--openssl', $OpenSsl)
+                                                              '--features', "$Beta1\hook\features.ini", '--lua', $Lua, '--openssl', $OpenSsl)
 Check ($lastExit -eq 0 -and (Get-Content "$PB1\payload.json" -Raw) -match [regex]::Escape('x64\\shperf\\shperf_hook.dll')) 'beta 1 payload built (its hook goes to x64\shperf)'   # old-name-ok
 $o = Invoke-Env "$Repo\launcher\build\shexp_payload.exe" @{} @('--out', $PB2, '--version', $NewVersion, '--stock-smods', "$Source\mods", '--repo', $Repo, '--hook', $Hook,
-                                                             '--features', "$Repo\native\features.ini", '--lua', $Lua, '--openssl', $OpenSsl)
+                                                             '--features', "$Repo\hook\features.ini", '--lua', $Lua, '--openssl', $OpenSsl)
 Check ($lastExit -eq 0 -and (Get-Content "$PB2\payload.json" -Raw) -match [regex]::Escape('x64\\stonehearth_expanded\\stonehearth_expanded.dll') -and (Get-Content "$PB2\payload.json" -Raw) -notmatch 'shperf') 'our payload built (no old name in it)'   # old-name-ok
 }
 

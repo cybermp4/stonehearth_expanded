@@ -6,7 +6,7 @@
 -- radiant/modules/entities.lua:1007-1021, compound_action_factory.lua, sleep_when_exhausted_action.lua, ACE's
 -- pass_out_when_exhausted_action.lua and ace_incapacitation_component.lua:16-38, in a block world (standable = 2 free
 -- cells over a solid one; the engine's get_standable_point = up out of solid, else down to the first standable cell).
---  A. default: both bugfix fixes and both ACE patches applied (every piece of build_site_drops); each switch off, AOC,
+--  A. default: both bugfix fixes and both ACE patches applied (every piece of build_site_drops); each switch off,
 --     no building service, a changed stock function (each piece), a changed compound: not applied / that piece left out
 --  B. the site boxes: only buildings BUILDING (2) or PAUSED (3) with non-empty bounds; the box is the bounds grown by 2
 --  C. drop_carrying_now: on a site the item ends at the nearest spot outside the box (on the ground); off any site where
@@ -259,7 +259,6 @@ world()
 expect(has('incapacitation equipment;'), 'A: stock game: the stock equipment piece')
 for _, case in ipairs({ { opts = { cfg = { build_site_drops = false } }, line = 'build_site_drops: NOT applied (off' },
                         { opts = { cfg = { sleep_off_build_site = false } }, line = 'sleep_off_build_site: NOT applied (off' },
-                        { opts = { aoc = true }, line = 'build_site_drops: NOT applied (AOC is installed)' },
                         { opts = { no_building = true }, line = 'sleep_off_build_site: NOT applied (no building service)' },
                         { opts = { changed_sleep = true }, line = 'sleep_off_build_site: NOT applied (sleep_when_exhausted\'s steps are not the stock ones' },
                         { opts = { changed_dcn = true }, line = 'drop_carrying_now not the stock one (stonehearth/ai/actions/drop_carrying_now_action.lua:35-62)' },
@@ -269,6 +268,8 @@ for _, case in ipairs({ { opts = { cfg = { build_site_drops = false } }, line = 
    world(case.opts)
    expect(has(case.line), 'A: ' .. case.line)
 end
+world({ aoc = true })
+expect(has('build_site_drops: applied') and has('sleep_off_build_site: applied'), 'A: AOC installed: both applied (AOC has no fix of these bugs)')
 world({ cfg = { sleep_off_build_site = false } })
 expect(#W.sleep_factory._activity_sequence == 3, 'A: sleep off: the stock compound keeps its 3 steps')
 world({ changed_dcn = true })

@@ -6,12 +6,103 @@
 --  B. on (1): 5,000 ms; a number of seconds (15): 15,000 ms; the loop's name and steps unchanged, its break condition
 --     answers as ACE's (wrapped to count, first-run line); restock errand failures counted and passed on, counter line
 --  C. a loop that is not ACE's (other timeout or name, or ACE's file shifted): not applied, untouched
+--  D. the loop ends at once when no item left in the backpack fits the storage (1.1 item 19: leftovers of the bugfix's
+--     backpack_to_storage); not while one still fits; off: ACE's 2 s wait. Run through the real stock loop_action.lua,
+--     placeholders.lua and pickup_item_type_from_backpack think (ACE's monkey patch changes only its run)
 -- Usage: luarun.exe <lua dll> backpack_unload_wait_test.lua <ACE fill_storage_from_backpack_action.lua>
---        <stock compound_action_factory.lua> <stonehearth_expanded_ace_server.lua>
-local ACE_PATH, CAF_PATH, MOD_PATH = arg[1], arg[2], arg[3]
+--        <stock compound_action_factory.lua> <stonehearth_expanded_ace_server.lua> <stock loop_action.lua>
+--        <stock pickup_item_type_from_backpack_action.lua> <stock placeholders.lua> [mutation]
+--   mutations (each must FAIL): nofit, nofilterarg, fitalways
+local ACE_PATH, CAF_PATH, MOD_PATH, LOOP_PATH, PICK_PATH, PH_PATH, MUTATION = arg[1], arg[2], arg[3], arg[4], arg[5], arg[6], arg[7]
 local function read(p) local f = assert(io.open(p, 'rb')); local s = f:read('*a'); f:close(); return (s:gsub('\r', '')) end
 local ACE_SRC, CAF_SRC, MOD_SRC = read(ACE_PATH), read(CAF_PATH), read(MOD_PATH)
+local MUT = {
+   nofit = { '      return ace_condition(ai, entity, args) or none_fit(ai, args)\n', '      return ace_condition(ai, entity, args)\n' },
+   nofilterarg = { '      if okp and ph ~= nil then params[FILTER] = ph end\n', '' },
+   fitalways = { '         if not okf or fits then\n            return false\n         end\n      end\n      n.none_fit', '         if false then\n            return false\n         end\n      end\n      n.none_fit' },
+}
+if MUTATION then
+   local m = assert(MUT[MUTATION], 'unknown mutation ' .. tostring(MUTATION))
+   local i, j = MOD_SRC:find(m[1], 1, true)
+   assert(i and not MOD_SRC:find(m[1], j + 1, true), 'mutation did not apply: ' .. MUTATION)
+   MOD_SRC = MOD_SRC:sub(1, i - 1) .. m[2] .. MOD_SRC:sub(j + 1)
+end
 debug.getupvalue, debug.setupvalue, debug.sethook, debug.getregistry, debug.setlocal = nil, nil, nil, nil, nil
+
+-- one unload loop as the game runs it: stock loop_action.lua (start_thinking, the break condition after every iteration,
+-- the break_timeout timer) with its arguments replaced from the action's own (the real placeholders.lua; the replace of
+-- ai_service.lua 403-422); each iteration: stock pickup_item_type_from_backpack's think on the think-time backpack (an item
+-- that passes the filter: out of the backpack into the hands), then the walk and drop planned at once (the hands empty).
+-- Returns { done = the loop's think output came at once, kept = iterations kept, timer = a break_timeout still running }
+local LOOP_RUN = {}
+local function loop_replace(ca, args)
+   local out = {}
+   for name, value in pairs(args) do
+      if type(value) == 'table' and value.__placeholder ~= nil then
+         out[name] = value:__eval(ca)
+      elseif type(value) == 'table' and getmetatable(value) == nil then
+         out[name] = loop_replace(ca, value)
+      else
+         out[name] = value
+      end
+   end
+   return out
+end
+local function run_loop(factory, filter_fn, materials)
+   local R = { done = false }
+   local looper
+   for _, a in ipairs(factory._activity_sequence) do if a.name == 'stonehearth:loop' then looper = a.args.looper end end
+   local chain = setmetatable({}, { __index = function() return function(s) return s end end })
+   local saved_logger, saved_get_config = radiant.log.create_logger, radiant.util.get_config
+   radiant.log.create_logger = function() return chain end
+   radiant.util.get_config = function(k, d) if k == 'enable_cpp_compound_action' then return false end return d end
+   local Pick = LOOP_RUN.Pick or assert(loadstring(LOOP_RUN.pick_src, '@stonehearth/ai/actions/pickup_item_type_from_backpack_action.lua'))()
+   LOOP_RUN.Pick = Pick
+   local LA = assert(loadstring(LOOP_RUN.loop_src, '@stonehearth/ai/actions/loop_action.lua'))()
+   local fill_ca = { _get_args = function() return { filter_fn = filter_fn, storage = 'the storage' } end,
+                     _get_argument_template = function() return {} end }
+   local ai_service = stonehearth.ai
+   local saved = { ai_service.get_next_object_id, ai_service.add_ai_graph_node, ai_service.get_previous_compound_action,
+                   ai_service.replace_placeholders, ai_service.create_compound_action_node, radiant.set_realtime_timer }
+   local next_id = 0
+   ai_service.get_next_object_id = function() next_id = next_id + 1; return next_id end
+   ai_service.add_ai_graph_node = function() end
+   ai_service.get_previous_compound_action = function() return fill_ca end
+   ai_service.replace_placeholders = loop_replace
+   ai_service.create_compound_action_node = function()
+      return { start_thinking = function(_, action_ai, entity, args)
+                  local out
+                  local step = { CURRENT = action_ai.CURRENT, set_think_output = function(_, o) out = o end, protect_argument = function() end }
+                  local pick = setmetatable({}, Pick)
+                  pick:start_thinking(step, entity, { filter_fn = filter_fn, description = 'items to restock' })
+                  if out then
+                     action_ai.CURRENT.carrying = nil              -- (drop_carrying_in_storage: walk + drop planned)
+                     action_ai:set_think_output({})
+                  end
+               end,
+               stop_thinking = function() end, destroy = function() end }
+   end
+   radiant.set_realtime_timer = function(_, ms, fn)
+      local t = { ms = ms, fn = fn }
+      R.timer = t
+      return { destroy = function() t.dead = true end }
+   end
+   local items = {}
+   for k, m in ipairs(materials) do items['i' .. k] = { material = m } end
+   local state = { storage = { items = items, remove_item = function(s, id) s.items[id] = nil end } }
+   local la = LA('citizen', 'route', nil)
+   local ok, err = pcall(la.start_thinking, la, { CURRENT = state, set_think_output = function() R.done = true end }, 'citizen', { looper = looper })
+   ai_service.get_next_object_id, ai_service.add_ai_graph_node, ai_service.get_previous_compound_action,
+      ai_service.replace_placeholders, ai_service.create_compound_action_node, radiant.set_realtime_timer = unpack(saved)
+   radiant.log.create_logger, radiant.util.get_config = saved_logger, saved_get_config
+   if not ok then error(err, 0) end
+   R.kept = la._loop_count
+   if R.timer and R.timer.dead then R.timer = nil end
+   R.left = 0
+   for _ in pairs(items) do R.left = R.left + 1 end
+   return R
+end
+LOOP_RUN.loop_src, LOOP_RUN.pick_src, LOOP_RUN.ph_src = read(LOOP_PATH), read(PICK_PATH), read(PH_PATH)
 
 local W
 local function class()
@@ -28,6 +119,10 @@ local function world(opts)
    local placeholder = setmetatable({}, { __index = function(t, k) return t end })
    _G.stonehearth = { ai = { NIL = 'NIL', UP = placeholder, ARGS = placeholder, ENTITY = placeholder, CURRENT = placeholder,
                              create_activity = function(_, name, args) return { name = name, args = args } end } }
+   if opts.real_placeholders then                                    -- (placeholders.lua: the game's Lua placeholders)
+      local PH = assert(loadstring(LOOP_RUN.ph_src, '@stonehearth/services/server/ai/placeholders.lua'))()
+      for k, v in pairs(PH) do if k ~= 'INVALID_PLACEHOLDER' then stonehearth.ai[k] = v end end
+   end
    _G.radiant = {
       class = class,
       log = { write_ = function(_, _, m) W.log[#W.log + 1] = m end },
@@ -96,4 +191,24 @@ world({ config = { ['mods.stonehearth.stonehearth_expanded_backpack_unload_wait'
 expect(has('backpack_unload_wait: NOT applied (the backpack unload loop is not the ACE 0.9.6.21b one'), 'C: shifted source -> not applied')
 expect(W.params.break_timeout == 2000 and W.params.break_condition == W.cond, 'C: shifted source: untouched')
 
-print('PASS')
+-- D
+do
+   local WOOD = function(e) return e.material == 'wood' end
+   world({ real_placeholders = true })
+   local R = run_loop(W.factory, WOOD, { 'wood', 'stone', 'wood' })
+   expect(R.done and R.kept == 2 and R.timer == nil and R.left == 1, 'D: a leftover that does not fit: the loop ends at once after both woods (done '
+          .. tostring(R.done) .. ', kept ' .. tostring(R.kept) .. ')')
+   expect(stonehearth_expanded_ace._backpack_unload_wait.none_fit == 1 and has('(1 loops ended at once: no item left in the backpack fits that storage)'),
+          'D: counted, the minute line')
+   R = run_loop(W.factory, WOOD, { 'wood', 'wood' })
+   expect(R.done and R.kept == 2 and R.left == 0, 'D: an emptied backpack: ends at once as ACE')
+   R = run_loop(W.factory, WOOD, { 'stone', 'wood', 'stone', 'wood', 'wood' })
+   expect(R.done and R.kept == 3 and R.left == 2, 'D: leftovers among the items: every wood planned first')
+   expect(has('backpack_unload_wait: on (each item of a backpack unload may take 5 s to plan, ACE: 2 s; the loop ends at once when no backpack item fits the storage; restock errand failures counted)'),
+          'D: the on line')
+   world({ real_placeholders = true, config = { ['mods.stonehearth.stonehearth_expanded_backpack_unload_wait'] = 0 } })
+   R = run_loop(W.factory, WOOD, { 'wood', 'stone', 'wood' })
+   expect(not R.done and R.timer and R.timer.ms == 2000, 'D: off: ACE waits out its 2 s for the leftover')
+end
+
+print('PASS' .. (MUTATION and (' [mutation ' .. MUTATION .. ']') or ''))

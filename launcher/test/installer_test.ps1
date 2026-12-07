@@ -74,6 +74,7 @@ try {
         [void][IO.Directory]::CreateDirectory("$Stage\payload\sub")
         foreach ($f in 'StonehearthExpanded.exe', 'StonehearthExpanded.exe.config') { Copy-Item -LiteralPath "$rel\$f" -Destination "$Stage\$f" }
         Copy-Item -LiteralPath "$Repo\packaging\README_beta.txt" -Destination "$Stage\README.txt"
+        Copy-Item -LiteralPath "$Repo\packaging\README_ru.txt" -Destination "$Stage\README_ru.txt"
         Copy-Item -LiteralPath "$Repo\LICENSE" -Destination "$Stage\LICENSE.txt"
         Copy-Item -LiteralPath "$Repo\packaging\THIRD_PARTY_NOTICES.txt" -Destination "$Stage\THIRD_PARTY_NOTICES.txt"
         Copy-Item -LiteralPath "$Repo\packaging\CREDITS.txt" -Destination "$Stage\CREDITS.txt"

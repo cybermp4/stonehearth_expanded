@@ -113,5 +113,5 @@ Diagnostic only, observes only. Deploy the mod folder for the run; nothing in th
   - 1,102,564 engine-visible events, identical without and with the probe, 0 probe errors;
   - the scripted counts check passes.
 
-  Run on our `lua-5.1.5.dll` (native\lua51\build). The original game DLL does not load in this luarun build ("cannot
+  Run on our `lua-5.1.5.dll` (hook\lua51\build). The original game DLL does not load in this luarun build ("cannot
   load", copied with its msvcr120.dll too); this is a loader issue, not the test.

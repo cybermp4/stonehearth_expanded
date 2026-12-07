@@ -322,7 +322,7 @@ Horde's `update_nodes` stays at 13–15 % in every view, so moving bones are not
 
 ### Option A built: `anim_mode` (2026-11-19; run in game, see the results below)
 
-`native/hook/client_perf.h`; `features.ini` `anim_mode=0` (default: nothing installed), `1` = forced on, `-1` = the
+`hook/src/client_perf.h`; `features.ini` `anim_mode=0` (default: nothing installed), `1` = forced on, `-1` = the
 settings screen decides. The row "Animation (character poses)" offers CPU (game default) / CPU multi-threaded. It is
 shown with gfx=1 only when the hook reports `anim=1` in its availability reply (hooks installed and 6+ physical cores).
 

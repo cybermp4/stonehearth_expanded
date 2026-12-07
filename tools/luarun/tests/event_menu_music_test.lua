@@ -197,4 +197,40 @@ local title = DATA.music.title
 expect(Sound._choose_best_track(self, { default = title, stonehearth_expanded_event_menu_music = ours }) == ours, 'J: ours wins over the title track')
 expect(Sound._choose_best_track(self, { default = title }) == title, 'J: title track alone')
 print('J ok (stock _choose_best_track: ours over the title track; title again without ours)')
+
+-- K: the Settings page's live switch (1.1 item 1, Sound tab "Restore default main menu music"): set_menu_music on the
+-- real stock recommend_music + _choose_best_track, and the client call handler
+local screens = { title_screen = { music = { default = title } } }
+local snd = setmetatable({ _log = nolog, _screens = screens,
+                           _constants = { all_screens = { title_screen = true, game_screen = true }, all_channels = { music = true, ambient = true } } },
+                         { __index = Sound })
+local function best() return Sound._choose_best_track(snd, screens.title_screen.music) end
+world(1, {})                    -- Workshop ACE alone (Firstbloom on); its start recommendation went to the recorder
+_G.stonehearth.sound = snd
+local C = stonehearth_expanded_ace_client
+expect(C.set_menu_music(1) == 'on' and best().track[1] == SONG and best().priority == 10, 'K: 1 recommends the event song (real recommend_music), it wins')
+expect(C.set_menu_music(0) == 'off' and best() == title and screens.title_screen.music.stonehearth_expanded_event_menu_music == nil,
+       'K: 0 takes ours back, the title track wins')
+expect(has('off from the Settings page'), 'K: 0 logged')
+expect(C.set_menu_music(true) == 'on' and best().track[1] == SONG, 'K: true = 1')
+expect(C.set_menu_music(false) == 'off' and best() == title, 'K: false = 0')
+expect(tostring(C.set_menu_music('candledark')):find('^not applied: 0 or 1 expected') and best() == title, 'K: other values: not applied, nothing changed')
+world(1, { ace = no_firstbloom })   -- nothing switched on
+_G.stonehearth.sound = snd
+expect(stonehearth_expanded_ace_client.set_menu_music(1) == 'on' and best() == title and has('no ACE season event is switched on'), 'K: 1 with no event on: the title track stays')
+world(1, {}, true)
+expect(stonehearth_expanded_ace_client.set_menu_music(0) == 'not applied: client sound service not found', 'K: no sound service: not applied')
+local handler_src = L.read((arg[1]:match('^(.*[\\/])') or '') .. 'call_handlers/menu_music_call_handler.lua')
+world(1, {})
+_G.stonehearth.sound = snd
+local H = assert(loadstring(handler_src, '@stonehearth_expanded_ace/call_handlers/menu_music_call_handler.lua'))()
+local res = H.set_menu_music(setmetatable({}, H), {}, {}, 0)
+local title_first = type(title.track) == 'table' and title.track[1] or title.track
+expect(type(res) == 'table' and res.result == 'off' and best() == title and res.title_track == title_first, 'K: the client call answers { result = "off", title_track = the title track }')
+res = H.set_menu_music(setmetatable({}, H), {}, {}, 1)
+expect(res.result == 'on' and best().track[1] == SONG and res.title_track == SONG, 'K: the client call with 1: the event song again (title_track says so)')
+_G.stonehearth_expanded_ace_client = nil
+res = H.set_menu_music(setmetatable({}, H), {}, {}, 0)
+expect(res.result == 'not applied: stonehearth_expanded_ace_client is not loaded', 'K: the call without the client file: not applied')
+print('K ok (Settings page switch: 0 = title track, 1 = event song, live on the stock sound service; the client call)')
 print('PASS')

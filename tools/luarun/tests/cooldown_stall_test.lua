@@ -9,7 +9,7 @@
 --     several early fires in a row; one log line for the first
 --  C. the cooldown is extended while waiting: patched waits for the new end
 --  D. stop_thinking after a re-arm destroys the re-armed timer (nothing fires later)
---  E. on by default; set false / AOC installed / moved stock function: not applied, stock untouched
+--  E. on by default; set false / moved stock function: not applied, stock untouched (AOC installed, its fix of this bug not in the slot: applied; aoc_best_of_test)
 -- Usage: luarun.exe <lua dll> cooldown_stall_test.lua <stock wait_for_global_attack_cooldown_action.lua> <stonehearth_expanded_bugfix_server.lua>
 local ACT_PATH, MOD_PATH = arg[1], arg[2]
 local function read(p) local f = assert(io.open(p, 'rb')); local s = f:read('*a'); f:close(); return (s:gsub('\r', '')) end
@@ -141,8 +141,9 @@ apply(Off, { switch = false })
 expect(has('cooldown_stall: NOT applied (off (mods.stonehearth_expanded_bugfix.cooldown_stall = false; default true))') and Off.start_thinking ~= nil, 'E: off when set false')
 expect(select(2, run(Off, 1000, 1500, { -50 })) == 0, 'E: off = stock (stalls)')
 local A2 = load_action()
+local a2_start = A2.start_thinking
 apply(A2, { switch = true, aoc = true })
-expect(has('cooldown_stall: NOT applied (AOC is installed)'), 'E: AOC')
+expect(has('cooldown_stall: applied') and A2.start_thinking ~= a2_start, 'E: AOC installed, its V-376 not in the slot: ours applies (aoc_best_of_test)')
 local Moved = load_action('\n' .. ACT_SRC)
 local moved_start = Moved.start_thinking
 apply(Moved, { switch = true })

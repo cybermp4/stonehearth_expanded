@@ -13,7 +13,7 @@
 --     destroyed) no item finder and no timeout is alive at any step, no item finder is made, and the result list the
 --     callback got never changes. Off: the leftovers, the item finders made after the end and the late additions to
 --     the result list happen (counted, must occur), and the guard's counters are non-zero exactly in those searches
---  C. moved / AOC (stock) / the other file (ACE under the stock guard) / ACE's __init replaced: not applied; ACE without
+--  C. moved / the other file (ACE under the stock guard) / ACE's __init replaced: not applied; AOC (stock): applied; ACE without
 --     PATCH 5 (no restock director): applied on ACE's own __init
 -- Usage: luarun.exe <lua dll> nearby_search_early_finish_test.lua ace <stock item_search.lua> <ACE nearby_item_search.lua>
 --          <stonehearth_expanded_ace_server.lua> <ACE restock_director.lua>
@@ -347,7 +347,7 @@ if ACE then
    expect(nr == nil and has(logr, 'restock_cache_leak: NOT applied') and has(logr, 'nearby_search_early_finish: NOT applied (NearbyItemSearch is not the ACE'), 'C: __init replaced', logr)
 else
    local _, na, loga = load_set({ on = true, aoc = {} })
-   expect(na == nil and has(loga, 'nearby_search_early_finish: NOT applied (AOC'), 'C: AOC', loga)
+   expect(na ~= nil and has(loga, 'nearby_search_early_finish: applied'), 'C: AOC: applied (AOC has no fix of this bug)', loga)
    local _, nx, logx = load_set({ on = true, nis_src = EXTRA_SRC, nis_name = '@stonehearth_ace/services/server/inventory/nearby_item_search.lua' })
    expect(nx == nil and has(logx, 'nearby_search_early_finish: NOT applied (NearbyItemSearch is not the stock one') and has(logx, 'ACE games: stonehearth_expanded_ace'), 'C: ACE file under the stock guard', logx)
 end

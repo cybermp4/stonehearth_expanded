@@ -13,6 +13,10 @@ Each document is one of three kinds:
 Notes often mention engine functions by address (`0x77B4B0`) and other internal notes (`roadmap.md`, `re_*.md`) that
 are not published.
 
+Folder names: until 2026-12-03 the native parts were in `native/` (the hook's code in `native/hook/`). The notes now
+use the new paths (`hook/src/`, `hook/lua51/`, `hook/uihost/`, `hook/test/`); older commits and branch names still
+show the old ones. The project's earlier name was "shperf" (`shperf_*` files and switches).
+
 ## Engine: where the time goes
 
 | Doc | Kind | About |

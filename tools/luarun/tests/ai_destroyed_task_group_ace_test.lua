@@ -9,7 +9,7 @@
 --  C. the rs4x3_200 order (AI component destroyed, then the buff's injector): stock throws "attempt to index field
 --     '_ref_counts' (a nil value)" at line 267 inside the injector's __user_destroy; patched returns and finishes the
 --     injector's destroy; one log line for the 1st and every 100th
---  D. switched off (= 0 / false) / AOC installed / no ACE class library / another guard already wraps the function /
+--  D. switched off (= 0 / false) / no ACE class library / another guard already wraps the function /
 --     moved stock function: not applied, untouched
 -- Usage: luarun.exe <lua dll> ai_destroyed_task_group_ace_test.lua <stock ai_component.lua> <stock ai_injector.lua>
 --        <stock reference_counter.lua> <ACE unclasslib.lua> <stonehearth_expanded_ace_server.lua> <stonehearth_expanded_bugfix_server.lua>
@@ -202,7 +202,7 @@ end
 local AAIC = load_world(true)
 local afn = AAIC.remove_personal_task_group
 apply_acefix(AAIC, { aoc = true })
-expect(has('ai_destroyed_task_group: NOT applied (AOC is installed)') and AAIC.remove_personal_task_group == afn, 'D: AOC')
+expect(has('ai_destroyed_task_group: applied') and AAIC.remove_personal_task_group ~= afn, 'D: AOC: applied (AOC has no fix of this bug)')
 local NAIC = load_world(false)                       -- no ACE class library: bugfix's guard is the one
 local nfn = NAIC.remove_personal_task_group
 apply_acefix(NAIC)

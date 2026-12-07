@@ -15,7 +15,7 @@ Defender/Operational log, events 1116/1117):
 
 | When | File | Process | Type / source |
 |---|---|---|---|
-| 2026-11-21 07:31 | `C:\Dev\StonehearthPerf-luajit\native\build\stonehearth_expanded_inject.exe` (the dev injector) | svchost | Concrete, Real-Time Protection |
+| 2026-11-21 07:31 | `C:\Dev\StonehearthPerf-luajit\hook\build\stonehearth_expanded_inject.exe` (the dev injector) | svchost | Concrete, Real-Time Protection |
 | 2026-11-23 17:25 | `<game>\stonehearth_expanded\shexp_start.exe` (the beta 2 starter) | Unknown | FastPath, System |
 | 2026-11-23 17:34 | `...\OneDrive\Desktop\StonehearthExpanded-1.0.0-beta2\shexp_start.exe` | StonehearthExpanded.exe | FastPath, Real-Time Protection |
 
@@ -26,7 +26,7 @@ What it means:
 - `Behavior:` is a behaviour-monitoring detection: Defender saw what the process *did* at run time. It is not a file signature.
 - `!ml` means a machine-learning model made the call. "FastPath" is the cloud-delivered quick rule built from that model.
 - The behaviour is our injection sequence: `OpenProcess`/`CreateProcess` → `VirtualAllocEx` → `WriteProcessMemory` →
-  `CreateRemoteThread(LoadLibraryW)`, in `launcher\starter\shexp_start.cpp:332-338` and `native\injector\stonehearth_expanded_inject.cpp:59-63`.
+  `CreateRemoteThread(LoadLibraryW)`, in `launcher\starter\shexp_start.cpp:332-338` and `hook\injector\stonehearth_expanded_inject.cpp:59-63`.
   This is the textbook DLL-injection pattern (MITRE CAR-2013-10-002). "Defense evasion" is the MITRE tactic it is filed under.
 
 What Defender never flagged:
@@ -96,7 +96,7 @@ Never a static import of the hook: the game must still start if the hook is miss
   - shexp_start.exe loses its injection code. Either it becomes a plain starter or it goes away, and the C# launcher starts the game itself.
   - The starter's hash checks move into the launcher, which already hash-checks every managed file.
 - The release package contains **no** `VirtualAllocEx`, `WriteProcessMemory` or `CreateRemoteThread` code. That is one check of the PE imports per release: a test that fails if the import tables of the package's PE files contain those three.
-- `native\injector\stonehearth_expanded_inject.exe` stays a dev tool for the bench and play-test scripts on the dev copy. It is never in the package.
+- `hook\injector\stonehearth_expanded_inject.exe` stays a dev tool for the bench and play-test scripts on the dev copy. It is never in the package.
 
 ### 4.3 Steam
 
@@ -175,7 +175,7 @@ Already in place:
 - the starter is built with `/Brepro`.
 
 Added today:
-- `/Brepro` for the hook (`native\build.cmd`, compiler and linker, mimalloc too) and for ShUiHost (`native\uihost\build_uihost.cmd`, CFLAGS and link).
+- `/Brepro` for the hook (`hook\build.cmd`, compiler and linker, mimalloc too) and for ShUiHost (`hook\uihost\build_uihost.cmd`, CFLAGS and link).
   - No `__DATE__` / `__TIME__` in our sources (checked).
   - `/PDBALTPATH:%_PDB%` already keeps local paths out of the binaries.
 - `make_release.ps1`:
@@ -194,7 +194,7 @@ Added today:
     and that the repro compare names a differing payload.json.
 
 Not yet reproducible:
-- **The Lua DLL:** `native\lua51\build_lua.cmd` has no `/Brepro` yet. Adding it changes a build input, so the export check then demands a rebuilt and re-tested DLL. Do it with the next Lua rebuild for beta 3.
+- **The Lua DLL:** `hook\lua51\build_lua.cmd` has no `/Brepro` yet. Adding it changes a build input, so the export check then demands a rebuilt and re-tested DLL. Do it with the next Lua rebuild for beta 3.
 - **OpenSSL:** built outside the repo (C:\Dev\Stonehearth\stonehearth_expanded_openssl). Record its build script and flags in the repo, then check it the same way.
 - **The proof:** two builds of one commit on two folders, then `repro`. That needs the game slot (the build step's rule), so it goes on the beta 3 list.
 

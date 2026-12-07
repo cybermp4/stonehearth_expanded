@@ -281,8 +281,8 @@ Switches (all ON by default since 2026-11-18, user OK; `bench_run -Vanilla` turn
 
 | fix | switch | where |
 |---|---|---|
-| mod hash cache | `mod_hash_cache=1` (default; 0 = off, 2 = verify) | `native\features.ini` (hook) |
-| path memo | `canon_memo=1` (default; 0 = off, 2 = verify) | `native\features.ini` (hook) |
+| mod hash cache | `mod_hash_cache=1` (default; 0 = off, 2 = verify) | `hook\features.ini` (hook) |
+| path memo | `canon_memo=1` (default; 0 = off, 2 = verify) | `hook\features.ini` (hook) |
 | fast material subsets | on unless `"stonehearth_expanded_fast_material" : 0` (2 = verify) | `user_settings.json` -> `mods.stonehearth`; needs the smods built from this branch's `patches\smod` |
 | loading screen release | on unless `"stonehearth_expanded_loading_release" : 0` | `user_settings.json` -> `mods.stonehearth`; same smods |
 
@@ -291,7 +291,7 @@ one run and restores the file afterwards (with the defaults on, it is only neede
 
 ## Tools
 
-- `native\hook\load_prof.h` (feature `load_prof=N`): from hook init until N s after the first game tick, samples the server
+- `hook\src\load_prof.h` (feature `load_prof=N`): from hook init until N s after the first game tick, samples the server
   and client threads (always) and any other thread using >= 50 ms CPU per second, every 2 ms: native stack (own .pdata walk,
   every loaded module) plus the Lua stack of the thread's last `lua_State` when the stack is inside the Lua dll. Writes
   `load_threads.tsv` (per-thread CPU per second), `load_samples.tsv`, `load_stacks.tsv`, `load_lua.tsv`, `load_modules.tsv`.

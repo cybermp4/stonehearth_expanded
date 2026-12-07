@@ -13,13 +13,13 @@ The game's own source code is not available, so every engine change is made agai
  StonehearthExpanded.exe  (launcher/, C#)
    │  installs into the player's game folder, keeps every original file, starts the game
    ▼
- Stonehearth.exe  ──loads──►  x64\lua-5.1.5.dll        (native/lua51/: our rebuild of the game's Lua DLL)
+ Stonehearth.exe  ──loads──►  x64\lua-5.1.5.dll        (hook/lua51/: our rebuild of the game's Lua DLL)
                                  │  DllMain starts a thread that loads the hook
                                  ▼
-                              x64\stonehearth_expanded\stonehearth_expanded.dll   (native/hook/)
+                              x64\stonehearth_expanded\stonehearth_expanded.dll   (hook/src/)
                                  │  checks the engine build, reads features.ini, patches stonehearthd.dll in memory
                                  ├──► engine fixes: speed, memory leaks, crashes, load / save time, graphics options
-                                 └──► Modern interface: starts ShUiHost.exe   (native/uihost/, Chromium 156)
+                                 └──► Modern interface: starts ShUiHost.exe   (hook/uihost/, Chromium 156)
                                                          and replaces the engine's built-in Chrome 54 browser
 
  Game-side files (Lua / JavaScript / JSON), loaded by the game itself:
@@ -27,7 +27,25 @@ The game's own source code is not available, so every engine change is made agai
    mods\stonehearth_expanded_*      ◄── our own small mods                         (mods/)
 ```
 
-There are four parts, and each can be read on its own.
+## Where things are
+
+```
+hook/            everything native that runs in or next to the game
+  src/             the hook DLL (stonehearth_expanded.cpp + one header per feature)
+  lua51/           our rebuild of the game's Lua DLL (it loads the hook)
+  uihost/          ShUiHost.exe, the Modern interface (Chromium 156)
+  test/            offline tests of the hook's logic
+  injector/        developer tool: load a fresh hook build into a developer copy of the game
+  build.cmd        builds the hook;  features.ini: the developer defaults of its switches
+launcher/        StonehearthExpanded.exe: install, update, uninstall, PLAY, bug reports
+patches/         our changes to the game's own files (line diffs + new files), applied by the launcher
+mods/            our own mods; the same folders the launcher installs into the game's mods\ folder
+packaging/       what ships besides the code: player switches, licence notices, installer, Workshop item
+tools/           build, benchmark and test tools (see tools/README.md)
+docs/            design notes and measurements (see docs/README.md)
+```
+
+Each folder has a README with more detail. The parts below can be read on their own.
 
 ### 1. Launcher - `launcher/`
 
@@ -65,11 +83,11 @@ What the launcher installs:
 
 Because the Lua DLL loads the hook, the game also starts with Expanded from Steam's own Play button.
 
-### 2. Lua DLL - `native/lua51/`
+### 2. Lua DLL - `hook/lua51/`
 
 The game loads `lua-5.1.5.dll` at start-up. We rebuild it from the Lua 5.1.5 source with the same exports
 (`lua51.def`) and the engine's own extras (Coco coroutines, its allocator and GC hooks), so the engine cannot tell the
-difference. [native/lua51/test/RESULTS.md](native/lua51/test/RESULTS.md) shows the differential test against the
+difference. [hook/lua51/test/RESULTS.md](hook/lua51/test/RESULTS.md) shows the differential test against the
 original DLL: 3,195 Lua files compile to identical bytecode and every behaviour test matches.
 
 Our own files in `src/` start with `lradiant_`:
@@ -80,9 +98,9 @@ Our own files in `src/` start with `lradiant_`:
   hook's load-time cache sees them.
 - `lradiant_stats.c`, `lradiant_census.c`: GC and heap counters the hook reads for its logs.
 
-Build: `native/lua51/build_lua.cmd`.
+Build: `hook/lua51/build_lua.cmd`.
 
-### 3. Native hook - `native/hook/`
+### 3. Native hook - `hook/src/`
 
 `stonehearth_expanded.dll`. It patches the engine (`stonehearthd.dll`) in memory. Nothing on disk is changed.
 
@@ -97,7 +115,7 @@ How it patches:
   binary. The decompiled engine is not part of this repository.
 
 Settings: the hook reads `features.ini` next to the DLL (one `name=value` per line). The developer defaults are in
-[native/features.ini](native/features.ini); what players get is
+[hook/features.ini](hook/features.ini); what players get is
 [packaging/features.player.ini](packaging/features.player.ini). `shexp_payload.exe --check-features` refuses a release
 when the two disagree without a reason, or when a developer-only probe or profiler is on in the player file.
 Players do not edit these files; options a player can change live in the game's Settings window.
@@ -119,22 +137,22 @@ Logs: `<game>\stonehearth_expanded\logs\` (the last 5 sessions). Kill switch: a 
 | `discord*.h` | Discord Rich Presence and Join |
 | `launcher_status.h`, `session.h`, `names_*.h` | what the launcher needs: start-up handshake, "did the last game crash", names for bug reports |
 | `brand.h`, `window_icon.h`, `open_url.h`, `base_hash.h`, `net_zlib.h`, `sound_cache.h` | smaller player-facing items |
-| `*_probe.h`, `load_prof.h`, `save_prof.h`, `engine_survey*.h` | measurement only; off for players |
+| `*_probe.h`, `load_prof.h`, `save_prof.h`, `engine_survey*.h`, `lb_census.h` | measurement only; off for players |
 
-Files named `*_core.h` hold logic with no engine dependency, so `native/test/` can test it offline.
+Files named `*_core.h` hold logic with no engine dependency, so `hook/test/` can test it offline.
 
-Build: `native/build.cmd` (Visual Studio 2026, x64; mimalloc 3.6.1 from `third_party\`).
+Build: `hook/build.cmd` (Visual Studio 2026, x64; mimalloc 3.6.1 from `third_party\`).
 
-`native/injector/` is a developer tool: it starts a separate developer copy of the game (`C:\Dev\Stonehearth` only) and
+`hook/injector/` is a developer tool: it starts a separate developer copy of the game (`C:\Dev\Stonehearth` only) and
 loads a fresh hook build into it. Players never get it.
 
-### 4. Modern interface - `native/uihost/`
+### 4. Modern interface - `hook/uihost/`
 
 The game draws its whole interface with a built-in Chrome 54 browser from 2016. `ShUiHost.exe` is a separate process
 with an up-to-date browser (CEF 156, Chromium 156) that renders the same HTML interface instead. "Classic" (the old
 browser) stays available in Settings.
 
-- The hook (`native/hook/ui_remote.h`) takes the place of the engine's browser object, starts ShUiHost and talks to it
+- The hook (`hook/src/ui_remote.h`) takes the place of the engine's browser object, starts ShUiHost and talks to it
   over one named pipe (`ui_protocol.h`): page loads, the game's calls and answers, mouse and keyboard.
 - Frames come back as a shared GPU texture (`gpu_publisher.cpp` → `ui_gpu_receiver.h`), or through shared memory when
   the GPU path is not available.
@@ -144,7 +162,7 @@ browser) stays available in Settings.
 
 Files: `main.cpp` (start, browser setup), `pipe_bridge.cpp` (the game link, page loads), `host_client.cpp` (CEF
 callbacks), `input_win.cpp` (input), `zip_archive.cpp` (reads the game's archives). Build:
-`native/uihost/build_uihost.cmd` (needs the CEF 156 binary distribution in `third_party\`).
+`hook/uihost/build_uihost.cmd` (needs the CEF 156 binary distribution in `third_party\`).
 
 More: [docs/ui_host.md](docs/ui_host.md), [docs/ui_host_engine_side.md](docs/ui_host_engine_side.md),
 [docs/ui_startup_race.md](docs/ui_startup_race.md).
@@ -196,18 +214,18 @@ Third-party sources go in `third_party\` next to the repository: mimalloc 3.6.1 
 
 | Build | Command |
 |---|---|
-| the hook | `native\build.cmd` |
-| the Lua DLL | `native\lua51\build_lua.cmd` |
-| the UI host | `native\uihost\build_uihost.cmd` |
+| the hook | `hook\build.cmd` |
+| the Lua DLL | `hook\lua51\build_lua.cmd` |
+| the UI host | `hook\uihost\build_uihost.cmd` |
 | the launcher and the payload tool | `launcher\build.cmd` |
 
 | Tests | Where |
 |---|---|
-| hook logic, offline | `native\test\` (one small program per `*_core.h`) |
-| the Lua DLL against the original | `native\lua51\test\` |
-| UI host | `native\uihost\test\` |
+| hook logic, offline | `hook\test\` (one small program per `*_core.h`) |
+| the Lua DLL against the original | `hook\lua51\test\` |
+| UI host | `hook\uihost\test\` |
 | launcher, offline (fake game folder) | `launcher\test\offline_test.ps1` |
-| game-side Lua, offline | `tools\luarun\` (runs our mods against the stock and ACE scripts) |
+| game-side Lua, offline | `tools\luarun\run_tests.ps1 -StockSmods <stock archives> -Ace <ACE folder>` (about 110 tests: our mods against the stock and ACE scripts) |
 | UI scripts, offline | `tools\*_js_test.ps1` |
 | benchmarks against the base game | `tools\bench_run.ps1`, `tools\bench_report.ps1` |
 

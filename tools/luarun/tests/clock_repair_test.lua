@@ -7,7 +7,7 @@
 --     wrap); patched holds the step back and keeps firing; one log line
 --  C. a save made after the wrap (stalled tracker), loaded with the repair: resumes once at its last processed bucket,
 --     the backoff chain fires again at once, and a 120 s timer set 30 s before the wrap fires 90 s after the resume
---  D. guard off / AOC installed / moved stock function: not applied
+--  D. guard off / moved stock function: not applied (AOC installed, its fix of this bug not in the slot: applied; aoc_best_of_test)
 -- Usage: luarun.exe <lua dll> clock_repair_test.lua <stock time_tracker_controller.lua> <stonehearth_expanded_bugfix_server.lua>
 local TT_PATH, MOD_PATH = arg[1], arg[2]
 local function read(p) local f = assert(io.open(p, 'rb')); local s = f:read('*a'); f:close(); return (s:gsub('\r', '')) end
@@ -158,7 +158,7 @@ print('C ok: a stalled save resumes at its last processed bucket')
 -- D
 world({ patched = true, off = true }); expect(W.TT.increment_now == W.stock_inc, 'D: off')
 local found = false; for _, l in ipairs(W.log) do if l:find('clock_repair: NOT applied (off', 1, true) then found = true end end; expect(found, 'D: off logged')
-world({ patched = true, aoc = true }); expect(W.TT.increment_now == W.stock_inc, 'D: AOC')
+world({ patched = true, aoc = true }); expect(W.TT.increment_now ~= W.stock_inc, 'D: AOC installed, its V-995 not in the slot: ours applies (AOC\'s pin then skips its own; aoc_best_of_test)')
 world({ patched = true, moved = true }); expect(W.TT.increment_now == W.stock_inc, 'D: moved')
 found = false; for _, l in ipairs(W.log) do if l:find('clock_repair: NOT applied (TimeTracker is not the stock one', 1, true) then found = true end end; expect(found, 'D: moved logged')
 world({ patched = true }); found = false; for _, l in ipairs(W.log) do if l == 'stonehearth_expanded_bugfix: clock_repair: applied' then found = true end end; expect(found, 'D: applied logged')

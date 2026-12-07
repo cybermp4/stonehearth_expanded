@@ -56,7 +56,7 @@ Half of the file is the Lua `_sv` data of the 114.5k DataStores (one per Lua con
 So the disk part is ~2 % of the freeze: a 1 MB stream block saves ~50 ms, a background writer ~90 ms. The 4 s are the
 full GC and the per-object encoding (split in section 6).
 
-## 4. Profiler (`save_prof=1`, `native\hook\save_prof.h`, off by default, observe only)
+## 4. Profiler (`save_prof=1`, `hook\src\save_prof.h`, off by default, observe only)
 
 Hooks the steps above (the save hook goes live last). Per save -> `save_prof.tsv` + hook.log: time per step (pre,
 full GC, mid, open, index, objects, flush + close, metadata); inside "objects": SaveObject time per object type and per
@@ -82,7 +82,7 @@ change (same logic, different timing: switch, off by default). Its size: ~0.3-0.
 `radiant_fullgc_lazy`; the hook sets it only around the full GC of `Simulation::Save`): reset / pending sweep + mark +
 atomic as before, then every finalizer (`GCTM`, same order), return in `GCSsweepstring`; the engine's idle GC steps do
 the sweep later. `save_gc_lazy=1` every save, `2` every other save (odd = lazy). Needs our Lua dll (the game's original
-has no export -> logged, off). Offline test `native\lua51\test\fullgc_lazy_test.cpp`: two Lua states, same deterministic
+has no export -> logged, off). Offline test `hook\lua51\test\fullgc_lazy_test.cpp`: two Lua states, same deterministic
 graph (tables, finalized userdata incl. resurrection, weak keys / values), the collector stepped 0 .. 60,000 steps first
 (full GC hit in pause 12, propagate 81, sweep 3 of the 96 cases), full GC the engine's way (gate open / COLLECT / gate
 closed), a second round straight from the lazy end state: finalizer order, surviving ids, weak values and the heap
@@ -167,9 +167,9 @@ All four together: ~4.0 s -> ~1.7-2.2 s at this town size (GC ~1.0 s, objects ~0
 | saveB156_200 `20261119_224528` | the same + `fast_ref=1`, `save_async=1` (v1, no verify) | 2.81 / 3.48 / 3.13 / 3.65 s; without the full GC 1.96 / 2.01 / 2.05 / 2.00 s (**-0.71 s**); +2-11 MB; 0 asserts (section 11c) |
 
 **UI: saveprof_200, saveasync_200 and saveasync2_200 ran on the old Chrome 54 UI.** The worktree had no
-`native\build\uihost\`, so the hook logged "ShUiHost.exe not found -> keeping Chrome 54". They compare with each other
+`hook\build\uihost\`, so the hook logged "ShUiHost.exe not found -> keeping Chrome 54". They compare with each other
 (all on 54). The user-facing numbers come from runs on Chromium 156, e.g. savetime_200 above (3.7 / 4.0 s). From
-16:30 (after saveasync2_200 had started) the worktree's `native\build\uihost` is a junction to main's, so later runs use 156.
+16:30 (after saveasync2_200 had started) the worktree's `hook\build\uihost` is a junction to main's, so later runs use 156.
 
 ## 9. fast_ref (fix 3): `luaL_ref` / `luaL_unref` without the API round trips
 
@@ -189,7 +189,7 @@ same table, including its node layout. `lua_tointeger` semantics for the free-li
 Switch: `fast_ref=1` (features.ini, off by default) -> the hook calls the export `radiant_fastref(1)` at start. Both paths
 are equivalent, so the moment does not matter. Needs our lua-5.1.5.dll (the game's original has no export -> logged, off).
 
-Offline test `native\lua51\test\fastref_test.cpp` (`fastref_test.exe <lua dll> [control|mutate]`): two Lua states, the
+Offline test `hook\lua51\test\fastref_test.cpp` (`fastref_test.exe <lua dll> [control|mutate]`): two Lua states, the
 same random sequence of 20-50k operations per seed, 16 seeds: refs of every value type (nil -> `LUA_REFNIL`) into the
 registry and into a plain table (absolute, `-2`, `-3` indices), unrefs (LIFO like luabind and random), unrefs of
 negative refs, a free-list head turned into a numeric string, collector steps in between (the registry black part of the
@@ -207,7 +207,7 @@ in normal play. **In game (section 11): SaveObject without its malloc time -19 %
 
 ## 10. save_async (fix 1): ByteSize + serialization + file writes on a worker thread
 
-`native\hook\save_async.h`, switch `save_async` (features.ini, off by default). In game: section 11.
+`hook\src\save_async.h`, switch `save_async` (features.ini, off by default). In game: section 11.
 
 The original per-object writer `dm::Store::WriteObjects 0x410F30(store, CodedOutputStream*, vector<uint32>* ids)`
 (called by `Store::Save 0x40FD40` via `0x410BE0`): engine sort of the ids (`0x3ED680`), fixed32 count, then per id with

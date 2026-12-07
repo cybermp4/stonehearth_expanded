@@ -3,7 +3,8 @@
 User decision 2026-11-22: add translation support now, English only for the beta. Our in-game texts (the Settings
 page's Interface and Stonehearth Expanded blocks and memory bars, the graphics options, the interface warnings, the
 "needs its launcher" pop-ups, the Discord status texts) can be translated; the game's own texts already follow the
-game's language. The launcher (a separate Windows program) is not covered yet.
+game's language. The launcher (a separate Windows program) has its own text files and an English + Russian
+translation since 2026-12-04: see "The launcher" at the end.
 
 ## Where the texts live
 | what | where |
@@ -34,8 +35,15 @@ translation mods or ACE (German, Simplified Chinese). `app.js` `_expandedTextRea
    (the translation mod's or ACE's, e.g. `de-DE`, `zh-CN`), and translate the texts; keep the keys and the `__name__`
    placeholders.
 2. Add it to `patches\smod_add.txt` next to the English line.
-3. `tools\make_expanded_locale.ps1 -Check` lists, per translation, the texts it lacks (shown in English), keys the code
-   no longer has, and texts whose placeholders differ from the English.
+3. `tools\make_expanded_locale.ps1 -Check` lists, per translation, the texts it lacks (shown in English) key by key with
+   their English, keys the code no longer has, and texts whose placeholders differ from the English (those, and a file
+   that is not valid JSON, fail the check: exit 1; missing and unused keys are warnings).
+The translator's guide (file, language code, placeholders, plurals, the check): `docs\translating.md`.
+
+2026-12-04 (branch russian-13): the last hard-coded texts moved into T(): the speed limit's tooltip and notice
+(patches\smod\...\game_speed.js, `game_speed.*`, whole sentences per case instead of glued pieces), the memory units
+(`settings.unit.*`, `settings.bar.used_of_total_gb`) and the frame rate choices (`graphics.fps_limit.value`). English
+unchanged; 201 -> 214 texts.
 
 ## Rules for our code
 - Every player-visible text: `T('area.thing', 'English text', { name: value })`. Key and English are plain string
@@ -74,3 +82,62 @@ loaded for English; Settings window texts all present (graphics rows 12 / 12, In
 158 texts), warning text unchanged; test language xx (no file): nothing loaded, title screen up. (The run printed one
 FAIL, "engine as asked", from a bracket bug in the script's own condition - the status shows the right engine; fixed.)
 Not checked in game: a real translation file (none exists yet) and the Discord card (off under SHEXP_NO_USER_SETTINGS).
+
+## The launcher
+Release item 13, user decision 2026-12-04: the launcher (StonehearthExpanded.exe, C# in `launcher\src`) gets a Russian
+translation; in game we ship English only (our texts sit in their own locale file, above, ready for a translation).
+
+| what | where |
+|---|---|
+| the English (the source) | in the code: `L.T("key", "English")`, `L.F("key", "English {0}", values)`, `L.N("key", "English one", "English other", n, values)` (`launcher\src\Lang.cs`; in L.N `{0}` is the count) |
+| the English file translators copy | `launcher\lang\en.txt`, made from the code by `launcher\tools\make_launcher_lang.ps1` (not embedded: the English is in the code) |
+| a translation | `launcher\lang\<code>.txt` (now `ru.txt`): `key = text` lines, UTF-8, `\n` = line break, `\\` = backslash; `lang.name` (shown in Settings), `lang.plural` (the plural forms the check expects), `lang.font_control` / `lang.font_body` (Windows fonts when the game's fonts lack the letters) |
+| in the exe | `launcher\build.cmd` embeds every `lang\*.txt` except `en.txt` as the resource `ShExp.lang.<code>.txt` (no other change needed for a new file) |
+| the Russian README | `packaging\README_ru.txt` (same placeholders as README_beta.txt), written as README_ru.txt into the release folder by `tools\make_release.ps1`; the installer takes the whole folder |
+
+How the launcher picks its language:
+- `launcher.ini` (Stonehearth Expanded's own settings) `language=auto` (default), `en` or `ru`. Settings -> "Language"
+  is one button that steps Automatic -> English -> Русский -> Automatic; the window redraws in the new language at once.
+- Automatic: Windows' display language (`CultureInfo.CurrentUICulture`, two-letter code) if a file for it is embedded,
+  otherwise English. (The game's language is separate: the game's own setting, above.)
+- The environment variable `SHEXP_LANG=<code>` overrides both (tests; `SHEXP_LANG=ru` shows Russian on any Windows).
+- Command-line runs (`--install`, `--uninstall`, ... from scripts and tests) stay English unless `SHEXP_LANG` is set.
+- Message boxes before the settings are read (already open, running as administrator) use Automatic.
+
+Rules for the launcher's code:
+- Every player-visible text goes through `L.T` / `L.F` / `L.N` with a literal key and literal English (joining literals
+  with `+` is fine). Keys are lower-case and dotted, the first part the file or area (`mgr.`, `ui.`, `steam.`,
+  `backup.`, `start.`, `report.`, ...). The tool refuses a non-literal key or English, the same key with two different
+  English texts, and English starting or ending with a space (put the space in the code).
+- Not translated, stays English: log lines (`Log.Write`, launcher.log), command-line-only output, developer-only texts
+  (SHEXP_DEV / dev_local.ini / SHEXP_PROTECT paths), internal status codes, the uninstall list's `stock` / `DIFFERS`
+  lines (the window filters on them), and the Discord card (written by the hook, English like the game's).
+- Never compare a shown text in code: use a flag (`StartEvent.GameStarting`, `cancelled`), not the English words.
+- Whole sentences with placeholders; counts through `L.N` (English one / other; Russian one / few / many: the rule is in
+  `Lang.PluralForm`, ru / uk / be; a language with other plural rules, e.g. Polish, needs its rule there).
+- Data for the maintainers stays English whatever the player's language: the bug report's summary.txt and the GitHub
+  issue text (`using (L.English())`, `Verdict.TextEn`, `NameScrub.Result.NotesEn`); the issue's headings show
+  "English / translation" when the launcher is not in English, so the player can read them too.
+- Drawing: the game's fonts (Grobold, Autour One) have no Cyrillic, so `ru.txt` names Windows fonts. Russian runs
+  20-30 % longer: when the language is not English, `Draw.Text` shrinks a text that would not fit its box (one line down
+  to 55 %, button texts may wrap to two lines, multi-line blocks in 5 % steps). English drawing is unchanged.
+- After changing texts: `powershell -ExecutionPolicy Bypass -File launcher\tools\make_launcher_lang.ps1` (writes
+  `en.txt`), then the same with `-Check` before sending a branch. `-Check` exits 1 when `en.txt` does not match the code
+  or a translation is broken (a bad line, placeholders other than the English, a count without its plural forms); it
+  lists per translation the keys it lacks, with their English (a warning, exit 0: those texts show in English until
+  someone adds them), and keys the code no longer has.
+- A release needs every launcher text translated (user 2026-12-05: the launcher's translations are ours to keep
+  complete; the in-game texts stay English, with `stonehearth_expanded_en.json` left for community translators).
+  `-Strict` is `-Check` plus exit 1 when any `lang\*.txt` lacks a text (missing, empty or only spaces; every plural
+  form its `lang.plural` names); unused keys stay a warning. Its last line says `strict: release-ready` or
+  `STRICT: not release-ready - <why>`. `tools\make_release.ps1` runs it on the exported commit and refuses the
+  release otherwise; plain `-Check` stays the check for branches in progress.
+- A text added later: write it with `L.T` in the code, run the tool; `-Check` names the new key as missing in `ru.txt`.
+  Add a Russian line under the same key (a branch may leave it for now: the launcher shows the English, but a
+  release refuses it), and list the line in
+  `docs\translation_ru.md` until a Russian speaker has looked at it.
+- `-Pseudo <code> -Out <folder>` writes a test language (every text as `[!...!]`) to find texts that are not
+  translatable yet: copy it into `launcher\lang`, build, start with `SHEXP_LANG=<code>`, and remove it again (never
+  committed).
+- A new language: copy `en.txt` to `<code>.txt` (Windows' two-letter code: `de`, `pl`, ...), translate, set
+  `lang.name` and `lang.plural`; build.cmd embeds it. Translator's guide: `docs\translating.md`, "The launcher".

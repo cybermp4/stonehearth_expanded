@@ -3,8 +3,8 @@
 **REMOVED 2026-11-22 (user, after S4).** The S4 scaling runs found no memory lever that pays on the 405 town, so the
 toggle had nothing to put in it. Removed on ai-churn:
 - the Settings row, its hint and the System block's RAM bar;
-- `native\hook\memory_mode.h`, `native\test\memory_mode_test.cpp`, the `.../memmode` endpoint in `brand.h`;
-- `memory_mode` in `native\features.ini` and `packaging\features.player.ini`.
+- `hook\src\memory_mode.h`, `hook\test\memory_mode_test.cpp`, the `.../memmode` endpoint in `brand.h`;
+- `memory_mode` in `hook\features.ini` and `packaging\features.player.ini`.
 
 `astar_shrink` keeps its default (1024). Testers who saved `mods.stonehearth.stonehearth_expanded_memory_mode` keep a harmless key in
 `user_settings.json` that nothing reads, and an old ini's `memory_mode=` line is ignored (unknown key). The text below
@@ -25,7 +25,7 @@ The real set is filled in after the S4 measurement on the 400 town (scaling chat
 - `astar_shrink`;
 - `wsr_memo` and `rm_cache`, once they pass.
 
-Only `native\hook\memory_mode.h` changes for that: the table `kMoreForSpeed`, its RAM figure `kMoreForSpeedMB`, and
+Only `hook\src\memory_mode.h` changes for that: the table `kMoreForSpeed`, its RAM figure `kMoreForSpeedMB`, and
 each row's letter for what it buys:
 - `p` = faster pathfinding;
 - `g` = fewer clean-up pauses.
@@ -63,7 +63,7 @@ The Settings page takes the RAM figure and the hint text from the hook, so nothi
 
 ## Checks
 
-- **`native\test\memory_mode_test.cpp`** (16 checks):
+- **`hook\test\memory_mode_test.cpp`** (16 checks):
   - the decision (`features.ini`, benchmark runs, the saved choice, the 16 GB rule);
   - the saved-choice parser;
   - the table applied through `set_feature`;

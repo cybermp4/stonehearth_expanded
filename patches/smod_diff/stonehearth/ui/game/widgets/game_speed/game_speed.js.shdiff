@@ -1,6 +1,6 @@
 SHEXPDIFF 1
 base 3FB122C148EB223FA4A3C9AB16BCBEE7F2EA8E794D93716BD8D1BB6AA636B88A 162
-result 50F6E5661B2171DDBB07878D0D9CAEAC36A86DDC07E25FD8719C910ED7292FCB 267
+result AE6E4A769DE149E669BD58F5124D3A5F971E301C349C54D7F9B562B3BF6684F7 289
 @ 123 0 3
             if (self.get('ffCapped')) {
                return;   // [stonehearth_expanded] speed cap: off for this town size (clicks and the hotkey do nothing)
@@ -12,7 +12,7 @@ result 50F6E5661B2171DDBB07878D0D9CAEAC36A86DDC07E25FD8719C910ED7292FCB 267
       self._shexpTooltipState = {};
       self._shexpSpeedCapChanged();
 
-@ 159 0 98
+@ 159 0 120
    },
 
    // [stonehearth_expanded] Speed cap by town size (opt-in switch mods.stonehearth_expanded_bugfix.speed_cap; server code in the baked
@@ -49,12 +49,21 @@ result 50F6E5661B2171DDBB07878D0D9CAEAC36A86DDC07E25FD8719C910ED7292FCB 267
       }
    }.observes('model.stonehearth_expanded_speed_cap'),
 
-   // what the count is, when there is more than one player town ('' in single player)
+   // what the count is, when there is more than one player town: 'host' (the host's town) or 'all' (all towns
+   // together); '' in single player
    _shexpCounted: function(cap) {
       if (!cap || !(cap.towns > 1)) {
          return '';
       }
-      return cap.count_mode === 'host' ? 'the host\'s town' : 'all towns together';
+      return cap.count_mode === 'host' ? 'host' : 'all';
+   },
+
+   // our texts in the game's language (app.js stonehearthExpandedText, docs\translation.md), else the English given;
+   // __name__ is replaced by values.name. Key and English stay string literals (tools\make_expanded_locale.ps1).
+   _shexpText: function() {
+      return window.stonehearthExpandedText || function(k, e, v) {
+         return String(e).replace(/__([A-Za-z0-9_]+)__/g, function(m, x) { return v && v[x] !== undefined ? String(v[x]) : m; });
+      };
    },
 
    _shexpButtonTooltip: function(buttonName, capped, limit, cap) {
@@ -79,8 +88,13 @@ result 50F6E5661B2171DDBB07878D0D9CAEAC36A86DDC07E25FD8719C910ED7292FCB 267
          button.tooltipster('destroy');
       }
       var title = i18n.t('stonehearth:ui.game.game_speed.' + buttonName + '_title');
-      var text = 'Disabled above ' + limit + ' hearthlings' + (counted ? ' (' + counted + ')' : '') +
-                 ': units can\'t path fast enough at this speed.';
+      var T = this._shexpText(), v = { limit: limit };
+      var text = counted === 'host'
+         ? T('game_speed.capped_host', 'Disabled above __limit__ hearthlings (the host\'s town): units can\'t path fast enough at this speed.', v)
+         : counted === 'all'
+         ? T('game_speed.capped_all', 'Disabled above __limit__ hearthlings (all towns together): units can\'t path fast enough at this speed.', v)
+         : T('game_speed.capped', 'Disabled above __limit__ hearthlings: units can\'t path fast enough at this speed.', v);
+      text = $('<div></div>').text(text).html();   // (the tooltip is HTML: a translation cannot break it)
       button.tooltipster({
          content: $(App.tooltipHelper.createTooltip(title, text))
       });
@@ -88,11 +102,19 @@ result 50F6E5661B2171DDBB07878D0D9CAEAC36A86DDC07E25FD8719C910ED7292FCB 267
 
    _shexpShowNotice: function(cap) {
       var self = this;
-      var off = cap.last_to == 1 ? '2x and 4x are' : '4x is';
+      var T = self._shexpText();
       var counted = self._shexpCounted(cap);
-      var who = counted === 'the host\'s town' ? 'the host\'s town has' : (counted ? 'all towns together have' : 'the town has');
-      self.set('shexpNotice', 'Game speed lowered to ' + cap.last_to + 'x: ' + who + ' ' + cap.last_population +
-               ' hearthlings. ' + off + ' off above ' + cap.last_limit + ' hearthlings: units can\'t path fast enough.');
+      var v = { speed: cap.last_to, n: cap.last_population, limit: cap.last_limit };
+      // two sentences: what happened (who is counted), then what is off above the limit
+      var lowered = counted === 'host'
+         ? T('game_speed.lowered_host', 'Game speed lowered to __speed__x: the host\'s town has __n__ hearthlings.', v)
+         : counted === 'all'
+         ? T('game_speed.lowered_all', 'Game speed lowered to __speed__x: all towns together have __n__ hearthlings.', v)
+         : T('game_speed.lowered', 'Game speed lowered to __speed__x: the town has __n__ hearthlings.', v);
+      var off = cap.last_to == 1
+         ? T('game_speed.off_2x_4x', '2x and 4x are off above __limit__ hearthlings: units can\'t path fast enough.', v)
+         : T('game_speed.off_4x', '4x is off above __limit__ hearthlings: units can\'t path fast enough.', v);
+      self.set('shexpNotice', lowered + ' ' + off);
       if (self._shexpNoticeTimer) {
          clearTimeout(self._shexpNoticeTimer);
       }

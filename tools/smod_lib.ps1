@@ -5,7 +5,7 @@
 if (-not ('ShExp.SmodRead' -as [type])) {
     $smodLibRoot = Split-Path $PSScriptRoot -Parent
     $usings = New-Object 'System.Collections.Generic.SortedSet[string]'; $bodies = @()
-    foreach ($f in "$smodLibRoot\launcher\src\LineDiff.cs", "$smodLibRoot\launcher\src\SmodGen.cs") {
+    foreach ($f in "$smodLibRoot\launcher\src\LineDiff.cs", "$smodLibRoot\launcher\src\SmodGen.cs", "$smodLibRoot\launcher\src\GenFont.cs") {
         $t = Get-Content $f -Raw
         foreach ($m in [regex]::Matches($t, '(?m)^using [A-Za-z0-9_.]+;')) { [void]$usings.Add($m.Value) }
         $bodies += [regex]::Replace($t, '(?m)^using [A-Za-z0-9_.]+;\r?\n', '')

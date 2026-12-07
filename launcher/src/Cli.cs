@@ -13,12 +13,25 @@
 //   repair                     full hash pass, then put everything back
 //   uninstall [--keep-logs]    everything back to stock, our files removed (prints the report)
 //   report [--dumps] [--out d] bug-report zip
-//   set <key> <value>          launcher.ini setting (auto_close, start_steam, segment_heap, openssl_fix_in_stock)
+//   set <key> <value>          launcher.ini setting (auto_close, start_steam, segment_heap, openssl_fix_in_stock, language,
+//                              update_check)
+//   update-check               the window's update check now (UpdateCheck.cs): GitHub's release list against this launcher
+//                              (with --game also the installed version); dev builds: only SHEXP_TEST_UPDATE_URL (a local stand-in)
+//   s2-check [--ini <file>] [--installed <version>]   Steam's Play with the launch option (S2): would the start be held for
+//                              a newer release? The cache in launcher.ini (--game's, or --ini), the check with the 2 s wait;
+//                              then it waits for the check and prints the cache it left (section 37; offline_test)
 //   backup-dir [<folder> | --default]   the save backups' folder: shown, or checked and set (as Settings → Saves… →
 //                              Change… / Default); earlier backups are not moved (printed: where they stay)
 //   launch-option status|set|remove [--steam <dir>]   Steam's launch option for Stonehearth ("Set it for me", SteamConfig.cs;
 //                              Steam must be closed; dev builds: SHEXP_TEST_STEAM_DIR / SHEXP_TEST_STEAM_RUNNING for tests)
+//   mods [ace on | ace off [--unsubscribe] | <mod name or Workshop id> on|off | defaults | write]   Settings -> Mods
+//                              (WorkshopMods.cs, section 39): the ACE switch (--unsubscribe: the window's question answered
+//                              Yes), a Workshop mod ticked / unticked (a request the game carries out at its next start), the
+//                              first-start defaults as the window's opening offers them; then written into user_settings.json
+//                              unless the game runs; prints what the page shows
 //   discord [text] [--hold ms] the window's Discord card, then cleared (tests; dev builds: SHEXP_TEST_DISCORD_PIPE = a fake Discord)
+//   platform                   Windows or Wine / Proton (Platform.cs): the log line, the bug report's lines, what Wine leaves
+//                              out (dev builds: SHEXP_FAKE_WINE=1 stands in for Wine)
 // Exit code 0 ok, 1 refused / failed (message on stdout), 2 usage.
 using System;
 using System.Collections.Generic;
@@ -40,15 +53,85 @@ public static class Cli {
         };
     }
 
+    // --cli update-check: one request, its result in lines (tests read them)
+    static int PrintUpdateCheck(string installed, Settings s) {
+        Console.WriteLine("this launcher: " + Product.Version + "; installed: " + (installed ?? "-") +
+                          (s != null ? "; launcher.ini update_check=" + (s.UpdateCheck ? 1 : 0) + " (the window's check; this command asks anyway)" : ""));
+        Console.WriteLine("user agent: " + UpdateCheck.UserAgent);
+        var r = UpdateCheck.Run(Product.Version, installed);
+        Console.WriteLine(r.Skipped ? "skipped: " + r.Note : r.Failed ? "failed: " + r.Note : "list: " + r.Note);
+        Console.WriteLine("newer release: " + (r.Newer != null ? r.Newer.Version + (r.Newer.Prerelease ? " (pre-release)" : "") + " " + r.Newer.Url : "none"));
+        Console.WriteLine("took " + r.Ms + " ms");
+        return r.Skipped ? 2 : r.Failed ? 1 : 0;
+    }
+
+    // --cli s2-check: the window's S2 rule (MainForm.S2Start) in one process: the decision with the time it took, then the
+    // check's end and the cache it left (tests read the lines)
+    static int PrintS2Check(Settings s, string installed) {
+        var sw = System.Diagnostics.Stopwatch.StartNew();
+        string why;
+        if (!s.UpdateCheck) { Console.WriteLine("decision: start (update_check=0, no check) after " + sw.ElapsedMilliseconds + " ms"); return 0; }
+        if (UpdateCheck.Endpoint(out why) == null) { Console.WriteLine("decision: start (no check: " + why + ") after " + sw.ElapsedMilliseconds + " ms"); return 0; }
+        Console.WriteLine("cache before: update_seen=" + s.UpdateSeen + " update_seen_at=" + s.UpdateSeenAt);
+        var cached = UpdateCheck.NewerThan(UpdateCheck.Cached(s), Product.Version, installed);
+        UpdateCheck.Result fresh = null;
+        var t = new System.Threading.Thread(() => {
+            var r = UpdateCheck.Run(Product.Version, installed);
+            if (!r.Failed && !r.Skipped) s.RememberRelease(r.Latest != null ? r.Latest.Version : null, r.Latest != null ? r.Latest.Url : null);
+            fresh = r;
+        }) { IsBackground = true };
+        t.Start();
+        string w; ReleaseInfo hold;
+        if (cached != null) hold = UpdateCheck.S2Hold(cached, null, out w);
+        else hold = UpdateCheck.S2Hold(null, t.Join(UpdateCheck.S2WaitMs) ? fresh : null, out w);
+        Console.WriteLine("decision: " + (hold != null ? "hold " + hold.Version + " " + hold.Url : "start") + " (" + w + ") after " + sw.ElapsedMilliseconds + " ms");
+        bool ended = t.Join(UpdateCheck.TimeoutMs + 3000);
+        Console.WriteLine("check: " + (!ended || fresh == null ? "still running" : fresh.Failed ? "failed (" + fresh.Note + ")" : fresh.Skipped ? "skipped" :
+                          "newest " + (fresh.Latest != null ? fresh.Latest.Version : "none")) + "; cache after: update_seen=" + s.UpdateSeen + " update_seen_at=" + s.UpdateSeenAt);
+        return 0;
+    }
+
     public static int Run(string[] argv) {
         var a = argv.ToList(); a.Remove("--cli");
         string game = Opt(a, "--game"), payload = Opt(a, "--payload"), outDir = Opt(a, "--out"), steamDir = Opt(a, "--steam");
         bool keepLogs = Flag(a, "--keep-logs"), dumps = Flag(a, "--dumps"), noBackup = Flag(a, "--no-backup"), autoBackup = Flag(a, "--auto");
-        if (a.Count == 0) { Console.WriteLine("usage: --cli find|status|install|play|stock|expanded|playstock|repair|uninstall|report|set"); return 2; }
+        string[] steamCommand = null;
+#if !SHEXP_RELEASE
+        // dev builds (tests): --steam-command <exe> stands in for Steam's %command% (S2: Steam started the launcher with
+        // "<game>\Stonehearth.exe"), as the window gets it; playstock then runs Steam's command
+        string sc = Opt(a, "--steam-command"); if (sc != null) steamCommand = new[] { sc };
+#endif
+        if (a.Count == 0) { Console.WriteLine("usage: --cli find|status|install|play|stock|expanded|playstock|repair|uninstall|report|set|update-check"); return 2; }
         string cmd = a[0];
         Log.Line += l => { };
         try {
             if (cmd == "version") { Console.WriteLine(Product.Version + " " + Fs.BuildType); return 0; }
+            // platform [--game <dir>]: Windows or Wine / Proton (Platform.cs): launcher.log's first line, the bug report's lines
+            // and what the launcher leaves out under Wine (dev builds: SHEXP_FAKE_WINE stands in for Wine; offline_test)
+            if (cmd == "platform") {
+                string pg = game != null ? Fs.Full(game) : null;
+                Console.WriteLine(Platform.LogLine());
+                if (Platform.IsWine) Console.WriteLine(Platform.WineSafeLogLine(pg));
+                foreach (var l in Platform.ReportLines(pg)) Console.WriteLine("report: " + l);
+                Console.WriteLine("issue: " + (Platform.IssueLine(pg) ?? "(the Windows line)"));
+                Console.WriteLine("lower memory use: " + (SegHeap.Availability() ?? "available"));
+                Console.WriteLine("smart app control: " + SegHeap.SmartAppControl());
+                Console.WriteLine("elevated: " + Elevation.Elevated());
+                string ps = Steam.SteamDir();
+                Console.WriteLine("steam: " + (ps ?? "(not found)") + (ps != null && ps == Platform.LinuxSteamDir() ? " (the Linux client's, STEAM_COMPAT_CLIENT_INSTALL_PATH)" : ""));
+                foreach (var c in Steam.FindGame(ps)) Console.WriteLine("game: " + c + (Fs.Protected(c.Dir) ? "  [protected: not used]" : ""));
+                return 0;
+            }
+            // update-check [--game <dir>]: the window's update check, here and now (UpdateCheck.cs, section 37): what GitHub's
+            // release list says against this launcher's version (with --game, through the folder guard, also against the
+            // installed version). Dev builds ask only the stand-in in SHEXP_TEST_UPDATE_URL. Exit 0 = answered (newer release
+            // or none), 1 = the request failed, 2 = no request made
+            if (cmd == "update-check" && game == null) return PrintUpdateCheck(null, null);
+            if (cmd == "s2-check" && game == null) {
+                string ini = Opt(a, "--ini"), inst = Opt(a, "--installed");
+                if (ini == null) { Console.WriteLine("usage: s2-check --game <dir> | --ini <launcher.ini> [--installed <version>]"); return 2; }
+                return PrintS2Check(Settings.Load(Fs.Full(ini)), inst);
+            }
             if (cmd == "fileid" && a.Count >= 2) {   // fileid <path>: the guard's identity of an existing item (tests)
                 string id = Fs.Identity(a[1]); Console.WriteLine(id ?? "unresolvable"); return id == null ? 1 : 0;
             }
@@ -97,7 +180,7 @@ public static class Cli {
                 }
                 return 0;
             }
-            var ctx = new AppContext_(game, null);
+            var ctx = new AppContext_(game, steamCommand);
             if (ctx.GameRefused != null) { Console.WriteLine("GUARD: refusing a protected folder: " + ctx.GameRefused); return 3; }
             if (ctx.Game == null) { Console.WriteLine("no game folder (use --game <dir>)"); return 1; }
             var m = new Manager(ctx.Game);
@@ -105,10 +188,12 @@ public static class Cli {
             m.Progress = p => Console.WriteLine("  " + p);
             // an install newer than this launcher: its settings, its records and Steam's launch option are left alone too
             // (section 34; install, repair, the starts and uninstall refuse in the Manager)
-            if (m.NewerInstalled && (cmd == "set" || (cmd == "backup-dir" && a.Count >= 2) || (cmd == "launch-option" && a.Count >= 2 && a[1] != "status"))) {
+            if (m.NewerInstalled && (cmd == "set" || (cmd == "backup-dir" && a.Count >= 2) || (cmd == "launch-option" && a.Count >= 2 && a[1] != "status") || (cmd == "mods" && a.Count >= 2))) {
                 Console.WriteLine(m.NewerInstalledText); return 1;
             }
             switch (cmd) {
+                case "update-check": return PrintUpdateCheck(m.Installed ? m.J.Version : null, m.S);
+                case "s2-check": return PrintS2Check(m.S, m.Installed ? m.J.Version : null);
                 case "launch-option": {   // launch-option status|set|remove [--steam <dir>]: Steam's Play button (SteamConfig.cs)
                     string sub = a.Count >= 2 ? a[1] : "status";
                     string sd = steamDir != null ? Fs.Full(steamDir) : ctx.SteamDir;
@@ -170,7 +255,46 @@ public static class Cli {
                     return 0;
                 }
                 case "stock": case "expanded": {
-                    Console.WriteLine(m.PrepareStart(cmd) ?? "no change");
+                    string done = m.PrepareStart(cmd);
+                    Console.WriteLine(done ?? "no change");
+                    if (m.Notice != null && m.Notice != done) Console.WriteLine("notice: " + m.Notice);   // (what the window shows as a message)
+                    return 0;
+                }
+                case "mods": {
+                    if (!m.Installed) { Console.WriteLine("STOP: " + L.F("mgr.install_first_setting", "Install first: this setting is kept in {0}.", Path.Combine(m.Sh, "launcher.ini"))); return 1; }
+                    string sub = a.Count >= 2 ? a[1] : "status";
+                    bool unsubscribe = Flag(a, "--unsubscribe");   // ace off --unsubscribe = the window's question answered Yes (without it: No)
+                    if (sub != "status") {
+                        if (sub == "ace" && a.Count >= 3 && (a[2] == "on" || a[2] == "off")) {
+                            WorkshopMods.SetAce(m, a[2] == "on");
+                            if (a[2] == "off" && unsubscribe) Console.WriteLine("unsubscribe: " + (WorkshopMods.UnsubscribeAce(m) ? "asked for (the game's next start)" : "nothing to do (not a Workshop item here, or asked for already)"));
+                        }
+                        else if (sub == "defaults") WorkshopMods.OfferDefaults(m);   // what the window does when it opens (no start: ACE's subscribe waits for PLAY)
+                        else if (sub != "write") {
+                            var mod = WorkshopMods.Find(sub);
+                            if (mod == null || mod == WorkshopMods.Ace || a.Count < 3 || (a[2] != "on" && a[2] != "off")) {
+                                Console.WriteLine("usage: mods [ace on | ace off [--unsubscribe] | " + string.Join("|", WorkshopMods.Mods.Select(x => x.Name)) + " on|off | defaults | write]"); return 2;
+                            }
+                            Console.WriteLine("request: " + (WorkshopMods.SetChecked(m, mod, a[2] == "on") ?? "no change"));
+                        }
+                        var w = WorkshopMods.Flush(m);   // refused: StopException -> "STOP: <why>", exit 1 (the change waits in launcher.ini)
+                        Console.WriteLine(w.Held != null ? "held: " + w.Held : w.Wrote ? "written: " + string.Join(", ", w.What) : "written: nothing to change");
+                    }
+                    var v = WorkshopMods.Read(m);
+                    Console.WriteLine("ace: " + (v.Ace.Info.Installed ? "installed (" + string.Join(", ", v.Ace.Info.Sources) + ")" : "not installed") + ", " + (v.Ace.On ? "on" : "off") +
+                                      (v.Ace.Switch.Length > 0 ? ", switch waiting: " + v.Ace.Switch : "") +
+                                      (v.Ace.Request != null ? ", request " + v.Ace.Request + (v.Ace.AtPlay ? " (at the next PLAY)" : v.Ace.RequestWaiting ? " (waiting)" : " (written)") : "") + " - " + v.Ace.State);
+                    foreach (var mv in v.Mods)
+                        Console.WriteLine("mod " + mv.Mod.Name + " " + mv.Mod.Id + ": " + (mv.Checked ? "ticked" : "unticked") + ", " + (mv.Subscribed ? "subscribed" : "not subscribed") +
+                                          ", request " + (mv.Request ?? "none") + (mv.Request != null || mv.Waiting ? (mv.Waiting ? " (waiting)" : " (written)") : "") + (mv.Mod.NeedsAce ? ", ACE only" : "") + (mv.Greyed ? ", greyed" : "") + " - " + mv.State);
+                    Console.WriteLine("defaults offered: " + (m.S.WorkshopDefaultsOffered ? "yes" : "no"));
+                    var toff = WorkshopMods.TurnedOff(m.S);
+                    Console.WriteLine("switched off by the launcher (ACE did not run): " + (toff.Count > 0 ? string.Join(", ", toff) : "none"));
+                    Console.WriteLine("waiting in launcher.ini: " + (m.S.WorkshopPending.Length > 0 || m.S.AceSwitchPending.Length > 0 || m.S.AceSubscribeAtPlay ?
+                                      m.S.WorkshopPending + (m.S.AceSwitchPending.Length > 0 ? " ace:" + m.S.AceSwitchPending : "") + (m.S.AceSubscribeAtPlay ? " ace:subscribe at the next PLAY" : "") : "nothing"));
+                    string fnote; var fr = WorkshopMods.FileRequests(m.Game, out fnote);
+                    Console.WriteLine("user_settings.json requests: " + (fnote != null ? "unreadable (" + fnote + ")" : fr.Count == 0 ? "none" : string.Join(", ", fr.Select(x => x.Key + "=" + x.Value))));
+                    Console.WriteLine("game running: " + m.GameRunning());
                     return 0;
                 }
                 case "repair": Console.WriteLine(m.Repair(ctx.ExeDir)); return 0;
@@ -203,8 +327,12 @@ public static class Cli {
                     foreach (var nt in plan.Notes) Console.WriteLine("note: " + nt);
                     Console.WriteLine("removed: " + plan.Removed.Paths + " paths / user and folder names, " + plan.Removed.Names + " town / hearthling / Steam names; " +
                                       plan.Errors.Count + " script error kind(s); " + plan.Texts.Count + " files");
-                    string zip = BugReport.Write(plan, dumps, outDir);
+                    var saved = BugReport.Write(plan, dumps, outDir); string zip = saved.Zip;
+                    Console.WriteLine("zip: " + BugReport.Mb(saved.Bytes) + " (limit " + BugReport.Mb(saved.Limit) + "); crash dumps in it: " +
+                                      (saved.DumpsIn.Count > 0 ? string.Join(", ", saved.DumpsIn.Select(d => d.Name + " " + BugReport.Mb(d.Length))) : "none"));
+                    foreach (var d in saved.DumpsLeft) Console.WriteLine("left out (GitHub takes up to 25 MB): " + d.FullName + " " + BugReport.Mb(d.Length));
                     Console.WriteLine("issue page (the window opens it in the browser): " + plan.IssueUrl);   // --cli never opens a browser
+                    string hostZip = Platform.HostPath(zip); if (hostZip != null) Console.WriteLine("on Linux: " + hostZip);   // (Wine / Proton)
                     Console.WriteLine(zip);   // the zip path stays the last line
                     return 0;
                 }

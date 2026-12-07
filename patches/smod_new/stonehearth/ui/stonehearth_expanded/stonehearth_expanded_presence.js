@@ -1,4 +1,4 @@
-// Stonehearth Expanded: Discord Rich Presence, the UI half (docs\discord_presence.md; hook half: native\hook\discord.h + discord_core.h).
+// Stonehearth Expanded: Discord Rich Presence, the UI half (docs\discord_presence.md; hook half: hook\src\discord.h + discord_core.h).
 // Every 5 s this script works out the card's texts from data the UI already has, and sends them to the hook ONLY when
 // they changed (plus once a minute, so a dropped update heals): GET /stonehearth/ui/stonehearth_expanded_hook/presence/<payload>,
 // payload = base64url of "key=value" lines (m, scr, d, s, lt, si, st, pc, pm, j). The hook talks to the local Discord app.
@@ -332,15 +332,10 @@
       window.ShExpSettings = window.ShExpSettings || { entries: [] };
       var entry = {
          key: 'discord_presence', label: T('discord.setting.label', 'Discord status'), restart: false, def: 1, tab: 'system',
-         text: T('discord.setting.text',
-                 'Shows what you are doing in Stonehearth Expanded on your Discord profile (needs the Discord app running ' +
-                 'on this PC). Sent only to the Discord app on this PC. To hide it, turn off activity sharing in Discord\'s ' +
-                 'own settings (Activity Privacy). Applies within a few seconds.'),
+         text: T('discord.setting.text', 'Shows what you are doing in the game on your Discord profile. Needs the Discord app.'),
          options: [
             { value: 1, label: T('discord.setting.on', 'On'), ram: 0, vram: 0,
-              text: T('discord.setting.on_text',
-                      'Hearthling count, kingdom, season and day, whether the game is paused, the weather, and in multiplayer the ' +
-                      'number of players, with a "Get Stonehearth Expanded" button that links to the mod\'s page. No town name.') },
+              text: T('discord.setting.on_text', 'Hearthlings, season, weather and more. No town name.') },
             { value: 2, label: T('discord.setting.on_town', 'On, with town name'), ram: 0, vram: 0,
               text: T('discord.setting.on_town_text', 'The same, plus your town\'s name.') }
          ]
@@ -354,15 +349,12 @@
    function registerJoinRow() {
       var entry = {
          key: 'discord_join', label: T('discord.join.label', 'Join through Discord'), restart: false, def: 1, tab: 'system',
-         text: T('discord.join.text',
-                 'While you host a multiplayer game with room left, friends can press "Ask to Join" on your Discord status. ' +
-                 'Discord shows you their request with its own "Invite to Join" button; nobody joins unless you press it. ' +
-                 'The game still connects through Steam, as a Steam invite does. Applies within a few seconds.'),
+         text: T('discord.join.text', 'Friends can ask to join your hosted game from your Discord status.'),
          options: [
             { value: 1, label: T('discord.join.ask', 'Ask me'), ram: 0, vram: 0,
-              text: T('discord.join.ask_text', 'Friends can ask to join your hosted game; you accept in Discord.') },
+              text: T('discord.join.ask_text', 'Friends can ask to join. You accept in Discord.') },
             { value: 0, label: T('discord.join.off', 'Off'), ram: 0, vram: 0,
-              text: T('discord.join.off_text', 'No "Ask to Join" on your Discord status.') }
+              text: T('discord.join.off_text', 'No "Ask to Join" button on your Discord status.') }
          ]
       };
       if (ShExpSettings.register) { ShExpSettings.register(entry); } else { ShExpSettings.entries.push(entry); }

@@ -9,6 +9,9 @@
 //                                             (premultiplied alpha, aspect kept) into the box x,y,w,h (centred, rounded)
 //                                             of a transparent-white W x H canvas; written as a png of stored deflate
 //                                             blocks (e.g. the hammer marker icon from ui/game/widgets/red_alert/...)
+//   gen:bubble_font <ttf entry> <bubble png entry> <xml|png>
+//                                             the name-label font (GenFont.cs): Grobold drawn into the conversation bubble,
+//                                             as the engine's font file (xml) or its atlas (png)
 // <entry> is a path inside the same mod's archive (e.g. stonehearth/data/...). Arguments are separated by spaces / tabs;
 // an argument that holds spaces is written JSON-style in double quotes ("a b", with \" and \\ as the only escapes).
 // Used by the launcher (payload SmodAdd.Gen, Manager) and by tools\smod_patch.ps1 (Add-Type of this file), so both make
@@ -54,6 +57,9 @@ public static class SmodGen {
                 if (tw < 1 || th < 1 || x0 < 0 || y0 < 0 || x0 + tw > W || y0 + th > H) throw new Exception("gen:fit_png: box outside the canvas: " + spec);
                 return EncodePng(Fit(src, sw, sh, W, H, x0, y0, tw, th), W, H);
             }
+            case "bubble_font":
+                if (t.Length != 4) throw new Exception("gen:bubble_font takes <ttf entry> <bubble png entry> <xml|png>: " + spec);
+                return GenFont.Make(t[3], readEntry(t[1]), readEntry(t[2]));
             default: throw new Exception("gen: unknown kind \"" + t[0] + "\"");
         }
     }

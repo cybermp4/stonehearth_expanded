@@ -1,8 +1,8 @@
 # Hot server-thread Lua moved into native C++ (lua-native branch, 2026-11-21)
 
 Goal: find the hottest Lua on the server thread and replace the best candidates with native C++ in our hook, with the
-same results and side effects (order of calls and events included). Code: `native\hook\lua_native.h` (own file);
-offline test `native\test\lua_native_test.cpp`; switches in `native\features.ini` (`ln_*`, all off by default).
+same results and side effects (order of calls and events included). Code: `hook\src\lua_native.h` (own file);
+offline test `hook\test\lua_native_test.cpp`; switches in `hook\features.ini` (`ln_*`, all off by default).
 
 ## 1. Where the Lua time goes (existing runs, main build)
 

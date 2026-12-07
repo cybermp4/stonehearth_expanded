@@ -7,11 +7,23 @@
 --     item, the count is logged. Fix on: the field stays empty and the next call chooses again
 --  B. a target in the world: the search keeps running after the constructor, stored as ACE does, in both modes, no count
 --  C. PATCH 14 without PATCH 5: not applied
+--  E. PATCH 193 restock_extra_items_compact (aoc0992-fixes, AOC list V-567): of four extra items found, one destroyed and
+--     one taken by another errand before the search ends: ACE's trim leaves holes, so the errand's list (ipairs) has one
+--     item and the fourth is not marked as covered; compacted: both remaining items, in order, both covered; the same
+--     space lease (1 + 2) in both. Without PATCH 5: not applied (AOC's V-567 named when its fix holds the function)
 -- Usage: luarun.exe <lua dll> restock_sync_search_test.lua <ACE restock_director.lua> <ACE nearby_item_search.lua>
---        <stonehearth_expanded_ace_server.lua>
-local RD_PATH, NIS_PATH, MOD_PATH = arg[1], arg[2], arg[3]
+--        <stonehearth_expanded_ace_server.lua> [mutation]
+--   mutation = nocompact   PATCH 193 never compacts: must FAIL
+local RD_PATH, NIS_PATH, MOD_PATH, MUTATION = arg[1], arg[2], arg[3], arg[4]
 local function read(p) local f = assert(io.open(p, 'rb')); local s = f:read('*a'); f:close(); return (s:gsub('\r', '')) end
 local RD_SRC, NIS_SRC, MOD_SRC = read(RD_PATH), read(NIS_PATH), read(MOD_PATH)
+if MUTATION == 'nocompact' then
+   local a, b = MOD_SRC:find('if RESTOCK_SYNC.compact then', 1, true)
+   assert(a and not MOD_SRC:find('if RESTOCK_SYNC.compact then', b + 1, true), 'nocompact mutation did not apply')
+   MOD_SRC = MOD_SRC:sub(1, a - 1) .. 'if false then' .. MOD_SRC:sub(b + 1)
+elseif MUTATION then
+   error('unknown mutation ' .. MUTATION)
+end
 debug.getupvalue, debug.setupvalue, debug.sethook, debug.getregistry, debug.setlocal = nil, nil, nil, nil, nil
 
 local W = { log = {}, loop = {}, timers = {}, now = 1000 }
@@ -50,7 +62,7 @@ _G._radiant = {
 _G.radiant = {
    class = class,
    log = { create_logger = function() return nolog end, write_ = function(_, _, m) W.log[#W.log + 1] = m end },
-   util = { get_global_config = function(k, d) if k == 'mods.stonehearth.stonehearth_expanded_restock_sync_search' and W.fix ~= nil then return W.fix end if k == 'mods.stonehearth.stonehearth_expanded_restock_uncover' and W.uncover ~= nil then return W.uncover end return d end },
+   util = { get_global_config = function(k, d) if k == 'mods.stonehearth.stonehearth_expanded_restock_sync_search' and W.fix ~= nil then return W.fix end if k == 'mods.stonehearth.stonehearth_expanded_restock_uncover' and W.uncover ~= nil then return W.uncover end if k == 'mods.stonehearth.stonehearth_expanded_restock_extra_items_compact' and W.compact ~= nil then return W.compact end return d end },
    events = { listen = function(src, ev, a, b)
                  if src == radiant and ev == 'stonehearth_ace:server:required_loaded' then W.required_loaded = function() (b or a)(a) end end
                  return { destroy = function() end } end,
@@ -116,7 +128,7 @@ local function storage_comp(opts)
             get_ignore_restock = function() return false end, get_prioritize_restocking_high_quality = function() return false end,
             get_passed_items = function() return {} end, get_input_bin_priority = function() return 0 end, is_empty = function() return false end,
             eval_best_passing_item = function() end,
-            reserve_space = function(_, _, _, n) if n and W.no_room then return nil end local l = {}; function l:destroy() end; return l end }
+            reserve_space = function(_, _, _, n) W.reserved = n; if n and W.no_room then return nil end local l = {}; function l:destroy() end; return l end }
 end
 local dest = entity({ x = 5, y = 0, z = 5 }); dest.comps['stonehearth:storage'] = storage_comp()
 local crate = entity(nil); crate.comps['stonehearth:storage'] = storage_comp()   -- a crate out of the world (carried)
@@ -213,6 +225,54 @@ for _, uncover in ipairs({ false, true }) do
 end
 W.uncover = nil
 print('D ok (no errand made: off = target stays taken (ACE), counted; on = released; errand made: unchanged)')
+
+-- E: PATCH 193 (on by default; set 0 for ACE's list)
+for _, compact in ipairs({ false, true }) do
+   local RD, NIS = load_classes()
+   W.compact = compact and 1 or 0
+   apply(RD, NIS, 0)
+   expect(has(compact and 'restock_extra_items_compact: applied' or 'restock_extra_items_compact: NOT applied (off'), 'E: PATCH 193 install line')
+   local target = entity({ x = 1, y = 0, z = 1 })
+   local d = director(RD, target)
+   d._is_higher_priority_for_item = function() return true end   -- (ACE's priority check: not under test)
+   d._is_restockable_predicate = function() return true end       -- (ACE's item predicate: not under test)
+   local id = d._current_errand_id
+   d:_generate_next_errand()
+   local search = d._active_nearby_item_search
+   local i1, i2, i3, i4 = entity({ x = 2, y = 0, z = 2 }), entity({ x = 3, y = 0, z = 3 }), entity({ x = 4, y = 0, z = 4 }), entity({ x = 5, y = 0, z = 5 })
+   search:_add_result(i1); search:_add_result(i2); search:_add_result(i3)
+   i2.valid = false                                               -- destroyed meanwhile
+   d._covered_items[i3:get_id()] = 77                             -- taken by another errand meanwhile
+   W.reserved = nil
+   search:_add_result(i4)                                         -- the 4th (MAX_EXTRA_ITEMS): the search is done
+   local errand = d._errands[id]
+   expect(errand ~= nil and d._active_nearby_item_search == nil, 'E: the errand is made')
+   local seen = {}
+   for _, it in ipairs(errand.extra_items) do seen[#seen + 1] = it == i1 and 'i1' or it == i4 and 'i4' or '?' end
+   local listed = table.concat(seen, ',')
+   expect(W.reserved == 3, 'E: the space lease is 1 + 2 items in both (' .. tostring(W.reserved) .. ')')
+   expect(d._covered_items[i3:get_id()] == 77, 'E: the other errand keeps its item')
+   if compact then
+      local n = stonehearth_expanded_ace._restock_extra_items_compact
+      expect(listed == 'i1,i4' and d._covered_items[i1:get_id()] == id and d._covered_items[i4:get_id()] == id and n and n.compacted == 1 and n.moved == 1,
+             'E on: the errand lists both remaining items in order, both covered (' .. listed .. ')')
+   else
+      expect(listed == 'i1' and d._covered_items[i1:get_id()] == id and d._covered_items[i4:get_id()] == nil,
+             'E off (ACE): the list stops at the first hole: one item listed, the fourth not covered (' .. listed .. ')')
+   end
+end
+W.compact = nil
+do                                                                -- without PATCH 5: not applied; AOC's V-567 named when it holds the slot
+   local RD, NIS = load_classes('\n' .. NIS_SRC)
+   apply(RD, NIS, 1)
+   expect(has('restock_extra_items_compact: NOT applied (needs restock_cache_leak (PATCH 5)'), 'E: needs PATCH 5')
+   RD, NIS = load_classes()
+   local make = assert(loadstring('local inner = ...\nreturn function(...) return inner(...) end', '@aoc/patches/v567_restockholes.lua'))
+   RD._generate_next_errand = make(RD._generate_next_errand)      -- a stand-in (ours) named like AOC's fix
+   apply(RD, NIS, 1)
+   expect(has('restock_extra_items_compact: NOT applied (AOC\'s V-567 fix holds'), 'E: AOC\'s fix in the slot: not applied, AOC named')
+end
+print('E ok (trim holes: off = ACE, one item listed, one uncovered; on = compacted)')
 
 -- C
 local RD, NIS = load_classes('\n' .. NIS_SRC)

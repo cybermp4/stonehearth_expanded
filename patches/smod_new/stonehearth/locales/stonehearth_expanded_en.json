@@ -1,4 +1,17 @@
 {
+   "ace": {
+      "menu_music": {
+         "label": "Restore default main menu music",
+         "off": "Off",
+         "off_text": "The active season event's music, else the title music.",
+         "on": "On",
+         "on_text": "Always the game's own title music.",
+         "text": "With ACE, the main menu plays the music of an active season event, such as Firstbloom."
+      }
+   },
+   "chat": {
+      "emoji_button": "Emojis (typed codes such as :) or :smile: work too)"
+   },
    "discord": {
       "day": "Day __day__",
       "hearthlings_one": "1 hearthling",
@@ -7,11 +20,11 @@
       "in_town": "In a town",
       "join": {
          "ask": "Ask me",
-         "ask_text": "Friends can ask to join your hosted game; you accept in Discord.",
+         "ask_text": "Friends can ask to join. You accept in Discord.",
          "label": "Join through Discord",
          "off": "Off",
-         "off_text": "No \"Ask to Join\" on your Discord status.",
-         "text": "While you host a multiplayer game with room left, friends can press \"Ask to Join\" on your Discord status. Discord shows you their request with its own \"Invite to Join\" button; nobody joins unless you press it. The game still connects through Steam, as a Steam invite does. Applies within a few seconds."
+         "off_text": "No \"Ask to Join\" button on your Discord status.",
+         "text": "Friends can ask to join your hosted game from your Discord status."
       },
       "loading_town": "Loading a town",
       "main_menu": "In the main menu",
@@ -22,11 +35,21 @@
       "setting": {
          "label": "Discord status",
          "on": "On",
-         "on_text": "Hearthling count, kingdom, season and day, whether the game is paused, the weather, and in multiplayer the number of players, with a \"Get Stonehearth Expanded\" button that links to the mod's page. No town name.",
+         "on_text": "Hearthlings, season, weather and more. No town name.",
          "on_town": "On, with town name",
          "on_town_text": "The same, plus your town's name.",
-         "text": "Shows what you are doing in Stonehearth Expanded on your Discord profile (needs the Discord app running on this PC). Sent only to the Discord app on this PC. To hide it, turn off activity sharing in Discord's own settings (Activity Privacy). Applies within a few seconds."
+         "text": "Shows what you are doing in the game on your Discord profile. Needs the Discord app."
       }
+   },
+   "game_speed": {
+      "capped": "Disabled above __limit__ hearthlings: units can't path fast enough at this speed.",
+      "capped_all": "Disabled above __limit__ hearthlings (all towns together): units can't path fast enough at this speed.",
+      "capped_host": "Disabled above __limit__ hearthlings (the host's town): units can't path fast enough at this speed.",
+      "lowered": "Game speed lowered to __speed__x: the town has __n__ hearthlings.",
+      "lowered_all": "Game speed lowered to __speed__x: all towns together have __n__ hearthlings.",
+      "lowered_host": "Game speed lowered to __speed__x: the host's town has __n__ hearthlings.",
+      "off_2x_4x": "2x and 4x are off above __limit__ hearthlings: units can't path fast enough.",
+      "off_4x": "4x is off above __limit__ hearthlings: units can't path fast enough."
    },
    "graphics": {
       "anim": {
@@ -41,9 +64,10 @@
          "label": "Ambient occlusion (shading in corners and under objects)"
       },
       "fps_limit": {
-         "label": "Frame rate limit"
+         "label": "Frame rate limit",
+         "value": "__n__ FPS"
       },
-      "heading": "Expanded graphics",
+      "heading": "Stonehearth Expanded",
       "off": "Off",
       "particles": {
          "full": "Full",
@@ -59,15 +83,15 @@
    },
    "launcher_check": {
       "a": {
-         "text": "WARNING: Stonehearth Expanded needs its launcher, a separate download. This Workshop item only shows this message; the speed and memory improvements and the fixes come with the launcher. Install it and start the game with it.",
+         "text": "Stonehearth Expanded needs its launcher, a separate download. This Workshop item only shows this message. Install the launcher and start the game with it.",
          "title": "Stonehearth Expanded needs its launcher"
       },
       "b": {
-         "text": "Stonehearth Expanded is installed but not running this time, so the speed and memory fixes are off. Most often Steam's \"Verify integrity of game files\" put the game's original files back: start the \"Stonehearth Expanded\" launcher and press PLAY (or Settings, Repair), and Steam's Play button works with it again. If it keeps happening, your antivirus or Windows Smart App Control may be blocking it; the launcher says which.",
+         "text": "Stonehearth Expanded is installed but not running, so its fixes are off. Usually Steam's \"Verify integrity of game files\" put the original files back: start the Stonehearth Expanded launcher and press PLAY. If it keeps happening, an antivirus or Smart App Control may be blocking it. The launcher shows which.",
          "title": "Stonehearth Expanded is not running"
       },
       "c": {
-         "text": "Stonehearth Expanded parts don't match (launcher __launcher__, mod __mod__). Update the launcher, or the parts that need each other stay off.",
+         "text": "Stonehearth Expanded parts don't match (launcher __launcher__, mod __mod__). Update the launcher. Until then, some features stay off.",
          "title": "Stonehearth Expanded parts don't match"
       },
       "continue": "Continue",
@@ -79,26 +103,77 @@
       "search": "Search for \"Stonehearth Expanded\" on Nexus Mods or GitHub.",
       "update": "Update"
    },
+   "mods_refresh": {
+      "busy": "Refreshing...",
+      "button": "Refresh",
+      "confirm_cancel": "Cancel",
+      "confirm_ok": "Refresh",
+      "confirm_text": "A Workshop download or upload is still running. After a refresh, this screen won't show its progress.",
+      "confirm_title": "Refresh the mod list?",
+      "tooltip": "Finds mods added or removed since the game started. The mod list reloads and this screen opens again. Changes you haven't applied are kept."
+   },
    "mp_host_left": {
       "ok": "OK",
-      "text": "You are back in the main menu because the multiplayer game ended: the host left it, removed you, or the connection to the host was lost.",
+      "text": "The multiplayer game ended: the host left, removed you, or the connection was lost.",
       "title": "Multiplayer game ended"
    },
    "settings": {
       "after_restart": "after a restart",
       "ambient_occlusion": "Ambient occlusion",
+      "animal_despawn": {
+         "label": "Leftover animals leave",
+         "mod_note": "Hunter Tweaks is installed and tags The Hunter's hunt animals itself. This setting covers the rest.",
+         "off": "Off",
+         "off_text": "Base game: they stay for good.",
+         "on": "On",
+         "on_text": "Recommended. Also old ones when a save loads. Re-tamed pets no longer vanish.",
+         "text": "Unhunted animals and freed trap critters leave after a day. Pets and pasture animals stay."
+      },
       "bar": {
          "change": "change",
          "cpu_value": "__pct__ % of __threads__ threads",
          "live_use": "live use __where__",
          "measuring": "measuring…",
-         "newer_host": "needs a newer interface host"
+         "newer_host": "needs a newer interface host",
+         "used_of_total_gb": "__used__ / __total__ GB"
       },
-      "changes_one": "1 change (hover here or a bar for the list)",
-      "changes_other": "__n__ changes (hover here or a bar for the list)",
+      "building_expansion": {
+         "label": "Enable Building Expansion",
+         "name": "Building Expansion",
+         "text": "Workshop mod: edit finished buildings, merge buildings, a paint bucket and more."
+      },
+      "changes_one": "1 change (hover for the list)",
+      "changes_other": "__n__ changes (hover for the list)",
+      "chat_sound": {
+         "label": "Chat sound for new messages",
+         "off": "Off",
+         "off_text": "No sound.",
+         "on": "On",
+         "on_text": "At most every 2 seconds, not while you type.",
+         "text": "Multiplayer: a quiet sound when another player writes. This PC only."
+      },
+      "combat_expansion": {
+         "label": "Enable Combat Expansion",
+         "name": "Combat Expansion",
+         "text": "Workshop mod: more weapons and roles for footmen and knights."
+      },
+      "compact_commands": {
+         "label": "Compact command buttons",
+         "mod_note": "Combat Expansion already does this for combat units. This setting covers your other hearthlings.",
+         "off": "Off",
+         "off_text": "Base game: one row of big buttons.",
+         "on": "On",
+         "on_text": "All buttons fit (the Combat Expansion layout).",
+         "text": "Smaller command buttons in rows when there are more than 4. This PC only."
+      },
+      "follow_camera": {
+         "label": "Enable Improved Follow Camera",
+         "name": "Improved Follow Camera",
+         "text": "Workshop mod: a closer follow camera and a key to hide the cursor. Works without ACE."
+      },
       "force_32bit": "Force 32-bit",
       "game": "Game",
-      "integrated_gpu": "(integrated: video memory is system RAM)",
+      "integrated_gpu": "(integrated: shares system RAM)",
       "interface": "Interface",
       "interface_heading": "Interface",
       "kind": {
@@ -107,6 +182,14 @@
          "none": "uses no memory",
          "unknown": "not measured yet"
       },
+      "kite_finish": {
+         "label": "Ranged kiting",
+         "off": "Off",
+         "off_text": "Base game: they rarely gain distance.",
+         "on": "On",
+         "on_text": "They gain more distance but shoot a bit less often.",
+         "text": "Ranged units back away from close enemies. Enemies too."
+      },
       "legend": {
          "budget": "budget",
          "freed": "freed",
@@ -114,17 +197,27 @@
          "interface": "interface",
          "more": "more"
       },
+      "lua_gc": {
+         "generational": "Generational",
+         "generational_text": "Fewer stutters, about 3 % faster, 1.5 to 2 GB more RAM.",
+         "label": "Lua garbage collector",
+         "no_dll": "needs the Lua library of Stonehearth Expanded",
+         "note": "Generational uses 1.5 to 2 GB more RAM: only for PCs with 16 GB or more.",
+         "standard": "Standard",
+         "standard_text": "Base game. Best with less than 16 GB of RAM.",
+         "text": "How the game frees unused script memory. The host decides in multiplayer."
+      },
       "memory_ram": "Memory (RAM)",
       "needs_modern": "needs the Modern interface engine",
       "needs_windows10": "needs Windows 10 or 11",
       "net_compression": {
          "enhanced": "Enhanced",
-         "enhanced_text": "When you host: about 3x less processor time per joined player for packing the game data, so the host keeps up better; about 1.5 % more network data. Players joining you need nothing.",
+         "enhanced_text": "About 3x less CPU per player, 1.5 % more data.",
          "label": "Multiplayer compression",
-         "note": "Enhanced: when you host, about 3x less processor time per joined player and about 1.5 % more network data; players joining you need nothing. Standard is the base game. Needs a restart.",
+         "note": "Enhanced helps the host keep up with more players.",
          "standard": "Standard",
-         "standard_text": "The base game's setting: slightly less network data, about 3x more processor time per joined player.",
-         "text": "How the game packs the data it sends to the players who join your game. Single player is not affected."
+         "standard_text": "Base game.",
+         "text": "How your hosted game sends data to joining players."
       },
       "no_memory": {
          "anim_mode": "the same animation work on more threads",
@@ -143,57 +236,77 @@
       "not_available": "Not available on this PC: __why__.",
       "off": "off",
       "on": "on",
+      "pet_expansion": {
+         "label": "Enable Pet Expansion",
+         "name": "Pet Expansion",
+         "text": "Workshop mod: a Pet Trainer job, more pets, pet beds and a pet overview."
+      },
       "processor": "Processor",
       "ram_lower": "RAM",
       "restart_dialog": {
          "message": "Game requires restart to apply changes:",
          "title": "Restart required"
       },
-      "restart_note": "Takes effect after restarting the game.",
+      "restart_note": "Needs a game restart.",
       "speed_cap": {
          "label": "Speed limit by town size",
-         "note": "Turning this off is not recommended for large towns: at high speeds their hearthlings fall behind on finding paths, so work stalls and soldiers reach fights one at a time.",
+         "note": "Off is not recommended for large towns: at high speed, pathfinding falls behind and work stalls.",
          "off": "Off",
-         "off_text": "Every speed at any town size. Not recommended for large towns.",
+         "off_text": "Every speed, any town size.",
          "on": "On",
-         "on_text": "Recommended. Large towns only get the speeds their hearthlings can keep up with.",
-         "text": "Above 80 hearthlings 4x speed is off, above 100 only 1x. Applies at once, no restart. In multiplayer the host's setting counts."
+         "on_text": "Recommended. Big towns keep up.",
+         "text": "Above 80 hearthlings no 4x, above 100 only 1x. The host decides in multiplayer."
       },
       "system_heading": "Stonehearth Expanded",
+      "template_layout": {
+         "label": "Template grid and folders",
+         "mod_note": "Building Expansion is installed and already shows the templates this way.",
+         "off": "Off",
+         "off_text": "Base game: one long list.",
+         "on": "On",
+         "on_text": "Folders for yours, the base game and each mod.",
+         "text": "Building templates in a grid with folders. This PC only."
+      },
       "tip": {
          "after_ok": "After OK:",
-         "cpu_not_estimated": "The options here are not estimated for the processor.",
-         "cpu_share": "Share of the whole processor (all __threads__ threads) over the last __seconds__ s: game __game__ %, interface __ui__ %. One fully busy thread is __one__ %.",
-         "in_use": "In use now: game __game__, interface __ui__, total __total__.",
-         "in_use_budget": "In use now: game __game__, interface __ui__, budget Windows gives the game __budget__, total __total__.",
+         "cpu_not_estimated": "Options here show no processor cost.",
+         "cpu_share": "Processor use over the last __seconds__ s (all __threads__ threads): game __game__ %, interface __ui__ %. One busy thread = __one__ %.",
+         "in_use": "Now: game __game__, interface __ui__, total __total__.",
+         "in_use_budget": "Now: game __game__, interface __ui__, total __total__. Windows gives the game __budget__.",
          "live_use_is": "Live use is __where__.",
-         "no_changes": "No pending changes. Pick another choice in any option on this tab to see here what it would cost: orange = more memory, green = memory freed.",
+         "no_changes": "No pending changes. Change an option on this tab to see its cost here: orange = more memory, green = freed.",
          "pending_changes": "Pending changes"
       },
       "ui_gpu_raster": {
          "cpu": "CPU",
-         "cpu_text": "The interface is drawn on the processor and copied to the graphics card every frame. Works on every graphics card.",
+         "cpu_text": "On the processor. Best for most players.",
          "gpu": "Graphics card",
-         "gpu_text": "The interface is drawn on the graphics card and handed to the game without copies through the processor. Uses more RAM and video memory and did not lower processor use in our tests, so CPU is the better choice for most players. On integrated graphics the video memory also comes from system RAM. If the card or driver cannot do it, the game switches back to CPU by itself.",
+         "gpu_text": "On the graphics card. More memory, no speed gain in our tests.",
          "label": "Interface rendering",
-         "text": "Where the interface is drawn. Needs the Modern interface engine."
+         "text": "Where the interface is drawn. Modern engine only."
       },
       "ui_host": {
          "classic": "Classic",
-         "classic_text": "The browser that ships with the game (Chrome 54, from 2016). Always works, also on Windows 7 and 8.",
+         "classic_text": "The original browser (Chrome 54). Always works.",
          "label": "Interface engine",
+         "linux_untested": "untested on Linux / Proton",
          "modern": "Modern",
-         "modern_text": "Runs the interface in a separate, up-to-date browser (Chromium 156). Less memory, faster scripts, dropdown menus work, and if the interface ever crashes it restarts by itself instead of taking the game down. Windows 10 or 11. Falls back to Classic automatically if it cannot start; if that would happen at every start, the game stays on Classic until you pick Modern here again.",
+         "modern_text": "Chromium 156: less memory, faster, working dropdowns. Windows 10 or 11. Falls back to Classic if it fails.",
          "text": "Which browser draws the game's interface."
       },
       "ui_retry_next_start": "The Modern interface is tried again at the next start.",
+      "unit": {
+         "gb": "__n__ GB",
+         "mb": "__n__ MB",
+         "zero_mb": "±0 MB"
+      },
       "unreachable_storage": {
          "label": "Unreachable storage warning",
          "off": "Off",
-         "off_text": "No such line, as in the base game. Turning it off removes the line from every storage at once.",
+         "off_text": "Base game: no warning.",
          "on": "On",
-         "on_text": "The storage's window shows \"Nobody can reach this storage\" while no hearthling can stand next to it.",
-         "text": "A storage that no hearthling can stand next to is never used. With this on, its window says so. Nothing else changes. Applies at once."
+         "on_text": "Its window says \"Nobody can reach this storage\".",
+         "text": "Warns about storage no hearthling can reach."
       },
       "video_memory": "Video memory",
       "video_memory_lower": "video memory",
@@ -201,10 +314,27 @@
          "measured": "one game start per value",
          "render_buffers": "render buffers at the window size",
          "shadow_quality": "from the shadow buffer sizes, scaled to the measured top level"
+      },
+      "workshop_mod": {
+         "ace_required": "[ACE Required]",
+         "missing_note": "You are not subscribed to __mod__. Tick it in the launcher or subscribe in the Workshop, then restart the game.",
+         "needs_ace": "needs ACE",
+         "no_ace_note": "__mod__ needs ACE. Turn ACE on in the launcher.",
+         "not_subscribed": "needs the Workshop mod",
+         "off": "Off",
+         "off_text": "__mod__ does not load.",
+         "on": "On",
+         "on_text": "__mod__ loads at the next start.",
+         "open_web": "Open in browser",
+         "open_workshop": "Open in Steam Workshop"
       }
    },
    "storage": {
       "unreachable": "Nobody can reach this storage"
+   },
+   "template_layout": {
+      "base_game": "Stonehearth",
+      "your_templates": "Your Templates"
    },
    "title_corner": {
       "discord_tooltip": "Click to join the ACE Discord!",
@@ -212,10 +342,10 @@
       "workshop": "Workshop"
    },
    "ui_status": {
-      "classic_failed_before": "The game is using the Classic interface (Chrome 54): the Modern interface failed in an earlier session (__what__), so it is not started any more. __retry__",
-      "classic_remembered": "The game is using the Classic interface (Chrome 54) this session: __why__. The next starts use Classic too. __retry__",
-      "classic_this_session": "The game is using the Classic interface (Chrome 54) this session: __why__. Your setting is unchanged; the Modern interface is tried again at the next start.",
-      "crash_restart": "The interface crashed and restarted by itself (__n__ of 3 restarts). The game kept running.",
+      "classic_failed_before": "Using the Classic interface (Chrome 54): the Modern interface failed in an earlier session (__what__). __retry__",
+      "classic_remembered": "Using the Classic interface (Chrome 54): __why__. Later starts use Classic too. __retry__",
+      "classic_this_session": "Using the Classic interface (Chrome 54) this session: __why__. Modern is tried again at the next start.",
+      "crash_restart": "The interface crashed and restarted itself (__n__ of 3). The game kept running.",
       "details_in_log": "Details are in hook.log.",
       "failed": {
          "crashed_3_times": "its process crashed 3 times in one session",
@@ -232,12 +362,13 @@
          "test": "test switch",
          "unknown": "unknown reason"
       },
-      "gpu_switched": "Interface rendering switched from the graphics card to the CPU: __why__. Everything keeps working; your setting is unchanged.",
-      "page_process_restarted": "The Modern interface's page process kept crashing, so the interface was restarted. The next starts use the Classic interface (Chrome 54). __retry__",
-      "retry": "To try it again, choose Modern under Settings > Graphics > Interface engine.",
+      "gpu_switched": "Interface rendering switched to the CPU: __why__. Everything still works.",
+      "page_process_restarted": "The Modern interface kept crashing, so it was restarted. Later starts use the Classic interface (Chrome 54). __retry__",
+      "retry": "To try it again, pick Modern in Settings > Graphics > Interface engine.",
       "warning_title": "Interface warning",
       "why": {
          "host_missing": "ShUiHost.exe is missing (the uihost folder next to stonehearth_expanded.dll)",
+         "linux": "the Modern interface is untested on Linux / Proton",
          "not_hooked": "the browser start-up of this game build could not be taken over",
          "page_process": "the Modern interface's page process kept crashing while starting",
          "stopped_starting": "the Modern interface stopped while starting (a file of it may be missing or blocked by an antivirus)",
@@ -245,5 +376,14 @@
          "unknown": "the Modern interface could not start",
          "windows10": "the Modern interface needs Windows 10 or 11"
       }
+   },
+   "workshop_requests": {
+      "downloaded": "__name__ is downloaded. Restart the game to use it.",
+      "needs_ace": "__name__ needs ACE. Turn ACE on in the launcher.",
+      "no_steam": "Steam is not running. Your Workshop changes wait for the next start.",
+      "ok": "OK",
+      "subscribing": "Downloading __name__ from the Steam Workshop: __percent__ %",
+      "title": "Steam Workshop",
+      "unsubscribed": "Unsubscribed from __name__. Steam deletes it when you exit the game."
    }
 }

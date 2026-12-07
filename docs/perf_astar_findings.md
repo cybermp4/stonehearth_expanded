@@ -162,7 +162,7 @@ Asked after ai-perf `docs/ipf_cost.md` "Second pass": ~1/3 of all A* runs nested
   - It also counts OnDstChanged calls by r8 reason and engine state, and how many restart.
   - Output: `astar_outcomes.tsv` sections `skip_probe_trigger` / `dst_changed_reason`, plus the hook.log line
     "A* skip probe:".
-  - Offline test: `native\test\skip_probe_test.cpp` runs a mini A* with the engine's node / pathfinder layout and checks
+  - Offline test: `hook\test\skip_probe_test.cpp` runs a mini A* with the engine's node / pathfinder layout and checks
     every EQUIVALENT verdict against a real continuation. 4 seeds x 4-6k trials: 7,189 equivalent verdicts, 0 false
     skips. Equivalent verdicts occurred only for new destinations far from the flood.
   - Run (needs the game slot): `bench_run.ps1 -Name skipprobe_200 -SaveId 1794936607895 -MeasureSeconds 900

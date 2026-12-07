@@ -11,10 +11,13 @@
 --        again (the same spot start() found) and checks against it; log line
 --  S3/A3 after a load, abort: stock places the citizen at nil (throws); patched at the fallback spot
 --  S4/A4 on by default, off when set to false; moved stock / ACE functions: not applied
+--  S5    (aoc0992-fixes) with AOC installed the stock part still applies (AOC's V-1193 fixes only ACE's wanderer) and a
+--        load-resumed stock search works
 -- Usage: luarun.exe <lua dll> immigrant_fallback_restore_test.lua <extracted stonehearth.smod root> <Workshop ACE
 --        stonehearth_ace dir> <stonehearth_expanded_bugfix_server.lua> <stonehearth_expanded_ace_server.lua> [mutation]
 --   mutation = stock_no_recompute   the stock part never works the spot out: must FAIL
 --   mutation = ace_no_recompute     PATCH 54 never works the spot out: must FAIL
+--   mutation = aoc_standdown        the stock part stands down for AOC again (the old check): must FAIL
 local ROOT, ACE_ROOT, BUGFIX_PATH, ACEMOD_PATH, MUTATION = arg[1], arg[2], arg[3], arg[4], arg[5]
 local function read(p) local f = assert(io.open(p, 'rb')); local s = f:read('*a'); f:close(); return (s:gsub('\r', '')) end
 local STOCK_FILE = 'stonehearth/services/server/game_master/controllers/encounters/add_citizen_encounter.lua'
@@ -30,6 +33,10 @@ elseif MUTATION == 'ace_no_recompute' then
    local n
    ACEMOD_SRC, n = ACEMOD_SRC:gsub('self%._fallback_location = self:_get_fallback_spawn_location%(%)   %-%- as _find_spawn_location does %(:72%)', 'local _ = 0')
    assert(n == 1, 'ace_no_recompute mutation did not apply')
+elseif MUTATION == 'aoc_standdown' then
+   local n
+   BUGFIX_SRC, n = BUGFIX_SRC:gsub('local function fix_immigrant_fallback_restore%(%)\n', 'local function fix_immigrant_fallback_restore()\n   if rawget(_G, \'aoc\') ~= nil then return \'AOC is installed\' end\n')
+   assert(n == 1, 'aoc_standdown mutation did not apply')
 elseif MUTATION then
    error('unknown mutation ' .. MUTATION)
 end
@@ -103,6 +110,7 @@ local function build(opts)
       load_script = function(p) if p == ACE_FILE then return W.A end error('not stubbed load_script ' .. tostring(p)) end,
    }
    _G.aoc, _G.stonehearth_expanded_bugfix, _G.stonehearth_expanded_ace = nil, nil, nil
+   if opts.aoc then _G.aoc = {} end
    assert(loadstring(BUGFIX_SRC, '@stonehearth/stonehearth_expanded/bugfix_server.lua'))()
    for _, l in ipairs(W.rl) do if l.ev == 'radiant:required_loaded' then l.run() end end
    W.rl = {}
@@ -183,4 +191,14 @@ expect(W.E._find_location_callback == W.stock_cb and W.A._find_location_callback
 build({ cfg = { ['mods.stonehearth_expanded_bugfix.immigrant_fallback_restore'] = true }, stock_prefix = '\n', ace_prefix = '\n' })
 expect(has('immigrant_fallback_restore: NOT applied (AddCitizenEncounter is not the stock one') and has('wanderer_fallback_restore: NOT applied (AddLoneWanderer is not ACE 0.9.6.21b'), '4: moved files: not applied')
 print('S4 / A4 ok')
+-- 5: AOC installed
+build({ aoc = true })
+expect(has('immigrant_fallback_restore: applied') and W.E._find_location_callback ~= W.stock_cb, '5: the stock part applies with AOC installed')
+do
+   load('stock', new('stock'))
+   W.connected = {}
+   local ok, r = pcall(W.searcher.cb, 'check_location', LOC)
+   expect(ok and r == true and W.connected[1] == SPOT.stock, '5: with AOC a load-resumed stock search checks against the fallback spot: ' .. tostring(r))
+end
+print('S5 ok')
 print('PASS')

@@ -98,7 +98,7 @@ Benchmark save 1794837264619 (105+ hearthlings, ACE), idle colony at speed 1, js
 
 ### Fix implemented: slab heap for Lua small blocks (`lua_alloc=1`, 2 = + checked frees) [CONFIRMED in game]
 - Design changed from "16-byte rounding" (needed early injection) to a replacement allocator that works with late
-  injection: `native\hook\lua_slab.h`. The hook replaces the whole locked frealloc FUN_180e2bfd0 (same TBB spin byte
+  injection: `hook\src\lua_slab.h`. The hook replaces the whole locked frealloc FUN_180e2bfd0 (same TBB spin byte
   engine+0x396192A, same ud+0x28/+0x30 accounting); blocks <= 512 B come from 64 KB slabs in one reserved 64 GB range
   (64 classes = the engine's 8-byte block sizes); a slab that becomes empty goes to a shared empty list (reusable by any
   size), empty slabs beyond 128 MB (`lua_alloc_keep_mb`) are decommitted every 10 s outside the lock. Anything not in
@@ -108,7 +108,7 @@ Benchmark save 1794837264619 (105+ hearthlings, ACE), idle colony at speed 1, js
   NULL 3 s after launch), so no block ever lands in the old pools. NOT always (2026-11-20): with mh_early the install
   came ~3.2 s after start, when the engine sometimes starts Lua; see "Start-up race" below. It now installs right after
   the mh_early injection (~0.3 s).
-- Offline stress test `native\test\lua_slab_test.cpp` (random alloc/free/realloc with content checks, pre-hook blocks,
+- Offline stress test `hook\test\lua_slab_test.cpp` (random alloc/free/realloc with content checks, pre-hook blocks,
   cross-thread frees, trimming thread, range exhaustion): all pass, ~12 ns per alloc/free incl. lock.
 - Smoke run `20261116_184810` (checked frees, 8 min): 0 bad frees, 0 size mismatches, 0 fallbacks, 0 asserts;
   after load: slab live ~1.0 GB, committed 1.36 GB (flat), 0.3 GB decommitted.
@@ -140,7 +140,7 @@ Benchmark save 1794837264619 (105+ hearthlings, ACE), idle colony at speed 1, js
      summary.txt `lua_large_foreign_frees`, hook.log WARNING if > 0). The tag is read under SEH (the 16 bytes before a
      foreign pointer need not be mapped). Chosen over a pointer-range check because a growable Win32 heap has no single
      range; costs 16 bytes per large block. Decision helper `llarge::use_private_heap(on, early, singleton)`.
-- Offline test `native\test\lua_alloc_race_test.cpp` (the hook's exact routing on lua_slab.h + llarge; fake engine
+- Offline test `hook\test\lua_alloc_race_test.cpp` (the hook's exact routing on lua_slab.h + llarge; fake engine
   allocator with size headers): decision table; pre-detour engine blocks (24 B .. 2 MB) freed and reallocated through
   the detour all reach the engine's free with the right size, private heap valid and empty; 400k-op random stress with
   3,000 pre-detour blocks, content checked; tag read on a pointer after an unmapped page, look-alike tags rejected.
@@ -161,7 +161,7 @@ Benchmark save 1794837264619 (105+ hearthlings, ACE), idle colony at speed 1, js
 | private growth 600-1800 s | 34-38 MB/min (37.5 before the trace fix) | **23.9 / 25.9 MB/min** |
 | ticks/s | 18.1-18.4 | 18.61 / 18.45 |
 | asserts / crashes | 0 | 0 / 0; UI renderer flat at ~0.95 GB |
-Defaults now in native\features.ini and tools\bench_run.ps1: lua_alloc=1, lua_alloc_heap=1, frc_prune=2,
+Defaults now in hook\features.ini and tools\bench_run.ps1: lua_alloc=1, lua_alloc_heap=1, frc_prune=2,
 calloc_big_kb=64, qb_unique=1, clone_free=1, tr_fix=2, dobj_cache_drop=2, ui_event_coalesce=1, heap_optimize_min=5.
 UI crash note (run 205635): the CEF renderer OOM'd (0xE0000008) at ~28 min once; the engine then queued +1.6 GB of UI
 events in 4 min -> ui_event_coalesce bounds that. The renderer stayed flat (~0.95 GB) in runs 212941 / 220330.

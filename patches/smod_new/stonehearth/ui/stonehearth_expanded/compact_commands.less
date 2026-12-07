@@ -1,0 +1,79 @@
+// Stonehearth Expanded: compact command buttons (Public release 1.0 item 16, Settings > Gameplay, off by default). The
+// classes are set by compact_commands.js on the unit frame's #commandButtons (only while the setting is on, for a
+// hearthling of this player with more than 4 buttons, whatever its job); without them nothing here applies. The layout
+// is the user's Combat Expansion mod's (cy_weapon_expansion ui/game/unit_frame/unit_frame.less, cy-compact / cy-cols-N):
+// slot = 38 px button + 2 x 2 border + 2 x 2 margin = 46 px (the base game: 54 + 4 + 4), the column count from the
+// script (3 for 5-6 buttons, 4 for 7 or more). Compiled after the game's, ACE's and mods' stylesheets (app.js
+// _shexpBakedUi), and every selector here is at least as specific as the frame's own (Combat Expansion's included, for
+// the hearthlings its frame leaves to ours), so these win.
+
+// ACE's frame: #commandButtons > #commandOverflowWrapper (a flex row, overflow hidden to trim) > buttons and groups.
+#unitFrame #info #commandButtons.shexpCompact.shexpCmdAce {
+   bottom: -10px;                   // a bit lower in the frame than the single row (Combat Expansion's value)
+
+   #commandOverflowWrapper {
+      flex-wrap: wrap;
+      align-items: flex-end;
+      align-content: flex-end;
+      overflow: visible;            // the icons stick out over the top of their button, as in the base layout
+
+      > a,
+      > .inlineBlock,               // (a single command: its button view)
+      > .commandGroup {
+         flex: 0 0 auto;
+      }
+   }
+
+   .commandButton {
+      width: 38px;
+      height: 38px;
+      margin: 4px 2px 0px 2px;
+      padding-right: 0px;
+
+      img {
+         max-width: 42px;           // the base layout: 60 px on a 54 px button
+         top: -6px;
+         left: -2px;
+      }
+   }
+
+   .commandGroup .commandGroupImage {   // (ACE sizes the group's own button 54 px with this selector)
+      width: 38px;
+      height: 38px;
+   }
+
+   .groupedCommands .commandButton {
+      margin: 0px;
+   }
+
+   &.shexpCols3 #commandOverflowWrapper { width: 138px; }
+   &.shexpCols4 #commandOverflowWrapper { width: 184px; }
+}
+
+// The base game's frame: #commandButtons (absolute, bottom right, one nowrap row) > one .inlineBlock view per command.
+#unitFrame #info #commandButtons.shexpCompact.shexpCmdStock {
+   display: flex;
+   flex-wrap: wrap;
+   align-items: flex-end;
+   align-content: flex-end;
+   white-space: normal;
+
+   > .inlineBlock {
+      flex: 0 0 auto;
+   }
+
+   .commandButton {
+      width: 38px;
+      height: 38px;
+      margin: 4px 2px 0px 2px;
+
+      img {
+         max-width: 42px;
+         top: -6px;
+         left: -2px;
+      }
+   }
+
+   &.shexpCols3 { width: 138px; }
+   &.shexpCols4 { width: 184px; }
+}

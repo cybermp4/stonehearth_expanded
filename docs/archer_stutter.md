@@ -82,3 +82,13 @@ candidate. A short 1x look with `anim_offscreen_skip` off settles that.
 - If the user wants calmer archers, that would be a separate opt-in gameplay change, e.g. kite only when an enemy is
   within a few blocks, not at range - 1. That would go in the ACE mod (stonehearth_expanded_ace). Not proposed for
   v1.
+
+## Addendum 2026-12-05: kite_finish (release plan item 29)
+- Since 2026-12-04 PATCH 114 (`kite_path_grid_ace`) lets ACE's kite find its path, and the gameplay option
+  `kite_finish` ("Ranged kiting", on by default since 2026-12-05) holds the next shot during a kite walk away from a
+  melee target within 10 blocks.
+- After the user's play test it was trimmed (notes kite_review_20261205.md): the hold ends 12 blocks from the target,
+  at the walk's end, a target switch, the leash edge or 1.5 game s; no hold against a ranged target or outside the
+  leash.
+- The short re-planned kite steps between shots described above are still stock / ACE; kite_finish adds at most one
+  held walk per shot and does not change where the kite goes.

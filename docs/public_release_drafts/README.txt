@@ -61,6 +61,14 @@ UPDATING
 Run the new setup, or unzip the new release and start its StonehearthExpanded.exe. The launcher shows "Update
 available" and an UPDATE button. Your settings, your saves and their backups are kept. An older launcher never changes
 a newer install; it tells you which one to use.
+When the launcher's window opens, it asks GitHub once for the list of Stonehearth Expanded releases (in the background;
+nothing about you or your PC is sent, and nothing is downloaded). If there is a newer release, the PLAY button
+becomes a yellow UPDATE button that opens that release's download page in your browser. To play your installed version
+anyway, point at UPDATE, click its small arrow or press the Up key: PLAY appears right above it. If you start the game
+with Steam's Play button and the launcher's launch option, a newer release it knows of stops the start once and shows
+you this window (PLAY above UPDATE then starts the game as Steam would); otherwise Steam's Play waits at most 2
+seconds for the check. This is the launcher's only connection to the internet. To turn it off, put update_check=0
+into stonehearth_expanded\launcher.ini in the game folder.
 
 
 PLAY WITHOUT EXPANDED
@@ -91,7 +99,7 @@ Please report anything odd: crashes, script errors, things that look different f
    antivirus name, with user, folder, town, hearthling and Steam names removed. You see what goes in before anything
    is saved. Crash dumps are only added if you tick the box (they can contain game memory).
 2. The report zip goes to your desktop, and your browser opens a new bug report on GitHub ({ISSUES_URL}; a free GitHub
-   account is needed). The launcher itself sends nothing.
+   account is needed). The launcher itself sends none of it.
 3. Describe what happened (what you did, what you expected, what you saw), then drag the zip into the text box.
 If the game crashed, the launcher notices it on its next start and offers to make the report then.
 

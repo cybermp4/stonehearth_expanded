@@ -11,11 +11,17 @@
 --   switch off    behaves like the base code (level 8)
 --   error         a level-up that raises: the error comes through and the component keeps no level_up field
 --   stand-down    the stock part does not apply under ACE, PATCH 73 does not apply on stock code
+--   AOC           (aoc0992-fixes) the stock part applies with AOC installed (AOC has no level-cap fix); PATCH 73 with a
+--                 stand-in for AOC's V-1375 level_up wrapper (a counting wrapper of ours under AOC's chunk name) put in
+--                 the slot before our apply and after it: both run (the wrapper once per real level-up), the cap holds;
+--                 any other function in level_up still stands PATCH 73 down
 -- ACE runs twice: classes from a plain class() and from ACE's own class library (in game ACE builds every class with it).
 -- Usage: luarun.exe <lua dll> level_cap_test.lua <stock stonehearth dir> <ACE stonehearth_ace dir>
 --        <stonehearth_expanded_bugfix_server.lua> <stonehearth_expanded_ace_server.lua> [mutation]
 --   mutation = nocap   the level-up guard never skips (both mods): must FAIL
 --   mutation = norepair  PATCH 74 never repairs: must FAIL;  atcap  PATCH 74 also touches units exactly at the cap: must FAIL
+--   mutation = aoc73    PATCH 73 refuses AOC's wrapper (the old pin): must FAIL
+--   mutation = capture  PATCH 73 calls the level_up it saw at apply time, not the live one: must FAIL
 local K, A, BF_PATH, EA_PATH, MUTATION = arg[1], arg[2], arg[3], arg[4], arg[5]
 local function read(p) local f = assert(io.open(p, 'rb')); local s = f:read('*a'); f:close(); return (s:gsub('\r', '')) end
 local BF_SRC, EA_SRC = read(BF_PATH), read(EA_PATH)
@@ -31,6 +37,11 @@ elseif MUTATION == 'norepair' then
    EA_SRC = mutate(EA_SRC, 'if cap and lv > cap then', 'if false then')
 elseif MUTATION == 'atcap' then
    EA_SRC = mutate(EA_SRC, 'if cap and lv > cap then', 'if cap and lv >= cap then')
+elseif MUTATION == 'aoc73' then
+   EA_SRC = mutate(EA_SRC, "local aoc_level_up = type(JC) == 'table' and aoc_holds(JC.level_up, 'v1375_leveltitles.lua')", 'local aoc_level_up = false')
+elseif MUTATION == 'capture' then
+   EA_SRC = mutate(EA_SRC, 'local ace_add_exp = JC.add_exp', 'local ace_add_exp, captured_level_up = JC.add_exp, JC.level_up')
+   EA_SRC = mutate(EA_SRC, 'return JC.level_up(me, ...)', 'return captured_level_up(me, ...)')
 elseif MUTATION then error('unknown mutation') end
 debug.getupvalue, debug.setupvalue, debug.sethook, debug.getregistry, debug.setlocal = nil, nil, nil, nil, nil
 
@@ -62,9 +73,16 @@ local CONSTANTS = { attribute_effects = { CURIOSITY_EXPERIENCE_MULTIPLER = 0 } }
 local W
 
 -- one world: 'stock' (stonehearth_expanded_bugfix on stock code) or 'ace' (PATCH 73 on ACE code); on = true / false (switch) / nil (default)
-local function world(kind, on, cls, repair)
-   W = { log = {}, listen = {}, config = {}, modules = {}, bulletins = 0, thoughts = 0 }
+-- aoc = nil (no AOC), 'installed' (AOC's global only), 'before' / 'after' (the V-1375 stand-in put on level_up before /
+-- after PATCH 73 applies), 'other' (a function from another mod there before PATCH 73 applies)
+local function standin(inner, chunk)
+   local make = assert(loadstring('local inner, W = ...\nreturn function(...) W.aoc_calls = W.aoc_calls + 1; return inner(...) end', chunk))
+   return make(inner, W)
+end
+local function world(kind, on, cls, repair, aoc)
+   W = { log = {}, listen = {}, config = {}, modules = {}, bulletins = 0, thoughts = 0, aoc_calls = 0 }
    _G.stonehearth_expanded_bugfix, _G.stonehearth_expanded_ace, _G.aoc = nil, nil, nil
+   if aoc then _G.aoc = {} end
    _G.stonehearth_ace = (kind == 'ace') and {} or nil                 -- ACE's server global (its init script sets it)
    _G.class = cls or plain_class
    _G._radiant = { math = { get_default_rng = function() return { get_int = function(_, a) return a end } end },
@@ -140,6 +158,8 @@ local function world(kind, on, cls, repair)
    if repair ~= nil then
       W.config['mods.stonehearth.stonehearth_expanded_level_cap_repair'] = repair
    end
+   if aoc == 'before' then JC.level_up = standin(JC.level_up, '@aoc/patches/v1375_leveltitles.lua') end
+   if aoc == 'other' then JC.level_up = standin(JC.level_up, '@some_mod/job_titles.lua') end
    if kind == 'ace' then
       assert(loadstring(EA_SRC, '@stonehearth_expanded_ace_server.lua'))()
       for _, name in ipairs({ 'level_cap_on_big_xp', 'level_cap_repair' }) do
@@ -150,6 +170,7 @@ local function world(kind, on, cls, repair)
    assert(loadstring(BF_SRC, '@stonehearth/stonehearth_expanded/bugfix_server.lua'))()
    local ok, why = pcall(stonehearth_expanded_bugfix._fixes.level_cap_on_big_xp)
    W.log[#W.log + 1] = 'BF level_cap_on_big_xp: ' .. ((not ok and ('ERROR ' .. tostring(why))) or (why and ('NOT applied (' .. why .. ')')) or 'applied')
+   if aoc == 'after' then JC.level_up = standin(JC.level_up, '@aoc/patches/v1375_leveltitles.lua') end
 end
 local function has(s) for _, l in ipairs(W.log) do if l:find(s, 1, true) then return true end end return false end
 local function count(s) local c = 0; for _, l in ipairs(W.log) do if l:find(s, 1, true) then c = c + 1 end end return c end
@@ -247,6 +268,35 @@ world('stock', nil)
 assert(loadstring(EA_SRC, '@stonehearth_expanded_ace_server.lua'))()
 local ok, why = pcall(stonehearth_expanded_ace._fixes.level_cap_on_big_xp)
 expect(ok and type(why) == 'string' and why:find('not the ACE 0.9.6.21b ones', 1, true), 'PATCH 73 stands down on stock code (' .. tostring(why) .. ')')
+
+-- AOC (aoc0992-fixes): the stock part applies with AOC installed; PATCH 73 stacks with AOC's V-1375 wrapper in either order
+world('stock', nil, nil, nil, 'installed')
+expect(has('BF level_cap_on_big_xp: applied'), 'stock + AOC: the stock part applies with AOC installed (' .. table.concat(W.log, ' | ') .. ')')
+do
+   local c = unit(5, 20, 0); c:add_exp(4200)
+   expect(c._sv.curr_job_level == 6 and c._sv.total_level == 21, 'stock + AOC: the big gain stops at the cap (' .. state(c) .. ')')
+end
+for _, cls in ipairs({ { 'plain', nil }, { 'ACE class library', ACE_CLASS } }) do
+   for _, order in ipairs({ 'before', 'after' }) do
+      local label = 'ace + AOC V-1375 ' .. order .. ' (' .. cls[1] .. ')'
+      world('ace', nil, cls[2], nil, order)
+      expect(has('EA level_cap_on_big_xp: applied'), label .. ': PATCH 73 applies (' .. table.concat(W.log, ' | ') .. ')')
+      expect((order == 'before') == has('around AOC\'s V-1375 level_up wrapper'), label .. ': the on line names AOC\'s wrapper only when it was there first')
+      local info = debug.getinfo(W.JC.level_up, 'S')
+      expect(info.source == '@aoc/patches/v1375_leveltitles.lua', label .. ': AOC\'s wrapper stays in the level_up slot (' .. tostring(info.source) .. ')')
+      local c = unit(5, 20, 0, 4)
+      c:add_exp(1050)
+      expect(c._sv.curr_job_level == 6 and c._sv.total_level == 21 and c._sv.current_level_exp == 200,
+         label .. ': the big gain stops at the cap (' .. state(c) .. ')')
+      expect(W.aoc_calls == 1, label .. ': AOC\'s wrapper ran once, for the one real level-up (got ' .. W.aoc_calls .. ')')
+      expect((stonehearth_expanded_ace._level_cap_on_big_xp or {}).skipped == 2, label .. ': 2 level-ups not done')
+      local b = unit(2, 17, 0); b:add_exp(2500)
+      expect(b._sv.curr_job_level == 4 and W.aoc_calls == 3, label .. ': below the cap both level-ups go through AOC\'s wrapper (' .. state(b) .. ', calls ' .. W.aoc_calls .. ')')
+      expect(rawget(c, 'level_up') == nil and rawget(b, 'level_up') == nil, label .. ': no level_up field left')
+   end
+end
+world('ace', nil, nil, nil, 'other')
+expect(has('EA level_cap_on_big_xp: NOT applied (JobComponent add_exp / level_up are not'), 'ace + another mod\'s level_up: PATCH 73 stands down')
 
 -- PATCH 74 level_cap_repair (ACE only; off by default): once at load, units past their job's cap go back to it
 -- a loaded unit: current job `cur` at level lv, other jobs { uri = level }, total level, XP into the level

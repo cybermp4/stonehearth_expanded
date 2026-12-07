@@ -1,0 +1,66 @@
+SHEXPDIFF 1
+base 9CED6DCB5E1B6B3145A951401F172A2283272C7FAC0ABFF994568DDA3C57E003 705
+result 8633F589B8C0E83C3BCB417C7AD2B4B2A48C214C9AB9A331DC42D02CBDE16C81 764
+@ 0 0 35
+// Stonehearth Expanded command_button_hotkeys (AOC list V-1357, our words; a leak, on by default): the unit frame's command
+// buttons are made again at every selection. App.View's didInsertElement binds a document keydown handler for each
+// button's hotkey (App.hotkeyManager.bindActionsWithin); the button's own willDestroyElement replaces App.View's, so
+// nothing unbound it: every selection left its buttons' handlers on the document for the session (each holding its
+// closed button), and every key press ran all of them. App.View's unbind would not do either: it unbinds the hotkey's
+// whole namespace, which the next selection's button of the same command shares. Now each button records the handlers
+// bound for it (the document's keydown handlers before and after, taken when the hotkeys have started, as the binding
+// is) and unbinds exactly those at willDestroyElement. The switch mods.stonehearth.stonehearth_expanded_command_button_hotkeys
+// (the same as the fix of ACE's copy of this file) is read once at load by the rule of all our mods (off = false / 0 /
+// "0" / "false" / "off", on = true / 1 / "1" / "true" / "on", unset = on, anything else = on with a console line); the
+// fix is on until the answer says off.
+var shexpCommandButtonHotkeys = { on: true, counts: {} };
+(function (key) {
+   radiant.call('radiant:get_config', key).done(function (o) {
+      var v = o ? o[key] : undefined, s = typeof v === 'string' ? v.replace(/^\s+|\s+$/g, '').toLowerCase() : v;
+      if (s === false || s === 0 || s === '0' || s === 'false' || s === 'off') { shexpCommandButtonHotkeys.on = false; return; }
+      if (!(v === undefined || v === null || s === true || s === 1 || s === '1' || s === 'true' || s === 'on')) {
+         console.log('Stonehearth Expanded: setting ' + key + ' = ' + String(v) + ' is not a switch value (off: false / 0 / "0" / ' +
+               '"false" / "off"; on: true / 1 / "1" / "true" / "on"); its default (on) is used');
+      }
+   });
+})('mods.stonehearth.stonehearth_expanded_command_button_hotkeys');
+// the document's own keydown handlers (no selector), and their unbinding
+var shexpDocKeydowns = function () {
+   var ev = $._data(document, 'events'), out = [];
+   $.each((ev && ev.keydown) || [], function (_, h) { if (!h.selector) { out.push(h.handler); } });
+   return out;
+};
+var shexpUnbindKeydowns = function (list) {
+   $.each(list || [], function (_, h) {
+      $(document).off('keydown', h);
+      shexpCommandButtonHotkeys.counts['hotkey handler unbound'] = (shexpCommandButtonHotkeys.counts['hotkey handler unbound'] || 0) + 1;
+   });
+};
+
+@ 691 0 8
+      // [stonehearth_expanded] command_button_hotkeys: the handlers App.View binds for this button (in the same ready().done)
+      var self = this, gen = self._shexpHotkeyGen || 0, before = null;
+      var ready = shexpCommandButtonHotkeys.on && App.hotkeyManager && typeof App.hotkeyManager.ready === 'function' ? App.hotkeyManager.ready() : null;
+      if (ready && typeof ready.done === 'function') {
+         ready.done(function () { before = shexpDocKeydowns(); });
+      } else {
+         ready = null;
+      }
+@ 692 0 11
+      if (ready) {
+         ready.done(function () {
+            if (!before) { return; }
+            var mine = $.grep(shexpDocKeydowns(), function (h) { return before.indexOf(h) < 0; });
+            if ((self._shexpHotkeyGen || 0) !== gen) {   // the button went before the hotkeys started
+               shexpUnbindKeydowns(mine);
+               return;
+            }
+            self._shexpHotkeyHandlers = (self._shexpHotkeyHandlers || []).concat(mine);
+         });
+      }
+@ 697 0 5
+      // [stonehearth_expanded] command_button_hotkeys: unbind this button's hotkey handlers
+      var own = this._shexpHotkeyHandlers;
+      this._shexpHotkeyHandlers = null;
+      this._shexpHotkeyGen = (this._shexpHotkeyGen || 0) + 1;
+      shexpUnbindKeydowns(own);

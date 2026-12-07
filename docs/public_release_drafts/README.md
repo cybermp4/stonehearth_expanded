@@ -78,10 +78,10 @@ Third-party sources, not part of this repository (put them under `third_party\` 
 
 Builds:
 
-- `native\build.cmd` - the hook (`shperf_hook.dll`) and a developer injector for test setups (not shipped; antivirus
+- `hook\build.cmd` - the hook (`shperf_hook.dll`) and a developer injector for test setups (not shipped; antivirus
   software may flag it);
-- `native\lua51\build_lua.cmd` - the game's Lua 5.1.5 rebuilt from source with our changes (`native\lua51`, MIT);
-- `native\uihost\build_uihost.cmd` - the UI host `ShUiHost.exe` (CEF);
+- `hook\lua51\build_lua.cmd` - the game's Lua 5.1.5 rebuilt from source with our changes (`hook\lua51`, MIT);
+- `hook\uihost\build_uihost.cmd` - the UI host `ShUiHost.exe` (CEF);
 - `launcher\build.cmd` - the launcher and the payload tool (`launcher\README.md`);
 - `tools\make_release.ps1` - the release zip and the setup (`packaging\installer\stonehearth_expanded.iss`).
 
@@ -90,7 +90,7 @@ Game-side changes: `patches\smod_diff\` holds our changes to the game's own file
 `mods\` holds our Lua mods. Original Stonehearth and ACE files are never stored here.
 
 Tests: `launcher\test\offline_test.ps1` (the launcher on a scratch copy of the game), `launcher\test\installer_test.ps1`
-(the setup), `native\test\` (offline C++ tests of hook parts), `tools\luarun\` (offline Lua tests).
+(the setup), `hook\test\` (offline C++ tests of hook parts), `tools\luarun\` (offline Lua tests).
 
 ## Licence and credits
 

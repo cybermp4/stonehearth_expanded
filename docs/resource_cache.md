@@ -5,7 +5,7 @@ Status 2026-11-22: **measured, no-go: `rm_cache` stays 0** (code kept; `=2` stay
 - But the server's path lookups take only ≤ 0.022 ms/tick at 1x and ≤ 0.038 ms/tick at 4x in all, lock waits
   included, on the 200 save. No cache can save more than that, and the threshold was 0.1 (section 5).
 - The whole resource-manager area on the server, the two callback lookups included, is ~0.09 ms/tick at 1x.
-Code: `native\hook\rm_cache.h` (own header), `native\test\rm_cache_test.cpp`. Branch `res-cache`.
+Code: `hook\src\rm_cache.h` (own header), `hook\test\rm_cache_test.cpp`. Branch `res-cache`.
 Task: trade a little RAM for server speed with an exact cache of the resource manager's lookups (memory_levers.md
 lever 2; roadmap 4, "Resource manager mutex").
 
@@ -68,7 +68,7 @@ The canonicals map `rm+0x590` (memory category "res_manager_canonicals") is a sp
     note), and the callbacks' own work (JSON -> Lua conversion) would stay.
   - `rm_cache=2` only times them (census), to see whether that is worth a later step.
 
-## 3. Design (`native\hook\rm_cache.h`)
+## 3. Design (`hook\src\rm_cache.h`)
 
 - **Server Lua thread only** (`g_serverTid`). Client, UI and loading-time calls run the engine's function unchanged.
 - **Invalidation.** Hooks on reset `0x72B5A0`, hot-load `0x71A8B0` and the constructor `0x727130`:
@@ -98,7 +98,7 @@ The canonicals map `rm+0x590` (memory category "res_manager_canonicals") is a sp
   - `summary.txt`: `rmc_*`, per lookup `rmc_script_*` / `rmc_override_*`, census `rmc_manifest_*` / `rmc_json_*`.
   - `rmc_timeline.tsv`: cumulative server totals every 10 s, for window deltas.
 
-## 4. Offline test (`native\test\rm_cache_test.cpp`)
+## 4. Offline test (`hook\test\rm_cache_test.cpp`)
 
 **The emulated ResourceManager follows section 1:**
 - a recursive mutex and a canonicals map;

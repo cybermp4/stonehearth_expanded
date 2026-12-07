@@ -1,5 +1,5 @@
 # Stonehearth performance project - local repository (not published).
-# Keep: source (native/, tools/), docs/, patches/, small reference data (baseline/symbols, baseline/pe, config backups).
+# Keep: source (hook/, tools/), docs/, patches/, small reference data (baseline/symbols, baseline/pe, config backups).
 # Ignore: measurement output, crash dumps/traces, save backups, downloaded SDKs, build output.
 
 # measurement runs and large runtime artefacts
@@ -14,7 +14,7 @@
 /third_party/
 
 # build output
-/native/build/
+/hook/build/
 *.obj
 *.pdb
 *.ilk

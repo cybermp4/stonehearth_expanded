@@ -2,7 +2,7 @@
 -- Loads the REAL stock chase_entity_action.lua (stonehearth.smod 1.1.0.949) with a fake world: points, paths, a direct
 -- path finder (W.direct decides), A* path finders (recorded; the test solves them), a fake follow_path mover, target
 -- grid traces, and an AI thread (run inside a coroutine; ai:suspend yields, ai:resume is counted and the test resumes).
---  A. on by default; set false / AOC / a moved stock function / a bad number: not applied, stock untouched
+--  A. on by default; set false / a moved stock function / a bad number: not applied, stock untouched (AOC without ACE: applied)
 --  B. stock (off): the target goes round a corner (no direct path) far from the path's end: no new search, the walker
 --     keeps the old path
 --  C. on: the same move starts ONE background A* (a second move while it runs starts none); when it solves, the old
@@ -103,7 +103,13 @@ _G.radiant = {
    size = function(t) local n = 0 for _ in pairs(t) do n = n + 1 end return n end,
    log = { create_logger = function() return nolog end, write_ = function(_, _, m) W.log[#W.log + 1] = m end },
    gamestate = { now = function() return W.now end },
-   util = { get_global_config = function(k, d) if k == 'mods.stonehearth_expanded_bugfix.chase_repath' and W.switch ~= nil then return W.switch end return d end },
+   util = { get_global_config = function(k, d)
+               if k == 'mods.stonehearth_expanded_bugfix.chase_repath' and W.switch ~= nil then return W.switch end
+               -- the other chase fixes over the same slot (chase_far_route, chase_continue_path) have their own test
+               -- (chase_route_test.lua); off here, so this test sees chase_repath alone
+               if k == 'mods.stonehearth_expanded_bugfix.chase_far_route' or k == 'mods.stonehearth_expanded_bugfix.chase_continue_path' then return false end
+               return d
+            end },
    events = { listen = function(obj, ev, a, b)
                  if obj == radiant and ev == 'radiant:required_loaded' then W.required_loaded = function() b(a) end end
                  return { destroy = function() end }
@@ -199,7 +205,7 @@ do
    apply(Stock, { switch = false })
    expect(has('chase_repath: NOT applied (off (mods.stonehearth_expanded_bugfix.chase_repath = false; default true, or the distance in blocks, at least 2))') and Stock._try_recalculate_path == f, 'A: off when set false')
    apply(Stock, { switch = true, aoc = true })
-   expect(has('chase_repath: NOT applied (AOC is installed)') and Stock._try_recalculate_path == f, 'A: AOC')
+   expect(has('chase_repath: applied') and Stock._try_recalculate_path ~= f, 'A: AOC without ACE: applied (AOC installs its V-584 in ACE games only)')
    -- the switch rule of all our mods (pre-beta review 2026-11-22): 1 / "on" = on (4 blocks), "0" / "off" = off, a number
    -- below 2 other than 0 / 1 is not a value: the default (on) with one log line
    for _, v in ipairs({ '0', ' Off ' }) do

@@ -110,7 +110,7 @@ function HookChecks([string] $item, [string] $what, [datetime] $since) {
     # many hashes it held and for how long (the margins)
     Check $item ($text -match 'both registered at once through the Lua DLL''s hash gate') "${what}: the hash hooks went in through the Lua DLL's hash gate"
     foreach ($gl in @($lines | Where-Object { $_ -match 'through the Lua DLL''s hash gate \(|hash gate \(Lua DLL\): ' })) { Log "  ${what}: $($gl -replace '^\S+\s+', '')" }
-    # W^X (beta 4, native\hook\codemem.h): after init no region of ours is writable + executable
+    # W^X (beta 4, hook\src\codemem.h): after init no region of ours is writable + executable
     $wx = $lines | Where-Object { $_ -match 'W\^X check: \d+ writable \+ executable region' } | Select-Object -First 1
     Check $item ($wx -and $wx -match 'W\^X check: 0 writable \+ executable region') "${what}: W^X - no region of ours writable + executable after init ($(if ($wx) { ($wx -replace '^\S+\s+\[\s*\d+\]\s+', '').Substring(0, [Math]::Min(140, ($wx -replace '^\S+\s+\[\s*\d+\]\s+', '').Length)) } else { 'no W^X line' }))"
     return $hookLog

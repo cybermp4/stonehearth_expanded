@@ -9,7 +9,7 @@
 # - Both runs: the max-players reads (beta 2 M2) and the names.txt part (town + hearthling names for the bug report;
 #   hook: names_file.h).
 # -ReplayDir <folder>: the first run also writes its largest names list there (names_paths.txt, names_expect_hex.txt)
-#   for native\test\names_core_test.exe --replay <folder>, which feeds those requests through the hook's own code.
+#   for hook\test\names_core_test.exe --replay <folder>, which feeds those requests through the hook's own code.
 # Exit code 0 = every run passed.
 param([string]$ReplayDir = '')
 $ErrorActionPreference = 'Stop'

@@ -8,7 +8,7 @@
 ; the byte-for-byte uninstall). This setup never writes into the game folder, the saves or Steam's settings.
 ;
 ; Defines (ISCC /D...): Stage (required: the staged release folder), AppVersion (required: the machine version),
-; DisplayName (the name players see, Product.DisplayName: "Beta 4"; default the version), NumVersion (x.y.z.0 for
+; DisplayName (the name players see, Product.DisplayName: "1.0"; default the version), NumVersion (x.y.z.0 for
 ; the file version resource), OutDir, OutName; SignIt (with the compiler's /Sshexp=... sign tool: signs the setup and
 ; the uninstaller; off while we are unsigned).
 

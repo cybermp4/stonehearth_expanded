@@ -3,7 +3,7 @@
 // does not split the pixels on that edge cleanly between the faces:
 //  - a pixel covered by BOTH faces gets the forward light pass (additive) twice: exactly its colour x 2. In game (run
 //    20261121_124448, 200 save) 315 of the 494 lone bright pixels. It lies ON the surface, so no depth test here can
-//    tell it from the face; gfx_light_once (native/hook/gfx.h) fixes it at the source, exactly (each light adds once);
+//    tell it from the face; gfx_light_once (hook/src/gfx.h) fixes it at the source, exactly (each light adds once);
 //  - a pixel covered by NEITHER shows what is behind it: the sky (drawn first in this pipeline) or farther terrain.
 //    This shader fills those.
 // The high-quality pipeline lights each pixel once in screen space (deferred) and runs SMAA, so it has ~20 such pixels.

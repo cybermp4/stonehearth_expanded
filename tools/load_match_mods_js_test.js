@@ -1,5 +1,5 @@
 // Offline test of the "Different Mods" window script (stonehearth/ui/shell/load_match_mods/load_match_mods.js) with the
-// base_hash_same change (patches\smod\...\load_match_mods.js; native\hook\base_hash.h). Run by
+// base_hash_same change (patches\smod\...\load_match_mods.js; hook\src\base_hash.h). Run by
 // tools\load_match_mods_js_test.ps1 under Windows' own script engine (cscript, Chakra). It stubs App, radiant, $, Ember,
 // builds the view, answers radiant:get_all_mods and the hook's .../hashsame/... questions, and checks which list every
 // mod lands in. Args: <script.js> <patched|stock>. Prints "PASS: ..." or "FAILED: ...".

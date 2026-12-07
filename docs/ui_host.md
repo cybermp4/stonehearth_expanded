@@ -1,7 +1,7 @@
 # ShUiHost: out-of-process UI host on CEF 156 (roadmap §6, architecture B)
 
 Plan: `cef_upgrade_plan.md`. Engine-side reverse engineering (phase 0): `ui_host_engine_side.md`.
-Code: `native/uihost/` (own files only; nothing in `native/hook/stonehearth_expanded.cpp` yet).
+Code: `hook/uihost/` (own files only; nothing in `hook/src/stonehearth_expanded.cpp` yet).
 
 ## What it is
 `ShUiHost.exe` is a normal CEF 156.0.30 (Chromium 156.0.8078.96) application with one windowless (OSR)
@@ -39,13 +39,13 @@ Results 2026-11-23:
 | Input | `input_win.*` | Win32 messages → `SendMouse*/SendKeyEvent` (reused by the game bridge: the engine hands `IBrowser` raw Win32 messages) |
 | Entry | `main.cpp` | options, Chromium switch profiles, memory monitor (`[mem]` lines: host + all child processes) |
 
-Build: `native\uihost\build_uihost.cmd` (VS 18, no CMake needed; `MP=<n>` env for parallel compile; the
-wrapper lib is built once). Output: `native\build\uihost\` with the CEF runtime next to the exe
+Build: `hook\uihost\build_uihost.cmd` (VS 18, no CMake needed; `MP=<n>` env for parallel compile; the
+wrapper lib is built once). Output: `hook\build\uihost\` with the CEF runtime next to the exe
 (only the en-US locale is copied).
 
 ## Running the standalone harness (no game)
 ```
-native\build\uihost\ShUiHost.exe --game-dir=C:\Dev\Stonehearth --size=1600x900 --devtools-port=1339
+hook\build\uihost\ShUiHost.exe --game-dir=C:\Dev\Stonehearth --size=1600x900 --devtools-port=1339
     [--mods=radiant,stonehearth,northern_alliance,rayyas_children] [--mod-dirs=<dir>;<dir>]
     [--profile=lowmem|engine]
     [--screenshot=out.png --screenshot-after=20 --exit-after-screenshot] [--exit-after=60]
@@ -61,7 +61,7 @@ native\build\uihost\ShUiHost.exe --game-dir=C:\Dev\Stonehearth --size=1600x900 -
 - **The real UI boots in Chromium 156 unchanged**: vanilla `index.html` → Ember 1.8.1 / Handlebars 1.3.0 /
   jQuery 2.1.4 load, 139 templates compile, the less.js styles build, route `shell/title` → the full title screen
   (logo, New Game/Singleplayer/Multiplayer, Mods, About/Settings/Exit) about 1 s after start. Screenshot:
-  `native\build\uihost\shot4.png` (not in git; 1600×900, UI over a plain background).
+  `hook\build\uihost\shot4.png` (not in git; 1600×900, UI over a plain background).
 - No Chromium-156 breakage seen so far. A scan of the vanilla UI JS for APIs that modern Chromium removed
   (mutation events, `registerElement`, Shadow DOM v0, HTML imports, `event.path`, `showModalDialog`) found none.
 - One intermittent JS error, **a vanilla race, not a Chromium-156 problem**: `app.js` `_loadJavaScript` appends
@@ -89,7 +89,7 @@ For comparison, Chrome 54's renderer in the running game was ~1.2 GB working set
 
 ## Phase 2 (game integration): what it needs
 Engine side is in `ui_host_engine_side.md` (vtable, factory, `Request`, `HttpDeferred` recipe, paint/input/cursor).
-1. **Game side** (new files `native\hook\ui_remote.{h,cpp}` + a small registration in `stonehearth_expanded.cpp`; feature
+1. **Game side** (new files `hook\src\ui_remote.{h,cpp}` + a small registration in `stonehearth_expanded.cpp`; feature
    `ui_host=1`, default off): detour the factory 0x180290550 (sole caller 0x180215f16). If Windows ≥ 10 and
    `ShUiHost.exe` is present, start it and handshake (≤ 5 s); otherwise call the original factory = Chrome 54 path
    unchanged (automatic fallback).
@@ -115,12 +115,12 @@ the new UI for the memory comparison, with the base-game column (≈ 40 min). To
 ### Phase 2 implementation (2026-11-18, in progress)
 | Piece | File | What it does |
 |---|---|---|
-| Protocol | `native/uihost/ui_protocol.h` | message types, framing, `ShmHeader` (spinlock, seq, ≤64 dirty rects, BGRA pixels at +4096), `KeyBits` |
-| Game-side link | `native/uihost/ui_host_link.h` | engine-independent: creates pipe + frame section, starts `ShUiHost.exe` in a kill-on-close job, waits for it to connect (10 s), reader thread (requests, cursor, ready), `ConsumeFrame`, `HasContentAt`, resize = new section |
-| Engine adapter | `native/hook/ui_remote.h` | `RemoteBrowser` with IBrowser's 11-slot vtable; `patch_call` on the factory call 0x180215f16; per request: engine `HttpDeferred` built like `GetResourceHandler`, our `std::function` impls for Done/Fail, our `shared_ptr` control block (fails the request if the deferred dies unresolved), engine request fn called on the link thread |
-| Host bridge | `native/uihost/pipe_bridge.*` | `--pipe/--shm/--size/--parent-pid` mode: Backend = pipe, FrameSink = shared memory (popups composited), cursor → IDC id, zoom-to-fit with the engine's formula, input translated with the game's key state |
+| Protocol | `hook/uihost/ui_protocol.h` | message types, framing, `ShmHeader` (spinlock, seq, ≤64 dirty rects, BGRA pixels at +4096), `KeyBits` |
+| Game-side link | `hook/uihost/ui_host_link.h` | engine-independent: creates pipe + frame section, starts `ShUiHost.exe` in a kill-on-close job, waits for it to connect (10 s), reader thread (requests, cursor, ready), `ConsumeFrame`, `HasContentAt`, resize = new section |
+| Engine adapter | `hook/src/ui_remote.h` | `RemoteBrowser` with IBrowser's 11-slot vtable; `patch_call` on the factory call 0x180215f16; per request: engine `HttpDeferred` built like `GetResourceHandler`, our `std::function` impls for Done/Fail, our `shared_ptr` control block (fails the request if the deferred dies unresolved), engine request fn called on the link thread |
+| Host bridge | `hook/uihost/pipe_bridge.*` | `--pipe/--shm/--size/--parent-pid` mode: Backend = pipe, FrameSink = shared memory (popups composited), cursor → IDC id, zoom-to-fit with the engine's formula, input translated with the game's key state |
 | Hook switch | `stonehearth_expanded.cpp` (3 lines) | `ui_host=1` in features.ini; host exe = env `SHEXP_UIHOST` or `<hook dir>\uihost\ShUiHost.exe` |
-| Tests | `native/uihost/test/bridge_test.cpp`, `tools/uihost_game_test.ps1` | fake game on the same link code (test page: XHR POST, text input, `<select>` popup, alpha hole); in-game launch + DevTools check + screenshot + memory |
+| Tests | `hook/uihost/test/bridge_test.cpp`, `tools/uihost_game_test.ps1` | fake game on the same link code (test page: XHR POST, text input, `<select>` popup, alpha hole); in-game launch + DevTools check + screenshot + memory |
 
 Engine timing check: the hook loads ~8 s before the client creates its browser (hook run folder 08:53:41,
 "cef started." 08:53:49 in the A* session's run), so the factory redirect is in place in time.
@@ -176,7 +176,7 @@ stays the default until the user picks defaults after testing; later a toggle on
 | Fallback | both sides | no GL context / no interop / no `glCopyImageSubData` / textures not openable / engine texture not found / host GPU failure (`gpu_state = 2`) → logged, host restarted **without** `--gpu` (software frames, page reloaded). If Chromium itself falls back to software paint, the host's `OnPaint` sets `gpu_state = 0` and the normal path runs. |
 
 VRAM: ShUiHost logs its own process VRAM in every `[mem]` line, the game logs its own every 30 s in hook.log
-(`ui_host: game vram ...`), both from DXGI `QueryVideoMemoryInfo` (`native/uihost/vram.h`). On integrated GPUs
+(`ui_host: game vram ...`), both from DXGI `QueryVideoMemoryInfo` (`hook/uihost/vram.h`). On integrated GPUs
 "VRAM" is system RAM, so GPU features can raise RAM use there; the Settings page below shows the cost.
 
 ### In-game results (2026-11-18, 100 save, 2560x1440, RTX 5070 Ti, `tools\uihost_game_test.ps1`)
@@ -437,9 +437,11 @@ blocked page process) left the game with a 3D view and no menus at every start, 
 - Windows version (`w0` / `w1`, answered always, also with ui_host off): before Windows 10 the Settings page shows
   Modern greyed out ("Modern needs Windows 10 or 11"), Classic selected, Interface rendering greyed; a saved Modern
   choice counts as Classic there. That case is not a fallback, so no warning box.
-- Linux (Proton / Wine): untested. Proton reports Windows 10, so Modern is tried; if ShUiHost does not start within
-  10 s the game uses Classic and the warning says so. Possible later: detect Wine (`ntdll!wine_get_version`), label
-  the option "untested on Linux", add the Chromium switches Wine usually needs.
+- Linux (Proton / Wine): untested. The hook detects Wine at start (`ntdll!wine_get_version`, hook\src\platform.h)
+  and, with `wine_safe=1` (default), does not try Modern: Classic at once, no 10 s wait, no warning box (status
+  reason `9` plus a trailing `l1`, e.g. `uc9r0g-0w1l1`); Settings shows Modern greyed out ("untested on Linux /
+  Proton"). `wine_safe=0` in features.user.ini tries Modern as on Windows (then the 10 s fallback applies). Dev test
+  on Windows: `SHEXP_FAKE_WINE=1` (ignored in player installs). Possible later: the Chromium switches Wine needs.
 - Harness check (status file mocked through a scratch mod's override): `uc4r0g-0` banner; same code after a reload
   not repeated; `um0r2gs2` two lines; `um0r0g-0` nothing; Settings line for `uc1r0g-0`. Not yet checked in game
   (`-GpuFailAfter`, `-KillHostAt`, and `SHEXP_UIHOST` pointing at a missing exe produce the real codes).
@@ -770,14 +772,14 @@ Release review: dumpbin showed ASLR + high-entropy VA + DEP but no Control Flow 
 CEF's own (libcef.dll, dxcompiler.dll, bootstrap.exe) have CFG and CET.
 - **ShUiHost.exe**: `/guard:cf` (our files and libcef_dll_wrapper.lib; a wrapper lib without the
   `libcef_dll_wrapper.guardcf` stamp is rebuilt) and `/CETCOMPAT`; build_uihost.cmd fails if dumpbin does not show
-  both. The hook DLL, mimalloc, the injector and the Lua DLL get `/guard:cf` too (native\build.cmd, build_lua.cmd;
-  native\lua51\test\RESULTS.md). The game exe has no CFG, so in the game process those DLLs' checks are no-ops.
+  both. The hook DLL, mimalloc, the injector and the Lua DLL get `/guard:cf` too (hook\build.cmd, build_lua.cmd;
+  hook\lua51\test\RESULTS.md). The game exe has no CFG, so in the game process those DLLs' checks are no-ops.
 - Harness (2026-11-27 14:53-14:56, slot from the coordinator): bridge_test auto (CPU frames), auto --gpu, linktest,
   readytest, killtest, popuptest, gaveuptest, navtest: all PASS. Process probe while up: every ShUiHost process
   runs with CFG on; the browser process (ours + Chromium's GPU and network, `lowmem`) also with the hardware shadow
   stack on (Ryzen 9800X3D; CET), the renderer and utility processes with it off (Chromium starts its children so).
-- **In game (2026-11-28 01:35-02:11, coordinator's slot, main 604a8f7)**: main's native\build rebuilt hardened (hook
-  C7389D0D..., ShUiHost 2C22A883..., no dxcompiler.dll in native\build\uihost) and the dev copy's lua-5.1.5.dll =
+- **In game (2026-11-28 01:35-02:11, coordinator's slot, main 604a8f7)**: main's hook\build rebuilt hardened (hook
+  C7389D0D..., ShUiHost 2C22A883..., no dxcompiler.dll in hook\build\uihost) and the dev copy's lua-5.1.5.dll =
   main's CFG one (4D5BEEC9...; the release one E179125E... kept aside).
   - `tools\hardening_ingame_check.ps1` (runs\20261128_013637_hardening): **PASSED, 0 failed checks**, 69 PASS lines -
     clean copy (PLAY + Steam's Play, Modern + Classic, the hook 1000 / 3000 ms late) and dev copy; W^X 0 regions of

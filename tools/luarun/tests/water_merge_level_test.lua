@@ -1,4 +1,4 @@
--- Offline test for stonehearth_expanded_ace PATCH 69 water_merge_level (opt-in, experimental; AOC list V-1186, catalogue
+-- Offline test for stonehearth_expanded_ace PATCH 69 water_merge_level (on by default since 2026-12-05, was opt-in; AOC list V-1186, catalogue
 -- G7; moved from stonehearth_expanded_bugfix 2026-11-22). Loads the real stock 1.1.0.949
 -- stonehearth/services/server/hydrology/hydrology_service.lua (merge_water_bodies, _pre_merge_fixup, _order_entities and
 -- _merge_water_bodies_impl run as they are), its class built by ACE 0.9.6.21b's own class library (radiant/lib/
@@ -13,7 +13,7 @@
 --  B. a body that cannot lower: stock raises the assert (and the next try raises again); patched merges it unevenly
 --     (merge_with gets true), one log line, and the next normal merge is not uneven
 --  C. bounded merges (allow_uneven_top_layers = true): no fixup, the same calls as stock
---  D. off by default; off by setting; AOC; moved: not applied. Without ACE (the mod loaded, ACE's event never fired):
+--  D. on by default; off by setting (0 / "0" / false / "off"); AOC; moved: not applied. Without ACE (the mod loaded, ACE's event never fired):
 --     nothing changes. stonehearth_expanded_bugfix (optional 4th argument) no longer has the guard, also with its old key set
 -- Usage: luarun.exe <lua dll> water_merge_level_test.lua <stock hydrology_service.lua> <ACE stonehearth_ace dir>
 --        <stonehearth_expanded_ace_server.lua> [<stonehearth_expanded_bugfix_server.lua>]
@@ -190,17 +190,19 @@ end
 -- D
 local TAG = 'stonehearth_expanded_ace: water_merge_level: '
 world()
-expect(W.HS._pre_merge_fixup == W.stock.fixup and has(TAG .. 'NOT applied (off (opt-in, experimental: ' .. SWITCH .. ' = 1))'), 'D: off by default')
-world({ config = { [SWITCH] = 0 } })
-expect(W.HS._pre_merge_fixup == W.stock.fixup and has(TAG .. 'NOT applied (off'), 'D: off')
-world({ config = ONW.config, aoc = {} })
+expect(W.HS._pre_merge_fixup ~= W.stock.fixup and has(TAG .. 'applied') and has(TAG .. 'on (a merge'), 'D: on by default (since 2026-12-05)')
+for _, v in ipairs({ 0, '0', false, 'off' }) do
+   world({ config = { [SWITCH] = v } })
+   expect(W.HS._pre_merge_fixup == W.stock.fixup and has(TAG .. 'NOT applied (off (' .. SWITCH .. ' = 0; default 1))'), 'D: off by setting ' .. tostring(v))
+end
+world({ aoc = {} })   -- AOC installed, the switch at its default (on)
 expect(W.HS._pre_merge_fixup == W.stock.fixup and has(TAG .. 'NOT applied (AOC'), 'D: AOC')
 world({ config = ONW.config, src = '\n' .. STOCK_SRC })
 expect(W.HS._pre_merge_fixup == W.stock.fixup and has(TAG .. 'NOT applied (HydrologyService is not the stock one'), 'D: moved')
 world({ config = ONW.config, no_ace = true })
 expect(W.HS._pre_merge_fixup == W.stock.fixup and W.HS._merge_water_bodies_impl == W.stock.impl and not has('water_merge_level'), 'D: without ACE nothing changes')
 world(ONW)
-expect(has(TAG .. 'applied') and has(TAG .. 'on (experimental'), 'D: switched on: applied')
+expect(has(TAG .. 'applied') and has(TAG .. 'on (a merge'), 'D: switched on: applied')
 if BUGFIX_SRC then
    world({ bugfix = true, config = { ['mods.stonehearth_expanded_bugfix.water_merge_level'] = true } })
    expect(W.HS._pre_merge_fixup == W.stock.fixup and W.HS._merge_water_bodies_impl == W.stock.impl and not has('water_merge_level'),

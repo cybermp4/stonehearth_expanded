@@ -8,7 +8,7 @@ Status: **measurement done on 200 save 1x, 100 save 1x and 200 save 4x; no exact
 failsafe (20-33 % on the 200 save). Exact reuse of thrown-away work is worth at most ~3 % of A* work. Numbers: section 3.
 
 ## 1. What was built: `astar_waste_probe` (observe only, off by default)
-Hook switch `astar_waste_probe=1`, needs `astar_log=2` (best with `astar_log_book=1`). Code: `native\hook\astar_waste.h`
+Hook switch `astar_waste_probe=1`, needs `astar_log=2` (best with `astar_log_book=1`). Code: `hook\src\astar_waste.h`
 (engine glue) + `astar_waste_core.h` (logic, shared with the offline test). Output `astar_waste.tsv` every minute; summary
 `tools\astar_waste_sum.ps1 -Run <run>`.
 
@@ -31,7 +31,7 @@ Hook switch `astar_waste_probe=1`, needs `astar_log=2` (best with `astar_log_boo
    `find_path_to_entity` and `find_path_to_reachable_entity` of one hearthling to one item from one cell: they differ in the
    engine's "managed" flag, so they are two engine searches).
 
-Offline test `native\test\astar_waste_test.cpp`: a mini A* with the engine's field layout, worlds without / with wall changes
+Offline test `hook\test\astar_waste_test.cpp`: a mini A* with the engine's field layout, worlds without / with wall changes
 far from or inside the explored area. 3 seeds x 6,000 trials: **0 false "exact" verdicts in 10.9k checked**, 0 false prefix
 matches. Conservative misses are expected: a cancel snapshot taken while the heap is dirty never compares equal (the engine
 re-heapifies in the step, before `PopClosestOpenNode`), so the exact share is a lower bound by that much (counted in the run).

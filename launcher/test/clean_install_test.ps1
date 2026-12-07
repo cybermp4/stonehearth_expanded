@@ -7,7 +7,7 @@
 #             whole-tree hash list tree_0_stock.tsv (every file: path, size, SHA-256; every folder).
 #   download  (no slot) -Work\download\StonehearthExpanded = the release zip as unpacked: the launcher build,
 #             payload\ built from this worktree (main) and main's native build, with the PLAYER features.ini
-#             (packaging\features.player.ini, checked by shexp_payload.exe against native\features.ini).
+#             (packaging\features.player.ini, checked by shexp_payload.exe against hook\features.ini).
 #   cli       (slot) --cli install / status / uninstall from the download folder; the tree must equal tree_0 again.
 #   gui       (slot) the download folder's window (real clicks, as gui_test.ps1): INSTALL, the "Installed" message
 #             (-Shortcut: its "Create desktop shortcut" button, else OK); then the game parts, every load through the title screen
@@ -229,14 +229,14 @@ if ($Steps -contains 'download' -and $FromZipMode) {
     [void][IO.Directory]::CreateDirectory($D)
     foreach ($f in 'StonehearthExpanded.exe', 'StonehearthExpanded.exe.config') { Copy-Item -LiteralPath "$Bin\$f" -Destination "$D\$f" }
     $o = & "$Bin\shexp_payload.exe" --out "$D\payload" --version 1.0.0-cleantest --stock-smods "$G\mods" --repo $Repo `
-        --hook "$Main\native\build\stonehearth_expanded.dll" --features "$Repo\packaging\features.player.ini" --lua "$Main\native\lua51\build\lua-5.1.5.dll" `
-        --openssl $OpenSsl --uihost "$Main\native\build\uihost" --credits "$Main\packaging\CREDITS.html" 2>&1 | ForEach-Object { "$_" }
+        --hook "$Main\hook\build\stonehearth_expanded.dll" --features "$Repo\packaging\features.player.ini" --lua "$Main\hook\lua51\build\lua-5.1.5.dll" `
+        --openssl $OpenSsl --uihost "$Main\hook\build\uihost" --credits "$Main\packaging\CREDITS.html" 2>&1 | ForEach-Object { "$_" }
     Check ($LASTEXITCODE -eq 0) "payload built ($($o | Select-Object -Last 1))"
     # the release zip's root carries the licence texts too (user decision 2026-11-22)
     foreach ($n in 'THIRD_PARTY_NOTICES.txt', 'LICENSE.txt', 'CREDITS.html') { Copy-Item -LiteralPath "$D\payload\$n" -Destination "$D\$n" }
     $o | Set-Content -LiteralPath "$Run\payload_build.txt" -Encoding utf8
     Log ('repo ' + (git -C $Repo log -1 --format='%h %s' | Out-String).Trim())
-    foreach ($f in "$Main\native\build\stonehearth_expanded.dll", "$Main\native\build\uihost\ShUiHost.exe", "$Main\native\lua51\build\lua-5.1.5.dll", "$Repo\packaging\features.player.ini", $Exe) {
+    foreach ($f in "$Main\hook\build\stonehearth_expanded.dll", "$Main\hook\build\uihost\ShUiHost.exe", "$Main\hook\lua51\build\lua-5.1.5.dll", "$Repo\packaging\features.player.ini", $Exe) {
         $i = Get-Item -LiteralPath $f; Log ("  {0}  {1:yyyy-MM-dd HH:mm}  {2}" -f (Get-FileHash -Algorithm SHA256 -LiteralPath $f).Hash.Substring(0, 16), $i.LastWriteTime, $f)
     }
     $files = @(Get-ChildItem -LiteralPath $D -Recurse -File)
@@ -251,8 +251,8 @@ if ($Steps -contains 'download' -and $FromZipMode) {
     [void][IO.Directory]::CreateDirectory($DX)
     foreach ($f in 'StonehearthExpanded.exe', 'StonehearthExpanded.exe.config') { Copy-Item -LiteralPath "$Bin\$f" -Destination "$DX\$f" }
     $o = & "$Bin\shexp_payload.exe" --out "$DX\payload" --version 1.0.0-cleantest-x --stock-smods "$G\mods" --repo $RX `
-        --hook "$Main\native\build\stonehearth_expanded.dll" --features "$RX\packaging\features.player.ini" --dev-features "$Repo\native\features.ini" `
-        --lua "$Main\native\lua51\build\lua-5.1.5.dll" --openssl $OpenSsl --uihost "$Main\native\build\uihost" --credits "$Main\packaging\CREDITS.html" 2>&1 | ForEach-Object { "$_" }
+        --hook "$Main\hook\build\stonehearth_expanded.dll" --features "$RX\packaging\features.player.ini" --dev-features "$Repo\hook\features.ini" `
+        --lua "$Main\hook\lua51\build\lua-5.1.5.dll" --openssl $OpenSsl --uihost "$Main\hook\build\uihost" --credits "$Main\packaging\CREDITS.html" 2>&1 | ForEach-Object { "$_" }
     Check ($LASTEXITCODE -eq 0) "the other build's payload built ($($o | Select-Object -Last 1))"
 }
 
@@ -312,6 +312,16 @@ try {
             $uf = "$G\x64\stonehearth_expanded\features.user.ini"; [void][IO.Directory]::CreateDirectory((Split-Path $uf))
             $have = if (Test-Path -LiteralPath $uf) { [IO.File]::ReadAllText($uf) } else { '' }
             if ($have -notmatch '(?m)^\s*discord\s*=\s*0\s*$') { [IO.File]::WriteAllText($uf, (($have.TrimEnd() + "`r`ndiscord=0`r`n").TrimStart())) }
+        }
+        # the update check (release item 33): a release launcher's window on an installed game asks GitHub's release list.
+        # Tests make no real request: update_check=0 in launcher.ini before every window (dev builds ask only a stand-in anyway)
+        function UpdateCheckOff {
+            $li = "$G\stonehearth_expanded\launcher.ini"
+            if (-not (Test-Path -LiteralPath (Split-Path $li))) { return }   # not installed: the window does not ask
+            $have = if (Test-Path -LiteralPath $li) { [IO.File]::ReadAllText($li) } else { '' }
+            if ($have -match '(?m)^\s*update_check\s*=\s*0\s*$') { return }
+            $kept = @($have -split "`r?`n" | Where-Object { $_ -notmatch '^\s*update_check\s*=' -and $_ -ne '' })
+            [IO.File]::WriteAllText($li, ((@($kept) + 'update_check=0') -join "`r`n") + "`r`n")
         }
         # -NoDiscord: the newest start's hook.log has no Discord start line (g_feat.discord off: no pipe opened)
         function CheckHookNoDiscord([string] $what) {
@@ -373,6 +383,7 @@ public static class ShexpClean {
             if ($FromZipMode) { $psi.EnvironmentVariables['SHEXP_PROTECT'] = $env:SHEXP_PROTECT }   # release build: the live library refused
             else { $psi.EnvironmentVariables['SHEXP_TEST_BACKUP_DIR'] = $BackupDir }   # the one test switch: save backups stay in -Work
             DiscordOff
+            UpdateCheckOff
             $from = (LogText).Length; $script:WinFrom = $from
             $p = [Diagnostics.Process]::Start($psi)
             $t = (Get-Date).AddSeconds(20)

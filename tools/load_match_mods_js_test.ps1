@@ -1,4 +1,4 @@
-# Offline test of the "Different Mods" window script with base_hash_same (docs\base_hash_same.md, native\hook\base_hash.h):
+# Offline test of the "Different Mods" window script with base_hash_same (docs\base_hash_same.md, hook\src\base_hash.h):
 # runs tools\load_match_mods_js_test.js under Windows' own script engine (cscript with the Chakra engine) against
 # - our working copy patches\smod\stonehearth\ui\shell\load_match_mods\load_match_mods.js ("patched"), and
 # - the stock entry from the original archive (-Stock, read only), to show the harness models the stock behaviour.

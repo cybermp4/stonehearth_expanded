@@ -1,4 +1,4 @@
-# make_light_once_material.ps1 - the voxel / structure material for gfx_light_once (play-test note 9; native\hook\gfx.h,
+# make_light_once_material.ps1 - the voxel / structure material for gfx_light_once (play-test note 9; hook\src\gfx.h,
 # docs\graphics_options.md): the game's own stonehearth/data/horde/materials/<voxel|structure>.material.json with the
 # state of its DIRECTIONAL_LIGHTING_FORWARD context changed from states/voxel/add.state to states/voxel/add_once.state.
 # A VERIFIER for the dev-only copies in patches\smod (the package ships only our changed line: the launcher's line

@@ -1,7 +1,7 @@
 -- Stonehearth Expanded bug guards: stock (base game / radiant) script errors that abort an action, fixed on the error path only.
 -- Stock code only (user rule 2026-11-19: ACE-specific guards go to stonehearth_expanded_ace). Each guard replaces a stock function
 -- only if it is exactly the stock 1.1.0.949 one (source file + line span); when the error would not happen it runs the
--- stock code with the same calls. Stands down if AOC is installed (AOC has its own versions). Written from the stock
+-- stock code with the same calls. With AOC: one fix per bug, the better one (AOCP below, docs\aoc_best_of.md). Written from the stock
 -- files and our own logs only (the bug list comes from docs\aoc_vanilla_bugs.md, AOC's README in our words; no AOC code).
 -- Baked into stonehearth.smod as stonehearth/stonehearth_expanded/bugfix_server.lua (patches\smod_add.txt, loaded by the patched
 -- stonehearth_server.lua); this file in mods\stonehearth_expanded_bugfix stays the single source, and a deployed dev copy next to the
@@ -45,16 +45,21 @@
 --                   combat unit kept a fled enemy as its primary target indefinitely (out-of-sight exception without a
 --                   time limit); now it drops it after the grace time out of sight (default 10 s of game simulation),
 --                   and re-scores all targets when a hostile comes into sight meanwhile.
---   animal_despawn  (on by default, GAMEPLAY; off: mods.stonehearth_expanded_bugfix.animal_despawn = false; docs\animal_despawn.md) leftover
+--   animal_despawn  (on by default, GAMEPLAY; Settings > Gameplay "Leftover animals leave", live; off: mods.stonehearth_expanded_bugfix.animal_despawn = false; docs\animal_despawn.md) leftover
 --                   animals: hunt animals of game-master missions for npc 'animals' (Northern Alliance hunting, ACE's
 --                   additions, the hunter mod) are never removed; a critter freed from a trap (zone removed, trap
 --                   killed or re-armed) roams for good. Both now get the stock despawn buffs at spawn / release (the
 --                   rule of the user's mod hunting_for_all_v2); a tamed pet drops both despawn buffs; the stock
 --                   despawn action never takes a pet or a pastured, trapped / carried or fighting animal, nor one
 --                   marked for a town task (a hunt mark); a create_camp's citizens (care_cats) are not tagged. Applied at
---                   load (before ACE wraps create_citizens / convert_to_pet). Old saves: cleaned up too (on by default since 2026-11-22,
---                   user; off: mods.stonehearth_expanded_bugfix.animal_despawn_old_saves = false: report only).
---   speed_cap       (on by default since 2026-11-22, user; GAMEPLAY; off: mods.stonehearth_expanded_bugfix.speed_cap = false; play-test note 26,
+--                   load (before ACE wraps create_citizens / convert_to_pet) whatever the switch says; the switch is read
+--                   at every call (off: no new hunt / trap tags; the pet clean-up and the despawn guard stay on for
+--                   animals already tagged, review 2026-12-04). Old saves: cleaned up too, at a
+--                   load with the switch on (on by default since 2026-11-22, user; off:
+--                   mods.stonehearth_expanded_bugfix.animal_despawn_old_saves = false: report only). With the user's
+--                   Hunter Tweaks (cy_hunter_changes) installed, ours stands down for The Hunter's hunt animals that mod
+--                   tags itself and tags only the ones it leaves untagged (AD.take_cy_spawn).
+--   speed_cap      (on by default since 2026-11-22, user; GAMEPLAY; off: mods.stonehearth_expanded_bugfix.speed_cap = false; play-test note 26,
 --                   docs\speed_cap.md) game
 --                   speed capped by town size: above speed_cap_4x_off_above hearthlings (default 80) the top speed is 2x,
 --                   above speed_cap_2x_off_above (default 100) it is 1x; pause always works. Enforced in the game speed
@@ -234,7 +239,8 @@
 --                   (or changed colour) kept the colour booked, so after enough of them a join found no free colour and
 --                   raised; leaving frees it, a change moves it, a join with none free drops absent players' bookings.
 --   backpack_unload_wait (on by default, GAMEPLAY; AOC list V-838, catalogue C5) the stock-game twin of
---                   stonehearth_expanded_ace PATCH 35: a backpack unload gives each item 5 s to plan instead of 2 s.
+--                   stonehearth_expanded_ace PATCH 35: a backpack unload gives each item 5 s to plan instead of 2 s, and
+--                   ends at once when no backpack item left fits the storage (1.1 item 19 leftovers).
 --   build_site_drops (on by default, GAMEPLAY; user request 2026-11-26) an item a citizen puts down where it stands (drop
 --                   now: sleep, combat, eating, a job change, idle; a builder's wrong material; incapacitation's carried,
 --                   backpack and equipment items; leaving the town) inside an active building's box (bounds + 2) is placed
@@ -242,6 +248,32 @@
 --   sleep_off_build_site (on by default, GAMEPLAY; AOC list E13, user decision 2026-11-26) an exhausted citizen without a
 --                   bed, standing on an active build site, first walks to the nearest spot outside it the topology
 --                   connects, then lies down; else where it stands, as stock. ACE's pass-out: PATCH 108.
+--   wrong_material_backpack (on by default, GAMEPLAY; off: mods.stonehearth_expanded_bugfix.wrong_material_backpack = false;
+--                   1.1 item 19) a builder carrying the wrong material for its next chunk put it on the ground; it now
+--                   goes into its backpack (as before building a ladder), over its capacity by one when it is full and
+--                   backpack_to_storage is on; a backpack already over its capacity (or full with backpack_to_storage
+--                   off) still drops it (counted as forced). The item keeps its owner (a
+--                   lent worker's material stays its town's, as on the ground).
+--   task_start_backpack (on by default, GAMEPLAY; off: mods.stonehearth_expanded_bugfix.task_start_backpack = false; 1.1 item
+--                   19 option 3; ACE's task starts: stonehearth_expanded_ace PATCH 112) the task starts that first put the
+--                   carried item on the ground (eating, sleeping, combat, run to safety, mining, repair, job change,
+--                   equipment upgrade, collecting an ingredient, patrols, admiring a fire, the clear_carrying_now
+--                   fallback, a conversation, the safety-point wait, ...) put it into the backpack, as the base game does
+--                   before a ladder. A full backpack: first into storage (backpack_to_storage's trip) where the task can
+--                   wait, else over its capacity by one; only a backpack already over it, or an item no backpack holds,
+--                   still goes on the ground (counted as forced). Goes with backpack_to_storage (option 4).
+--   backpack_to_storage (on by default, GAMEPLAY; off: mods.stonehearth_expanded_bugfix.backpack_to_storage = false; 1.1 item
+--                   19 option 4; ACE's callers: stonehearth_expanded_ace PATCH 113) the restock errand start, the idle
+--                   drop, a crafter's workshop start, the patrol start (ACE: and the training start) emptied the hands and
+--                   backpack on the ground where the citizen stood; it now takes each item to the nearest storage that
+--                   takes it, has room and is reachable (the restock director's own storages and filters, one
+--                   reservation per item, the next storage when one is full on arrival); what none takes stays in the
+--                   backpack. A restock errand waits for the idle unload. Only a backpack left full by such items puts
+--                   down as few as frees one place (counted as forced). A trip waits for its path up to an hour of
+--                   pathfinder time (game time / game speed: the same number of game ticks at every speed).
+--   idle_drop_grace (on by default, GAMEPLAY; off: mods.stonehearth_expanded_bugfix.idle_drop_grace = false; 1.1 item 19)
+--                   a citizen idle for a moment between two tasks emptied its hands and backpack on the spot; the idle
+--                   now breathes twice (about 6 game seconds) first, so the next task takes the items along. ACE: PATCH 110.
 --   unreachable_storage_warning (a Settings entry from Beta 4: Gameplay > "Stonehearth Expanded"; applies at once;
 --                   OFF by default (opt-in, user 2026-11-28; stonehearth/stonehearth_expanded/defaults.json); switch:
 --                   mods.stonehearth_expanded_bugfix.unreachable_storage_warning; a WARNING only, user decision 2026-11-26; AOC list C13 /
@@ -253,6 +285,88 @@
 --                   (Beta 3 shipped it off because the non-strict answer said "connected" while recolouring). A few
 --                   storages every 2 s. Stock and ACE games alike (the window part: baked
 --                   stonehearth/ui/stonehearth_expanded/storage_unreachable.js).
+--   combat_order_probe, combat_order_probe_path, combat_order_probe_reach (diagnostic, logging only; OFF by default,
+--                   opt-in: mods.stonehearth_expanded_bugfix.combat_order_probe = true; 1.1 item 18) counts combat orders
+--                   that made no task (stock _issue_command_to_unit's silent returns: a task record already there, no
+--                   task group), the order path's search (time to solved, restarts, exhausted) and order spots the
+--                   topology does not connect. A report every 5 min; nothing changes. ACE's half: its PATCH 111.
+--   kite_finish     (GAMEPLAY OPTION, ON by default since 2026-12-05: Settings > Gameplay "Ranged kiting";
+--                   mods.stonehearth_expanded_bugfix.kite_finish = false to turn off; user yes 2026-12-04 + 12-05, item 29)
+--                   a ranged unit's kite walk away from a melee target within 10 blocks holds its next shot until the
+--                   unit is 12 blocks from it, the walk ends, the target changes or the unit leaves its leash, at most
+--                   1.5 game s, once per shot (stock: the next ready shot stops the walk at once). Stock and ACE games.
+--   order_hold      (on by default, GAMEPLAY: move orders; mods.stonehearth_expanded_bugfix.order_hold = false to turn
+--                   off; user yes 2026-12-04, Public release 1.0 item 18) a unit given a move order (individual or party)
+--                   stands still while its order path is planned, at most 30 real s, instead of going on with its task:
+--                   stock restarts the path search whenever the unit has moved 2 blocks, so a patrolling or hauling
+--                   fighter in a big town never got a long order path. Stock and ACE games.
+--   party_spot_fallback (on by default, GAMEPLAY: party move orders; mods.stonehearth_expanded_bugfix.party_spot_fallback
+--                   = false to turn off; user yes 2026-12-04, Public release 1.0 item 18 follow-up) a party member whose
+--                   formation spot for a party MOVE order is not connected to it (the topology question the order's
+--                   own wait asks) goes to the party's own spot (the point the player clicked) when that one is
+--                   connected; stock's order waits for its spot and the member keeps working ("ignores" the order).
+--                   Connected spots, other orders and members for whom neither spot is connected: stock. Stock and ACE.
+--   topo_probe      (diagnostic, logging only; OFF by default, opt-in: mods.stonehearth_expanded_bugfix.topo_probe = true;
+--                   Public release 1.0 item 18) for a unit whose order spot the topology does not connect (the order
+--                   waits): the cells' nav state, an A* of its own, a line and a two-sided walk over standable cells,
+--                   doors / ladders around an enclosed side: one verdict line per unit (cut off, a topology artefact,
+--                   off the nav grid). A report every 5 min; TP.check_orders() for the kite test. Stock and ACE games.
+--   AOC 0.99.1 comparison, stock half (each on by default, switch mods.stonehearth_expanded_bugfix.<name> = false to turn
+--   off; with AOC: see AOCP near the top; details in its section near the end of this file):
+--   remove_children_gone (error path, V-1281) taking a parent's children out skips a child a sibling's removal destroyed.
+--   storage_filter_dead_item (error path, V-1345) a storage filter change goes on past a destroyed item still listed.
+--   cancel_rescue_task (BEHAVIOUR, needs a play test; V-1350) the Cancel tool on a downed hearthling ends the rescue (its
+--                   task too, not only its mark), as the Rescue toggle does.
+--   combat_shuffle_offworld (error path, V-1407) no combat sidestep for a fighter or target that is not in the world.
+--   join_combat_offworld (error path, V-1302; games without ACE) a party member not in the world is left out of the
+--                   join-the-fight choice.
+--   water_top_layer_height (error path, V-1343 stock half; games without ACE) a removed top water layer takes the
+--                   height down with it (stock: an assert at every evaporation check afterwards).
+--   reembark_reject_once (error path, V-1355) the re-embark offer takes one answer.
+--   sleep_alarm_sweep (leak, exact; V-1420 stock half; games without ACE) dead go-to-sleep alarms are swept out of the
+--                   calendar's lists now and then (stock keeps them until their hour / midnight, thousands a day).
+--   calendar_whole_units (display, V-1056) exactly one hour / day counts as one ("1 h", not "0 h 60 min").
+--   ladder_builder_requests (save size, forward only; V-1421) a destroyed support-ladder builder lets go of its
+--                   requests (pairs already in a save stay).
+--   teleport_cooldown_alarm (leak + display, V-1331; applied at load) a teleporter's midnight cooldown alarm ends with
+--                   the cooldown, and the "on cooldown" note is updated.
+--   hostility_memo_dead (leak, memory only; V-752) a town's hostility memo drops destroyed visitors now and then.
+--   trade_release_once (exact, multiplayer; V-1496) a finished trade does not release its items again at its clean-up.
+--   trade_empty_request (exact, multiplayer; V-1498) an item taken back out of a trade request no longer fails it.
+--   harvest_crop_gone (error path, V-1464 stock half; games without ACE) a crop that is gone after the harvest
+--                   animation is not harvested.
+--   ingredient_pack_match (BEHAVIOUR, needs a play test; V-1342; stock and ACE games) a crafting order that goes on with
+--                   ingredients already in the crafter's pack crosses off the recipe rows those items really are (uri or
+--                   material), not the first rows of the list; an item that is no ingredient crosses off nothing.
+--   fixture_ghost_cancel (BEHAVIOUR, needs a play test; V-1516, forward only; stock and ACE games; applied at load) a
+--                   building no longer waits forever for a furniture ghost the player cancelled: the node lets go of
+--                   it, as a reload does.
+--   sales_shelf_root_quality (BEHAVIOUR, economy, needs a play test; V-1349 stock half; games without ACE) the sales shelf
+--                   prices a packed item with the quality of its full-sized form (the higher of the two).
+--   placed_count_nil_uri (error path, exact; V-1157; stock and ACE games; applied at load) a placement whose item has no
+--                   root form in the catalog is not counted as placed (stock: a script error per placement).
+--   restore_pile_release (exact; V-1344; stock and ACE games; applied at load) a dirt pile whose Restore terrain project
+--                   is gone (cancelled) gets its button back (stock: restoring for good); old stuck piles at load while
+--                   no restore project exists.
+--   AOC gameplay fixes, stock half (GAMEPLAY, user decision 2026-12-05, on by default, play test follows;
+--   docs\aoc_gameplay_fixes_stock.md; stock and ACE games):
+--   trap_spawn_ground (V-1519; applied at load) a trapped animal is not spawned where it would be lifted 2+ blocks (onto
+--                   a tree crown): the straight walk from the trap is tried to nearer points, else no spot this try.
+--   shuffle_list_uniform (V-581; applied at load) radiant.util.shuffle_list gives every order the same chance (new
+--                   worlds' tile order, travelers' itineraries, conversation partners); saved orders stay.
+--   scenario_random_order (V-582; applied at load) world generation really shuffles the "random" priority scenarios
+--                   (with the world's generator); new worlds only.
+--   storm_pick_town (V-611, multiplayer; applied at load) a lightning strike's citizen is picked evenly across the
+--                   players' towns (single player: the same pick as stock).
+--   stairs_hole_keep (V-520; applied at load, template part at required_loaded) stairs keep the holes cut into them, in
+--                   copies, turned placements and template previews / placements.
+--   stairs_material_change (BUILDING, own find 2026-12-05 play test; no AOC twin; applied at load) a material picked for
+--                   placed stairs in the building editor is kept (stock drops it: a stairs copy with only another
+--                   material counts as unchanged).
+--   chase_far_route (V-868 + V-925; games without ACE, or without AOC) a hostile chase more than 16 blocks away takes
+--                   an A* route (roads, firmer ground) when it is at least 15 % faster than the straight line.
+--   chase_continue_path (V-584; games without ACE, or without AOC) a chase at the end of a partial path walks the found
+--                   next part instead of the old path.
 
 if rawget(_G, 'stonehearth_expanded_bugfix') ~= nil then
    radiant.log.write_('stonehearth_expanded_bugfix', 0, 'stonehearth_expanded_bugfix: already loaded (baked copy), this copy does nothing')
@@ -331,6 +445,224 @@ local function same_span(fn, file, first, last)
          and info.linedefined == first and info.lastlinedefined == last
 end
 
+-- AOC (All Of The Compute, Workshop 3783969029) fixes some of the same bugs as this mod. One fix per bug, the better one,
+-- in either load order (docs\aoc_best_of.md, 2026-12-05). Only the path of the file a function was defined in is read
+-- (debug.getinfo, as same_span does); nothing of AOC's code is used. Per fix, by its name in AOCP.ROWS:
+--   pair  AOC's fix of the bug replaces the same function and checks first that it is the stock one (else it skips).
+--         Ours stands down only when the function in that slot was defined in AOC's patch file for the bug (AOC went
+--         first); otherwise ours applies and AOC's check then skips AOC's. Either order: exactly one fix. Where ours can
+--         take the slot exactly with AOC first (aoc-best-of-2 (d), user rule 2026-12-05: ours runs), it does instead of
+--         standing down: death_effect_unplaced (over V-689), combat_music_threat (takes V-926's slot); see each fix.
+--   keep  AOC's fix is the better one, or ours would make AOC skip more fixes than this one: ours stands down whenever
+--         AOC is installed ("AOC is installed"), and at the first game loop a check logs whether AOC's fix really holds
+--         the slot (a WARNING when it does not: then neither mod fixes that bug in this game).
+--   ace   AOC installs its fix of this bug in games with ACE only: there as keep; in games without ACE as pair when
+--         AOC's file for those games is listed (noace), else ours applies.
+-- A fix with no row has no twin in AOC (AOC has no fix of that bug): it applies with AOC too.
+local AOCP = { watched = {}, order = {} }
+stonehearth_expanded_bugfix._aocp = AOCP                                               -- (offline test)
+do
+   local function R(mode, id, slot, files, get, noace)
+      return { mode = mode, id = id, slot = slot, files = files, get = get, noace = noace }
+   end
+   local function M(path, method)                -- the function in a slot, read when the check runs
+      return function()
+         local cls = radiant.mods.require(path)
+         if type(cls) == 'table' and type(rawget(cls, '_base_action')) == 'table' then
+            cls = rawget(cls, '_base_action')    -- (a compound action's factory: the action class is its base action)
+         end
+         return cls[method]
+      end
+   end
+   AOCP.ROWS = {
+      clock_repair = R('pair', 'V-995', 'TimeTracker:increment_now', { 'v995_realtime_clock.lua' }),
+      cooldown_stall = R('pair', 'V-376', 'WaitForGlobalAttackCooldown:start_thinking', { 'v376_waiter.lua' }),
+      death_effect_unplaced = R('pair', 'V-689', 'RunDeathEffect:run', { 'v689_nearbyunits.lua' }),
+      target_table_untrace = R('pair', 'z5', 'TargetTable:clear / destroy', { 'v290_wins.lua' }),
+      combat_music_threat = R('pair', 'V-926', 'PopulationFaction:_update_threat_level', { 'v926_workermusic.lua' }),
+      faction_destroyed_listeners = R('pair', 'V-926 / V-1277', 'PopulationFaction:_update_threat_level', { 'v926_workermusic.lua' }),
+      feed_data_missing = R('pair', 'V-1121', 'EatFeedAdjacent:run', { 'v1120_dashguards.lua' }),
+      ladder_worker_unplaced = R('pair', 'V-1120', 'BuildLadderAdjacent:run', { 'v1120_dashguards.lua' }),
+      combat_shuffle_level = R('pair', 'V-180', 'CombatIdleShuffle:_calculate_destination', { 'v180_ledgeshuffle.lua' }),
+      panic_second_threat = R('pair', 'V-1057', 'PanicWatcher:_set_panicking / StopPanicking:run', { 'v1057_panicowner.lua' }),
+      safety_point_shared = R('pair', 'V-1115', 'RunToSafety:start', { 'v1115_alarmbanner.lua' }),
+      opinion_keep_extreme = R('pair', 'V-554', 'OpinionatedTrait:_get_extreme_sentiment', { 'v554_opinionated.lua' }),
+      desires_tracker_log_warn = R('pair', 'V-1224', 'DesiresTracker:unrequest_item / unrequest_material', { 'v1224_logwarn.lua' }),
+      daily_report_bulletin_pair = R('pair', 'V-1238', 'the daily report script\'s destroy', { 'v1238_dailyreportpair.lua' }),
+      worldgen_flora_leftovers = R('pair', 'V-1227', 'Landscaper:place_flora', { 'v1227_floraorphan.lua' }),
+      commands_restore_state = R('pair', 'V-661', 'CommandsComponent:restore', { 'v661_cmdrestore.lua' }),
+      titan_summon_cancel = R('pair', 'V-505', 'WaitForRequirementsMetEncounter:_create_cancellation_listener', { 'v505_titancancel.lua' }),
+      player_color_release = R('pair', 'V-621', 'ClientStateService:add_player / remove_player', { 'v621_colorfree.lua' }),
+      remove_children_gone = R('pair', 'V-1281', 'radiant.entities.remove_all_children', { 'v1281_childgone.lua' }),
+      storage_filter_dead_item = R('pair', 'V-1345', 'StorageComponent:_filter_item', { 'v1343_steam.lua' }),
+      combat_shuffle_offworld = R('pair', 'V-1407', 'CombatIdleShuffle:_choose_destination', { 'v1407_shuffle.lua' }),
+      join_combat_offworld = R('pair', 'V-1302', 'JoinCombat:_update_think_output', { 'v1282_stab.lua' }),
+      reembark_reject_once = R('pair', 'V-1355', 'ReembarkationEncounter:_on_reject', { 'v1355_reembark_no.lua' }),
+      calendar_whole_units = R('pair', 'V-1056', 'CalendarService:convert_to_date / get_converted_elapsed_time', { 'v1097_world.lua' }),
+      hostility_memo_dead = R('pair', 'V-752', 'PopulationFaction:_get_threat_level', { 'v733_memory.lua' }),
+      trade_release_once = R('pair', 'V-1496', 'Trade:destroy', { 'v1496_closed_trade.lua' }),
+      trade_empty_request = R('pair', 'V-1498', 'Trade:accept / remove_requests', { 'v1498_trade_requests.lua' }),
+      sales_shelf_root_quality = R('pair', 'V-1349', 'PlayerMarketStallComponent:sell_next_items', { 'v1348_trade.lua' }),
+      placed_count_nil_uri = R('pair', 'V-1157', 'Inventory:update_placeable_items_placed', { 'v1157_placedcount.lua' }),
+      restore_pile_release = R('pair', 'V-1344', 'BuildingService:restore_terrain_command / TerrainRestoration:restore', { 'v1344_terrainrestore.lua' }),
+      -- AOC gameplay fixes, stock half (docs\aoc_gameplay_fixes_stock.md; applied at file load, before AOC's install)
+      trap_spawn_ground = R('pair', 'V-1519', 'TrappingGroundsComponent:_get_actual_spawn_location', { 'v1519_trapspawn.lua' }),
+      shuffle_list_uniform = R('pair', 'V-581', 'radiant.util.shuffle_list', { 'v581_shuffle.lua' }),
+      scenario_random_order = R('pair', 'V-582', 'ScenarioIndex:_sort_scenarios', { 'v582_scenarioshuffle.lua' }),
+      storm_pick_town = R('pair', 'V-611', 'ThunderstormWeather / TitanstormWeather:_select_random_player_character', { 'v611_stormpick.lua' }),
+      stairs_hole_keep = R('pair', 'V-520', 'StairsData:_new / dangerous_rotate', { 'v520_stairshole.lua' }),
+
+      missing_effect = R('keep', 'V-1122', 'EffectTracks (a stand-in for a missing effect)', { 'v1120_dashguards.lua' }),
+      threat_menace_listener = R('keep', 'k3', 'AvoidThreateningEntities:_observe_threat', { 'v120_wins.lua' },
+            M('stonehearth.ai.observers.avoid_threatening_entities_observer', '_observe_threat')),
+      -- (heal_score_gone: no row since aoc-best-of-2; ours runs over AOC's V-688 scorer, see its section)
+      healer_observer_cleanup = R('keep', 'w2', 'FindHealableTargetObserver:destroy', { 'v200_wins.lua' }),
+      campaign_subtype_late = R('keep', 'V-950', 'CampaignCategoryManager:activate', { 'v950_campaignmap.lua' },
+            M('stonehearth.services.server.game_master.controllers.util.campaign_category_manager', 'activate')),
+      sleep_interrupted_rest = R('keep', 'V-958', 'SleepinessObserver:finish_sleeping', { 'v958_sleepreset.lua' },
+            M('stonehearth.ai.observers.sleepiness_observer', 'finish_sleeping')),
+      path_backoff_per_target = R('keep', 'V-821', 'FindPathToEntity:start_thinking', { 'v821_pathbackoff.lua' },
+            M('stonehearth.ai.actions.find_path_to_entity', 'start_thinking')),
+      social_value_missing = R('keep', 'V-1123', 'ConversationInitiate:_on_social_attr_changed', { 'v1120_dashguards.lua' },
+            M('stonehearth.ai.actions.conversation.conversation_initiate_action', '_on_social_attr_changed')),
+      combat_keep_backpack = R('keep', 'V-839', 'DropBackpackContentsOnGround:run', { 'v839_combatdrop.lua' },
+            M('stonehearth.ai.actions.drop_backpack_contents_on_ground_action', 'run')),
+      talk_under_orders = R('keep', 'V-923', 'the conversation actions', { 'v923_ordertalk.lua' }),
+      cancel_rescue_task = R('keep', 'V-1350', 'Town:remove_town_tasks_on_item', { 'v1350_rescuecancel.lua' },
+            M('stonehearth.services.server.town.town', 'remove_town_tasks_on_item')),
+      ladder_builder_requests = R('keep', 'V-1421', 'LadderBuilder', { 'v1421_ladderhandles.lua' }),
+      backpack_unload_wait = R('keep', 'V-838', 'the backpack unload', {}),
+      task_start_backpack = R('keep', 'V-839 / V-146 / V-919 / V-1115 / V-1108', 'the drop actions', {}),
+      backpack_to_storage = R('keep', 'V-839 / V-146 / V-919 / V-1115 / V-1108', 'the drop actions', {}),
+      speed_cap = R('keep', 'clock_speed_guard', 'the game speed (feature, not a bug fix)', {}),
+
+      chase_repath = R('ace', 'V-584', 'ChaseEntity:run', { 'v584_chasecontinue.lua' },
+            M('stonehearth.ai.actions.chase_entity_action', 'run')),
+      permit_earliest_expiry = R('ace', 'V-973', 'WorkerPermitManager:_start_expire_timer', { 'v973_permitearly.lua' },
+            M('stonehearth.lib.worker.worker_permit_manager', '_start_expire_timer')),
+      nearby_items_early_end = R('ace', 'V-878', 'GetNearbyItems:start_thinking', { 'v878_nearbyowner.lua' },
+            M('stonehearth.ai.actions.get_nearby_items_action', 'start_thinking')),
+      -- aoc-best-of-3 (the user's rule of 2026-12-05 ~14:50: the BETTER fix runs): AOC's V-369 and V-1342 are the better
+      -- fixes of these two bugs (graded in docs\aoc_best_of.md 4.1; see each fix's section), and AOC installs both only in
+      -- games with ACE: there ours stands down, without ACE ours applies.
+      jungle_day_restore = R('ace', 'V-369', 'Buff:_create_script_controller (its Jungle Day takeover)', { 'v369_sproutingowner.lua' },
+            M('stonehearth.components.buffs.buff', '_create_script_controller')),
+      ingredient_pack_match = R('ace', 'V-1342', 'CollectIngredients:_check_off_crafter_pack_ingredients', { 'v1335_craft.lua' },
+            M('stonehearth.services.server.town.orchestrators.collect_ingredients_orchestrator', '_check_off_crafter_pack_ingredients')),
+      attributes_untyped_entries = R('ace', 'V-1276', 'AttributesComponent:_recalculate', { 'v565_visibleclamp.lua' },
+            M('stonehearth.components.attributes.attributes_component', '_recalculate')),
+      dispatch_abandon_keep = R('ace', 'V-547', 'DispatchQuestEncounter:_on_abandon', {}, nil,
+            { 'v547_dispatch_abandon.lua', 'v546_onceonly.lua' }),
+      -- AOC installs its whole chase family (V-584 run copy, V-868 / V-925, V-1016, V-1495, V-869) in games with ACE only:
+      -- there ours stands down like chase_repath (taking the slots would make AOC skip V-1495 / V-1016 / V-869, fixes of
+      -- other bugs); without ACE AOC has no twin and ours applies
+      chase_continue_path = R('ace', 'V-584', 'ChaseEntity:run', { 'v584_chasecontinue.lua' },
+            M('stonehearth.ai.actions.chase_entity_action', 'run')),
+      chase_far_route = R('ace', 'V-868 / V-925', 'ChaseEntity:_get_direct_path_to_entity', { 'v868_chaseroads.lua' },
+            M('stonehearth.ai.actions.chase_entity_action', '_get_direct_path_to_entity')),
+   }
+end
+-- true when fn was defined in AOC's file aoc/patches/<file>
+function AOCP.holds(fn, file)
+   if type(fn) ~= 'function' or not debug or not debug.getinfo then
+      return false
+   end
+   local info = debug.getinfo(fn, 'S')
+   return info ~= nil and type(info.source) == 'string'
+         and (info.source:gsub('\\', '/')):find('aoc/patches/' .. file, 1, true) ~= nil
+end
+function AOCP.ace()                              -- ACE loaded, or in the mod list (fixes applied at file load)
+   if rawget(_G, 'stonehearth_ace') ~= nil then
+      return true
+   end
+   local ok, mods = pcall(function() return radiant.resources.get_mod_list() end)
+   if ok and type(mods) == 'table' then
+      for _, name in ipairs(mods) do
+         if name == 'stonehearth_ace' then
+            return true
+         end
+      end
+   end
+   return false
+end
+-- At the top of a fix: 'AOC is installed' for a keep row (an ace row: in a game with ACE) when AOC is installed (aoc:
+-- whether it is, for fixes applied at file load, before AOC's global exists), and its slot check is registered; else nil.
+function AOCP.early(name, aoc)
+   local row = AOCP.ROWS[name]
+   if aoc == nil then
+      aoc = rawget(_G, 'aoc') ~= nil
+   end
+   if row == nil or not aoc or row.mode == 'pair' or (row.mode == 'ace' and not AOCP.ace()) then
+      return nil
+   end
+   if row.get ~= nil and not AOCP.watched[name] then
+      AOCP.watched[name] = true
+      AOCP.order[#AOCP.order + 1] = name
+   end
+   return 'AOC is installed'
+end
+-- After a fix found its class, before its own stock check: the reason to stand down when one of the given slot functions
+-- was defined in AOC's patch file for this bug (AOC went first); else nil, and ours applies (AOC's check then skips).
+function AOCP.pair(name, ...)
+   local row = AOCP.ROWS[name]
+   local files = row and row.files
+   if row and row.mode == 'ace' then
+      files = row.noace                          -- (in a game with ACE and AOC, AOCP.early stood down already)
+   elseif row and row.mode ~= 'pair' then
+      files = nil
+   end
+   if files == nil then
+      return nil
+   end
+   for i = 1, select('#', ...) do
+      local fn = select(i, ...)
+      for _, file in ipairs(files) do
+         if AOCP.holds(fn, file) then
+            return string.format('AOC\'s %s fix of this bug holds %s (aoc/patches/%s)', row.id, row.slot, file)
+         end
+      end
+   end
+   return nil
+end
+function AOCP.where(fn)
+   if type(fn) ~= 'function' then
+      return 'a ' .. type(fn)
+   end
+   local info = debug and debug.getinfo and debug.getinfo(fn, 'S')
+   if not info then
+      return 'a function'
+   end
+   local src = (tostring(info.source):gsub('\\', '/'):gsub('^@', ''))
+   if #src > 120 then
+      src = '...' .. src:sub(-117)
+   end
+   return string.format('%s:%s-%s', src, tostring(info.linedefined), tostring(info.lastlinedefined))
+end
+-- At the first game loop: for each fix of ours that stood down for "AOC is installed" (and has a slot to look at), is
+-- AOC's fix of the bug really in that slot?
+function AOCP.check()
+   for _, name in ipairs(AOCP.order) do
+      local row = AOCP.ROWS[name]
+      local ok, fn = pcall(row.get)
+      local held
+      for _, file in ipairs(row.files) do
+         if ok and AOCP.holds(fn, file) then
+            held = file
+            break
+         end
+      end
+      local where = ok and AOCP.where(fn) or ('not found: ' .. tostring(fn))
+      if held then
+         log(string.format('%s: AOC\'s %s fix holds %s (aoc/patches/%s)', name, row.id, row.slot, held))
+      elseif ok and where:find('aoc/patches/', 1, true) then
+         log(string.format('%s: %s is held by another AOC patch (%s); AOC\'s %s fix may sit under it', name, row.slot, where, row.id))
+      else
+         log(string.format('%s: WARNING: AOC\'s %s fix does not hold %s (%s): ours stood down, so neither mod fixes this bug in this game',
+               name, row.id, row.slot, where))
+      end
+   end
+end
+
 -- For the opt-in gameplay fixes: returns a function to call whenever the fix changed a decision; it writes
 -- "<tag>: <describe()>" at most once per real-time minute (the first call writes at once), so a play-test log shows what
 -- the fix did. radiant.get_realtime is the real-time tracker's clock in seconds.
@@ -354,8 +686,9 @@ local TRACKS_FILE = 'radiant/modules/effects/effect_tracks.lua'
 local MISSING_EFFECT_MS = 1000          -- as stock's missing-animation fallback (effect_tracks.lua:63)
 
 local function fix_missing_effect()
-   if rawget(_G, 'aoc') ~= nil then
-      return 'AOC is installed'
+   local aoc_early = AOCP.early('missing_effect')
+   if aoc_early then
+      return aoc_early
    end
    if not config('missing_effect', true) then
       return 'off (mods.stonehearth_expanded_bugfix.missing_effect = false)'
@@ -429,15 +762,16 @@ end
 local TRACKER_FILE = 'radiant/controllers/time_tracker_controller.lua'
 
 local function fix_clock_repair()
-   if rawget(_G, 'aoc') ~= nil then
-      return 'AOC is installed'
-   end
    if not config('clock_repair', true) then
       return 'off (mods.stonehearth_expanded_bugfix.clock_repair = false)'
    end
    local ok, TT = pcall(radiant.mods.require, 'radiant.controllers.time_tracker_controller')
    if not ok or type(TT) ~= 'table' then
       return 'TimeTracker not found'
+   end
+   local aoc_why = AOCP.pair('clock_repair', TT.increment_now)
+   if aoc_why then
+      return aoc_why
    end
    if not same_span(TT.increment_now, TRACKER_FILE, 129, 132) or not same_span(TT.set_now, TRACKER_FILE, 54, 108) then
       return 'TimeTracker is not the stock one (time_tracker_controller.lua:54-108, 129-132)'
@@ -489,15 +823,16 @@ local COOLDOWN_FILE = 'stonehearth/ai/actions/combat/wait_for_global_attack_cool
 local COOLDOWN_EPSILON = 0.000001       -- as stock (line 10)
 
 local function fix_cooldown_stall()
-   if rawget(_G, 'aoc') ~= nil then
-      return 'AOC is installed'
-   end
    if config('cooldown_stall', true) ~= true then
       return 'off (mods.stonehearth_expanded_bugfix.cooldown_stall = false; default true)'
    end
    local ok, W = pcall(radiant.mods.load_script, COOLDOWN_FILE)
    if not ok or type(W) ~= 'table' then
       return 'WaitForGlobalAttackCooldown not found'
+   end
+   local aoc_why = AOCP.pair('cooldown_stall', W.start_thinking)
+   if aoc_why then
+      return aoc_why
    end
    if not same_span(W.start_thinking, COOLDOWN_FILE, 12, 34) or not same_span(W.stop_thinking, COOLDOWN_FILE, 36, 41) then
       return 'WaitForGlobalAttackCooldown is not the stock one (' .. COOLDOWN_FILE .. ':12-34, 36-41)'
@@ -547,9 +882,6 @@ end
 local DEATH_FILE = 'stonehearth/ai/actions/run_death_effect_action.lua'
 
 local function fix_death_effect_unplaced()
-   if rawget(_G, 'aoc') ~= nil then
-      return 'AOC is installed'
-   end
    if not config('death_effect_unplaced', true) then
       return 'off (mods.stonehearth_expanded_bugfix.death_effect_unplaced = false)'
    end
@@ -557,8 +889,15 @@ local function fix_death_effect_unplaced()
    if not ok or type(RDE) ~= 'table' then
       return 'RunDeathEffect not found'
    end
-   if not same_span(RDE.run, DEATH_FILE, 8, 20) then
+   -- aoc-best-of-2 (d): AOC loaded first, its V-689 (the twin, aoc/patches/v689_nearbyunits.lua) wraps stock's run in
+   -- this slot. Ours goes over it: every unplaced death aborts here first, so V-689's own branch for it never runs, and a
+   -- placed death reaches stock's run through V-689 as before. (Ours first: V-689's stock check then skips V-689.)
+   local over_v689 = AOCP.holds(RDE.run, 'v689_nearbyunits.lua')
+   if not over_v689 and not same_span(RDE.run, DEATH_FILE, 8, 20) then
       return 'RunDeathEffect is not the stock one (' .. DEATH_FILE .. ':8-20)'
+   end
+   if over_v689 then
+      log('death_effect_unplaced: on (AOC loaded first: ours goes over AOC\'s V-689 (aoc/patches/v689_nearbyunits.lua), whose branch for an unplaced entity then never runs)')
    end
    local stock_run = RDE.run
    local unplaced = 0
@@ -594,9 +933,6 @@ end
 local AI_FILE = 'stonehearth/components/ai/ai_component.lua'
 
 local function fix_ai_destroyed_task_group()
-   if rawget(_G, 'aoc') ~= nil then
-      return 'AOC is installed'
-   end
    if not config('ai_destroyed_task_group', true) then
       return 'off (mods.stonehearth_expanded_bugfix.ai_destroyed_task_group = false)'
    end
@@ -604,8 +940,18 @@ local function fix_ai_destroyed_task_group()
    if not ok or type(AIC) ~= 'table' then
       return 'AIComponent not found'
    end
-   if not same_span(AIC.remove_personal_task_group, AI_FILE, 266, 276) or not same_span(AIC.destroy, AI_FILE, 158, 218) then
-      return 'AIComponent is not the stock one (' .. AI_FILE .. ':158-218, 266-276)'
+   -- With AOC (aoc-best-of-2): AOC has no fix of this bug. Its V-128 (aoc/patches/v128_slots.lua, another bug: pool
+   -- book-keeping) wraps destroy as a pass-through (calls the destroy under it, returns its results, then its own work);
+   -- ours does not replace destroy, it only checks the file. When AOC loaded first, V-128 in destroy is accepted and the
+   -- file is checked through add_action / add_personal_task_group instead.
+   local destroy_v128 = AOCP.holds(AIC.destroy, 'v128_slots.lua')
+   if not same_span(AIC.remove_personal_task_group, AI_FILE, 266, 276)
+         or not (same_span(AIC.destroy, AI_FILE, 158, 218) or (destroy_v128 and same_span(AIC.add_action, AI_FILE, 244, 253)
+            and same_span(AIC.add_personal_task_group, AI_FILE, 255, 264))) then
+      return 'AIComponent is not the stock one (' .. AI_FILE .. ':158-218, 266-276; or AOC\'s V-128 in destroy with 244-253, 255-264)'
+   end
+   if destroy_v128 then
+      log('ai_destroyed_task_group: on (AIComponent:destroy is AOC\'s V-128 pass-through, aoc/patches/v128_slots.lua, another bug, left in place)')
    end
    local stock_remove = AIC.remove_personal_task_group
    local skipped = 0
@@ -633,13 +979,10 @@ end
 --    and the unit drops it (or takes the best target in sight);
 --  - a hostile in the aggro table that comes into sight while the primary target is out of sight makes all targets be
 --    re-scored first, so the 2x switch test compares fresh scores.
--- Everything else is stock. Stock file only (ACE replaces the observer: stonehearth_expanded_ace stale_target_drop_ace); stands down
--- with AOC.
+-- Everything else is stock. Stock file only (ACE replaces the observer: stonehearth_expanded_ace stale_target_drop_ace); with
+-- AOC see below (AOC has no fix of this bug).
 local FTO_FILE = 'stonehearth/ai/observers/find_target_observer.lua'
 local function fix_stale_target_drop()
-   if rawget(_G, 'aoc') ~= nil then
-      return 'AOC is installed'
-   end
    local mode = config('stale_target_drop', true, function(v) return type(v) == 'number' and v > 0 end)
    if mode ~= true and not (tonumber(mode) and tonumber(mode) > 0) then
       return 'off (mods.stonehearth_expanded_bugfix.stale_target_drop = false; default true, or the grace in seconds)'
@@ -653,8 +996,14 @@ local function fix_stale_target_drop()
    if type(FTO) ~= 'table' then
       return 'FindTargetObserver not found'
    end
+   -- With AOC (aoc-best-of-2): AOC has no fix of this bug. Its V-1447 (aoc/patches/v1447_empty_aggro.lua, a cost fix)
+   -- wraps _on_sensor_contents_changed: with an empty aggro table it returns at once (stock only reads then), otherwise
+   -- it calls the function under it with the same arguments. When AOC loaded first, ours goes over it (ours must be on
+   -- top: its own work runs before and after the function under it); the other four spans check the file. With ours
+   -- first, V-1447's own check refuses ours (a cost fix only).
+   local sensor_v1447 = AOCP.holds(FTO._on_sensor_contents_changed, 'v1447_empty_aggro.lua')
    if not same_span(FTO._calculate_target_cost_benefit, FTO_FILE, 439, 506)
-         or not same_span(FTO._on_sensor_contents_changed, FTO_FILE, 217, 226)
+         or not (sensor_v1447 or same_span(FTO._on_sensor_contents_changed, FTO_FILE, 217, 226))
          or not same_span(FTO._update_all_target_scores, FTO_FILE, 147, 163)
          or not same_span(FTO._update_target_score, FTO_FILE, 165, 188)
          or not same_span(FTO._check_for_target, FTO_FILE, 314, 360) then
@@ -731,7 +1080,8 @@ local function fix_stale_target_drop()
          arm(self, p)
       end
    end
-   log(string.format('stale_target_drop: on (grace %d s of game simulation)', grace_ms / 1000))
+   log(string.format('stale_target_drop: on (grace %d s of game simulation%s)', grace_ms / 1000,
+         sensor_v1447 and '; over AOC\'s V-1447 pass-through, aoc/patches/v1447_empty_aggro.lua, another bug' or ''))
 end
 
 -- GUARD animal_despawn (on by default: GAMEPLAY change) ------------------------------------------------------
@@ -764,21 +1114,61 @@ end
 -- (plain despawn). mods.stonehearth_expanded_bugfix.animal_despawn_census = <game hours> logs a count of the animals in the world
 -- every that many game hours (debug; one scan of the world's entities each time).
 -- Applied when this file loads: ACE's monkey patching (radiant:required_loaded, whose listeners run in hash order) then
--- wraps our create_citizens / convert_to_pet and calls through. Stands down if AOC is in the mod list.
+-- wraps our create_citizens / convert_to_pet and calls through. With AOC too (aoc-best-of-2 (b), user rule 2026-12-05:
+-- a bug both mods fix -> ours runs, AOC's twin off at runtime): AOC has no twin of the trap / pet / guard parts, of
+-- non-mission hunts or of anything in games without ACE; its V-502 (ACE games) is the twin of the hunt part for ACE's
+-- missions and is taken out at the first game loop (AD.take_v502).
+-- With the user's Hunter Tweaks (cy_hunter_changes) installed: it tags The Hunter's hunt animals itself (all but a single
+-- animal of a kind) and released dog companions (the base game tags those too); at the first game loop ours stands down
+-- for the hunt animals it tags and tags only the ones it left (AD.take_cy_spawn); ours never tags a companion.
+-- The master switch (Settings > Gameplay > "Stonehearth Expanded" > "Leftover animals leave", user 2026-12-04; the
+-- Settings page saves it under this same key, so a hand-written user_settings.json value is the same setting) is read
+-- LIVE at every tagging call (AD.active): the parts are put in at load whatever it says, and while it is off the hunt
+-- and trap wrappers pass straight through to stock. So turning it off or on applies at once, also mid-game (off: no new
+-- tags; on: new hunt animals and freed critters are tagged again). The pet clean-up and the guard do NOT read the
+-- switch (review 2026-12-04): they act whenever they are put in (AD.on), because animals
+-- tagged while it was on keep their buff, and without them a switch turned off would leave those to stock's chain with
+-- none of the holds (a hunt-marked or tamed tagged animal would vanish: worse than either setting). Our tags are stock's
+-- own buffs, so ours and stock's cannot be told apart; both protections only ever keep an animal, never remove one, so
+-- they cover every tagged animal. Animals already tagged still leave by stock's chain when nothing holds them. The
+-- old-save clean-up runs when a save is loaded, only with the switch on, so with the switch turned on mid-game it
+-- catches the leftovers at the next load. Unset: the package default from
+-- stonehearth/stonehearth_expanded/defaults.json (animal_despawn: true, ON), the ONE place the Settings page reads it
+-- from too; that file unreadable: on (the default since 2026-11-22). In multiplayer the host's setting counts.
 local AD = {
    GML_FILE = 'stonehearth/lib/game_master/game_master_lib.lua',
    TRAP_FILE = 'stonehearth/components/trapping/bait_trap_component.lua',
    PET_FILE = 'stonehearth/components/pet/pet_component.lua',
    DESPAWN_FILE = 'stonehearth/ai/actions/trapping/despawn_action.lua',
+   DEFAULTS = 'stonehearth/stonehearth_expanded/defaults.json',
    AFTER_DAY = 'stonehearth:buffs:despawn:after_day',
    DESPAWN = 'stonehearth:buffs:despawn',
    PASTURE_TAG = 'stonehearth:pasture_equipment:tag',
-   n = { hunt = 0, trap = 0, pet = 0, held = 0, despawned = 0, old_hunt = 0, old_trap = 0 },
+   n = { hunt = 0, trap = 0, pet = 0, held = 0, despawned = 0, old_hunt = 0, old_trap = 0, cy_hunts = 0, cy_theirs = 0, cy_ours = 0 },
    held_why = {},
-   on = false,            -- set once a part is applied; false again = every wrapper passes straight through (AOC backstop)
+   on = false,            -- set once a part is applied (false: every wrapper passes straight through)
+   default = true,        -- the master switch's package default (defaults.json, read at load)
    parts = {},
 }
 stonehearth_expanded_bugfix._animal_despawn = AD
+
+-- the package default (defaults.json animal_despawn: ON); the file missing or broken: on, the default since 2026-11-22.
+-- (Fields of AD, not locals: the main chunk is at its 200 active locals.)
+AD.read_default = function()
+   local load = radiant.resources and radiant.resources.load_json
+   local ok, d = false, nil
+   if type(load) == 'function' then ok, d = pcall(load, AD.DEFAULTS, true, false) end
+   if ok and type(d) == 'table' and type(d.animal_despawn) == 'boolean' then
+      return d.animal_despawn, 'defaults.json'
+   end
+   return true, 'defaults.json not readable: on'
+end
+
+-- the TAGGING parts (hunt, trap, the old-save clean-up) act only while this is true: put in at load (no AOC) and the
+-- master switch on NOW (read at every call). The pet clean-up and the guard check AD.on alone (see above).
+AD.active = function()
+   return AD.on and config('animal_despawn', AD.default) == true
+end
 
 local function ad_tagged(e)
    return radiant.entities.has_buff(e, AD.AFTER_DAY) or radiant.entities.has_buff(e, AD.DESPAWN)
@@ -843,7 +1233,16 @@ local function ad_part_hunt()
    local stock_create = G.create_citizens
    G.create_citizens = function(population, info, origin, ctx)
       local citizens = stock_create(population, info, origin, ctx)
-      if AD.on and ctx and ctx.npc_player_id == 'animals' and type(citizens) == 'table' and not ad_camp_member(ctx) then
+      if AD.active() and ctx and ctx.npc_player_id == 'animals' and type(citizens) == 'table' and not ad_camp_member(ctx) then
+         local cy = AD.cy_spawn
+         if cy and cy.ctx == ctx then
+            -- inside The Hunter's spawn under Hunter Tweaks' patch (AD.take_cy_spawn): that mod tags these itself; ours
+            -- tags only the ones it leaves untagged, once it is done
+            for _, citizen in ipairs(citizens) do
+               cy.members[#cy.members + 1] = citizen
+            end
+            return citizens
+         end
          for _, citizen in ipairs(citizens) do
             if citizen and citizen:is_valid() and not ad_tagged(citizen) then
                radiant.entities.add_buff(citizen, AD.AFTER_DAY)
@@ -872,7 +1271,7 @@ local function ad_part_trap()
    B.release = function(self, ...)
       local critter = self._sv and self._sv.trapped_entity
       local r = stock_release(self, ...)
-      if AD.on and critter and critter:is_valid() and critter:get_player_id() == 'critters' and not ad_tagged(critter)
+      if AD.active() and critter and critter:is_valid() and critter:get_player_id() == 'critters' and not ad_tagged(critter)
             and radiant.entities.get_world_grid_location(critter) ~= nil then
          radiant.entities.add_buff(critter, AD.DESPAWN)
          AD.n.trap = AD.n.trap + 1
@@ -897,7 +1296,7 @@ local function ad_part_pet()
    P.convert_to_pet = function(self, ...)
       local r = stock_convert(self, ...)
       local e = self._entity
-      if AD.on and e and e:is_valid() and ad_tagged(e) then
+      if AD.on and e and e:is_valid() and ad_tagged(e) then   -- (not the switch: animals tagged while it was on)
          radiant.entities.remove_buff(e, AD.DESPAWN, true)
          radiant.entities.remove_buff(e, AD.AFTER_DAY, true)
          AD.n.pet = AD.n.pet + 1
@@ -919,7 +1318,7 @@ local function ad_part_guard()
    end
    local stock_start, stock_run = D.start_thinking, D.run
    D.start_thinking = function(self, ai, entity, args)
-      if AD.on and entity and entity:is_valid() and ad_is_animal(entity) then
+      if AD.on and entity and entity:is_valid() and ad_is_animal(entity) then   -- (not the switch: see the section)
          local why = ad_hold_reason(entity)
          if why then
             AD.n.held = AD.n.held + 1
@@ -966,17 +1365,10 @@ local function ad_aoc_in_mod_list()
    return false
 end
 
--- applied at load; returns nil when at least one part is on, else why not
+-- applied at load; returns nil when at least one part is on, else why not. The master switch is NOT read here: the
+-- parts go in whatever it says (each wrapper reads it live, AD.active), so the Settings toggle applies at once.
 local function fix_animal_despawn()
-   if config('animal_despawn', true) ~= true then
-      return 'off (mods.stonehearth_expanded_bugfix.animal_despawn = false; default true)'
-   end
-   local aoc = rawget(_G, 'aoc') ~= nil or ad_aoc_in_mod_list()
-   if aoc == nil then
-      return 'the mod list is not readable at load (AOC unknown)'
-   elseif aoc then
-      return 'AOC is installed'
-   end
+   AD.default, AD.default_src = AD.read_default()
    local on = {}
    for _, part in ipairs(AD.PARTS) do
       if config('animal_despawn_' .. part, true) ~= true then
@@ -998,6 +1390,137 @@ local function fix_animal_despawn()
    if not AD.on then
       return 'no part applied (' .. AD.summary .. ')'
    end
+end
+
+-- aoc-best-of-2 (b): AOC's V-502 (ACE games only, aoc/patches/v502_huntleave.lua) is the twin of the hunt part for ACE's
+-- missions: it replaces Mission:_create_party (ACE's, stonehearth_ace .../missions/mission.lua 186-235) in the two role
+-- classes that copied it at load (radiant.mixin: spawn_enemies_mission, raid_crops_mission) with a function that gives
+-- the party's animals a raid timeout. Ours tags those animals in create_citizens already, so at the first game loop (AOC
+-- has installed by then in either load order; this file always loads first) each role slot that V-502's function holds
+-- gets ACE's own function back (only the path of the file a function was defined in is read; nothing of AOC's code).
+-- V-502's other half (its RaidTimeoutObserver wrapper, with V-1002, another bug; animals it bound in earlier sessions)
+-- is not touched. Only while the hunt part is in and the master switch is on at that moment (else V-502 stays, as the
+-- one fix of those hunts). Returns what was done and true when V-502 was left in place. (Fields of AD, not locals.)
+AD.MISSIONS = 'stonehearth.services.server.game_master.controllers.missions.'
+AD.ACE_MISSION_FILE = 'stonehearth_ace/services/server/game_master/controllers/missions/mission.lua'
+AD.take_v502 = function()
+   if rawget(_G, 'stonehearth_ace') == nil then
+      return 'with AOC, no ACE: AOC\'s V-502 is ACE only, nothing to take'
+   end
+   if AD.parts.hunt ~= 'applied' then
+      return 'the hunt part is not in (' .. tostring(AD.parts.hunt) .. ')', true
+   end
+   if not AD.active() then
+      return 'switched off (Settings > Gameplay) at the first game loop', true
+   end
+   local Mission = radiant.mods.require(AD.MISSIONS .. 'mission')
+   local base = type(Mission) == 'table' and rawget(Mission, '_create_party') or nil
+   if not same_span(base, AD.ACE_MISSION_FILE, 186, 235) then
+      return 'Mission:_create_party is not ACE\'s (' .. AD.ACE_MISSION_FILE .. ' 186-235)', true
+   end
+   local took = {}
+   for _, role in ipairs({ 'spawn_enemies_mission', 'raid_crops_mission' }) do
+      local R = radiant.mods.require(AD.MISSIONS .. role)
+      local fn = type(R) == 'table' and rawget(R, '_create_party') or nil
+      if AOCP.holds(fn, 'v502_huntleave.lua') then
+         R._create_party = base
+         took[#took + 1] = role
+      elseif fn ~= base then
+         log('animal_despawn: ' .. role .. ':_create_party is neither ACE\'s nor AOC\'s V-502 (left as it is)')
+      end
+   end
+   if #took == 0 then
+      return 'AOC\'s V-502 does not hold Mission:_create_party (off or skipped): nothing to take'
+   end
+   return 'with AOC: ours took Mission:_create_party back from AOC\'s V-502 (aoc/patches/v502_huntleave.lua) on ' ..
+         table.concat(took, ', ') .. ' (ACE\'s hunt animals get ours only; V-502\'s raid-timeout half stays)'
+end
+
+-- Hunter Tweaks (cy_hunter_changes: the user's own "[Sub-mod] Hunter Tweaks", Workshop 3761607718, for The Hunter,
+-- Workshop 2232330782; docs\animal_despawn.md section 3). Its two despawn parts next to ours:
+--  1. monkey_patches/cy_wild_game_spawn.lua: after The Hunter's WildGameSpawn:_spawn_commence it adds despawn:after_day
+--     to the members it finds in ctx[<the mission's ctx_entity_registration_path>]. Ours tags those hunts already (The
+--     Hunter's _create_party makes them with create_citizens for ctx.npc_player_id 'animals'), so with both mods each
+--     member got the buff twice. And stock's register_entities (game_master_lib.lua:498-536) stores a kind with ONE
+--     member as the entity itself, not a list, which the mod's loop skips (type ~= 'table'): a lone boar, caribou, duck,
+--     fox, racoon or squirrel (6 of The Hunter's 9 hunts can spawn one) gets no tag from it.
+--  2. monkey_patches/cy_dog_companion.lua: when a DogCompanionComponent is destroyed, its companion gets
+--     despawn:after_day; The Hunter's destroy (dog_companion_component.lua:59-64) then calls release_pet, which adds it in
+--     the base game too (pet_component.lua:121). Ours adds nothing there, with or without the mod.
+-- So with the mod in the mod list, at the first game loop (its patch goes in at radiant:required_loaded, or at ACE's
+-- stonehearth_ace:server:required_loaded, which ACE triggers inside its own required_loaded) ours wraps The Hunter's
+-- slot, only when the function there was defined in the mod's file (only that file's path is read, as for AOC): during
+-- that spawn the hunt part only collects the members, and once the mod's tags are on, a member still untagged gets
+-- ours. One tag per animal either way. The mod in the list but its function not in the slot: ours tags those hunts as
+-- usual. Returns the log text. (Fields of AD, not locals.)
+AD.CY_MOD = 'cy_hunter_changes'
+AD.CY_SPAWN_FILE = 'cy_hunter_changes/monkey_patches/cy_wild_game_spawn.lua'
+AD.HUNTER_SPAWN = 'hunter.services.server.game_master.controllers.scripts.wild_game_spawn_script'
+-- a mod in the game's mod list, by folder name or manifest namespace (nil: the list could not be read)
+AD.mod_installed = function(name)
+   local ok, mods = pcall(function() return radiant.resources.get_mod_list() end)
+   if not ok or type(mods) ~= 'table' then
+      return nil
+   end
+   for _, mod in ipairs(mods) do
+      if mod == name then
+         return true
+      end
+      local okm, manifest = pcall(function() return radiant.resources.load_manifest(mod) end)
+      if okm and type(manifest) == 'table' and type(manifest.info) == 'table' and manifest.info.namespace == name then
+         return true
+      end
+   end
+   return false
+end
+AD.cy_holds = function(fn)
+   if type(fn) ~= 'function' or not debug or not debug.getinfo then
+      return false
+   end
+   local info = debug.getinfo(fn, 'S')
+   return info ~= nil and type(info.source) == 'string' and (info.source:gsub('\\', '/')):find(AD.CY_SPAWN_FILE, 1, true) ~= nil
+end
+AD.take_cy_spawn = function()
+   if AD.parts.hunt ~= 'applied' then
+      return 'with Hunter Tweaks (cy_hunter_changes): the hunt part is not in (' .. tostring(AD.parts.hunt) .. '), nothing to stand down from'
+   end
+   local ok, WGS = pcall(radiant.mods.require, AD.HUNTER_SPAWN)
+   local cy_fn = ok and type(WGS) == 'table' and rawget(WGS, '_spawn_commence') or nil
+   if not AD.cy_holds(cy_fn) then
+      return 'Hunter Tweaks (cy_hunter_changes) is in the mod list, but The Hunter\'s WildGameSpawn:_spawn_commence is not its function (' ..
+            ((ok and type(WGS) == 'table') and AOCP.where(cy_fn) or ('The Hunter\'s script not found: ' .. tostring(WGS))) ..
+            '): ours tags those hunt animals as usual'
+   end
+   WGS._spawn_commence = function(self, ctx, info)
+      local mine, before = { ctx = ctx, members = {} }, AD.cy_spawn
+      AD.cy_spawn = mine
+      local r = cy_fn(self, ctx, info)                 -- The Hunter's spawn, then the mod's tags
+      AD.cy_spawn = before
+      local theirs, ours = 0, 0
+      for _, e in ipairs(mine.members) do
+         if e and e:is_valid() then
+            if ad_tagged(e) then
+               theirs = theirs + 1
+            else
+               radiant.entities.add_buff(e, AD.AFTER_DAY)
+               ours = ours + 1
+            end
+         end
+      end
+      if #mine.members > 0 then
+         AD.n.cy_hunts, AD.n.cy_theirs, AD.n.cy_ours = AD.n.cy_hunts + 1, AD.n.cy_theirs + theirs, AD.n.cy_ours + ours
+         if AD.n.cy_hunts == 1 or AD.n.cy_hunts % 100 == 0 then
+            local okn, name = pcall(function() return ctx.encounter_name end)
+            log(string.format('animal_despawn: The Hunter\'s hunt %s: %d animals tagged by Hunter Tweaks, %d by ours (left untagged by it); %d hunts so far (%d / %d)',
+                  tostring(okn and name or '?'), theirs, ours, AD.n.cy_hunts, AD.n.cy_theirs, AD.n.cy_ours))
+         end
+      end
+      return r
+   end
+   AD.cy_wrap = WGS._spawn_commence
+   return 'with Hunter Tweaks (cy_hunter_changes): it tags The Hunter\'s hunt animals itself (' .. AD.CY_SPAWN_FILE ..
+         '), so ours stands down there and tags only the ones it leaves untagged (a single animal of a kind); a released ' ..
+         'dog companion is tagged by the base game\'s release_pet (and by the mod), never by ours; everything else as usual'
 end
 
 -- old saves and the census --------------------------------------------------------------------------------------------
@@ -1184,8 +1707,9 @@ end
 
 local function fix_speed_cap()
    pcall(speed_cap_clear)
-   if rawget(_G, 'aoc') ~= nil then
-      return 'AOC is installed'
+   local aoc_early = AOCP.early('speed_cap')
+   if aoc_early then
+      return aoc_early
    end
    -- the switch, read at every count (Settings page "Speed limit by town size"); only true is on, as before
    local function enabled()
@@ -1447,8 +1971,9 @@ local CHASE_MIN_INTERVAL_MS = 2000        -- per chase, game simulation ms betwe
 local CHASE_REPATH_TIMEOUT_MS = 10000     -- a re-plan neither solved nor exhausted after this long is given up
 
 local function fix_chase_repath()
-   if rawget(_G, 'aoc') ~= nil then
-      return 'AOC is installed'
+   local aoc_early = AOCP.early('chase_repath')
+   if aoc_early then
+      return aoc_early
    end
    local mode = config('chase_repath', true, function(v) return type(v) == 'number' and v >= 2 end)
    if mode ~= true and (type(mode) ~= 'number' or mode < 2) then
@@ -1459,7 +1984,12 @@ local function fix_chase_repath()
    if not ok or type(CE) ~= 'table' then
       return 'ChaseEntity not found'
    end
-   if not same_span(CE._try_recalculate_path, CHASE_FILE, 142, 154) or not same_span(CE._trace_target_location, CHASE_FILE, 89, 140)
+   -- With AOC, games without ACE (aoc-best-of-2): AOC's V-1495 (aoc/patches/v1495_chasequiet.lua, a cost fix of another
+   -- bug: the debug line's arguments) puts its own copy of stock's _try_recalculate_path there, same search, same history
+   -- update, same result. Ours only tests that result for nil, so when AOC loaded first ours goes over it; the other
+   -- five spans check the file. (With ours first, V-1495's own check refuses ours: a cost fix only.)
+   local try_v1495 = AOCP.holds(CE._try_recalculate_path, 'v1495_chasequiet.lua')
+   if not (try_v1495 or same_span(CE._try_recalculate_path, CHASE_FILE, 142, 154)) or not same_span(CE._trace_target_location, CHASE_FILE, 89, 140)
          or not same_span(CE.run, CHASE_FILE, 277, 399) or not same_span(CE.destroy, CHASE_FILE, 451, 467)
          or not same_span(CE._destroy_mover, CHASE_FILE, 491, 496) or not same_span(CE._path_is_outside_leash, CHASE_FILE, 237, 245) then
       return 'ChaseEntity is not the stock one (' .. CHASE_FILE .. ' spans differ)'
@@ -1602,7 +2132,9 @@ local function fix_chase_repath()
       end
       return stock_destroy(self)
    end
-   log(string.format('chase_repath: on (re-plan when the target is more than %s blocks from the path end)', tostring(far)))
+   stonehearth_expanded_bugfix._chase_repath_try = CE._try_recalculate_path   -- (chase_far_route / chase_continue_path go over it)
+   log(string.format('chase_repath: on (re-plan when the target is more than %s blocks from the path end%s)', tostring(far),
+         try_v1495 and '; over AOC\'s V-1495 copy of _try_recalculate_path, aoc/patches/v1495_chasequiet.lua, another bug' or ''))
 end
 
 -- GUARD target_table_untrace (on by default; exact; Beta 4 heap census) -------------------------------------------------
@@ -1620,9 +2152,6 @@ end
 -- Off: mods.stonehearth_expanded_bugfix.target_table_untrace = false.
 local TT_FILE = 'stonehearth/components/target_tables/target_table.lua'
 local function fix_target_table_untrace()
-   if rawget(_G, 'aoc') ~= nil then
-      return 'AOC is installed'
-   end
    if config('target_table_untrace', true) ~= true then
       return 'off (mods.stonehearth_expanded_bugfix.target_table_untrace = false; default true)'
    end
@@ -1631,6 +2160,10 @@ local function fix_target_table_untrace()
       return 'TargetTable not found'
    end
    local stock_destroy = rawget(TT, '__user_destroy') or TT.destroy      -- (ACE's class library keeps destroy as __user_destroy)
+   local aoc_why = AOCP.pair('target_table_untrace', TT.clear, stock_destroy)
+   if aoc_why then
+      return aoc_why
+   end
    if not same_span(stock_destroy, TT_FILE, 29, 31) or not same_span(TT.clear, TT_FILE, 52, 58)
          or not same_span(TT.remove_entry, TT_FILE, 60, 70) or not same_span(TT._trace_target, TT_FILE, 126, 133)
          or not same_span(TT._untrace_target, TT_FILE, 135, 141) then
@@ -1683,8 +2216,9 @@ end
 -- Off: mods.stonehearth_expanded_bugfix.threat_menace_listener = false.
 local ATE_FILE = 'stonehearth/ai/observers/avoid_threatening_entities_observer.lua'
 local function fix_threat_menace_listener()
-   if rawget(_G, 'aoc') ~= nil then
-      return 'AOC is installed'
+   local aoc_early = AOCP.early('threat_menace_listener')
+   if aoc_early then
+      return aoc_early
    end
    if config('threat_menace_listener', true) ~= true then
       return 'off (mods.stonehearth_expanded_bugfix.threat_menace_listener = false; default true)'
@@ -1783,16 +2317,25 @@ local function summary(skipped)   -- "2x uri [reason], ..." of the hostiles left
 end
 
 local function fix_combat_music_threat()
-   if rawget(_G, 'aoc') ~= nil then
-      return 'AOC is installed'
-   end
    local mode = config('combat_music_threat', true, function(v) return v == 'log' end)
    local verify = mode == 'log'
    if mode ~= true and not verify then
       return 'off (mods.stonehearth_expanded_bugfix.combat_music_threat = false; default true; "log" = stock behaviour, logs what it would change)'
    end
    local PF = radiant.mods.require('stonehearth.services.server.population.population_faction')
-   if type(PF) ~= 'table' or not same_span(PF._update_threat_level, PF_FILE, 963, 983)
+   -- aoc-best-of-2 (d): AOC loaded first, its V-926 (the twin, aoc/patches/v926_workermusic.lua; V-1277's guard, the twin
+   -- of faction_destroyed_listeners, inside it) holds _update_threat_level. Ours is a full copy of stock's 963-983 that
+   -- never calls the function it replaces, so it takes the slot (V-926 goes with it); faction_destroyed_listeners then
+   -- finds ours there. "log" mode is stock behaviour: there V-926 stays. (Ours first: V-926's stock check skips it.)
+   local aoc_why = AOCP.pair('combat_music_threat', type(PF) == 'table' and PF._update_threat_level)
+   local took_v926 = false
+   if aoc_why then
+      if verify then
+         return aoc_why
+      end
+      took_v926 = true
+   end
+   if type(PF) ~= 'table' or not (took_v926 or same_span(PF._update_threat_level, PF_FILE, 963, 983))
          or not same_span(PF._create_combat_listener, PF_FILE, 1328, 1336) then
       return 'PopulationFaction is not the stock one (' .. PF_FILE .. ':963-983, 1328-1336)'
    end
@@ -1944,6 +2487,9 @@ local function fix_combat_music_threat()
    stonehearth_expanded_bugfix._music_counts = n
    stonehearth_expanded_bugfix._music_update_threat_level = PF._update_threat_level   -- (faction_destroyed_listeners: has the guard)
    log('combat_music_threat: on' .. (verify and ' (log only: stock behaviour, logs what it would change)' or ''))
+   if took_v926 then
+      log('combat_music_threat: AOC loaded first: ours took PopulationFaction:_update_threat_level from AOC\'s V-926 (aoc/patches/v926_workermusic.lua); V-1277 inside it is off with it')
+   end
 end
 
 -- GUARD faction_destroyed_listeners (on by default, error path; AOC list V-1277, docs\aoc_0979_changes.md) ----------------
@@ -1967,9 +2513,6 @@ end
 -- needed for games with combat_music_threat off; with it on, its engagement handler guards first in either game).
 -- Off: mods.stonehearth_expanded_bugfix.faction_destroyed_listeners = false.
 local function fix_faction_destroyed_listeners()
-   if rawget(_G, 'aoc') ~= nil then
-      return 'AOC is installed'
-   end
    if config('faction_destroyed_listeners', true) ~= true then
       return 'off (mods.stonehearth_expanded_bugfix.faction_destroyed_listeners = false; default true)'
    end
@@ -1979,7 +2522,11 @@ local function fix_faction_destroyed_listeners()
    end
    local music = rawget(stonehearth_expanded_bugfix, '_music_update_threat_level')
    local threat_stock = same_span(PF._update_threat_level, PF_FILE, 963, 983)
-   if not threat_stock and not (music ~= nil and PF._update_threat_level == music) then
+   -- AOC's V-926 replacement of _update_threat_level (AOC went first) has this guard too (AOC's V-1277): the threat half
+   -- is then AOC's, the engagement half (no fix in AOC) is still ours. (Only with combat_music_threat off or in "log"
+   -- mode: on, it took the slot from V-926 before this runs, aoc-best-of-2 (d), and ours is found here.)
+   local threat_aoc = AOCP.pair('faction_destroyed_listeners', PF._update_threat_level)
+   if not threat_stock and not threat_aoc and not (music ~= nil and PF._update_threat_level == music) then
       return 'PopulationFaction:_update_threat_level is neither the stock one (' .. PF_FILE .. ':963-983) nor combat_music_threat\'s'
    end
    local combat_why
@@ -1987,6 +2534,9 @@ local function fix_faction_destroyed_listeners()
       combat_why = 'ACE is loaded: its _on_combat_started (ace_population_faction.lua:623-640) is not guarded here'
    elseif not same_span(PF._on_combat_started, PF_FILE, 756, 772) then
       combat_why = 'PopulationFaction:_on_combat_started is not the stock one (' .. PF_FILE .. ':756-772)'
+   end
+   if threat_aoc and combat_why then
+      return threat_aoc .. '; engagement report: ' .. combat_why
    end
    local n = { threat = 0, engaged = 0 }
    stonehearth_expanded_bugfix._faction_destroyed_listeners = n                        -- (offline test)
@@ -2029,7 +2579,7 @@ local function fix_faction_destroyed_listeners()
       end
    end
    log(string.format('faction_destroyed_listeners: on (threat update: %s; engagement report: %s)',
-         threat_stock and 'stock function guarded' or 'combat_music_threat\'s replacement, guarded there',
+         threat_stock and 'stock function guarded' or threat_aoc or 'combat_music_threat\'s replacement, guarded there',
          combat_why and ('not guarded here: ' .. combat_why .. (music and '; combat_music_threat\'s handler guards it' or ''))
                or 'stock function guarded'))
 end
@@ -2049,9 +2599,6 @@ end
 local STORAGE_FILE = 'stonehearth/components/storage/storage_component.lua'
 
 local function fix_drop_all_once()
-   if rawget(_G, 'aoc') ~= nil then
-      return 'AOC is installed'
-   end
    if config('drop_all_once', true) ~= true then
       return 'off (mods.stonehearth_expanded_bugfix.drop_all_once = false; default true)'
    end
@@ -2127,10 +2674,12 @@ local function healer_score_kind(FHT)
    return nil
 end
 
+-- With AOC (docs\aoc_best_of.md, aoc-best-of-2): AOC's fix of this bug (V-940) is a branch inside its V-688 copy of
+-- _calculate_target_cost_benefit (v688_healerpos.lua; one body with V-688 / V-708 / V-1011, fixes of other bugs), not
+-- in our slot. Ours only calls that method: with AOC first it goes over V-688's copy (accepted here), with ours first
+-- V-688 installs later (it does not pin _update_target_score). Either way ours runs and never passes a nil value, so
+-- V-940's branch stays dormant while V-688's other fixes keep running.
 local function fix_heal_score_gone()
-   if rawget(_G, 'aoc') ~= nil then
-      return 'AOC is installed'
-   end
    if not config('heal_score_gone', true) then
       return 'off (mods.stonehearth_expanded_bugfix.heal_score_gone = false)'
    end
@@ -2138,9 +2687,10 @@ local function fix_heal_score_gone()
    if not ok or type(FHT) ~= 'table' then
       return 'FindHealableTargetObserver not found'
    end
-   if not same_span(FHT._update_target_score, HEALER_FILE, 357, 375) or not healer_score_kind(FHT) then
+   local over_v688 = AOCP.holds(FHT._calculate_target_cost_benefit, 'v688_healerpos.lua')
+   if not same_span(FHT._update_target_score, HEALER_FILE, 357, 375) or not (over_v688 or healer_score_kind(FHT)) then
       return 'FindHealableTargetObserver is not the stock one (' .. HEALER_FILE .. ':357-375, 558-613; or with ACE 0.9.6.22\'s '
-         .. HEALER_ACE_FILE .. ':138-194)'
+         .. HEALER_ACE_FILE .. ':138-194; or AOC\'s V-688 scorer, aoc/patches/v688_healerpos.lua)'
    end
    local gone = 0
    -- stock _update_target_score (357-375) with "or 0" on the value
@@ -2171,6 +2721,9 @@ local function fix_heal_score_gone()
          self._highest_scored_target = target
       end
    end
+   if over_v688 then
+      log('heal_score_gone: on (a missing value scores 0; AOC loaded first: ours goes over AOC\'s V-688 scorer, aoc/patches/v688_healerpos.lua, whose V-940 branch then never runs)')
+   end
 end
 
 -- GUARD healer_observer_cleanup (on by default; exact) ----------------------------------------------------
@@ -2197,8 +2750,9 @@ end
 -- medic-capabilities listener (its activate) is not destroyed either; that is ACE's code, so it is a
 -- stonehearth_expanded_ace item, not part of this guard.
 local function fix_healer_observer_cleanup()
-   if rawget(_G, 'aoc') ~= nil then
-      return 'AOC is installed'
+   local aoc_early = AOCP.early('healer_observer_cleanup')
+   if aoc_early then
+      return aoc_early
    end
    if config('healer_observer_cleanup', true) ~= true then
       return 'off (mods.stonehearth_expanded_bugfix.healer_observer_cleanup = false; default true)'
@@ -2309,9 +2863,6 @@ local COMBAT_ORDERS_FILE = 'stonehearth/services/server/combat_server_commands/c
 local RESCUE_ORDER = 'stonehearth:rescue_target'
 
 local function fix_rescue_order_done()
-   if rawget(_G, 'aoc') ~= nil then
-      return 'AOC is installed'
-   end
    if config('rescue_order_done', true) ~= true then
       return 'off (mods.stonehearth_expanded_bugfix.rescue_order_done = false; default true)'
    end
@@ -2437,9 +2988,6 @@ local RAID_FILE = 'stonehearth/ai/observers/raid_timeout_observer.lua'
 local DEPART_EFFECT = 'stonehearth:effects:fursplosion_effect'      -- depart_visible_area's run_detached_effect
 
 local function fix_raider_give_up()
-   if rawget(_G, 'aoc') ~= nil then
-      return 'AOC is installed'
-   end
    if config('raider_give_up', true) ~= true then
       return 'off (mods.stonehearth_expanded_bugfix.raider_give_up = false; default true)'
    end
@@ -2544,8 +3092,9 @@ local GM_FILE = 'stonehearth/services/server/game_master/controllers/game_master
 local CAMPAIGN_FILE = 'stonehearth/services/server/game_master/controllers/util/campaign_category_manager.lua'
 
 local function fix_campaign_subtype_late()
-   if rawget(_G, 'aoc') ~= nil then
-      return 'AOC is installed'
+   local aoc_early = AOCP.early('campaign_subtype_late')
+   if aoc_early then
+      return aoc_early
    end
    if not config('campaign_subtype_late', true) then
       return 'off (mods.stonehearth_expanded_bugfix.campaign_subtype_late = false)'
@@ -2614,15 +3163,16 @@ end
 local FEED_FILE = 'stonehearth/ai/actions/pasture_animal/eat_feed_adjacent_action.lua'
 
 local function fix_feed_data_missing()
-   if rawget(_G, 'aoc') ~= nil then
-      return 'AOC is installed'
-   end
    if not config('feed_data_missing', true) then
       return 'off (mods.stonehearth_expanded_bugfix.feed_data_missing = false)'
    end
    local ok, EFA = pcall(radiant.mods.require, 'stonehearth.ai.actions.pasture_animal.eat_feed_adjacent_action')
    if not ok or type(EFA) ~= 'table' then
       return 'EatFeedAdjacent not found'
+   end
+   local aoc_why = AOCP.pair('feed_data_missing', EFA.run)
+   if aoc_why then
+      return aoc_why
    end
    if not same_span(EFA.run, FEED_FILE, 11, 21) then
       return 'EatFeedAdjacent is not the stock one (' .. FEED_FILE .. ':11-21)'
@@ -2664,9 +3214,6 @@ local LADDER_BUILD_FILE = 'stonehearth/ai/actions/build_ladder_adjacent_action.l
 local LADDER_TEARDOWN_FILE = 'stonehearth/ai/actions/teardown_ladder_adjacent_action.lua'
 
 local function fix_ladder_worker_unplaced()
-   if rawget(_G, 'aoc') ~= nil then
-      return 'AOC is installed'
-   end
    if not config('ladder_worker_unplaced', true) then
       return 'off (mods.stonehearth_expanded_bugfix.ladder_worker_unplaced = false)'
    end
@@ -2691,6 +3238,11 @@ local function fix_ladder_worker_unplaced()
       local ok, A = pcall(radiant.mods.load_script, file)
       if not ok or type(A) ~= 'table' then
          return what .. ': not found'
+      end
+      -- AOC's V-1120 guards the build action only (AOC went first: AOC's holds it); the tear-down has no fix in AOC
+      local aoc_why = what == 'build' and AOCP.pair('ladder_worker_unplaced', A.run)
+      if aoc_why then
+         return what .. ': ' .. aoc_why
       end
       if not same_span(A.run, file, first, last) then
          return string.format('%s: not the stock one (%s:%d-%d)', what, file, first, last)
@@ -2722,9 +3274,6 @@ end
 local COLLECT_FILE = 'stonehearth/ai/actions/collect_ingredient.lua'
 
 local function fix_ingredient_no_conversation()
-   if rawget(_G, 'aoc') ~= nil then
-      return 'AOC is installed'
-   end
    if not config('ingredient_no_conversation', true) then
       return 'off (mods.stonehearth_expanded_bugfix.ingredient_no_conversation = false)'
    end
@@ -2778,8 +3327,9 @@ end
 local SLEEP_FILE = 'stonehearth/ai/observers/sleepiness_observer.lua'
 
 local function fix_sleep_interrupted_rest()
-   if rawget(_G, 'aoc') ~= nil then
-      return 'AOC is installed'
+   local aoc_early = AOCP.early('sleep_interrupted_rest')
+   if aoc_early then
+      return aoc_early
    end
    if config('sleep_interrupted_rest', true) ~= true then
       return 'off (mods.stonehearth_expanded_bugfix.sleep_interrupted_rest = false; default true)'
@@ -2841,8 +3391,9 @@ local BACKOFF_MEMORY = 256
 local BACKOFF_PRUNE_AT = 32
 
 local function fix_path_backoff_per_target()
-   if rawget(_G, 'aoc') ~= nil then
-      return 'AOC is installed'
+   local aoc_early = AOCP.early('path_backoff_per_target')
+   if aoc_early then
+      return aoc_early
    end
    if config('path_backoff_per_target', true) ~= true then
       return 'off (mods.stonehearth_expanded_bugfix.path_backoff_per_target = false; default true)'
@@ -2939,6 +3490,8 @@ local function fix_path_backoff_per_target()
       store(self)
       return r
    end
+   -- (combat_order_probe accepts these two in place of stock's)
+   stonehearth_expanded_bugfix._path_backoff_fns = { start_thinking = FPE.start_thinking, stop_thinking = FPE.stop_thinking }
    log('path_backoff_per_target: on (the wait after failed path searches is counted per destination)')
 end
 
@@ -2961,9 +3514,6 @@ end
 local NEARBY_FILE = 'stonehearth/services/server/inventory/nearby_item_search.lua'
 
 local function fix_nearby_search_early_finish()
-   if rawget(_G, 'aoc') ~= nil then
-      return 'AOC is installed'
-   end
    if config('nearby_search_early_finish', true) ~= true then
       return 'off (mods.stonehearth_expanded_bugfix.nearby_search_early_finish = false; default true)'
    end
@@ -3034,8 +3584,9 @@ end
 local CONVERSATION_FILE = 'stonehearth/ai/actions/conversation/conversation_initiate_action.lua'
 
 local function fix_social_value_missing()
-   if rawget(_G, 'aoc') ~= nil then
-      return 'AOC is installed'
+   local aoc_early = AOCP.early('social_value_missing')
+   if aoc_early then
+      return aoc_early
    end
    if not config('social_value_missing', true) then
       return 'off (mods.stonehearth_expanded_bugfix.social_value_missing = false)'
@@ -3085,9 +3636,6 @@ end
 local SHUFFLE_FILE = 'stonehearth/ai/actions/combat/combat_idle_shuffle_action.lua'
 
 local function fix_combat_shuffle_level()
-   if rawget(_G, 'aoc') ~= nil then
-      return 'AOC is installed'
-   end
    if config('combat_shuffle_level', true) ~= true then
       return 'off (mods.stonehearth_expanded_bugfix.combat_shuffle_level = false; default true)'
    end
@@ -3095,8 +3643,21 @@ local function fix_combat_shuffle_level()
    if not ok or type(CIS) ~= 'table' then
       return 'CombatIdleShuffle not found'
    end
-   if not same_span(CIS._calculate_destination, SHUFFLE_FILE, 103, 110) or not same_span(CIS._choose_destination, SHUFFLE_FILE, 52, 101) then
+   -- aoc-best-of-2 (runner 7, item 28 B: AOC first in a game without ACE, this bug was fixed by neither). AOC loaded
+   -- first: its V-1407 (another bug, aoc/patches/v1407_shuffle.lua) wraps _choose_destination and calls stock's body,
+   -- which asks _calculate_destination as before, so ours accepts it there; its V-180 (the twin of this fix,
+   -- v180_ledgeshuffle.lua; AOC skips it itself when its V-1407 went first) wraps _calculate_destination with the same
+   -- rule for player units only, so ours goes over it: every spot V-180 turns down ours turns down too, so the answer is
+   -- ours. (Ours first: V-180's pin on _calculate_destination skips it; V-1407's pin on _choose_destination still holds.)
+   local over_v180 = AOCP.holds(CIS._calculate_destination, 'v180_ledgeshuffle.lua')
+   local with_v1407 = AOCP.holds(CIS._choose_destination, 'v1407_shuffle.lua')
+   if not (over_v180 or same_span(CIS._calculate_destination, SHUFFLE_FILE, 103, 110))
+         or not (with_v1407 or same_span(CIS._choose_destination, SHUFFLE_FILE, 52, 101)) then
       return 'CombatIdleShuffle is not the stock one (' .. SHUFFLE_FILE .. ':52-110)'
+   end
+   if over_v180 or with_v1407 then
+      log('combat_shuffle_level: on (AOC loaded first: ' .. (over_v180 and 'ours goes over AOC\'s V-180 (aoc/patches/v180_ledgeshuffle.lua), whose turned-down spots ours turns down too' or 'AOC\'s V-180 is not in _calculate_destination') ..
+            (with_v1407 and '; _choose_destination is AOC\'s V-1407 pass-through (aoc/patches/v1407_shuffle.lua, another bug), which calls stock\'s body)' or ')'))
    end
    local stock_calc = CIS._calculate_destination
    local n = { spots = 0, refused = 0 }
@@ -3136,8 +3697,9 @@ local BACKPACK_DROP_FILE = 'stonehearth/ai/actions/drop_backpack_contents_on_gro
 local IDLE_DROP_FILE = 'stonehearth/ai/actions/drop_carrying_when_idle_action.lua'
 
 local function fix_combat_keep_backpack()
-   if rawget(_G, 'aoc') ~= nil then
-      return 'AOC is installed'
+   local aoc_early = AOCP.early('combat_keep_backpack')
+   if aoc_early then
+      return aoc_early
    end
    if config('combat_keep_backpack', true) ~= true then
       return 'off (mods.stonehearth_expanded_bugfix.combat_keep_backpack = false; default true)'
@@ -3147,7 +3709,11 @@ local function fix_combat_keep_backpack()
    if not ok1 or type(DBC) ~= 'table' or not ok2 or type(DCI) ~= 'table' then
       return 'DropBackpackContentsOnGround / DropCarryingWhenIdle not found'
    end
-   if not same_span(DBC.run, BACKPACK_DROP_FILE, 7, 28) or not same_span(DCI.start_thinking, IDLE_DROP_FILE, 17, 28) then
+   -- (backpack_to_storage's wrapper of the stock run, when stonehearth_expanded_ace PATCH 113 installed it first)
+   local bts = rawget(stonehearth_expanded_bugfix, '_backpack_to_storage')
+   local bts_run = type(bts) == 'table' and type(bts.installed) == 'table' and bts.installed.run or nil
+   if (not same_span(DBC.run, BACKPACK_DROP_FILE, 7, 28) and not (bts_run ~= nil and DBC.run == bts_run))
+         or not same_span(DCI.start_thinking, IDLE_DROP_FILE, 17, 28) then
       return 'the backpack drop actions are not the stock ones (' .. BACKPACK_DROP_FILE .. ':7-28, ' .. IDLE_DROP_FILE .. ':17-28)'
    end
    local stock_run, stock_think = DBC.run, DCI.start_thinking
@@ -3167,6 +3733,9 @@ local function fix_combat_keep_backpack()
    end
    DBC.run = function(self, ai, entity, args)
       if packed(entity) and fighting(entity) then
+         if bts_run ~= nil and stock_run == bts_run and type(args) == 'table' and args[bts.ARG] ~= nil and bts.on() then
+            return stock_run(self, ai, entity, args)             -- (a marked caller: backpack_to_storage keeps it packed too
+         end                                                     -- and puts the hands into it)
          n.drops_kept = n.drops_kept + 1
          report()
          ai:execute('stonehearth:drop_carrying_now')              -- stock's first step (:9); the backpack stays as it is
@@ -3174,6 +3743,7 @@ local function fix_combat_keep_backpack()
       end
       return stock_run(self, ai, entity, args)
    end
+   stonehearth_expanded_bugfix._combat_keep_backpack_run = DBC.run                -- (backpack_to_storage accepts this wrapper)
    DCI.start_thinking = function(self, ai, entity, args)
       if args and not args.hold_position and not ai.CURRENT.carrying and packed(entity) and fighting(entity) then
          n.idles_kept = n.idles_kept + 1
@@ -3182,6 +3752,7 @@ local function fix_combat_keep_backpack()
       end
       return stock_think(self, ai, entity, args)
    end
+   stonehearth_expanded_bugfix._combat_keep_backpack_think = DCI.start_thinking   -- (backpack_to_storage accepts this wrapper)
    log('combat_keep_backpack: on (a unit with a live target does not empty its backpack on the ground)')
 end
 
@@ -3199,9 +3770,6 @@ local PANIC_WATCH_FILE = 'stonehearth/ai/actions/combat/panic_watcher_action.lua
 local STOP_PANIC_FILE = 'stonehearth/ai/actions/combat/stop_panicking_action.lua'
 
 local function fix_panic_second_threat()
-   if rawget(_G, 'aoc') ~= nil then
-      return 'AOC is installed'
-   end
    if config('panic_second_threat', true) ~= true then
       return 'off (mods.stonehearth_expanded_bugfix.panic_second_threat = false; default true)'
    end
@@ -3209,6 +3777,10 @@ local function fix_panic_second_threat()
    local ok2, SP = pcall(radiant.mods.require, 'stonehearth.ai.actions.combat.stop_panicking_action')
    if not ok1 or type(PW) ~= 'table' or not ok2 or type(SP) ~= 'table' then
       return 'PanicWatcher / StopPanicking not found'
+   end
+   local aoc_why = AOCP.pair('panic_second_threat', PW._set_panicking, SP.run)
+   if aoc_why then
+      return aoc_why
    end
    if not same_span(PW._set_panicking, PANIC_WATCH_FILE, 55, 61) or not same_span(SP.run, STOP_PANIC_FILE, 7, 9) then
       return 'the panic actions are not the stock ones (' .. PANIC_WATCH_FILE .. ':55-61, ' .. STOP_PANIC_FILE .. ':7-9)'
@@ -3260,8 +3832,9 @@ local PERMIT_FILE = 'stonehearth/lib/worker/worker_permit_manager.lua'
 local PERMIT_STEP_S = 1
 
 local function fix_permit_earliest_expiry()
-   if rawget(_G, 'aoc') ~= nil then
-      return 'AOC is installed'
+   local aoc_early = AOCP.early('permit_earliest_expiry')
+   if aoc_early then
+      return aoc_early
    end
    if config('permit_earliest_expiry', true) ~= true then
       return 'off (mods.stonehearth_expanded_bugfix.permit_earliest_expiry = false; default true)'
@@ -3323,9 +3896,6 @@ end
 local SAFETY_FILE = 'stonehearth/ai/actions/town_alert/run_to_safety_action.lua'
 
 local function fix_safety_point_shared()
-   if rawget(_G, 'aoc') ~= nil then
-      return 'AOC is installed'
-   end
    if config('safety_point_shared', true) ~= true then
       return 'off (mods.stonehearth_expanded_bugfix.safety_point_shared = false; default true)'
    end
@@ -3334,6 +3904,10 @@ local function fix_safety_point_shared()
       return 'RunToSafety not found'
    end
    local RTS = factory._base_action
+   local aoc_why = AOCP.pair('safety_point_shared', RTS.start)
+   if aoc_why then
+      return aoc_why
+   end
    if not same_span(RTS.start_thinking, SAFETY_FILE, 10, 31) or not same_span(RTS.start, SAFETY_FILE, 33, 37) then
       return 'RunToSafety is not the stock one (' .. SAFETY_FILE .. ':10-37)'
    end
@@ -3380,8 +3954,9 @@ end
 local CONV_COMP_FILE = 'stonehearth/components/conversation/conversation_component.lua'
 
 local function fix_talk_under_orders()
-   if rawget(_G, 'aoc') ~= nil then
-      return 'AOC is installed'
+   local aoc_early = AOCP.early('talk_under_orders')
+   if aoc_early then
+      return aoc_early
    end
    if config('talk_under_orders', true) ~= true then
       return 'off (mods.stonehearth_expanded_bugfix.talk_under_orders = false; default true)'
@@ -3446,15 +4021,16 @@ end
 local OPINION_FILE = 'stonehearth/data/traits/opinionated/opinionated_trait.lua'
 
 local function fix_opinion_keep_extreme()
-   if rawget(_G, 'aoc') ~= nil then
-      return 'AOC is installed'
-   end
    if config('opinion_keep_extreme', true) ~= true then
       return 'off (mods.stonehearth_expanded_bugfix.opinion_keep_extreme = false; default true)'
    end
    local ok, OT = pcall(radiant.mods.require, 'stonehearth.data.traits.opinionated.opinionated_trait')
    if not ok or type(OT) ~= 'table' then
       return 'OpinionatedTrait not found'
+   end
+   local aoc_why = AOCP.pair('opinion_keep_extreme', OT._get_extreme_sentiment)
+   if aoc_why then
+      return aoc_why
    end
    if not same_span(OT._get_extreme_sentiment, OPINION_FILE, 26, 37) or not same_span(OT.post_activate, OPINION_FILE, 12, 17) then
       return 'OpinionatedTrait is not the stock one (' .. OPINION_FILE .. ':12-17, 26-37)'
@@ -3500,8 +4076,9 @@ end
 local NEARBY_ITEMS_FILE = 'stonehearth/ai/actions/get_nearby_items_action.lua'
 
 local function fix_nearby_items_early_end()
-   if rawget(_G, 'aoc') ~= nil then
-      return 'AOC is installed'
+   local aoc_early = AOCP.early('nearby_items_early_end')
+   if aoc_early then
+      return aoc_early
    end
    if not config('nearby_items_early_end', true) then
       return 'off (mods.stonehearth_expanded_bugfix.nearby_items_early_end = false)'
@@ -3555,11 +4132,20 @@ end
 -- weather change, which makes a new weather state from its JSON (weather_state.lua:50). Jungle Day picked two days in a
 -- row only renews the buff (repeat_add_action renew_duration), so the second day's new weather gets no divide: that is
 -- jungle_day_repeat (below, its own switch).
+-- With AOC (docs\aoc_best_of.md, aoc-best-of-3; ace row in AOCP): AOC's V-369 (ACE games; v369_sproutingowner.lua) is
+-- the better fix of this bug: it never touches the weather's saved multiplier, keeps one 3x bonus per player in ACE's
+-- growth getter for as long as the Jungle Day buff lives (also across a weather change, which ours leaves to
+-- jungle_day_repeat / ACE PATCH 70) and takes a Jungle Day over only while the jungle script's on_buff_added is the stock
+-- one. So in a game with ACE and AOC ours stands down (in either load order: ours is applied at required_loaded, AOC's
+-- global is there by then), V-369 takes every Jungle Day over, and the first game loop logs whether V-369 holds Buff's
+-- script controller. ACE PATCH 70 stands down with AOC too (else the renewed day's weather would get our divide on top of
+-- V-369's bonus). Without ACE AOC has no fix of this bug: ours applies as always.
 local JUNGLE_FILE = 'stonehearth/data/buffs/deity_town_bonus/jungle_day/jungle_day_buff.lua'
 
 local function fix_jungle_day_restore()
-   if rawget(_G, 'aoc') ~= nil then
-      return 'AOC is installed'
+   local aoc_early = AOCP.early('jungle_day_restore')
+   if aoc_early then
+      return aoc_early
    end
    if config('jungle_day_restore', true) ~= true then
       return 'off (mods.stonehearth_expanded_bugfix.jungle_day_restore = false; default true)'
@@ -3628,9 +4214,6 @@ local function ace_listed()
 end
 
 local function fix_jungle_day_repeat()
-   if rawget(_G, 'aoc') ~= nil then
-      return 'AOC is installed'
-   end
    if config('jungle_day_repeat', true) ~= true then
       return 'off (mods.stonehearth_expanded_bugfix.jungle_day_repeat = false; default true)'
    end
@@ -3703,9 +4286,6 @@ local BULLETIN_FILE = 'stonehearth/services/server/bulletin_board/bulletin.lua'
 local DONATION_FILE = 'stonehearth/services/server/game_master/controllers/encounters/donation_dialog_encounter.lua'
 
 local function fix_gift_letter_expiry()
-   if rawget(_G, 'aoc') ~= nil then
-      return 'AOC is installed'
-   end
    if config('gift_letter_expiry', true) ~= true then
       return 'off (mods.stonehearth_expanded_bugfix.gift_letter_expiry = false; default true)'
    end
@@ -3720,7 +4300,17 @@ local function fix_gift_letter_expiry()
    if not same_span(B._on_remove_bulletin_timer, BULLETIN_FILE, 150, 155) then
       return 'Bulletin:_on_remove_bulletin_timer is not the stock one (' .. BULLETIN_FILE .. ':150-155)'
    end
-   if not same_span(DDE.start, DONATION_FILE, 26, 103) or not same_span(DDE._destroy_bulletin, DONATION_FILE, 154, 163) then
+   -- With AOC (aoc-best-of-2): AOC has no fix of this bug in games without ACE. Its V-1225 donation part
+   -- (aoc/patches/v1225_c.lua, another bug: the dialog's portrait) puts its own copy of stock's start in DDE.start, with
+   -- the same bulletin, callback instance and set_active_duration; ours does not replace start, it only checks the
+   -- file. When AOC loaded first that copy is accepted and the file is checked through activate / initialize instead.
+   local start_v1225 = AOCP.holds(DDE.start, 'v1225_c.lua')
+   if start_v1225 then
+      if not same_span(DDE.activate, DONATION_FILE, 21, 23) or not same_span(DDE.initialize, DONATION_FILE, 12, 19)
+            or not same_span(DDE._destroy_bulletin, DONATION_FILE, 154, 163) then
+         return 'DonationDialogEncounter is not the stock one (AOC\'s V-1225 holds start; ' .. DONATION_FILE .. ':12-19, 21-23, 154-163)'
+      end
+   elseif not same_span(DDE.start, DONATION_FILE, 26, 103) or not same_span(DDE._destroy_bulletin, DONATION_FILE, 154, 163) then
       return 'DonationDialogEncounter is not the stock one (' .. DONATION_FILE .. ':26-103, 154-163)'
    end
    local stock_timer, destroy_bulletin = B._on_remove_bulletin_timer, DDE._destroy_bulletin
@@ -3744,6 +4334,9 @@ local function fix_gift_letter_expiry()
             end)
       end
       return r
+   end
+   if start_v1225 then
+      log('gift_letter_expiry: on (an expired gift letter moves its encounter on; DonationDialogEncounter:start is AOC\'s V-1225 copy, aoc/patches/v1225_c.lua, another bug, left in place)')
    end
 end
 
@@ -3772,9 +4365,6 @@ end
 local BOARD_FILE = 'stonehearth/services/server/bulletin_board/bulletin_board_service.lua'
 
 local function fix_gift_letter_expired_repair()
-   if rawget(_G, 'aoc') ~= nil then
-      return 'AOC is installed'
-   end
    if config('gift_letter_expired_repair', true) ~= true then
       return 'off (mods.stonehearth_expanded_bugfix.gift_letter_expired_repair = false; default true)'
    end
@@ -3873,9 +4463,6 @@ end
 local FORMATION_FILE = 'stonehearth/ai/actions/walk_in_formation_action.lua'
 
 local function fix_formation_speed_nan()
-   if rawget(_G, 'aoc') ~= nil then
-      return 'AOC is installed'
-   end
    if config('formation_speed_nan', true) ~= true then
       return 'off (mods.stonehearth_expanded_bugfix.formation_speed_nan = false; default true)'
    end
@@ -3928,12 +4515,6 @@ local function fix_blueprint_fixup()
    if not skip and not ge then
       return 'off (mods.stonehearth_expanded_bugfix.blueprint_fixup_nil = false; ids: mods.stonehearth_expanded_bugfix.blueprint_bid_ge = false; both default true)'
    end
-   local aoc = rawget(_G, 'aoc') ~= nil or ad_aoc_in_mod_list()
-   if aoc == nil then
-      return 'the mod list is not readable at load (AOC unknown)'
-   elseif aoc then
-      return 'AOC is installed'
-   end
    local ok, BS = pcall(radiant.mods.require, 'stonehearth.services.server.building.building_service')
    if not ok or type(BS) ~= 'table' then
       return 'BuildingService not found'
@@ -3979,12 +4560,12 @@ end
 -- does; then stock's callback (:26-36) runs unchanged. With the field set (no load in between) nothing changes. ACE games:
 -- this stock encounter is used as it is; ACE's own add_lone_wanderer has the same field (stonehearth_expanded_ace PATCH
 -- 54, the same switch).
+-- No AOC stand-down (aoc0992-fixes, comparison B2): AOC's V-1193 fixes only ACE's add_lone_wanderer, never this stock
+-- encounter (used by 7 stock encounter files), so with AOC the stock path was left unfixed. The span checks below still
+-- stand it down if anything else holds these functions.
 local ADD_CITIZEN_FILE = 'stonehearth/services/server/game_master/controllers/encounters/add_citizen_encounter.lua'
 
 local function fix_immigrant_fallback_restore()
-   if rawget(_G, 'aoc') ~= nil then
-      return 'AOC is installed'
-   end
    if config('immigrant_fallback_restore', true) ~= true then
       return 'off (mods.stonehearth_expanded_bugfix.immigrant_fallback_restore = false; default true)'
    end
@@ -4042,9 +4623,6 @@ end
 stonehearth_expanded_bugfix._pasture_feed_spot = pasture_feed_spot                -- (offline test)
 
 local function fix_pasture_feed_spot()
-   if rawget(_G, 'aoc') ~= nil then
-      return 'AOC is installed'
-   end
    if config('pasture_feed_spot', true) ~= true then
       return 'off (mods.stonehearth_expanded_bugfix.pasture_feed_spot = false; default true)'
    end
@@ -4108,14 +4686,11 @@ end
 --     resources, for one). Here a pickup without an owner uses the town the hearthling works for (the same as stock for
 --     every hearthling that works for its own town).
 -- Both stock functions are used by ACE too (ACE replaces neither), so this applies in ACE games as well. Stands down if
--- AOC is installed or either function is not stock. Off: mods.stonehearth_expanded_bugfix.lent_worker_items = false.
+-- either function is not stock (AOC has no fix of this bug). Off: mods.stonehearth_expanded_bugfix.lent_worker_items = false.
 local PCB_FILE = 'stonehearth/ai/actions/put_carrying_in_backpack_action.lua'
 local ENTITIES_FILE = 'radiant/modules/entities.lua'
 
 local function fix_lent_worker_items()
-   if rawget(_G, 'aoc') ~= nil then
-      return 'AOC is installed'
-   end
    if config('lent_worker_items', true) ~= true then
       return 'off (mods.stonehearth_expanded_bugfix.lent_worker_items = false; default true)'
    end
@@ -4211,26 +4786,29 @@ end
 --    so that trace runs stock's _recalculate_region_and_hull and the mark_changed (stock remove_entity's tail, :100-101)
 --    once for each waiting territory, still inside the flush: before the client send at the next frame start and before
 --    any save, which both come before the next trace flush;
---  - get_region, get_centroid, get_convex_hull, add_entity, _on_entity_changed and destroy rebuild a waiting territory
---    first, so every reader and every change sees exactly the state stock has at that moment;
+--  - get_region, get_centroid, get_convex_hull, _get_footprint_hull, _on_entity_changed and destroy rebuild a waiting
+--    territory first, so every reader and every change sees exactly the state stock has at that moment. add_entity
+--    stays stock's: its first step that needs the territory is _get_footprint_hull (:75; its early returns before that
+--    read and write nothing of the territory), and its only other caller is _on_entity_changed (:197);
 --  - a rebuild reads only the structures table, which gets the same assignments in the same order as in stock (rebuilds
 --    never write it), so its pairs order, and with it the rebuilt region, hull and centroid, are stock's.
 -- Self-check: a territory still waiting at the next game loop means the trace did not fire inside the flush. It is then
 -- rebuilt there, the log says "territory_batch: LATE ...", and every later removal rebuilds at once (stock) for the rest
 -- of the session. ACE does not touch territory.lua. One log line per real-time minute with the counts while it works.
+-- With AOC (aoc-best-of-2): AOC has no fix of this bug. Its V-205 (aoc/patches/v205_territory.lua, a cost fix) wraps
+-- add_entity (it returns early for an entity that marks no territory, where stock's own early return comes a few lines
+-- later, else it calls the function under it). Ours no longer wraps add_entity, so V-205 installs in either order (its
+-- check wants stock's add_entity, which ours leaves alone), and when AOC loaded first it is accepted in that slot.
 local TERRITORY_FILE = 'stonehearth/lib/player/territory.lua'
 local TERRITORY_SPANS = { { 'remove_entity', 94, 103 }, { 'get_region', 43, 45 }, { 'get_centroid', 47, 50 },
                           { 'get_convex_hull', 52, 54 }, { 'add_entity', 62, 88 }, { 'destroy', 56, 60 },
                           { '_on_entity_changed', 191, 204 }, { '_untrace_entity', 181, 189 },
                           { '_recalculate_region_and_hull', 126, 129 }, { '_recalculate_region', 131, 140 },
-                          { '_recalculate_convex_hull', 142, 154 } }
+                          { '_recalculate_convex_hull', 142, 154 }, { '_get_footprint_hull', 250, 278 } }
 local TB = { stats = { removed = 0, rebuilds = 0, for_reader = 0, late = 0 } }
 stonehearth_expanded_bugfix._territory_batch = TB                                   -- (offline test)
 
 local function fix_territory_batch()
-   if rawget(_G, 'aoc') ~= nil then
-      return 'AOC is installed'
-   end
    if config('territory_batch', true) ~= true then
       return 'off (mods.stonehearth_expanded_bugfix.territory_batch = false; default true)'
    end
@@ -4238,8 +4816,9 @@ local function fix_territory_batch()
    if not ok or type(T) ~= 'table' then
       return 'Territory not found'
    end
+   local add_v205 = AOCP.holds(T.add_entity, 'v205_territory.lua')     -- AOC loaded first: its V-205 pass-through
    for _, s in ipairs(TERRITORY_SPANS) do
-      if not same_span(T[s[1]], TERRITORY_FILE, s[2], s[3]) then
+      if not same_span(T[s[1]], TERRITORY_FILE, s[2], s[3]) and not (s[1] == 'add_entity' and add_v205) then
          return 'Territory is not the stock one (' .. TERRITORY_FILE .. ' ' .. s[1] .. ' :' .. s[2] .. '-' .. s[3] .. ')'
       end
    end
@@ -4248,7 +4827,7 @@ local function fix_territory_batch()
       return 'no _radiant.dm.TraceCategories.ASYNC_TRACE'
    end
    local stats = TB.stats
-   local stock = { remove_entity = T.remove_entity, add_entity = T.add_entity, destroy = T.destroy,
+   local stock = { remove_entity = T.remove_entity, _get_footprint_hull = T._get_footprint_hull, destroy = T.destroy,
                    _on_entity_changed = T._on_entity_changed, get_region = T.get_region,
                    get_centroid = T.get_centroid, get_convex_hull = T.get_convex_hull }
    local waiting = {}            -- territory -> true: entries removed, rebuild not done yet
@@ -4317,7 +4896,7 @@ local function fix_territory_batch()
          end
       end
    end
-   for _, name in ipairs({ 'get_region', 'get_centroid', 'get_convex_hull', 'add_entity', '_on_entity_changed', 'destroy' }) do
+   for _, name in ipairs({ 'get_region', 'get_centroid', 'get_convex_hull', '_get_footprint_hull', '_on_entity_changed', 'destroy' }) do
       local stock_fn = stock[name]
       T[name] = function(self, ...)
          if waiting[self] then
@@ -4326,6 +4905,9 @@ local function fix_territory_batch()
          end
          return stock_fn(self, ...)
       end
+   end
+   if add_v205 then
+      log('territory_batch: on (Territory:add_entity is AOC\'s V-205 pass-through, aoc/patches/v205_territory.lua, another bug, left in place)')
    end
 end
 
@@ -4341,7 +4923,7 @@ end
 -- Here, before game_master_lib.create_citizens runs, a context whose arc_encounters is not its arc's live table is linked
 -- to that table again (nothing changes in a game that was not reloaded: it already is that table). ACE wraps
 -- create_citizens (monkey_patches/ace_game_master_lib.lua:9-50) and calls stock's through; either order works.
--- Stands down with AOC or if create_citizens is neither stock's nor ACE's wrapper. Off:
+-- Stands down if create_citizens is neither stock's nor ACE's wrapper. Off:
 -- mods.stonehearth_expanded_bugfix.raid_count_after_load = false.
 local GM_LIB_FILE = 'stonehearth/lib/game_master/game_master_lib.lua'
 local ACE_GM_LIB_FILE = 'stonehearth_ace/monkey_patches/ace_game_master_lib.lua'
@@ -4356,12 +4938,12 @@ local ACE_GM_LIB_FILE = 'stonehearth_ace/monkey_patches/ace_game_master_lib.lua'
 -- past the cap in a save are left as they are. How: for the length of one add_exp call the component gets its own
 -- level_up field, which calls stock's level_up (426-502) unless the job is maxed; removed again on every exit path.
 -- ACE replaces add_exp (stonehearth_expanded_ace PATCH 73 covers it), so this stands down there.
+-- No AOC stand-down (aoc0992-fixes, comparison B1): AOC has no level-cap fix and does not touch stock's add_exp /
+-- level_up (checked in AOC 0.99.2), so standing down for it left the bug in every game with AOC. The span checks below
+-- still stand it down if anything else holds either function.
 local JOB_COMPONENT_FILE = 'stonehearth/components/job/job_component.lua'
 
 local function fix_level_cap_on_big_xp()
-   if rawget(_G, 'aoc') ~= nil then
-      return 'AOC is installed'
-   end
    if not config('level_cap_on_big_xp', true) then
       return 'off (mods.stonehearth_expanded_bugfix.level_cap_on_big_xp = false)'
    end
@@ -4417,9 +4999,6 @@ local function fix_level_cap_on_big_xp()
 end
 
 local function fix_raid_count_after_load()
-   if rawget(_G, 'aoc') ~= nil then
-      return 'AOC is installed'
-   end
    if config('raid_count_after_load', true) ~= true then
       return 'off (mods.stonehearth_expanded_bugfix.raid_count_after_load = false; default true)'
    end
@@ -4428,10 +5007,19 @@ local function fix_raid_count_after_load()
       return 'game_master_lib not found'
    end
    local prev = GML.create_citizens
+   -- With AOC (aoc-best-of-2): AOC has no fix of this bug. Its V-665 (ACE games; aoc/patches/v665_npcgear.lua, another
+   -- bug: campaign NPCs' gear) wraps whatever create_citizens holds when AOC installs (after ACE's mixin, so ACE's
+   -- wrapper), calls it with the same four arguments, returns its citizens and then equips them. When AOC loaded first,
+   -- ours goes over it (the relink must come before the citizens are made, which it still does); ACE's own
+   -- create_quest_storage (52-105) checks that ACE's file is under it. With ours first, V-665 goes over ours: the same.
+   local over_v665 = AOCP.holds(prev, 'v665_npcgear.lua') and same_span(GML.create_quest_storage, ACE_GM_LIB_FILE, 52, 105)
    -- stock's (235-364), animal_despawn's hunt wrapper (it checked stock's span before wrapping it) or ACE's wrapper (9-50)
-   if not same_span(prev, GM_LIB_FILE, 235, 364) and not same_span(prev, ACE_GM_LIB_FILE, 9, 50)
+   if not over_v665 and not same_span(prev, GM_LIB_FILE, 235, 364) and not same_span(prev, ACE_GM_LIB_FILE, 9, 50)
          and not (AD.hunt_create ~= nil and prev == AD.hunt_create) then
-      return 'game_master_lib.create_citizens is not the stock one (' .. GM_LIB_FILE .. ':235-364), animal_despawn\'s wrapper or ACE\'s (' .. ACE_GM_LIB_FILE .. ':9-50)'
+      return 'game_master_lib.create_citizens is not the stock one (' .. GM_LIB_FILE .. ':235-364), animal_despawn\'s wrapper, ACE\'s (' .. ACE_GM_LIB_FILE .. ':9-50) or AOC\'s V-665 over ACE\'s'
+   end
+   if over_v665 then
+      log('raid_count_after_load: on (game_master_lib.create_citizens is AOC\'s V-665 pass-through over ACE\'s, aoc/patches/v665_npcgear.lua, another bug; ours goes over it)')
    end
    local n = { relinked = 0 }
    stonehearth_expanded_bugfix._raid_count_after_load = n                              -- (offline test)
@@ -4482,19 +5070,13 @@ end
 -- count is set to the number of valid items it holds when it is restored (and a dead entry, if one is still there, is
 -- dropped: stock's restore would assert on it, inventory_tracker's create_key_for_entity). A storage whose count is right
 -- is not touched. Set when this file loads (components are restored with the save, after it); ACE's restore calls
--- stock's through. Stands down with AOC or if restore is not stock's. Off: mods.stonehearth_expanded_bugfix.storage_count_repair = false.
+-- stock's through. Stands down if restore is not stock's (AOC has no fix of this bug). Off: mods.stonehearth_expanded_bugfix.storage_count_repair = false.
 local STORAGE_FILE_RESTORE = 'stonehearth/components/storage/storage_component.lua'
 local STORAGE_FIX = {}                                               -- load result, reported by _apply
 
 local function fix_storage_count_repair()
    if config('storage_count_repair', true) ~= true then
       return 'off (mods.stonehearth_expanded_bugfix.storage_count_repair = false; default true)'
-   end
-   local aoc = rawget(_G, 'aoc') ~= nil or ad_aoc_in_mod_list()
-   if aoc == nil then
-      return 'the mod list is not readable at load (AOC unknown)'
-   elseif aoc then
-      return 'AOC is installed'
    end
    local ok, SC = pcall(radiant.mods.require, 'stonehearth.components.storage.storage_component')
    if not ok or type(SC) ~= 'table' then
@@ -4558,12 +5140,6 @@ local TRACKER_FIX = {}                                               -- load res
 local function fix_tracker_quality_loop()
    if config('tracker_quality_loop', true) ~= true then
       return 'off (mods.stonehearth_expanded_bugfix.tracker_quality_loop = false; default true)'
-   end
-   local aoc = rawget(_G, 'aoc') ~= nil or ad_aoc_in_mod_list()
-   if aoc == nil then
-      return 'the mod list is not readable at load (AOC unknown)'
-   elseif aoc then
-      return 'AOC is installed'
    end
    local ok, IT = pcall(radiant.mods.require, 'stonehearth.services.server.inventory.inventory_tracker')
    if not ok or type(IT) ~= 'table' then
@@ -4640,11 +5216,15 @@ local function fix_attributes_untyped_entries()
    if config('attributes_untyped_entries', true) ~= true then
       return 'off (mods.stonehearth_expanded_bugfix.attributes_untyped_entries = false; default true)'
    end
+   -- AOC fixes this bug in games with ACE only (AOC's V-1276, in its copy of _recalculate for V-565, which ours would make
+   -- skip): with ACE and AOC ours stands down; without ACE, AOC has no fix of it and ours applies
    local aoc = rawget(_G, 'aoc') ~= nil or ad_aoc_in_mod_list()
    if aoc == nil then
       return 'the mod list is not readable at load (AOC unknown)'
-   elseif aoc then
-      return 'AOC is installed'
+   end
+   local aoc_early = AOCP.early('attributes_untyped_entries', aoc)
+   if aoc_early then
+      return aoc_early
    end
    local ATTRIBUTES_FILE = 'stonehearth/components/attributes/attributes_component.lua'
    local ok, AC = pcall(radiant.mods.require, 'stonehearth.components.attributes.attributes_component')
@@ -4688,9 +5268,6 @@ local EATING_FILE = 'stonehearth/ai/lib/eating_lib.lua'
 local FOOD_QUALITY_STEP = 0.0001
 
 local function fix_food_quality_first()
-   if rawget(_G, 'aoc') ~= nil then
-      return 'AOC is installed'
-   end
    if config('food_quality_first', true) ~= true then
       return 'off (mods.stonehearth_expanded_bugfix.food_quality_first = false; default true)'
    end
@@ -4744,9 +5321,6 @@ end
 -- (our own logger, same sub-category 'town_desires'; the changed lines are marked [stonehearth_expanded]). Everything else is the game's
 -- code. ACE replaces neither function nor the file. Off: mods.stonehearth_expanded_bugfix.desires_tracker_log_warn = false.
 local function fix_desires_tracker_log_warn()
-   if rawget(_G, 'aoc') ~= nil then
-      return 'AOC is installed'
-   end
    if config('desires_tracker_log_warn', true) ~= true then
       return 'off (mods.stonehearth_expanded_bugfix.desires_tracker_log_warn = false; default true)'
    end
@@ -4754,6 +5328,10 @@ local function fix_desires_tracker_log_warn()
    local ok, DT = pcall(radiant.mods.require, 'stonehearth.services.server.inventory.desires_tracker')
    if not ok or type(DT) ~= 'table' then
       return 'DesiresTracker not found'
+   end
+   local aoc_why = AOCP.pair('desires_tracker_log_warn', DT.unrequest_item, DT.unrequest_material)
+   if aoc_why then
+      return aoc_why
    end
    if not same_span(DT.unrequest_item, DESIRES_FILE, 63, 76) or not same_span(DT.unrequest_material, DESIRES_FILE, 80, 94) then
       return 'DesiresTracker unrequest_item / unrequest_material are not the stock ones (' .. DESIRES_FILE .. ':63-76, 80-94)'
@@ -4830,9 +5408,6 @@ end
 -- A stand-down names what the span check saw (source and lines of both functions).
 -- Off: mods.stonehearth_expanded_bugfix.daily_report_bulletin_pair = false.
 local function fix_daily_report_bulletin_pair()
-   if rawget(_G, 'aoc') ~= nil then
-      return 'AOC is installed'
-   end
    if config('daily_report_bulletin_pair', true) ~= true then
       return 'off (mods.stonehearth_expanded_bugfix.daily_report_bulletin_pair = false; default true)'
    end
@@ -4842,6 +5417,10 @@ local function fix_daily_report_bulletin_pair()
       return 'the daily report script not found'
    end
    local stock_destroy = rawget(R, '__user_destroy') or R.destroy          -- (ACE's class library: see above)
+   local aoc_why = AOCP.pair('daily_report_bulletin_pair', stock_destroy)
+   if aoc_why then
+      return aoc_why
+   end
    if not same_span(stock_destroy, REPORT_FILE, 288, 298) or not same_span(R._timer_callback, REPORT_FILE, 274, 280) then
       local function seen(fn)                                              -- what the span check saw, for the log line
          if type(fn) ~= 'function' then
@@ -4891,9 +5470,6 @@ end
 -- does not change later entity ids), so the world itself is the same. New worlds only: existing saves are not swept and
 -- nothing is deleted at load. ACE does not touch the landscaper. Off: mods.stonehearth_expanded_bugfix.worldgen_flora_leftovers = false.
 local function fix_worldgen_flora_leftovers()
-   if rawget(_G, 'aoc') ~= nil then
-      return 'AOC is installed'
-   end
    if config('worldgen_flora_leftovers', true) ~= true then
       return 'off (mods.stonehearth_expanded_bugfix.worldgen_flora_leftovers = false; default true)'
    end
@@ -4901,6 +5477,10 @@ local function fix_worldgen_flora_leftovers()
    local ok, LS = pcall(radiant.mods.require, 'stonehearth.services.server.world_generation.landscaper')
    if not ok or type(LS) ~= 'table' then
       return 'Landscaper not found'
+   end
+   local aoc_why = AOCP.pair('worldgen_flora_leftovers', LS.place_flora)
+   if aoc_why then
+      return aoc_why
    end
    if not same_span(LS.place_flora, LANDSCAPER_FILE, 722, 739) or not same_span(LS.place_features, LANDSCAPER_FILE, 713, 720)
          or not same_span(LS._place_feature, LANDSCAPER_FILE, 639, 685) then
@@ -4958,9 +5538,6 @@ end
 -- check at the first game loop logs that. PATCH 38 follow_attack_order (stonehearth_expanded_ace) and rescue_order_done
 -- pin other functions of this file. Off: mods.stonehearth_expanded_bugfix.party_attack_hostile_only = false.
 local function fix_party_attack_hostile_only()
-   if rawget(_G, 'aoc') ~= nil then
-      return 'AOC is installed'
-   end
    if config('party_attack_hostile_only', true) ~= true then
       return 'off (mods.stonehearth_expanded_bugfix.party_attack_hostile_only = false; default true)'
    end
@@ -5036,15 +5613,16 @@ end
 local COMMANDS_FILE = 'stonehearth/components/commands/commands_component.lua'
 
 local function fix_commands_restore_state()
-   if rawget(_G, 'aoc') ~= nil then
-      return 'AOC is installed'
-   end
    if config('commands_restore_state', true) ~= true then
       return 'off (mods.stonehearth_expanded_bugfix.commands_restore_state = false; default true)'
    end
    local ok, CC = pcall(radiant.mods.require, 'stonehearth.components.commands.commands_component')
    if not ok or type(CC) ~= 'table' then
       return 'CommandsComponent not found'
+   end
+   local aoc_why = AOCP.pair('commands_restore_state', CC.restore)
+   if aoc_why then
+      return aoc_why
    end
    if not same_span(CC.restore, COMMANDS_FILE, 20, 44) or not same_span(CC.add_command, COMMANDS_FILE, 65, 83) then
       return 'CommandsComponent restore / add_command are not the stock ones (' .. COMMANDS_FILE .. ':20-44, 65-83)'
@@ -5107,15 +5685,16 @@ end
 local WAIT_REQ_FILE = 'stonehearth/services/server/game_master/controllers/encounters/wait_for_requirements_met_encounter.lua'
 
 local function fix_titan_summon_cancel()
-   if rawget(_G, 'aoc') ~= nil then
-      return 'AOC is installed'
-   end
    if config('titan_summon_cancel', true) ~= true then
       return 'off (mods.stonehearth_expanded_bugfix.titan_summon_cancel = false; default true)'
    end
    local ok, WRM = pcall(radiant.mods.require, 'stonehearth.services.server.game_master.controllers.encounters.wait_for_requirements_met_encounter')
    if not ok or type(WRM) ~= 'table' then
       return 'WaitForRequirementsMetEncounter not found'
+   end
+   local aoc_why = AOCP.pair('titan_summon_cancel', WRM._create_cancellation_listener)
+   if aoc_why then
+      return aoc_why
    end
    if not same_span(WRM._create_cancellation_listener, WAIT_REQ_FILE, 76, 86) or not same_span(WRM.stop, WAIT_REQ_FILE, 88, 94) then
       return 'WaitForRequirementsMetEncounter cancellation / stop are not the stock ones (' .. WAIT_REQ_FILE .. ':76-86, 88-94)'
@@ -5195,15 +5774,16 @@ end
 local CLIENT_STATE_FILE = 'stonehearth/services/server/client_state/client_state_service.lua'
 
 local function fix_player_color_release()
-   if rawget(_G, 'aoc') ~= nil then
-      return 'AOC is installed'
-   end
    if config('player_color_release', true) ~= true then
       return 'off (mods.stonehearth_expanded_bugfix.player_color_release = false; default true)'
    end
    local ok, CSS = pcall(radiant.mods.require, 'stonehearth.services.server.client_state.client_state_service')
    if not ok or type(CSS) ~= 'table' then
       return 'ClientStateService not found'
+   end
+   local aoc_why = AOCP.pair('player_color_release', CSS.add_player, CSS.remove_player)
+   if aoc_why then
+      return aoc_why
    end
    if not same_span(CSS.set_color_command, CLIENT_STATE_FILE, 299, 307) or not same_span(CSS.add_player, CLIENT_STATE_FILE, 96, 109)
          or not same_span(CSS._get_next_unused_color, CLIENT_STATE_FILE, 86, 94) or not same_span(CSS.remove_player, CLIENT_STATE_FILE, 111, 122) then
@@ -5297,7 +5877,8 @@ end
 -- to finish planning (pick the next item, plan the walk and the drop), and keeps only the iterations planned by then;
 -- under load the hauler puts one or two items in and the rest is dropped next to the storage when the errand ends. Now
 -- this one loop gets 5 s (or the seconds given). The loop still ends at once when the backpack is empty (its break
--- condition), so only an iteration that is still planning waits longer. Not more than 5 s by default: a restock errand
+-- condition), or when no item left in it fits the storage (its filter; 1.1 item 19: leftovers of backpack_to_storage),
+-- so only an iteration that is still planning waits longer. Not more than 5 s by default: a restock errand
 -- has MAX_CONSIDER_DURATION_MS of game time to start (execute_restock_errand_action.lua:72), 7.5 s of real time at 4x.
 -- Restock errand failures are counted (one line a minute at most). In ACE games ACE's override of this file is loaded
 -- (span check fails) and PATCH 35 does this instead. Off: mods.stonehearth_expanded_bugfix.backpack_unload_wait = false (or a number
@@ -5305,8 +5886,9 @@ end
 local FILL_STOCK_FILE = 'stonehearth/ai/actions/fill_storage_from_backpack_action.lua'
 
 local function fix_backpack_unload_wait()
-   if rawget(_G, 'aoc') ~= nil then
-      return 'AOC is installed'
+   local aoc_early = AOCP.early('backpack_unload_wait')
+   if aoc_early then
+      return aoc_early
    end
    local mode = config('backpack_unload_wait', true, function(v) return type(v) == 'number' and v > 0 end)
    if mode ~= true and type(mode) ~= 'number' then
@@ -5330,16 +5912,43 @@ local function fix_backpack_unload_wait()
          or not same_span(params.break_condition, FILL_STOCK_FILE, 22, 24) then
       return 'the backpack unload loop is not the stock one (' .. FILL_STOCK_FILE .. ':22-24, "empty backpack", break_timeout 2000; in ACE games stonehearth_expanded_ace PATCH 35 does this)'
    end
-   local n = { checks = 0, errand_failures = 0 }
+   local n = { checks = 0, errand_failures = 0, none_fit = 0 }
    stonehearth_expanded_bugfix._backpack_unload_wait = n                            -- (offline test)
    local report = every_minute('backpack_unload_wait', function()
-      return string.format('%d backpack unload steps planned with the longer wait so far; %d restock errands failed (timed out) meanwhile (compare with the switch off)',
-            n.checks, n.errand_failures)
+      return string.format('%d backpack unload steps planned with the longer wait so far (%d loops ended at once: no item left in the backpack fits that storage); %d restock errands failed (timed out) meanwhile (compare with the switch off)',
+            n.checks, n.none_fit, n.errand_failures)
    end)
+   -- The loop also ends when no item still in the think-time backpack passes the step's filter. Exact: the next
+   -- iteration's pickup_item_type_from_backpack think (stock 34-52) would find none, and the loop would only wait out its
+   -- break_timeout and keep the same iterations. Items the storage does not take (backpack_to_storage's leftovers) would
+   -- otherwise hold every restock errand's unload for the whole wait (1.1 item 19 review). The filter comes in the loop's
+   -- own arguments: an ARGS placeholder, replaced from the action's arguments at every loop start (loop_action.lua 153).
+   local FILTER = 'stonehearth_expanded_filter_fn'
+   if params[FILTER] == nil then
+      local okp, ph = pcall(function() return stonehearth.ai.ARGS.filter_fn end)
+      if okp and ph ~= nil then params[FILTER] = ph end
+   end
+   local function none_fit(ai, args)
+      local filter_fn = type(args) == 'table' and args[FILTER]
+      local state = type(filter_fn) == 'function' and ai and ai.CURRENT
+      local items = state and state.storage and state.storage.items
+      if type(items) ~= 'table' then
+         return false
+      end
+      for _, item in pairs(items) do
+         local okf, fits = pcall(filter_fn, item)
+         if not okf or fits then
+            return false
+         end
+      end
+      n.none_fit = n.none_fit + 1
+      report()
+      return true
+   end
    local stock_condition = params.break_condition
-   params.break_condition = function(...)
+   params.break_condition = function(ai, entity, args)
       n.checks = n.checks + 1
-      return stock_condition(...)
+      return stock_condition(ai, entity, args) or none_fit(ai, args)
    end
    params.break_timeout = wait_ms
    -- count restock errand failures (only counted: the call goes on to whatever mark_errand_failed is in force)
@@ -5352,7 +5961,8 @@ local function fix_backpack_unload_wait()
          return inner_mark(self, ...)
       end
    end
-   log(string.format('backpack_unload_wait: on (each item of a backpack unload may take %d s to plan, stock: 2 s; restock errand failures counted)', wait_ms / 1000))
+   log(string.format('backpack_unload_wait: on (each item of a backpack unload may take %d s to plan, stock: 2 s; the loop ends at once when no backpack item fits the storage%s; restock errand failures counted)',
+         wait_ms / 1000, params[FILTER] == nil and ' - NOT: no ARGS placeholder' or ''))
 end
 
 -- GUARD dispatch_abandon_keep (on by default, GAMEPLAY, the user 2026-11-26; AOC list V-547, catalogue H4) ------------------
@@ -5373,8 +5983,9 @@ end
 stonehearth_expanded_bugfix._stonehearth_switch = stonehearth_switch              -- (offline test)
 
 local function fix_dispatch_abandon_keep()
-   if rawget(_G, 'aoc') ~= nil then
-      return 'AOC is installed'
+   local aoc_early = AOCP.early('dispatch_abandon_keep')
+   if aoc_early then
+      return aoc_early
    end
    if stonehearth_switch('dispatch_abandon_keep', true) ~= true then
       return 'off (mods.stonehearth.stonehearth_expanded_dispatch_abandon_keep = 0; default 1)'
@@ -5382,6 +5993,10 @@ local function fix_dispatch_abandon_keep()
    local ok, DQ = pcall(radiant.mods.require, 'stonehearth.services.server.game_master.controllers.encounters.dispatch_quest_encounter')
    if not ok or type(DQ) ~= 'table' then
       return 'DispatchQuest not found'
+   end
+   local aoc_why = AOCP.pair('dispatch_abandon_keep', DQ._on_abandon)
+   if aoc_why then
+      return aoc_why
    end
    if not same_span(DQ._on_abandon, DISPATCH_FILE, 124, 131) then
       return 'DispatchQuest:_on_abandon is not the stock one (' .. DISPATCH_FILE .. ':124-131)'
@@ -5524,9 +6139,6 @@ end
 SITE.relocate = relocate_off_site
 
 local function fix_build_site_drops()
-   if rawget(_G, 'aoc') ~= nil then
-      return 'AOC is installed'
-   end
    if not config('build_site_drops', true) then
       return 'off (mods.stonehearth_expanded_bugfix.build_site_drops = false)'
    end
@@ -5559,6 +6171,8 @@ local function fix_build_site_drops()
          end
          return r
       end
+      SITE_DROPS.wrapped = SITE_DROPS.wrapped or {}
+      SITE_DROPS.wrapped[file] = A.run                            -- (task_start_backpack accepts this wrapper of stock's run)
       pieces[#pieces + 1] = label
    end
    wrap_drop_run('stonehearth/ai/actions/drop_carrying_now_action.lua', 35, 62, 'drop_carrying_now')
@@ -5693,7 +6307,10 @@ LEAVE_SITE.insert = insert_leave_step
 -- The step's action is added to every entity given one of LEAVE_SITE.uris (ai_component.lua:244-253 add_action, also at
 -- every load, as packs are added again). Installed once, by whichever applies first: this fix or stonehearth_expanded_ace
 -- PATCH 108 (its apply can run before or after this file's: both follow required_loaded). false = could not be.
-function LEAVE_SITE.ensure()
+-- The same hook gives the actions of LEAVE_SITE.more (uri -> { { key, action, on } }: backpack_to_storage's unload
+-- action) to every entity given that uri, once each, while its on() says so; LEAVE_SITE.hook installs the hook alone.
+LEAVE_SITE.more = {}
+function LEAVE_SITE.hook()
    if LEAVE_SITE.hooked ~= nil then
       return LEAVE_SITE.hooked, LEAVE_SITE.why
    end
@@ -5702,18 +6319,35 @@ function LEAVE_SITE.ensure()
       LEAVE_SITE.hooked, LEAVE_SITE.why = false, 'AIComponent.add_action is not the stock one (stonehearth/components/ai/ai_component.lua:244-253)'
       return false, LEAVE_SITE.why
    end
-   leave_action()
    local stock_add = AIC.add_action
    function AIC:add_action(uri, ...)
       local r = stock_add(self, uri, ...)
-      if LEAVE_SITE.uris[uri] and not rawget(self, '_stonehearth_expanded_leave_site') then
-         rawset(self, '_stonehearth_expanded_leave_site', true)
-         self:add_custom_action(LEAVE_SITE.action)
+      if LEAVE_SITE.action then                        -- (made by ensure: the build-site step wanted)
+         if LEAVE_SITE.uris[uri] and not rawget(self, '_stonehearth_expanded_leave_site') then
+            rawset(self, '_stonehearth_expanded_leave_site', true)
+            self:add_custom_action(LEAVE_SITE.action)
+         end
+      end
+      local more = LEAVE_SITE.more[uri]
+      if more then
+         for _, m in ipairs(more) do
+            if not rawget(self, m.key) and m.on() then
+               rawset(self, m.key, true)
+               self:add_custom_action(m.action)
+            end
+         end
       end
       return r
    end
    LEAVE_SITE.hooked = true
    return true
+end
+function LEAVE_SITE.ensure()
+   local hooked, why = LEAVE_SITE.hook()
+   if hooked then
+      leave_action()
+   end
+   return hooked, why
 end
 LEAVE_SITE.report = every_minute('sleep_off_build_site', function()
    return string.format('%d exhausted citizens walked off an active build site before lying down; %d had no connected spot outside (lay down there)',
@@ -5722,9 +6356,6 @@ end)
 stonehearth_expanded_bugfix._leave_site = LEAVE_SITE                                     -- (offline test; stonehearth_expanded_ace PATCH 108)
 
 local function fix_sleep_off_build_site()
-   if rawget(_G, 'aoc') ~= nil then
-      return 'AOC is installed'
-   end
    if not config('sleep_off_build_site', true) then
       return 'off (mods.stonehearth_expanded_bugfix.sleep_off_build_site = false)'
    end
@@ -5749,6 +6380,1927 @@ local function fix_sleep_off_build_site()
    end
    log('sleep_off_build_site: on (an exhausted citizen on an active build site walks off it before lying down)')
 end
+
+-- FIX wrong_material_backpack (on by default, GAMEPLAY; 1.1 item 19, user report: hearthlings drop what they carry when
+-- they start another task) -----------------------------------------------------------------------------------------------
+-- maybe_drop_carrying_now.lua (stonehearth:maybe_drop_carrying_now; stock fabricate_chunk_action.lua:197, ACE's
+-- collect_building_material.lua:85 - ACE uses the stock file): a builder whose next chunk needs another material put the
+-- one it carried on the ground where it stood, often on the scaffolding. It now goes into the builder's backpack when
+-- the item is a backpack item (task_start_backpack's TSB.can_take), as stock's put_carrying_in_backpack does
+-- (clear_carrying_now, e.g. before building a ladder); a full backpack takes it over its capacity by one (user
+-- 2026-12-03: no item on the ground on the way to a task; backpack_to_storage's next unload takes it out; with that
+-- switch off a full backpack keeps the stock drop, as before). Only a backpack already over its capacity still gets the
+-- stock drop (and build_site_drops' placement): counted as forced.
+-- start_thinking is stock's (12-32) with that one branch; run puts it from the hands into the backpack (TSB.stow_now:
+-- an item the backpack refuses stays in the hands), or calls the run it found (stock's, or build_site_drops' wrapper of
+-- it). The item keeps its owner in the backpack, as on the ground (since 2026-12-03: before, a lent worker's material
+-- went to its home town; see backpack_owner).
+-- FIX idle_drop_grace (on by default, GAMEPLAY; 1.1 item 19) ----------------------------------------------------------
+-- drop_carrying_when_idle_action.lua (stonehearth:idle, priority 1): a citizen with anything in its hands or backpack
+-- that is idle for a moment - the gap after a task while the next one is still planning its path - empties the hands
+-- and the whole backpack on the spot (drop_backpack_contents_on_ground), so the items stay where the last task ended
+-- (a ladder, an enemy fire pit). The idle now breathes IDLE_GRACE_BREATHS times first (stonehearth:idle:breathe, the
+-- human rig's idle_breathe effect answers at frame 90: about 3 game seconds each), as ACE does once; a task that gets
+-- ready meanwhile takes over and the items stay carried. A citizen still idle afterwards drops them as stock. ACE
+-- replaces this run (one breath, then the drop): its twin is stonehearth_expanded_ace PATCH 110 (idle_drop_grace_ace),
+-- which adds the breaths missing from ACE's one. combat_keep_backpack wraps start_thinking of the same action.
+local fix_wrong_material_backpack, fix_idle_drop_grace
+do   -- (its locals stay in this block: the main chunk may hold at most 200 locals)
+local MAYBE_DROP_FILE = 'stonehearth/ai/actions/maybe_drop_carrying_now.lua'
+local IDLE_GRACE_BREATHS = 2
+local DROPS = { to_backpack = 0, over = 0, forced = 0, idle_grace_runs = 0 }
+stonehearth_expanded_bugfix._carried_drops = DROPS                                    -- (offline test)
+
+-- The owner a carried item keeps when it goes into a backpack instead of onto the ground: its own (the ground keeps it).
+-- The storage's add_item without an owner gives it to the backpack's town (storage_component.lua:419-427 -> inventory
+-- _add_item_internal set_player_id), so a hearthling lent to another town ("Working for") would move that town's item
+-- into its home town (the lent_worker_items case). An unowned item: nil, the backpack's town, as stock's backpack.
+local function backpack_owner(item)
+   local okp, owner = pcall(function() return item:get_player_id() end)
+   if okp and type(owner) == 'string' and owner ~= '' and stonehearth.inventory:get_inventory(owner) then
+      return owner
+   end
+   return nil
+end
+-- the grace for ACE's run (stonehearth_expanded_ace PATCH 110), set when this file loads: that patch and this file's apply
+-- both follow a required_loaded, in either order
+stonehearth_expanded_bugfix._idle_grace = { breaths = IDLE_GRACE_BREATHS, counts = DROPS,
+                                            on = function() return config('idle_drop_grace', true) == true end }
+
+fix_wrong_material_backpack = function()
+   if not config('wrong_material_backpack', true) then
+      return 'off (mods.stonehearth_expanded_bugfix.wrong_material_backpack = false)'
+   end
+   local ok, A = pcall(radiant.mods.load_script, MAYBE_DROP_FILE)
+   if not ok or type(A) ~= 'table' or type(A.run) ~= 'function' then
+      return 'MaybeDropCarryingNow not found (' .. MAYBE_DROP_FILE .. ')'
+   end
+   if not same_span(A.start_thinking, MAYBE_DROP_FILE, 12, 32) then
+      return 'MaybeDropCarryingNow:start_thinking is not the stock one (' .. MAYBE_DROP_FILE .. ':12-32)'
+   end
+   local report = every_minute('wrong_material_backpack', function()
+      return string.format('a builder\'s wrong material put into its backpack instead of on the ground: %d (%d of them over its capacity by one); forced on the ground: %d (backpack already over its capacity or full with backpack_to_storage off, or not a backpack item)',
+            DROPS.to_backpack, DROPS.over, DROPS.forced)
+   end)
+   local prev_run = A.run
+   local tsb = rawget(stonehearth_expanded_bugfix, '_task_start_backpack')     -- (its stow_now; set when the file loads)
+   function A:start_thinking(ai, entity, args)                -- stock 12-32, plus the backpack branch
+      self._should_drop = false
+      self._shexp_backpack = false
+      local carrying = ai.CURRENT.carrying
+      if not carrying then
+         ai:set_think_output()
+         return
+      end
+      if radiant.entities.is_material(carrying, args.material) then
+         ai:set_think_output()
+         return
+      end
+      if args.material == stonehearth.constants.construction.NO_MATERIAL then
+         ai:set_think_output()
+         return
+      end
+      self._should_drop = true
+      local storage = ai.CURRENT.storage
+      if storage and tsb.can_take(carrying) then
+         if not storage.full then
+            storage:add_item(carrying)                          -- (as put_carrying_in_backpack_action.lua start_thinking)
+         end
+         self._shexp_backpack = true                            -- (a full one: over its capacity by one at the run)
+      elseif storage then
+         self._shexp_backpack = 'refused'                       -- (no backpack holds it: the stock drop, counted)
+      end
+      ai.CURRENT.carrying = nil
+      ai:set_think_output()
+   end
+   function A:run(ai, entity, args)
+      local carried = self._should_drop and self._shexp_backpack and radiant.entities.get_carrying(entity)
+      if carried then
+         local got = self._shexp_backpack == true and tsb.stow_now(entity, true)   -- keeps its owner, as on the ground
+         if got then
+            DROPS.to_backpack = DROPS.to_backpack + 1
+            if got == 'over' then DROPS.over = DROPS.over + 1 end
+            report()
+            return
+         end
+         if radiant.entities.get_carrying(entity) ~= carried then
+            return
+         end
+         DROPS.forced = DROPS.forced + 1
+         report()
+      end
+      return prev_run(self, ai, entity, args)                   -- stock's drop (build_site_drops' wrapper when on)
+   end
+   log('wrong_material_backpack: on (a builder\'s wrong material goes into its backpack, over its capacity by one when it is full)')
+end
+
+fix_idle_drop_grace = function()
+   if not config('idle_drop_grace', true) then
+      return 'off (mods.stonehearth_expanded_bugfix.idle_drop_grace = false)'
+   end
+   local ok, DCI = pcall(radiant.mods.require, 'stonehearth.ai.actions.drop_carrying_when_idle_action')
+   if not ok or type(DCI) ~= 'table' then
+      return 'DropCarryingWhenIdle not found'
+   end
+   if not same_span(DCI.run, IDLE_DROP_FILE, 30, 32) then
+      return 'DropCarryingWhenIdle:run is not the stock one (' .. IDLE_DROP_FILE .. ':30-32; ACE\'s: stonehearth_expanded_ace PATCH 110)'
+   end
+   local stock_run = DCI.run
+   DCI.run = function(self, ai, entity, args)
+      DROPS.idle_grace_runs = DROPS.idle_grace_runs + 1
+      for _ = 1, IDLE_GRACE_BREATHS do
+         ai:execute('stonehearth:idle:breathe')                 -- a task that gets ready meanwhile takes over
+      end
+      return stock_run(self, ai, entity, args)
+   end
+   stonehearth_expanded_bugfix._idle_grace.wrapped = DCI.run                     -- (backpack_to_storage accepts this wrapper)
+   log(string.format('idle_drop_grace: on (an idle citizen breathes %d times before it empties its hands and backpack on the ground)',
+         IDLE_GRACE_BREATHS))
+end
+
+-- FIX task_start_backpack (on by default, GAMEPLAY; off: mods.stonehearth_expanded_bugfix.task_start_backpack = false; 1.1
+-- item 19 option 3) --------------------------------------------------------------------------------------------------------
+-- Many task starts first put what the citizen carries on the ground (a stonehearth:drop_carrying_now step:
+-- drop_carrying_now_action.lua 27-30 / 35-62). With the switch on, the steps of the task starts in TSB.stock (and
+-- stonehearth_expanded_ace PATCH 112's ACE list) put it into the citizen's backpack instead, as the base game's own
+-- clear_carrying_now already does before a ladder, chopping, tilling, trapping or resting in bed when there is room
+-- (put_carrying_in_backpack_action.lua 13-36 / 38-55). The step keeps its activity, so every creature that runs the task
+-- keeps its action: it only gets the argument stonehearth_expanded_stow, which DropCarryingNow reads. Each task start is
+-- pinned by its whole step list and, where its class has one, its own start_thinking span; a start that changed keeps the
+-- stock drop.
+--  A full backpack (user 2026-12-03: no item goes on the ground on the way to a task): at a task start that can wait, the
+--  carried item is first taken into storage (backpack_to_storage's trip to the nearest storage of the town that takes it;
+--  the task then plans again from there); at one that cannot (TSB.STAY: combat, run to safety, siege, a party's march, the
+--  clear_carrying_now fallback, a conversation, the safety-point wait), or when no storage takes it, it goes into the
+--  backpack over its capacity by TSB.OVER (storage_component.lua add_item's force_add, as stock's food decay puts rotten
+--  food into a full storage) and the next unload takes it out (only while backpack_to_storage unloads: with it off a full
+--  backpack keeps the stock drop, TSB.over_ok). Only a backpack already over its capacity, or an item a backpack cannot
+--  hold (a creature, a root form with an icon), still puts it on the ground: counted as forced. A forced add calls the
+--  AI's reconsider_entity for the item as an unforced add_item does.
+--  Covered: eating (the first drop: food on the ground, from storage, from a container), sleeping (own bed, any bed, on
+--  the ground), combat, run to safety, siege, mining, repair, equipment upgrade, job change, collecting a crafting
+--  ingredient, party patrol / chase, admiring a fire, celebrating, a shepherd's stray / new pasture animal; the
+--  clear_carrying_now fallback (clear_carrying_drop_now_action.lua, chosen when the backpack cannot take the item: before
+--  a ladder, chopping, resting in bed, falling unconscious, ...); a conversation's move into position; and two drops
+--  inside a run, marked by a proxy of the AI there: the safety-point wait (town_alert/wait_at_safety_point_action.lua
+--  9-21) and a conversation's talk (conversation/conversation_talk_action.lua 29-39).
+--  Stock as before: drops that are the point (drop_item_near_workshop, a full stack / harvest basket / teardown output,
+--  feed put down in a pasture, the food container put down to eat from; drop_backpack_contents_on_ground is
+--  backpack_to_storage's) and the Clear order (it never starts while carrying: clear_item_action.lua 28-34). The restock
+--  errand's own drop (its step 2) is marked by backpack_to_storage (STAY).
+--  The backpack only for a player's citizen (not an NPC: a thief's loot stays on the ground for the town), a real backpack
+--  (storage type "backpack"), a catalog item the backpack's add_item takes (no creature, no root form with an icon); the
+--  item keeps its owner (backpack_owner). Afterwards it is backpack content like any other: a task that needs it takes it
+--  out (pickup_item_type's backpack proxy, e.g. a builder resuming the same material), else backpack_to_storage takes it
+--  into storage at the next idle (after idle_drop_grace), workshop, patrol or training start. Counted (once a minute):
+--  into the backpack (over its capacity), into storage first, forced on the ground and why, and of the put-away items
+--  later put down by a plain drop, how many more than TSB.far blocks from where they were put away.
+-- (one local, TSB: the main chunk may hold at most 200 locals, this block's included)
+local TSB = { ARG = 'stonehearth_expanded_stow', STAY = 'stonehearth_expanded_stay', DROP = 'stonehearth:drop_carrying_now',
+              DCN_FILE = 'stonehearth/ai/actions/drop_carrying_now_action.lua', far = 16, OVER = 1,
+              counts = { stowed = 0, over = 0, to_storage = 0, no_backpack = 0, npc = 0, forced = 0, forced_over = 0,
+                         forced_item = 0, dumped = 0, dumped_far = 0 },
+              stowed_at = {}, tracked = 0 }
+-- { file under stonehearth/ai/actions/, the class's pinned function (nil: the class has none), first, last, the steps,
+-- stay }: steps are the compound's activities in order, "stonehearth:" left out ("ace:" = "stonehearth_ace:"); DROP = the
+-- drop_carrying_now step to mark (a plain drop_carrying_now stays stock); stay: TSB.STAY (no walk to storage first)
+TSB.stock = {
+   { 'admire_fire_action.lua', 'start_thinking', 9, 37, 'DROP goto_entity_type reserve_entity admire_fire_adjacent' },
+   { 'celebrate_congregate_action.lua', 'start_thinking', 12, 16, 'DROP goto_location' },
+   { 'change_job_using_talisman_action.lua', 'start_thinking', 11, 40, 'DROP pickup_item_with_uri run_effect' },
+   { 'chase_patrol_party_action.lua', 'start_thinking', 9, 20, 'abort_on_event_triggered DROP chase_entity', true },
+   { 'collect_animal_for_pasture_from_world.lua', 'start_thinking', 12, 18, 'create_animal_for_pasture DROP goto_entity run_effect' },
+   { 'collect_ingredient.lua', 'start_thinking', 16, 29, 'DROP pickup_ingredient call_method call_method' },
+   { 'combat/combat_action.lua', nil, 0, 0, 'DROP set_posture combat', true },
+   { 'find_stray_animal_action.lua', 'start_thinking', 15, 24,
+     'DROP add_buff goto_entity reserve_entity turn_to_face_entity run_effect claim_animal_for_pasture' },
+   { 'get_food_container_from_storage.lua', 'start_thinking', 26, 32,
+     'DROP find_reachable_storage_containing_best_entity_type pickup_item_type_from_storage reserve_entity drop_carrying_now get_food_from_container_adjacent' },
+   { 'get_food_from_container.lua', 'start_thinking', 27, 33,
+     'DROP find_best_reachable_entity_by_type find_path_to_reachable_entity follow_path reserve_entity get_food_from_container_adjacent' },
+   { 'get_food_from_storage.lua', 'start_thinking', 26, 32, 'DROP find_reachable_storage_containing_best_entity_type pickup_item_type_from_storage' },
+   { 'get_food_on_ground_action.lua', 'start_thinking', 24, 30, 'DROP find_best_reachable_entity_by_type pickup_item' },
+   { 'mining/dig_action.lua', 'start_thinking', 57, 59,
+     'abort_on_event_triggered find_path_to_entity_type get_work_permit DROP follow_path mining:dig_adjacent' },
+   { 'patrol_as_party_action.lua', 'start_thinking', 9, 20, 'abort_on_event_triggered DROP set_posture walk_in_formation log_patrol_time', true },
+   { 'repair_entity_action.lua', 'start_thinking', 8, 37,
+     'DROP find_path_to_entity_type abort_on_reconsider_rejected reserve_entity follow_path repair_entity_adjacent' },
+   { 'siege/run_to_siege_object.lua', 'start_thinking', 8, 31, 'DROP find_path_to_entity_type follow_path combat:attack_siege_object', true },
+   { 'sleeping/sleep_in_own_bed_action.lua', 'start_thinking', 13, 23, 'DROP reserve_entity goto_entity set_posture sleep_in_bed_adjacent' },
+   { 'sleeping/sleep_in_unowned_bed_action.lua', nil, 0, 0, 'DROP goto_entity_type reserve_entity set_posture sleep_in_bed_adjacent' },
+   { 'sleeping/sleep_on_ground_action.lua', nil, 0, 0, 'DROP run_effect run_effect set_posture sleep_on_ground_adjacent' },
+   { 'town_alert/run_to_safety_action.lua', 'start_thinking', 10, 31, 'DROP find_path_to_entity_type stop_on_within_radius follow_path', true },
+   { 'upgrade_equipment/upgrade_equipment_action.lua', nil, 0, 0, 'find_equipment_upgrade DROP pickup_item equip_carrying' },
+   { 'clear_carrying_drop_now_action.lua', nil, 0, 0, 'DROP', true },
+   { 'conversation/conversation_move_into_position_action.lua', nil, 0, 0,
+     'DROP wait_until_reachable find_path_to_entity chase_entity reserve_entity turn_to_face_entity', true },
+}
+-- the drops inside a run: { file under stonehearth/ai/actions/, its run's first and last line } (marked STAY)
+TSB.runs = {
+   { 'town_alert/wait_at_safety_point_action.lua', 9, 21 },
+   { 'conversation/conversation_talk_action.lua', 29, 39 },
+}
+-- (stonehearth_expanded_ace PATCH 112 marks ACE's task starts with TSB.mark; both applies follow a required_loaded, in
+-- either order, so this is set when the file loads)
+stonehearth_expanded_bugfix._task_start_backpack = TSB
+TSB.on = function() return config('task_start_backpack', true) == true end
+-- Task starts whose file reads, when it loads, a function ACE replaces in its monkey patching (on radiant:required_loaded,
+-- like this file's _apply, in hash order). Loaded before that, the AI keeps stock's function for good:
+-- sleep_in_unowned_bed_action.lua 13 takes shared_filters.make_is_unowned_available_bed_filter, and stock's filter has
+-- none of ACE's checks (beds reserved for soldiers / patients, beds a task targets) and indexes a nil ownable_object on
+-- ACE's beds without one (shared_filters.lua:13, an Engine Error at each load of an ACE town with a pasture bed: runs
+-- 20261203_201129 on, the merge of this fix). In an ACE game these are marked once ACE's patching is done (ACE's event
+-- stonehearth_ace:server:required_loaded, listened to when this file loads, so neither order misses it). Audit
+-- 2026-12-04: no other file this file or stonehearth_expanded_ace loads early reads a value ACE's patching changes.
+TSB.AFTER_ACE = { ['sleeping/sleep_in_unowned_bed_action.lua'] = true }
+TSB.ace_patched, TSB.late = false, {}
+function TSB.mark_late()
+   local late = TSB.late
+   TSB.late = {}
+   local marked, skipped = 0, {}
+   for _, s in ipairs(late) do
+      local path = 'stonehearth/ai/actions/' .. s[1]
+      local okm, whym = TSB.mark(path, path, s[2], s[3], s[4], s[5], s[6])
+      if okm or whym == 'marked' or whym == 'ace' then
+         marked = marked + 1
+      else
+         skipped[#skipped + 1] = s[1] .. ': ' .. tostring(whym)
+      end
+   end
+   if #late > 0 then
+      log(string.format('task_start_backpack: %d of %d task starts marked after ACE\'s monkey patching%s', marked, #late,
+            #skipped > 0 and ('; stock drop kept for ' .. table.concat(skipped, '; ')) or ''))
+   end
+end
+radiant.events.listen(radiant, 'stonehearth_ace:server:required_loaded', function()
+      TSB.ace_patched = true
+      local ok, err = pcall(TSB.mark_late)
+      if not ok then
+         log('task_start_backpack: marking after ACE\'s monkey patching failed (' .. tostring(err) .. ')')
+      end
+      return radiant.events.UNLISTEN
+   end)
+
+-- DropCarryingNow as the AI uses it, when its start_thinking is stock's and its run stock's or build_site_drops'
+-- wrapper of it (or this fix's own wrappers, once installed); nil + why otherwise
+function TSB.dcn()
+   local ok, DCN = pcall(radiant.mods.load_script, TSB.DCN_FILE)
+   if not ok or type(DCN) ~= 'table' then
+      return nil, 'DropCarryingNow not found (' .. TSB.DCN_FILE .. ')'
+   end
+   if TSB.installed and DCN.start_thinking == TSB.installed.think and DCN.run == TSB.installed.run then
+      return DCN
+   end
+   if not same_span(DCN.start_thinking, TSB.DCN_FILE, 27, 30) then
+      return nil, 'DropCarryingNow:start_thinking is not the stock one (' .. TSB.DCN_FILE .. ':27-30)'
+   end
+   local site_run = SITE_DROPS.wrapped and SITE_DROPS.wrapped[TSB.DCN_FILE]
+   if not same_span(DCN.run, TSB.DCN_FILE, 35, 62) and not (site_run ~= nil and DCN.run == site_run) then
+      return nil, 'DropCarryingNow:run is neither the stock one (' .. TSB.DCN_FILE .. ':35-62) nor build_site_drops\' wrapper of it'
+   end
+   return DCN
+end
+
+-- the arguments, for DEBUG's argument check (ai_service.lua process_action_arguments: a NIL default is not filled in)
+function TSB.declare(DCN)
+   if type(DCN.args) == 'table' then
+      if DCN.args[TSB.ARG] == nil then DCN.args[TSB.ARG] = { type = 'boolean', default = stonehearth.ai.NIL } end
+      if DCN.args[TSB.STAY] == nil then DCN.args[TSB.STAY] = { type = 'boolean', default = stonehearth.ai.NIL } end
+   end
+end
+
+-- Marks the drop step(s) of one task start. load: the script as the AI loads it (a stock path gives ACE's file where ACE
+-- overrides it); file / fn / first / last: the pin of the class's own function (fn nil: none, the step list alone);
+-- steps: as in TSB.stock; stay: TSB.STAY. true, or false + why ('marked': already marked, e.g. by the other mod).
+function TSB.mark(load, file, fn, first, last, steps, stay)
+   local DCN, why = TSB.dcn()
+   if not DCN then
+      return false, why
+   end
+   local ok, f = pcall(radiant.mods.load_script, load)
+   if not ok or type(f) ~= 'table' then
+      return false, 'not found'
+   end
+   if rawget(f, '_stonehearth_expanded_stow') then
+      return false, 'marked'
+   end
+   local cls = rawget(f, '_base_action')
+   local seq = rawget(f, '_activity_sequence')
+   if type(cls) ~= 'table' or type(seq) ~= 'table' then
+      return false, 'not a compound action'
+   end
+   if fn and not same_span(cls[fn], file, first, last) then
+      local info = type(cls[fn]) == 'function' and debug.getinfo(cls[fn], 'S')
+      if info and type(info.source) == 'string' and not file:find('^stonehearth_ace/') and info.source:find('stonehearth_ace/', 1, true) then
+         return false, 'ace'                                   -- ACE overrides this file: PATCH 112's list
+      end
+      return false, fn .. ' is not ' .. file .. ':' .. first .. '-' .. last
+   end
+   local want, marks = {}, {}
+   for token in steps:gmatch('%S+') do
+      if token == 'DROP' then
+         marks[#marks + 1] = #want + 1
+         want[#want + 1] = TSB.DROP
+      elseif token:find('^ace:') then
+         want[#want + 1] = 'stonehearth_ace:' .. token:sub(5)
+      else
+         want[#want + 1] = 'stonehearth:' .. token
+      end
+   end
+   if #seq ~= #want then
+      return false, 'its steps changed (' .. #seq .. ' instead of ' .. #want .. ')'
+   end
+   for i, name in ipairs(want) do
+      local a = seq[i]
+      if type(a) ~= 'table' or a.name ~= name then
+         return false, 'its steps changed (step ' .. i .. ')'
+      end
+   end
+   for _, i in ipairs(marks) do
+      if type(seq[i].args) == 'table' and next(seq[i].args) ~= nil then
+         return false, 'its drop step has arguments (step ' .. i .. ')'
+      end
+   end
+   TSB.declare(DCN)
+   for _, i in ipairs(marks) do
+      seq[i] = stonehearth.ai:create_activity(TSB.DROP, { [TSB.ARG] = true, [TSB.STAY] = stay and true or nil })
+   end
+   rawset(f, '_stonehearth_expanded_stow', true)
+   return true
+end
+
+-- an AI whose calls of `name` without arguments get `marks` (a fresh table per call); everything else is the AI's own
+function TSB.proxy(ai, name, marks)
+   local function execute(_, n, args, ...)
+      if n == name and (args == nil or (type(args) == 'table' and next(args) == nil)) then
+         local a = {}
+         for k, v in pairs(marks) do a[k] = v end
+         return ai:execute(n, a, ...)
+      end
+      return ai:execute(n, args, ...)
+   end
+   return setmetatable({}, {
+      __index = function(_, k)
+         if k == 'execute' then return execute end
+         local v = ai[k]
+         if type(v) == 'function' then return function(_, ...) return v(ai, ...) end end
+         return v
+      end,
+      __newindex = function(_, k, v) ai[k] = v end })
+end
+
+-- Marks the drop inside one action's run (TSB.runs): the run gets a proxy of the AI whose drop_carrying_now is marked
+-- STAY. true, or false + why
+function TSB.wrap_run(path, first, last)
+   local ok, cls = pcall(radiant.mods.load_script, path)
+   if not ok or type(cls) ~= 'table' then
+      return false, 'not found'
+   end
+   if rawget(cls, '_stonehearth_expanded_stow') then
+      return false, 'marked'
+   end
+   if not same_span(cls.run, path, first, last) then
+      return false, 'run is not ' .. path .. ':' .. first .. '-' .. last
+   end
+   local inner = cls.run
+   cls.run = function(self, ai, entity, args)
+      return inner(self, TSB.proxy(ai, TSB.DROP, { [TSB.ARG] = true, [TSB.STAY] = true }), entity, args)
+   end
+   rawset(cls, '_stonehearth_expanded_stow', true)
+   return true
+end
+
+-- what a backpack's add_item takes (storage_component.lua 382-412; ACE's add_item the same) and put_carrying_in_backpack
+-- asks (a catalog item); never a creature
+function TSB.can_take(item)
+   if not item or not item:is_valid() or item:get_component('stonehearth:ai') then
+      return false
+   end
+   local oku, uri = pcall(function() return item:get_uri() end)
+   if not oku or not stonehearth.catalog:is_item(uri) then
+      return false
+   end
+   if not TSB.forms_looked then
+      TSB.forms_looked = true
+      local okf, lib = pcall(radiant.mods.require, 'stonehearth.lib.entity_forms.entity_forms_lib')
+      TSB.forms_lib = (okf and type(lib) == 'table') and lib or nil
+   end
+   if not TSB.forms_lib then
+      return false
+   end
+   local root, iconic = TSB.forms_lib.get_forms(item)
+   if iconic and item == root then
+      return false                                          -- add_item refuses a root form that has an icon
+   end
+   if iconic and item == iconic and TSB.forms_lib.get_in_world_form(item) == root then
+      return false                                          -- ... and an icon whose root stands in the world
+   end
+   return true
+end
+
+-- nil: into the backpack; else why not (a key of TSB.counts, or 'backpack_full': storage first / over its capacity)
+function TSB.refusal(entity, item, think_storage)
+   if not think_storage then
+      return 'no_backpack'
+   end
+   local real = entity:get_component('stonehearth:storage')
+   if not real or real:get_type() ~= 'backpack' then
+      return 'no_backpack'
+   end
+   if not TSB.can_take(item) then
+      return 'not_backpack_item'
+   end
+   local okn, npc = pcall(stonehearth.player.is_npc, stonehearth.player, entity)
+   if not okn or npc then
+      return 'npc'
+   end
+   if think_storage.full then
+      return 'backpack_full'
+   end
+   return nil
+end
+
+-- Puts what the citizen carries into its backpack, as put_carrying_in_backpack_action.lua:51-54 does (the item keeps its
+-- owner): 'stowed', 'over' (the backpack was full: over its capacity by at most TSB.OVER, allow_over), or nil + why
+-- ('gone', 'no_backpack', 'not_backpack_item', 'over': already over its capacity, 'not_taken'). An item the backpack
+-- does not take stays in the hands.
+-- over its capacity only while backpack_to_storage unloads backpacks (its next unload takes the extra item out); with it
+-- off, or not applied, a full backpack keeps the earlier answer: the stock drop
+function TSB.over_ok()
+   local bts = rawget(stonehearth_expanded_bugfix, '_backpack_to_storage')
+   return type(bts) == 'table' and bts.installed ~= nil and bts.installed ~= false and bts.on() == true
+end
+
+function TSB.stow_now(entity, allow_over)
+   local item = radiant.entities.get_carrying(entity)
+   if not item then
+      return nil, 'gone'
+   end
+   local storage = entity:get_component('stonehearth:storage')
+   if not storage or storage:get_type() ~= 'backpack' then
+      return nil, 'no_backpack'
+   end
+   if not TSB.can_take(item) then
+      return nil, 'not_backpack_item'
+   end
+   local over = storage:is_full()
+   if over and (not allow_over or not TSB.over_ok() or storage:get_num_items() >= storage:get_capacity() + TSB.OVER) then
+      return nil, 'over'
+   end
+   item = radiant.entities.remove_carrying(entity)
+   if not item then
+      return nil, 'gone'
+   end
+   if storage:add_item(item, over or nil, backpack_owner(item)) then
+      if over and item:is_valid() then
+         -- (add_item skips this for a forced add, storage_component.lua 429-432; as an unforced add does)
+         pcall(stonehearth.ai.reconsider_entity, stonehearth.ai, item, 'added item to storage')
+      end
+      return over and 'over' or 'stowed'
+   end
+   local cb = item:is_valid() and entity:get_component('stonehearth:carry_block')
+   if cb then cb:set_carrying(item) end                    -- (refused: back into the hands, as remove_carrying found it)
+   return nil, 'not_taken'
+end
+
+stonehearth_expanded_bugfix._fix_task_start_backpack = function()
+   local aoc_early = AOCP.early('task_start_backpack')
+   if aoc_early then
+      return aoc_early
+   end
+   if not TSB.on() then
+      return 'off (mods.stonehearth_expanded_bugfix.task_start_backpack = false; default true)'
+   end
+   local DCN, why = TSB.dcn()
+   if not DCN then
+      return why
+   end
+   local marked, runs, ace, skipped = 0, 0, 0, {}
+   local wait_ace = rawget(_G, 'stonehearth_ace') ~= nil and not TSB.ace_patched
+   TSB.late = {}
+   for _, s in ipairs(TSB.stock) do
+      local path = 'stonehearth/ai/actions/' .. s[1]
+      local okm, whym
+      if wait_ace and TSB.AFTER_ACE[s[1]] then
+         TSB.late[#TSB.late + 1] = s                           -- (not loaded yet: TSB.mark_late, after ACE's patching)
+         okm = true
+      else
+         okm, whym = TSB.mark(path, path, s[2], s[3], s[4], s[5], s[6])
+      end
+      if okm then
+         marked = marked + 1
+      elseif whym == 'marked' or whym == 'ace' then
+         ace = ace + 1                                         -- ACE's file (already marked, or to be, by PATCH 112)
+      else
+         skipped[#skipped + 1] = s[1] .. ': ' .. whym
+      end
+   end
+   for _, s in ipairs(TSB.runs) do
+      local okm, whym = TSB.wrap_run('stonehearth/ai/actions/' .. s[1], s[2], s[3])
+      if okm or whym == 'marked' then
+         runs = runs + 1
+      else
+         skipped[#skipped + 1] = s[1] .. ': ' .. whym
+      end
+   end
+   if marked == 0 then
+      return 'no stock task start matched (' .. table.concat(skipped, '; ') .. ')'
+   end
+   if not TSB.installed then
+      local c = TSB.counts
+      local report = every_minute('task_start_backpack', function()
+         return string.format('a carried item put into the backpack at a task start: %d (%d of them over its capacity by one); taken into storage first (backpack full): %d; forced on the ground: %d (%d backpack already over its capacity or full with backpack_to_storage off, %d not a backpack item); left to the stock drop: %d without a backpack, %d NPCs; of the put-away items later put down by a drop: %d (%d more than %d blocks from where they were put away)',
+               c.stowed + c.over, c.over, c.to_storage, c.forced, c.forced_over, c.forced_item, c.no_backpack, c.npc,
+               c.dumped, c.dumped_far, TSB.far)
+      end)
+      local function track(item, here)
+         local id = item:get_id()
+         if TSB.tracked >= 2048 then
+            TSB.stowed_at, TSB.tracked = {}, 0                 -- (a cap: items taken out by a task are never seen again)
+         end
+         if not TSB.stowed_at[id] then
+            TSB.tracked = TSB.tracked + 1
+         end
+         TSB.stowed_at[id] = here
+      end
+      local stock_think, prev_run = DCN.start_thinking, DCN.run
+      local function think(self, ai, entity, args)
+         self._stonehearth_expanded_stow, self._stonehearth_expanded_why, self._stonehearth_expanded_stay = nil, nil, nil
+         local carrying = ai.CURRENT.carrying
+         if carrying and type(args) == 'table' and args[TSB.ARG] then
+            local okr, refusal = pcall(TSB.refusal, entity, carrying, ai.CURRENT.storage)
+            if not okr then
+               refusal = 'not_backpack_item'
+            end
+            if refusal == nil then
+               ai.CURRENT.storage:add_item(carrying)            -- (as put_carrying_in_backpack_action.lua:33)
+               self._stonehearth_expanded_stow = true
+            elseif refusal == 'backpack_full' then
+               self._stonehearth_expanded_stow = true          -- (run: into storage first, or over its capacity)
+            else
+               self._stonehearth_expanded_why = refusal
+            end
+            self._stonehearth_expanded_stay = args[TSB.STAY] == true
+         end
+         return stock_think(self, ai, entity, args)           -- stock 27-30: CURRENT.carrying = nil, the think output
+      end
+      local replan = 'stonehearth_expanded: the carried item went towards storage; the task plans again from here'
+      local function run(self, ai, entity, args)
+         local carried = radiant.entities.get_carrying(entity)
+         local walked = false
+         if carried and self._stonehearth_expanded_stow then
+            local storage = entity:get_component('stonehearth:storage')
+            local got, why
+            if storage and storage:get_type() == 'backpack' and not storage:is_full() then
+               got, why = TSB.stow_now(entity, false)
+            elseif not self._stonehearth_expanded_stay then
+               local bts = rawget(stonehearth_expanded_bugfix, '_backpack_to_storage')
+               if type(bts) == 'table' and type(bts.room) == 'function' then
+                  local stored
+                  stored, walked = bts.room(self, ai, entity)
+                  if stored then
+                     c.to_storage = c.to_storage + 1
+                     report()
+                     ai:abort(replan)                         -- (its path was planned from where the citizen stood)
+                     return
+                  end
+               end
+            end
+            if not got and radiant.entities.get_carrying(entity) == carried then
+               got, why = TSB.stow_now(entity, true)
+            end
+            if got then
+               c[got] = c[got] + 1
+               local here = radiant.entities.get_world_grid_location(entity)
+               if here then track(carried, here) end
+               report()
+               if walked then ai:abort(replan) end
+               return
+            end
+            if radiant.entities.get_carrying(entity) ~= carried then
+               if walked then ai:abort(replan) end
+               return
+            end
+            c.forced = c.forced + 1
+            if why == 'not_backpack_item' or why == 'not_taken' then c.forced_item = c.forced_item + 1 else c.forced_over = c.forced_over + 1 end
+            report()
+         elseif carried and self._stonehearth_expanded_why then
+            local why = self._stonehearth_expanded_why
+            if why == 'not_backpack_item' then
+               c.forced, c.forced_item = c.forced + 1, c.forced_item + 1
+            else
+               c[why] = (c[why] or 0) + 1
+            end
+            report()
+         end
+         local id = carried and carried:get_id()
+         local from = id and TSB.stowed_at[id]
+         local r = prev_run(self, ai, entity, args)                -- stock's drop (build_site_drops' wrapper when on)
+         if from then
+            TSB.stowed_at[id] = nil
+            TSB.tracked = TSB.tracked - 1
+            local at = carried:is_valid() and radiant.entities.get_world_grid_location(carried)
+            if at then
+               c.dumped = c.dumped + 1
+               local dx, dz = at.x - from.x, at.z - from.z
+               if dx * dx + dz * dz > TSB.far * TSB.far then
+                  c.dumped_far = c.dumped_far + 1
+               end
+               report()
+            end
+         end
+         if walked then ai:abort(replan) end
+         return r
+      end
+      -- (stock has no stop: a trip into storage cut short ends its lease and watchdog here)
+      local prev_stop = DCN.stop
+      local function stop(self, ai, entity, args)
+         local bts = rawget(stonehearth_expanded_bugfix, '_backpack_to_storage')
+         if type(bts) == 'table' and type(bts.release) == 'function' then bts.release(self, entity, true) end
+         if prev_stop then return prev_stop(self, ai, entity, args) end
+      end
+      DCN.start_thinking, DCN.run, DCN.stop = think, run, stop
+      TSB.installed = { think = think, run = run, stop = stop }
+   end
+   log(string.format('task_start_backpack: on (%d stock task starts and %d drops inside a run put a carried item into the backpack; a full one: into storage first, or over its capacity by one%s%s%s)',
+         marked, runs, #TSB.late > 0 and string.format('; %d of them marked once ACE\'s monkey patching is done', #TSB.late) or '',
+         ace > 0 and string.format('; %d are ACE\'s files (stonehearth_expanded_ace PATCH 112)', ace) or '',
+         #skipped > 0 and ('; stock drop kept for ' .. table.concat(skipped, '; ')) or ''))
+end
+
+-- FIX backpack_to_storage (on by default, GAMEPLAY; off: mods.stonehearth_expanded_bugfix.backpack_to_storage = false; 1.1
+-- item 19 option 4; ACE's callers: stonehearth_expanded_ace PATCH 113) -----------------------------------------------------
+-- Every caller of drop_backpack_contents_on_ground_action.lua (run 7-28: the carried item, then the backpack item by item,
+-- wandering up to 3 blocks) empties a citizen's hands and backpack on the ground where it stands: the idle drop
+-- (drop_carrying_when_idle_action.lua 30-32, after idle_drop_grace; ACE's run 4-9), the restock errand start (step 3 of
+-- execute_restock_errand_action.lua 139-167; ACE 193-224), a crafter's work start (work_at_workshop_action.lua 56-71,
+-- work_at_workshop_type.lua 108-127; ACE's work_at_workshop 66), the patrol start (patrol_action.lua 87-100; ACE 128) and
+-- ACE's training start (training/train_action.lua 57). The restock director never looks into a backpack
+-- (_make_is_restockable_predicate: a container that is not public), so the items waited on the ground until it found them
+-- there: the piles at dining halls, beds and safety points. With the switch on (user 2026-12-03: no item on the ground on
+-- the way to a task) each caller's drop step is marked (the argument stonehearth_expanded_unload = its site) and the
+-- citizen takes what it can into storage, one item per trip, with the game's own actions (pickup_item_type_from_backpack,
+-- then drop_carrying_in_storage: the walk, the putdown, add_item); the rest STAYS in the backpack.
+--  Storage choice: the storages of the town's RESTOCK director whose own filter for the item passes (its list: public,
+--  no input / output crate; ACE: not "ignore restock", the high-quality storages too, a universal storage at its nearest
+--  access node), with room counting reservations (can_reserve_space; one reservation per item, held until it is in) and
+--  connected by the topology (are_connected, the director's own test): the nearest first, then the next ones (TRIES in
+--  all) when one is full on arrival. Only items the director would carry go (its restockable test as far as it applies to
+--  an item in a backpack: the town's own, no ghost or building part, should_restock, an empty / undeployable container;
+--  ACE's no_restock material).
+--  Kept in the backpack: what no storage takes, all full, none reachable, not restockable, another town's item (a lent
+--  worker's: it keeps its owner), everything during a fight (combat_keep_backpack). The hands are always emptied (the
+--  caller's next step needs them empty): into storage, else into the backpack, over its capacity by one when it is full
+--  (TSB.stow_now). NPCs: the stock drop.
+--  Leftovers (BTS.left): what an unload left in a backpack that is not full is remembered for RETRY of game time
+--  (RETRY_ROOM when one was kept because the storages were full or out of reach: they may have room by then); while it
+--  is all that is in the backpack, the idle drop does not offer itself (it would only plan them again) and the other
+--  callers go on without planning. A plan that fails counts as tried too. The restock errand is not taken
+--  (start_thinking gives no output, no errand is leased) while the backpack is full, or the hands hold an item that
+--  would fill it (the errand's pickup step could not think: stock pickup_item_into_backpack_action.lua 16-21; the
+--  consider timeout would fail the errand for every hauler; ACE's PATCH 16 lets ACE's think pass, the gate is first),
+--  and for at most GATE of game time while the citizen carries something or has items no unload has tried within RETRY,
+--  so the idle unload comes first (no errand is held during the walks); a busy worker that does not idle within GATE
+--  takes the errand, whose step 3 unloads. Leftovers that fail the errand storage's filter no longer hold its unload
+--  loop (backpack_unload_wait / PATCH 35 end it when no backpack item fits).
+--  The full-backpack rule (the one way leftovers could stop a hauler for good): an unload that leaves the backpack FULL
+--  puts down there as few of the items it could not store as frees one place (forced, counted; what no storage of the
+--  town takes at all first): the stock drop, for exactly the items nothing in the town can take now. Not during a fight.
+--  The trips: path first (goto_entity to the storage while the item is still in the backpack; then, if the storage
+--  still has room, pickup_item_type_from_backpack and drop_carrying_in_storage from where it stands), so a trip stopped
+--  before or during the walk leaves the item in the backpack, never in the hands (the carried item walks in the hands).
+--  A watchdog (every CHECK of game time) gives a trip up when the citizen has not moved since its step began for
+--  PATH_LIMIT (no path) or has stood still for STILL_LIMIT since it last moved; that storage is skipped for this citizen
+--  for FORGET and the AI aborted. All three are pathfinder time: game time divided by the game speed (the path search
+--  runs per game tick, and at 4x a tick is 4 times the game time; a game-time limit gave the search 40 ticks at 4x, 2.4 s,
+--  and no trip of a 200-citizen town got its path in time: 2026-12-03 run, 762 no path, 0 stored). A trip cut short (the
+--  drop action's stop) counts against its storage when the citizen got to the storage (the drop failed there); CUTS of
+--  them within FORGET skip it too. One stopped on the way (a preemption) only counts as interrupted; one stopped before its
+--  first step (the path still searched) is counted, not held against the storage (2026-12-03 run 215629: adding those
+--  waits up made 12 of 40 "no path" give-ups out of preemptions, and their skips 159 "none reachable" leftovers). The
+--  first give-up of each kind is logged with its step and storage, and the first PROBES no-path give-ups with the A*
+--  search's own state (switch backpack_to_storage_probe; logging only). A caller that runs a task afterwards (errand,
+--  workshop, patrol, training, a task start) is aborted after a walk and plans again from where the citizen now stands
+--  (its path was planned from the old spot). Counted once a minute; leases and the watchdog end with the drop action
+--  (its stop); none of it is saved, so a load mid-unload starts over.
+--  The unload action (switch backpack_to_storage_top, on by default; 2026-12-03 run 215629: 0 stored in 504 unloads, 459
+--  of them idle drops, 337 trips stopped before their first step): the idle drop runs inside IdleTop (priority 0), which
+--  every ready task, free-time action or errand preempts, and a trip's path was searched only once the drop ran (a
+--  foreground search: 4.4 s real on average in a busy town), so nearly every idle trip was stopped before it moved. Now
+--  a top-level action of its own ('stonehearth:top', priority TOP_PRIORITY: above idle and most free time, below every
+--  work task; TOP_SUNK sunk-cost boost while it runs, the restock group's, so work does not cut a started trip) plans one
+--  backpack item at a time at THINK time, the way the restock errand plans: goto_entity to the storage (the path
+--  searched before it is chosen), pickup_item_type_from_backpack, drop_carrying_in_storage. It is given to every entity
+--  given the stock idle drop (LEAVE_SITE's add_action hook) and thinks only with the switch on, the idle drop wrapped
+--  (BTS.idle_ready), empty hands, a player's citizen with a backpack, outside a fight, and items an unload has not tried
+--  within RETRY. Its storage is leased when it starts (a ready action that is not chosen holds no space); no path within
+--  PATH_LIMIT of thinking: that storage skipped for FORGET and the next one planned. A stop before the putdown leaves
+--  the item in the backpack (taken out already: put back, over its capacity by one if need be). With it on, the idle
+--  drop only empties the hands into the backpack (and keeps the full-backpack rule for a backpack nothing more can leave);
+--  the task starts still unload (path first) as above.
+-- (one local, BTS: the main chunk may hold at most 200 locals, this block's included)
+local BTS = { ARG = 'stonehearth_expanded_unload', DROP = 'stonehearth:drop_backpack_contents_on_ground',
+              ERRAND_FILE = 'stonehearth/ai/actions/execute_restock_errand_action.lua',
+              ERRAND_STEPS = 'abort_on_event_triggered DROP DUMP pickup_item_into_backpack fill_backpack_from_items fill_storage_from_backpack call_method',
+              -- (PATH_LIMIT, STILL_LIMIT, FORGET: pathfinder time, game time / game speed; 1h = 648 game ticks, 32 s at 1x)
+              CHECK = '1m', PATH_LIMIT = '1h', STILL_LIMIT = '30m', FORGET = '2h', CUTS = 2, RETRY = '4h', RETRY_ROOM = '1h',
+              GATE = '30m', TRIES = 3, NEAR = 3, PROBES = 8,
+              -- the unload action: 'stonehearth:top' between free time {0.05, 0.1} and work {0.1, 0.2}; while it runs
+              -- + the restock task group's sunk-cost boost (the engine's default is 0.05: mods.stonehearth.ai_sunk_cost_boost)
+              TOP_PRIORITY = 0.09, TOP_SUNK = 0.15, TOP_KEY = '_stonehearth_expanded_unload_top',
+              TOP_URI = 'stonehearth:actions:drop_carrying_when_idle',
+              LEASE = 'stonehearth_expanded backpack unload',
+              sites = { idle = true, errand = true, workshop = true, patrol = true, training = true },
+              -- leftovers kept for want of room or a way: tried again after RETRY_ROOM (storages fill and empty all day)
+              room_reasons = { storages_full = true, unreachable = true, full_at_drop = true },
+              counts = { unloaded = 0, unloads = 0, walk = 0, replans = 0, next_storage = 0,
+                         idle = 0, errand = 0, workshop = 0, patrol = 0, training = 0, room = 0,
+                         kept = 0, no_storage = 0, storages_full = 0, unreachable = 0, not_restockable = 0, other_owner = 0,
+                         fighting = 0, full_at_drop = 0, no_path = 0, gave_up = 0, cut = 0, interrupted = 0, failed = 0,
+                         waits = 0, gate_opened = 0, walks = 0, path_stops = 0,
+                         forced = 0, forced_full = 0, forced_over = 0, forced_item = 0, npc = 0, stock_site = 0,
+                         top = 0, top_stored = 0, top_thinks = 0, top_ready = 0, top_no_path = 0, top_back = 0, probes = 0 },
+              walk_real = 0, walk_real_max = 0, logged = {},
+              skip = {}, skips = 0, left = {}, lefts = 0, waiting = {}, waitings = 0, durations = {}, idle_runs = {}, hooks = {},
+              report = function() end }
+-- the other stock callers: { file under stonehearth/ai/actions/, the site, the class's pinned functions { name, first,
+-- last }, the steps (TSB.mark's form; DUMP = the drop_backpack_contents_on_ground step), the name in the log }
+BTS.stock = {
+   { 'work_at_workshop_action.lua', 'workshop', { { 'start_thinking', 28, 50 } },
+     'DUMP goto_entity drop_crafting_ingredients run_crafting_effect produce_crafted_items', 'the workshop start' },
+   { 'work_at_workshop_type.lua', 'workshop', { { 'start_thinking', 65, 88 }, { 'stop', 96, 105 } },
+     'DUMP find_path_to_entity_type reserve_entity goto_entity drop_crafting_ingredients run_crafting_effect produce_crafted_items',
+     'the workshop start (by type)' },
+   { 'patrol_action.lua', 'patrol', { { 'start_thinking', 9, 22 }, { 'stop', 73, 85 } },
+     'abort_on_event_triggered DUMP set_posture add_buff get_patrol_route follow_path log_patrol_time patrol:idle', 'the patrol start' },
+}
+-- (stonehearth_expanded_ace PATCH 113 uses this table; both applies follow a required_loaded, in either order)
+stonehearth_expanded_bugfix._backpack_to_storage = BTS
+BTS.on = function() return config('backpack_to_storage', true) == true end
+BTS.top_on = function() return config('backpack_to_storage_top', true) == true end
+BTS.probe_on = function() return config('backpack_to_storage_probe', true) == true end
+
+function BTS.describe()
+   local c = BTS.counts
+   return string.format('items put into storage instead of on the ground: %d (%d by the unload action; %d unloads: %d idle, %d restock errand, %d workshop, %d patrol, %d training, %d task start with a full backpack; %d tasks planned again; walk %.1f blocks per item; the next storage %d times); left in the backpack (per unload): %d (%d no storage takes it, %d storages full, %d none reachable, %d not restockable, %d another town\'s, %d during a fight, %d full on arrival); trips given up: %d no path, %d no progress, %d cut short at the storage (%d more interrupted on the way, not held against the storage; %d stopped before the first step, the path still searched, the item still in the backpack); walks started: %d (first step %.1f s real after the walk began on average, at most %.1f s); unload action: %d trips started (%d plans, %d ready with a path search, %d storages given up without a path while thinking, %d items put back into the backpack at a stop); errand thinks that waited for an unload: %d (%d let through after the wait limit); forced on the ground: %d (%d backpack left full by items no storage takes, %d hands with the backpack over its capacity, %d not a backpack item); failed: %d; NPCs (stock drop): %d; other callers (stock drop): %d items',
+         c.unloaded, c.top_stored, c.unloads, c.idle, c.errand, c.workshop, c.patrol, c.training, c.room, c.replans,
+         c.unloaded > 0 and c.walk / c.unloaded or 0, c.next_storage, c.kept, c.no_storage, c.storages_full, c.unreachable,
+         c.not_restockable, c.other_owner, c.fighting, c.full_at_drop, c.no_path, c.gave_up, c.cut,
+         c.interrupted, c.path_stops, c.walks, c.walks > 0 and BTS.walk_real / c.walks or 0, BTS.walk_real_max,
+         c.top, c.top_thinks, c.top_ready, c.top_no_path, c.top_back, c.waits,
+         c.gate_opened, c.forced, c.forced_full, c.forced_over, c.forced_item, c.failed, c.npc, c.stock_site)
+end
+
+-- game time now, and a duration of BTS (game seconds; parsed once)
+function BTS.now()
+   local ok, now = pcall(stonehearth.calendar.get_elapsed_time, stonehearth.calendar)
+   return ok and type(now) == 'number' and now or 0
+end
+function BTS.dur(name)
+   local d = BTS.durations[name]
+   if d == nil then
+      local ok, v = pcall(stonehearth.calendar.parse_duration, stonehearth.calendar, BTS[name])
+      d = ok and type(v) == 'number' and v or 600
+      BTS.durations[name] = d
+   end
+   return d
+end
+-- the game speed (1 when unknown or below 1), and real time in seconds (0 when unknown; for the minute line only)
+function BTS.speed()
+   local ok, s = pcall(function() return stonehearth.game_speed:get_game_speed() end)
+   return ok and type(s) == 'number' and s > 1 and s or 1
+end
+function BTS.real()
+   local ok, t = pcall(radiant.get_realtime)
+   return ok and type(t) == 'number' and t or 0
+end
+-- a trip's pathfinder time since its start or last step: game time / game speed, added up at each check
+function BTS.tick(trip)
+   local now = BTS.now()
+   local dt = now - (trip.last or now)
+   if dt > 0 then trip.waited = (trip.waited or 0) + dt / BTS.speed() end
+   trip.last = now
+end
+
+-- items in the hands and backpack
+function BTS.count(entity)
+   local ok, n = pcall(function()
+      local bp = entity:get_component('stonehearth:storage')
+      return (radiant.entities.get_carrying(entity) and 1 or 0) + (bp and bp:get_num_items() or 0)
+   end)
+   return ok and n or 0
+end
+
+function BTS.dist(a, b)
+   local dx, dy, dz = a.x - b.x, a.y - b.y, a.z - b.z
+   return math.sqrt(dx * dx + dy * dy + dz * dz)
+end
+
+function BTS.unlease(trip)
+   local lease = trip.lease
+   trip.lease = nil
+   if lease then pcall(lease.destroy, lease) end
+end
+
+-- a storage a trip gave up on (hard), or one whose trip was cut short (CUTS of them), is skipped for this citizen for FORGET
+-- of pathfinder time (FORGET x the game speed in game time: at 4x a game-time FORGET was 324 ticks, half a PATH_LIMIT, so
+-- a storage with no path would take most of a citizen's idle time)
+function BTS.entry(entity, storage)
+   if not storage or not storage:is_valid() or not entity:is_valid() then return nil end
+   local now = BTS.now()
+   local key = entity:get_id() .. ':' .. storage:get_id()
+   local e = BTS.skip[key]
+   if not e then
+      if BTS.skips >= 512 then BTS.skip, BTS.skips = {}, 0 end
+      BTS.skips = BTS.skips + 1
+   end
+   if not e or e.till <= now then
+      e = { cuts = 0 }
+      BTS.skip[key] = e
+   end
+   e.till = now + BTS.dur('FORGET') * BTS.speed()
+   return e
+end
+function BTS.remember(entity, storage, hard)
+   local e = BTS.entry(entity, storage)
+   if not e then return end
+   e.cuts = e.cuts + 1
+   if hard or e.cuts >= BTS.CUTS then e.skip = true end
+end
+-- The probe (switch backpack_to_storage_probe, on by default; logging only, the first PROBES no-path give-ups of a game
+-- session): what the engine's A* searches of this citizen say about that storage at the give-up (PathFinderComponent's
+-- _astar_pathfinders, keyed by start location; each AStarSearch's get_progress = AStarPathFinder's description: its idle
+-- reason "yes. all destinations idle." / "search exhausted" / "no. still work to do!" ..., #dst, open, closed, steps),
+-- and the topology both ways (are_connected counts a queued colouring as connected, are_strictly_connected does not).
+-- Tells a search that never ran (no job time; destination region empty) from one that ran out of nodes.
+function BTS.probe(why, entity, trip)
+   local c = BTS.counts
+   if c.probes >= BTS.PROBES or not BTS.probe_on() then return end
+   c.probes = c.probes + 1
+   local okl, line = pcall(function()
+      local s = trip.storage
+      local sid = s and s:is_valid() and s:get_id() or nil
+      local okc, conn = pcall(_radiant.sim.topology.are_connected, entity, s)
+      local oks, strict = pcall(_radiant.sim.topology.are_strictly_connected, entity, s, 0)
+      local found, all = {}, 0
+      local okp, err = pcall(function()
+         local pfc = entity:get_component('stonehearth:pathfinder')
+         local searches = pfc and pfc._astar_pathfinders
+         for key, search in pairs(type(searches) == 'table' and searches or {}) do
+            all = all + 1
+            local dsts = type(search) == 'table' and rawget(search, '_destinations') or nil
+            if sid and type(dsts) == 'table' and dsts[sid] ~= nil then
+               local okg, progress = pcall(search.get_progress, search)
+               found[#found + 1] = string.format('from %s: %s', tostring(key), okg and tostring(progress) or ('error ' .. tostring(progress)))
+            end
+         end
+      end)
+      return string.format('backpack_to_storage: probe %d of %d (%s): %s, its %s step, %.0f s of pathfinder time, %.1f s real; the storage %s (%s) at %s; connected: %s, strictly connected: %s; A* searches of this citizen to it: %d of %d%s',
+            c.probes, BTS.PROBES, why, tostring(entity), tostring(trip.phase), trip.waited or 0, BTS.real() - (trip.real or BTS.real()),
+            tostring(s), sid and tostring(s:get_uri()) or 'gone', tostring(trip.at), okc and tostring(conn) or 'error',
+            oks and tostring(strict) or 'error', #found, all,
+            okp and (#found > 0 and (' [' .. table.concat(found, ' | ') .. ']') or '') or (' (reading them failed: ' .. tostring(err) .. ')'))
+   end)
+   log(okl and line or ('backpack_to_storage: probe (' .. tostring(why) .. ') failed: ' .. tostring(line)))
+end
+-- the first give-up of each kind, with its step and storage (once per game session)
+function BTS.first_failure(why, entity, trip)
+   if why ~= 'gave_up' then BTS.probe(why, entity, trip) end
+   if BTS.logged[why] then return end
+   BTS.logged[why] = true
+   local okl, line = pcall(function()
+      local s = trip.storage
+      local valid = s ~= nil and s:is_valid()
+      local here = entity:is_valid() and radiant.entities.get_world_grid_location(entity) or nil
+      local okc, conn = pcall(_radiant.sim.topology.are_connected, entity, s)
+      local sc = valid and s:get_component('stonehearth:storage')
+      local carried = radiant.entities.get_carrying(entity)
+      return string.format('backpack_to_storage: first trip given up (%s): %s in its %s step; waited %.0f s of pathfinder time (game time / speed %g; the limit %.0f s), %.1f s real since the step began; the storage %s (%s) at %s, %s blocks away; connected now: %s, full: %s; carrying the item: %s',
+            why, tostring(entity), tostring(trip.phase), trip.waited or 0, BTS.speed(), BTS.dur(why == 'gave_up' and 'STILL_LIMIT' or 'PATH_LIMIT'),
+            BTS.real() - (trip.real or BTS.real()), tostring(s), valid and tostring(s:get_uri()) or 'gone', tostring(trip.at),
+            (here and trip.at) and string.format('%.1f', BTS.dist(here, trip.at)) or '?',
+            okc and tostring(conn) or 'error', sc and tostring(sc:is_full()) or '?', tostring(carried ~= nil and carried == trip.item))
+   end)
+   log(okl and line or ('backpack_to_storage: first trip given up (' .. tostring(why) .. '); describing it failed: ' .. tostring(line)))
+end
+function BTS.skipped(eid, sid, now)
+   local e = BTS.skip[eid .. ':' .. sid]
+   return e ~= nil and e.skip == true and e.till > now
+end
+
+-- Why the restock director would not carry this backpack item to storage (nil: it would): its restockable test
+-- (restock_director.lua _make_is_restockable_predicate; ACE's the same, + is_undeployable) without the container and
+-- in-world checks (it is in a backpack), and ACE's no_restock material (ACE restock_director.lua _on_item_added)
+function BTS.refuse(item, player_id)
+   if not TSB.can_take(item) then
+      return 'no_storage'
+   end
+   if radiant.entities.get_player_id(item) ~= player_id then
+      return 'other_owner'                                  -- (a lent worker's home-town item; a loaned one stays its town's)
+   end
+   if item:get_component('stonehearth:ghost_form') or item:get_component('stonehearth:construction_progress') then
+      return 'not_restockable'
+   end
+   local efc = item:get_component('stonehearth:entity_forms')
+   if efc and type(efc.get_should_restock) == 'function' and not efc:get_should_restock() then
+      return 'not_restockable'
+   end
+   local ifc = item:get_component('stonehearth:iconic_form')
+   local root = ifc and type(ifc.get_root_entity) == 'function' and ifc:get_root_entity() or item
+   local rsc = root:get_component('stonehearth:storage')
+   if rsc then
+      if type(rsc.is_undeployable) == 'function' then
+         if not rsc:is_undeployable() then return 'not_restockable' end
+      elseif not rsc:is_empty() then
+         return 'not_restockable'
+      end
+   end
+   if radiant.entities.is_material(root, 'no_restock') then
+      return 'not_restockable'
+   end
+   return nil
+end
+
+-- the storages that would take the item, nearest first (at most TRIES); also whether a filter passed and one had room
+function BTS.candidates(it, entries, ctx)
+   local list, seen, passed, room = {}, {}, false, false
+   for _, entry in pairs(entries) do
+      if type(entry) == 'table' and type(entry.filter_fn) == 'function' and entry.filter_fn(it) then
+         passed = true
+         for _, sl in ipairs({ entry.storages, entry.high_quality_storages or false }) do   -- (ACE keeps two lists)
+            for sid, storage in pairs(sl or {}) do
+               local sc = not seen[sid] and storage:is_valid() and storage:get_component('stonehearth:storage')
+               seen[sid] = true
+               if sc and sc:can_reserve_space() then
+                  room = true
+                  if ctx.connected[sid] == nil then
+                     local okr, r = pcall(_radiant.sim.topology.are_connected, ctx.entity, storage)
+                     ctx.connected[sid] = okr and r == true
+                  end
+                  if ctx.connected[sid] and not BTS.skipped(ctx.eid, sid, ctx.now) then
+                     if ctx.places[sid] == nil then
+                        ctx.places[sid] = (BTS.hooks.place and BTS.hooks.place(storage, ctx.from))
+                              or radiant.entities.get_world_grid_location(storage) or false
+                     end
+                     local at = ctx.places[sid]
+                     if at then list[#list + 1] = { storage = storage, at = at, d = BTS.dist(ctx.from, at), sid = sid } end
+                  end
+               end
+            end
+         end
+      end
+   end
+   table.sort(list, function(a, b) if a.d ~= b.d then return a.d < b.d end return a.sid < b.sid end)
+   for i = #list, BTS.TRIES + 1, -1 do list[i] = nil end
+   return list, passed, room
+end
+
+-- the trip's next storage that still has room: its lease, true; false when none is left
+function BTS.lease(trip, eid, now)
+   while trip.ci < #trip.cands do
+      trip.ci = trip.ci + 1
+      local cand = trip.cands[trip.ci]
+      local s = cand.storage
+      local sc = s:is_valid() and s:get_component('stonehearth:storage')
+      if sc and not BTS.skipped(eid, cand.sid, now) then
+         local lease = sc:reserve_space(nil, BTS.LEASE, 1)
+         if lease then
+            trip.storage, trip.at, trip.lease = s, cand.at, lease
+            return true
+         end
+      end
+   end
+   trip.storage, trip.lease = nil, nil
+   return false
+end
+
+-- The unload plan: { trips = { { item, cands, storage, lease, at, carried } in walking order }, kept = { id -> why },
+-- carried, from, all (one reason for every item), stock (an NPC / no backpack: the stock drop) } or nil when the hands
+-- and backpack are empty. only_carried: the hands alone. Refusals are counted here (quiet: not; the unload action's
+-- thinks). leases: every lease taken, for the caller to drop if this errors half way.
+function BTS.plan(entity, leases, only_carried, quiet)
+   local c = quiet and setmetatable({}, { __index = function() return 0 end }) or BTS.counts
+   local backpack = entity:get_component('stonehearth:storage')
+   local carried = radiant.entities.get_carrying(entity)
+   local items = {}
+   if not only_carried and backpack and not backpack:is_empty() then
+      for _, it in pairs(backpack:get_items()) do items[#items + 1] = it end
+      table.sort(items, function(a, b) return a:get_id() < b:get_id() end)
+   end
+   if carried then table.insert(items, 1, carried) end
+   if #items == 0 then return nil end
+   local plan = { trips = {}, kept = {}, carried = carried, from = radiant.entities.get_world_grid_location(entity) }
+   local function keep_all(why)
+      for _, it in ipairs(items) do plan.kept[it:get_id()] = why end
+      c.kept, c[why] = c.kept + #items, c[why] + #items
+      plan.all = why
+      return plan
+   end
+   if not backpack or backpack:get_type() ~= 'backpack' then plan.stock = true; return plan end
+   local okn, npc = pcall(stonehearth.player.is_npc, stonehearth.player, entity)
+   if not okn or npc then plan.stock = true; return plan end
+   local okt, target = pcall(stonehearth.combat.get_primary_target, stonehearth.combat, entity)
+   if okt and target ~= nil and target:is_valid() then return keep_all('fighting') end
+   local player_id = radiant.entities.get_work_player_id(entity)
+   local inventory = player_id and stonehearth.inventory:get_inventory(player_id)
+   local okd, types = pcall(function() return stonehearth.constants.inventory.restock_director.types end)
+   local director = inventory and okd and type(types) == 'table' and inventory:get_restock_director(types.RESTOCK)
+   local entries = director and rawget(director, '_storages_by_filter')
+   if not plan.from or type(entries) ~= 'table' then return keep_all('no_storage') end
+   local ctx = { entity = entity, eid = entity:get_id(), now = BTS.now(), from = plan.from, connected = {}, places = {} }
+   local trips, first = {}, nil
+   for _, it in ipairs(items) do
+      local why = BTS.refuse(it, player_id)
+      if not why then
+         local cands, passed, room = BTS.candidates(it, entries, ctx)
+         local trip = { item = it, cands = cands, ci = 0, carried = it == carried }
+         if BTS.lease(trip, ctx.eid, ctx.now) then
+            leases[#leases + 1] = trip.lease
+            if trip.carried then first = trip else trips[#trips + 1] = trip end
+         else
+            why = (not passed and 'no_storage') or (not room and 'storages_full') or (#cands == 0 and 'unreachable') or 'storages_full'
+         end
+      end
+      if why then
+         plan.kept[it:get_id()] = why
+         c.kept, c[why] = c.kept + 1, c[why] + 1
+      end
+   end
+   -- walking order: the carried item first, then always the nearest next storage
+   local cur = plan.from
+   if first then plan.trips[1] = first; cur = first.at end
+   while #trips > 0 do
+      local bi, bd
+      for i, trip in ipairs(trips) do
+         local d = BTS.dist(cur, trip.at)
+         if not bi or d < bd then bi, bd = i, d end
+      end
+      local trip = table.remove(trips, bi)
+      plan.trips[#plan.trips + 1] = trip
+      cur = trip.at
+   end
+   return plan
+end
+
+-- the hands into the backpack (over its capacity by one when it is full), else the stock drop (forced, counted)
+function BTS.into_backpack(ai, entity)
+   local got, why = TSB.stow_now(entity, true)
+   if got or why == 'gone' then return end
+   local c = BTS.counts
+   c.forced = c.forced + 1
+   if why == 'not_backpack_item' or why == 'not_taken' then c.forced_item = c.forced_item + 1 else c.forced_over = c.forced_over + 1 end
+   ai:execute('stonehearth:drop_carrying_now')
+end
+
+-- a trip's step begins ('walk': to the storage, the item still in the backpack; 'pickup': out of the backpack at the
+-- storage; 'drop': drop_carrying_in_storage from there; the unload action's: 'think', then 'walk' for its whole run)
+function BTS.start_trip(trip, entity, phase)
+   trip.started = BTS.now()
+   trip.last, trip.waited, trip.moved, trip.phase, trip.real = trip.started, 0, false, phase, BTS.real()
+   trip.pos = radiant.entities.get_world_grid_location(entity)
+   trip.from_pos = trip.pos
+end
+
+-- The trips, path first (goto_entity with the item still in the backpack, then out of it and into the storage there);
+-- true when the citizen walked (a task is then planned again). room: the hands alone (task_start_backpack's full
+-- backpack; an item that does not go in stays in the hands for its caller)
+function BTS.trips(self, ai, entity, plan, room)
+   local c = BTS.counts
+   local moved, from, eid = false, plan.from, entity:get_id()
+   local backpack = entity:get_component('stonehearth:storage')
+   local carried = plan.carried
+   if not room and carried and plan.kept[carried:get_id()] and radiant.entities.get_carrying(entity) == carried then
+      BTS.into_backpack(ai, entity)                          -- (the hands must be empty to take from the backpack)
+   end
+   for _, trip in ipairs(plan.trips) do
+      local item = trip.item
+      local carrying = radiant.entities.get_carrying(entity)
+      local skip
+      if not item:is_valid() then
+         skip = 'gone'
+      elseif trip.carried then
+         skip = carrying ~= item and 'gone' or nil
+      elseif carrying then
+         skip = 'failed'                                     -- (something else in the hands)
+      elseif not backpack or not backpack:contains_item(item:get_id()) then
+         skip = 'gone'
+      end
+      if skip then
+         BTS.unlease(trip)
+         if skip == 'failed' then
+            c.failed = c.failed + 1
+            break
+         end
+      else
+         self._stonehearth_expanded_trip = trip
+         local stored, took, failed = false, trip.carried, false
+         while trip.storage do
+            local sc = trip.storage:is_valid() and trip.storage:get_component('stonehearth:storage')
+            if sc and not sc:is_full() then
+               moved = true
+               BTS.start_trip(trip, entity, 'walk')
+               ai:execute('stonehearth:goto_entity', { entity = trip.storage })
+               if not sc:is_full() then
+                  if not took then
+                     BTS.start_trip(trip, entity, 'pickup')
+                     ai:execute('stonehearth:pickup_item_type_from_backpack', {
+                        filter_fn = function(e) return e == item end,
+                        description = 'unloading the backpack into storage',
+                        keep_item_player_id = true,          -- (as stock's unload: the item keeps its owner)
+                     })
+                     if radiant.entities.get_carrying(entity) ~= item then
+                        failed = true
+                        break
+                     end
+                     took = true
+                  end
+                  BTS.start_trip(trip, entity, 'drop')
+                  ai:execute('stonehearth:drop_carrying_in_storage', { storage = trip.storage })
+                  stored = radiant.entities.get_carrying(entity) ~= item
+               end
+            end
+            BTS.unlease(trip)
+            if stored then
+               break
+            end
+            c.full_at_drop = c.full_at_drop + 1               -- (full by then: the next storage that takes it)
+            if not BTS.lease(trip, eid, BTS.now()) then break end
+            c.next_storage = c.next_storage + 1
+         end
+         self._stonehearth_expanded_trip = nil
+         if failed then
+            BTS.unlease(trip)
+            c.failed = c.failed + 1
+            break
+         end
+         if stored then
+            c.unloaded = c.unloaded + 1
+            local at = trip.at or radiant.entities.get_world_grid_location(entity)
+            if from and at then
+               c.walk = c.walk + BTS.dist(from, at)
+               from = at
+            end
+         else
+            plan.kept[item:get_id()] = 'full_at_drop'
+            c.kept = c.kept + 1
+            if room then break end
+            if took and radiant.entities.get_carrying(entity) == item then
+               BTS.into_backpack(ai, entity)                  -- (back where it came from; one never taken out is there)
+            end
+         end
+      end
+   end
+   return moved
+end
+
+-- one watchdog per unload (checks every CHECK of game time): a trip with no move for PATH_LIMIT of pathfinder time since
+-- its step began (no path), or none for STILL_LIMIT since its last move -> that storage skipped for FORGET, the AI aborted
+function BTS.watch(self, ai, entity)
+   local okw, w = pcall(stonehearth.calendar.set_interval, stonehearth.calendar, 'stonehearth_expanded backpack unload', BTS.CHECK, function()
+      if not self._stonehearth_expanded_watch then return end
+      if not entity:is_valid() then
+         BTS.release(self)
+         return
+      end
+      local trip = self._stonehearth_expanded_trip
+      if not trip or not trip.started then return end
+      local here = radiant.entities.get_world_grid_location(entity)
+      BTS.tick(trip)
+      if here and (not trip.pos or here.x ~= trip.pos.x or here.y ~= trip.pos.y or here.z ~= trip.pos.z) then
+         if trip.pos and not trip.moved and trip.phase == 'walk' then
+            local c, r = BTS.counts, BTS.real() - (trip.real or BTS.real())
+            c.walks = c.walks + 1
+            BTS.walk_real = BTS.walk_real + r
+            if r > BTS.walk_real_max then BTS.walk_real_max = r end
+         end
+         if trip.pos then trip.moved = true end
+         trip.pos, trip.waited = here, 0
+         return
+      end
+      local why
+      if not trip.moved and trip.waited >= BTS.dur('PATH_LIMIT') then
+         why = 'no_path'
+      elseif trip.moved and trip.waited >= BTS.dur('STILL_LIMIT') then
+         why = 'gave_up'
+      end
+      if why then
+         BTS.counts[why] = BTS.counts[why] + 1
+         BTS.first_failure(why, entity, trip)
+         BTS.remember(entity, trip.storage, true)
+         BTS.release(self)
+         BTS.report()
+         pcall(ai.abort, ai, 'stonehearth_expanded: the backpack unload made no progress')
+      end
+   end)
+   if okw then self._stonehearth_expanded_watch = w end
+end
+
+-- the leases and the watchdog of an unload (its end, or the drop action's stop: cut). A trip cut short counts against its
+-- storage when the citizen got there (within NEAR of the storage: the drop itself failed); a citizen stopped on the way
+-- (a preemption: eating, a task, an alarm) or while taking the item out of the backpack is only counted as interrupted;
+-- one stopped before the first step of its walk (the path still searched; the item still in the backpack) is counted,
+-- not held against the storage (the 12-03 run: summed up, those waits made "no path" out of preemptions)
+function BTS.release(self, entity, cut)
+   local plan, trip = self._stonehearth_expanded_unload, self._stonehearth_expanded_trip
+   self._stonehearth_expanded_unload, self._stonehearth_expanded_trip = nil, nil
+   if cut and plan and trip and trip.storage and entity then
+      local c = BTS.counts
+      local here = entity:is_valid() and radiant.entities.get_world_grid_location(entity) or nil
+      local walked = here and trip.from_pos and BTS.dist(here, trip.from_pos) >= 1
+      local arrived = here and trip.at and BTS.dist(here, trip.at) <= BTS.NEAR
+      if trip.phase == 'drop' and arrived then
+         c.cut = c.cut + 1
+         BTS.remember(entity, trip.storage, false)
+      elseif walked or trip.phase ~= 'walk' then
+         c.interrupted = c.interrupted + 1
+      else
+         c.path_stops = c.path_stops + 1
+      end
+   end
+   if plan then
+      for _, t in ipairs(plan.trips) do BTS.unlease(t) end
+   end
+   local w = self._stonehearth_expanded_watch
+   self._stonehearth_expanded_watch = nil
+   if w then pcall(w.destroy, w) end
+end
+
+-- the full-backpack rule: a backpack this unload left full puts down as few of the items it could not store as frees one
+-- place (forced, counted): first what no storage of the town takes at all, then the rest
+BTS.UNBLOCK_RANK = { no_storage = 1, other_owner = 2, not_restockable = 3, unreachable = 4, storages_full = 5, full_at_drop = 6 }
+function BTS.unblock(ai, entity, plan)
+   if plan.all == 'fighting' or radiant.entities.get_carrying(entity) then return end
+   local bp = entity:get_component('stonehearth:storage')
+   if not bp or not bp:is_full() then return end
+   local ids = {}
+   for id in pairs(bp:get_items()) do
+      if plan.kept[id] then ids[#ids + 1] = id end
+   end
+   local rank = BTS.UNBLOCK_RANK
+   table.sort(ids, function(a, b)
+      local ra, rb = rank[plan.kept[a]] or 7, rank[plan.kept[b]] or 7
+      if ra ~= rb then return ra < rb end
+      return a < b
+   end)
+   local c = BTS.counts
+   for _, id in ipairs(ids) do
+      if not bp:is_full() then break end
+      local it = bp:get_items()[id]
+      if it and it:is_valid() then
+         ai:execute('stonehearth:pickup_item_type_from_backpack', {
+            filter_fn = function(e) return e == it end,
+            description = 'putting down what no storage takes',
+            keep_item_player_id = true,
+         })
+         if radiant.entities.get_carrying(entity) ~= it then break end
+         c.forced, c.forced_full = c.forced + 1, c.forced_full + 1
+         ai:execute('stonehearth:drop_carrying_now')
+      end
+   end
+end
+
+-- what an unload left in the backpack, for RETRY, or RETRY_ROOM when one of them was kept for want of room or a way (a
+-- storage may have room by then); not during a fight (the unload after it plans them). The errand gate's wait ends here.
+function BTS.settle(entity, plan)
+   local eid = entity:get_id()
+   BTS.wait_end(eid)
+   local bp = entity:get_component('stonehearth:storage')
+   if plan.all == 'fighting' or not bp or bp:is_empty() then
+      if BTS.left[eid] then BTS.left[eid], BTS.lefts = nil, BTS.lefts - 1 end
+      return
+   end
+   local ids, retry = {}, 'RETRY'
+   for id in pairs(bp:get_items()) do
+      ids[id] = true
+      if BTS.room_reasons[plan.kept[id] or ''] then retry = 'RETRY_ROOM' end
+   end
+   if not BTS.left[eid] then
+      if BTS.lefts >= 1024 then BTS.left, BTS.lefts = {}, 0 end
+      BTS.lefts = BTS.lefts + 1
+   end
+   BTS.left[eid] = { ids = ids, till = BTS.now() + BTS.dur(retry) }
+end
+-- the errand gate's wait of a citizen: since when (started now when start), or ended
+function BTS.wait_since(eid)
+   local since = BTS.waiting[eid]
+   if not since then
+      if BTS.waitings >= 1024 then BTS.waiting, BTS.waitings = {}, 0 end
+      BTS.waitings = BTS.waitings + 1
+      since = BTS.now()
+      BTS.waiting[eid] = since
+   end
+   return since
+end
+function BTS.wait_end(eid)
+   if BTS.waiting[eid] then BTS.waiting[eid], BTS.waitings = nil, BTS.waitings - 1 end
+end
+-- true when the backpack holds only what an unload left in it (fresh: within RETRY) and is not full (a full one is
+-- planned again: the full-backpack rule)
+function BTS.settled(entity, fresh)
+   local left = BTS.left[entity:get_id()]
+   if not left or (fresh and left.till <= BTS.now()) then return false end
+   local bp = entity:get_component('stonehearth:storage')
+   if not bp or bp:is_empty() or bp:is_full() then return false end
+   for id in pairs(bp:get_items()) do
+      if not left.ids[id] then return false end
+   end
+   return true
+end
+-- why the restock errand waits (nil: it does not); only once the idle drop unloads into storage (its idle offer is the way
+-- out of every wait). Always: a full backpack, or the hands with a backpack the carried item would fill (the errand's
+-- step 2 puts it in at think time; its pickup step then cannot think: stock pickup_item_into_backpack_action.lua 16-21,
+-- put_carrying_in_backpack_action.lua 24-27, and the consider timeout would fail the errand for every hauler). For at most
+-- GATE of game time since the first wait (a busy worker may not idle soon; the errand's own step 3 unloads then): the
+-- hands, items no unload has tried within RETRY.
+function BTS.blocked(entity, carrying)
+   if not BTS.idle_ready then return nil end
+   local eid = entity:get_id()
+   local bp = entity:get_component('stonehearth:storage')
+   if bp and bp:get_type() ~= 'backpack' then bp = nil end
+   local why, hard
+   if bp and (bp:is_full() or (carrying and bp:get_num_items() + 1 >= bp:get_capacity())) then
+      why, hard = carrying and 'the hands and a backpack they would fill' or 'a full backpack', true
+   elseif carrying then
+      why = 'the hands'
+   elseif bp and not bp:is_empty() and not BTS.settled(entity, true) then
+      why = 'the backpack'
+   end
+   if not why then
+      BTS.wait_end(eid)
+      return nil
+   end
+   local okn, npc = pcall(stonehearth.player.is_npc, stonehearth.player, entity)
+   if not okn or npc then return nil end
+   if not hard and BTS.now() - BTS.wait_since(eid) >= BTS.dur('GATE') then
+      BTS.counts.gate_opened = BTS.counts.gate_opened + 1
+      return nil
+   end
+   return why
+end
+
+function BTS.unload(prev_run, self, ai, entity, args, site)
+   local c = BTS.counts
+   if site ~= 'idle' and not radiant.entities.get_carrying(entity) and BTS.settled(entity, true) then
+      return                                                 -- leftovers only, tried within RETRY: the task goes on
+   end
+   local leases = {}
+   local okp, plan = pcall(BTS.plan, entity, leases)
+   if not okp then
+      for _, lease in ipairs(leases) do pcall(lease.destroy, lease) end
+      c.failed = c.failed + 1
+      if not BTS.plan_error then
+         BTS.plan_error = true
+         log('backpack_to_storage: an unload plan failed; the backpack was kept, the hands emptied into it (' .. tostring(plan) .. ')')
+      end
+      if radiant.entities.get_carrying(entity) then BTS.into_backpack(ai, entity) end
+      -- tried: the gate and the idle drop wait for new items or RETRY (a lasting error would otherwise stop this citizen's
+      -- hauling and replan at every idle); a full backpack still frees one place
+      local okf, failed = pcall(function()
+         local kept, bp = {}, entity:get_component('stonehearth:storage')
+         for id in pairs(bp and bp:get_items() or {}) do kept[id] = 'failed' end
+         return { trips = {}, kept = kept }
+      end)
+      if okf then
+         BTS.settle(entity, failed)
+         BTS.unblock(ai, entity, failed)
+      end
+      BTS.report()
+      return
+   end
+   if not plan then
+      return
+   end
+   if plan.stock then
+      c.npc = c.npc + 1
+      return prev_run(self, ai, entity, args)               -- an NPC: the stock drop
+   end
+   c.unloads, c[site] = c.unloads + 1, c[site] + 1
+   if site == 'idle' and BTS.top_for(entity) then
+      -- the unload action takes the backpack into storage (its path planned before it runs, at its own priority): here
+      -- the hands go into the backpack, and a backpack nothing more can leave keeps the full-backpack rule
+      for _, t in ipairs(plan.trips) do BTS.unlease(t) end
+      if plan.carried and radiant.entities.get_carrying(entity) == plan.carried then
+         BTS.into_backpack(ai, entity)
+      end
+      if #plan.trips == 0 then
+         BTS.unblock(ai, entity, plan)
+         BTS.settle(entity, plan)
+      end
+      BTS.report()
+      return
+   end
+   self._stonehearth_expanded_unload = plan
+   BTS.watch(self, ai, entity)
+   local moved = BTS.trips(self, ai, entity, plan)
+   BTS.release(self)
+   BTS.unblock(ai, entity, plan)
+   BTS.settle(entity, plan)
+   BTS.report()
+   if moved and site ~= 'idle' then
+      c.replans = c.replans + 1
+      ai:abort('stonehearth_expanded: the backpack went into storage; the ' .. site .. ' plans again from here')
+   end
+end
+
+-- task_start_backpack's full backpack at a task start that can wait: the carried item into storage; true when it went
+-- in, and whether the citizen walked (an item that does not go in stays in the hands)
+function BTS.room(self, ai, entity)
+   if not BTS.installed or not BTS.on() then
+      return false
+   end
+   local leases = {}
+   local okp, plan = pcall(BTS.plan, entity, leases, true)
+   if not okp then
+      for _, lease in ipairs(leases) do pcall(lease.destroy, lease) end
+      return false
+   end
+   if not plan or plan.stock or #plan.trips == 0 then
+      return false
+   end
+   local c = BTS.counts
+   c.unloads, c.room = c.unloads + 1, c.room + 1
+   self._stonehearth_expanded_unload = plan
+   BTS.watch(self, ai, entity)
+   local moved = BTS.trips(self, ai, entity, plan, true)
+   BTS.release(self)
+   BTS.report()
+   return radiant.entities.get_carrying(entity) ~= plan.carried, moved
+end
+
+-- THE UNLOAD ACTION (see the header): one backpack item per run, its path searched at think time.
+-- true while it takes this citizen's backpack: the switch on, the action given to this citizen, the idle drop wrapped
+function BTS.top_active()
+   return BTS.top_hooked == true and BTS.idle_ready == true and BTS.on() and BTS.top_on()
+end
+function BTS.top_for(entity)
+   if not BTS.top_active() then return false end
+   local ok, has = pcall(function()
+      local aic = entity:get_component('stonehearth:ai')
+      return type(aic) == 'table' and rawget(aic, BTS.TOP_KEY) == true
+   end)
+   return ok and has == true
+end
+-- its think state (self._ttu = { ai, entity, cur = the think's CURRENT, trip, timer, watch, started }): timers ended
+function BTS.top_clear(st)
+   for _, k in ipairs({ 'timer', 'watch' }) do
+      local h = st[k]
+      st[k] = nil
+      if h then pcall(h.destroy, h) end
+   end
+end
+-- look again after secs of game time (leftovers' RETRY, a skip's FORGET, new room)
+function BTS.top_later(self, secs)
+   local st = self._ttu
+   local okt, t = pcall(stonehearth.calendar.set_timer, stonehearth.calendar, 'stonehearth_expanded backpack unload later',
+                        math.max(secs or 0, 60), function()
+      if self._ttu == st and st.thinking and not st.started then
+         st.timer = nil
+         BTS.top_plan(self)
+      end
+   end)
+   if okt then st.timer = t end
+end
+-- Plans the nearest backpack item that goes into storage (BTS.plan, uncounted; no lease while thinking: it is taken at
+-- the start) and sets the think output (the compound's goto_entity then searches the path), or waits: leftovers tried
+-- within RETRY, nothing that goes now (tried: BTS.settle, as an unload). A storage with no path within PATH_LIMIT of
+-- thinking (pathfinder time) is skipped for FORGET and the next one planned.
+function BTS.top_plan(self)
+   local st = self._ttu
+   if not st or not st.thinking or st.started then return end
+   BTS.top_clear(st)
+   st.trip = nil
+   local ai, entity, c = st.ai, st.entity, BTS.counts
+   if not entity:is_valid() or not BTS.top_active() or radiant.entities.get_carrying(entity) then return end
+   local bp = entity:get_component('stonehearth:storage')
+   if not bp or bp:is_empty() then return end
+   local left = BTS.left[entity:get_id()]
+   if left and BTS.settled(entity, true) then
+      return BTS.top_later(self, left.till - BTS.now())
+   end
+   c.top_thinks = c.top_thinks + 1
+   local leases = {}
+   local okp, plan = pcall(BTS.plan, entity, leases, false, true)
+   if not okp then
+      for _, lease in ipairs(leases) do pcall(lease.destroy, lease) end
+      if not BTS.top_error then
+         BTS.top_error = true
+         log('backpack_to_storage: an unload action plan failed (' .. tostring(plan) .. ')')
+      end
+      return BTS.top_later(self, BTS.dur('RETRY_ROOM'))
+   end
+   if not plan or plan.stock or plan.all then return end    -- (empty, an NPC / no backpack, a fight)
+   local cur = type(st.cur) == 'table' and st.cur.storage or nil
+   local items = type(cur) == 'table' and type(cur.items) == 'table' and cur.items or nil
+   local trip
+   for _, t in ipairs(plan.trips) do
+      BTS.unlease(t)
+      local known = items == nil
+      if not known then                                     -- (the pickup step thinks from CURRENT: an item it lacks
+         for _, i in pairs(items) do                         -- could never be picked; the next think has it)
+            if i == t.item then known = true; break end
+         end
+      end
+      if not trip and known and not t.carried then trip = t end
+   end
+   if not trip then
+      if #plan.trips == 0 then BTS.settle(entity, plan) end
+      return BTS.top_later(self, BTS.dur('RETRY_ROOM'))
+   end
+   st.trip = trip
+   trip.lease = nil
+   BTS.start_trip(trip, entity, 'think')
+   local okw, w = pcall(stonehearth.calendar.set_interval, stonehearth.calendar, 'stonehearth_expanded backpack unload think', BTS.CHECK, function()
+      if self._ttu ~= st or not st.thinking or st.started or st.trip ~= trip then return end
+      BTS.tick(trip)
+      if trip.waited >= BTS.dur('PATH_LIMIT') then
+         c.top_no_path = c.top_no_path + 1
+         BTS.first_failure('no_path while thinking (unload action)', entity, trip)
+         BTS.remember(entity, trip.storage, true)
+         BTS.report()
+         st.trip = nil
+         pcall(ai.clear_think_output, ai)
+         BTS.top_plan(self)
+      end
+   end)
+   if okw then st.watch = w end
+   c.top_ready = c.top_ready + 1
+   local item = trip.item
+   ai:set_think_output({ storage = trip.storage, item = item, filter_fn = function(e) return e == item end })
+end
+function BTS.top_think(self, ai, entity)
+   BTS.top_unthink(self)
+   self._ttu = { ai = ai, entity = entity, cur = ai.CURRENT, thinking = true }
+   if type(ai.CURRENT) == 'table' and ai.CURRENT.carrying then
+      return                                                 -- (the hands first: the idle drop, a task's drop step)
+   end
+   BTS.top_plan(self)
+end
+-- (stop_thinking also comes right after start: a started run keeps its trip)
+function BTS.top_unthink(self)
+   local st = self._ttu
+   if not st then return end
+   st.thinking = false
+   if not st.started then BTS.top_clear(st) end
+end
+-- the run starts: the storage's lease now (full since the think: abort, the next think plans another), the watchdog
+function BTS.top_start(self, ai, entity)
+   local st = self._ttu
+   local trip = st and st.trip
+   if not trip then
+      ai:abort('stonehearth_expanded: the backpack unload has nothing planned')
+      return
+   end
+   st.started = true
+   BTS.top_clear(st)
+   local s = trip.storage
+   local sc = s and s:is_valid() and s:get_component('stonehearth:storage')
+   local lease = sc and sc:reserve_space(nil, BTS.LEASE, 1)
+   if not lease then
+      ai:abort('stonehearth_expanded: the storage filled up before the backpack unload started')
+      return
+   end
+   trip.lease = lease
+   local c = BTS.counts
+   c.top = c.top + 1
+   st.from = radiant.entities.get_world_grid_location(entity)
+   self._stonehearth_expanded_unload, self._stonehearth_expanded_trip = { trips = { trip } }, trip
+   BTS.start_trip(trip, entity, 'walk')
+   BTS.watch(self, ai, entity)
+end
+-- the run ends (done, aborted or preempted): stored, or counted as the drop action's stops are; an item taken out of
+-- the backpack and not stored goes back into it (over its capacity by one if need be)
+function BTS.top_stop(self, entity)
+   local st = self._ttu
+   self._ttu = nil
+   if not st then return end
+   BTS.top_clear(st)
+   local trip = st.trip
+   if not st.started or not trip then return end
+   local c, item = BTS.counts, trip.item
+   local s = trip.storage
+   local sc = s and s:is_valid() and s:get_component('stonehearth:storage')
+   local valid = entity:is_valid()
+   if item:is_valid() and sc and sc:contains_item(item:get_id()) then
+      c.unloaded, c.top_stored = c.unloaded + 1, c.top_stored + 1
+      if st.from and trip.at then c.walk = c.walk + BTS.dist(st.from, trip.at) end
+      BTS.release(self)
+   else
+      local holding = valid and radiant.entities.get_carrying(entity) == item
+      if holding then trip.phase = 'drop' end
+      if holding and sc and sc:is_full() then
+         c.full_at_drop = c.full_at_drop + 1                 -- (full when it got there: the next think plans another)
+         BTS.release(self)
+      else
+         BTS.release(self, entity, true)
+      end
+      if holding then
+         local okb, got = pcall(TSB.stow_now, entity, true)
+         if okb and got then c.top_back = c.top_back + 1 end
+      end
+   end
+   BTS.report()
+end
+-- the action (one class and compound for every citizen: its key in the AI's action index is the same for all)
+function BTS.top_action()
+   if BTS.top_factory then
+      return BTS.top_factory
+   end
+   local Unload = radiant.class()
+   Unload.name = 'unload the backpack into storage (stonehearth_expanded_bugfix)'
+   Unload.does = 'stonehearth:top'
+   Unload.args = {}
+   Unload.priority = BTS.TOP_PRIORITY
+   Unload.sunk_cost_boost = BTS.TOP_SUNK
+   function Unload:start_thinking(ai, entity, args) BTS.top_think(self, ai, entity) end
+   function Unload:stop_thinking(ai, entity, args) BTS.top_unthink(self) end
+   function Unload:start(ai, entity, args) BTS.top_start(self, ai, entity) end
+   function Unload:stop(ai, entity, args) BTS.top_stop(self, entity) end
+   local A = stonehearth.ai
+   local factory = A:create_compound_action(Unload)
+            :execute('stonehearth:goto_entity', { entity = A.PREV.storage })
+            :execute('stonehearth:pickup_item_type_from_backpack', {
+               filter_fn = A.BACK(2).filter_fn,
+               description = 'unloading the backpack into storage',
+               keep_item_player_id = true,
+            })
+            :execute('stonehearth:drop_carrying_in_storage', { storage = A.BACK(3).storage })
+   BTS.top_cls, BTS.top_factory = Unload, factory
+   return factory
+end
+-- gives the action to every entity given the stock idle drop (LEAVE_SITE's add_action hook); nil, or why not
+function BTS.install_top()
+   if BTS.top_hooked ~= nil then
+      return BTS.top_why
+   end
+   if not BTS.top_on() then
+      BTS.top_hooked, BTS.top_why = false, 'off (mods.stonehearth_expanded_bugfix.backpack_to_storage_top = false; default true)'
+      return BTS.top_why
+   end
+   local hooked, why = LEAVE_SITE.hook()
+   if not hooked then
+      BTS.top_hooked, BTS.top_why = false, why
+      return why
+   end
+   local okf, factory = pcall(BTS.top_action)
+   if not okf then
+      BTS.top_hooked, BTS.top_why = false, 'the action could not be made (' .. tostring(factory) .. ')'
+      return BTS.top_why
+   end
+   local list = LEAVE_SITE.more[BTS.TOP_URI] or {}
+   LEAVE_SITE.more[BTS.TOP_URI] = list
+   list[#list + 1] = { key = BTS.TOP_KEY, action = factory, on = function() return BTS.on() and BTS.top_on() end }
+   BTS.top_hooked = true
+   return nil
+end
+
+-- wraps DropBackpackContentsOnGround:run (the stock one, or combat_keep_backpack's wrapper of it); once, for both mods
+function BTS.install()
+   if BTS.installed then
+      return true
+   end
+   local ok, DBC = pcall(radiant.mods.require, 'stonehearth.ai.actions.drop_backpack_contents_on_ground_action')
+   if not ok or type(DBC) ~= 'table' then
+      return false, 'DropBackpackContentsOnGround not found'
+   end
+   local combat = rawget(stonehearth_expanded_bugfix, '_combat_keep_backpack_run')
+   if not same_span(DBC.run, BACKPACK_DROP_FILE, 7, 28) and not (combat ~= nil and DBC.run == combat) then
+      return false, 'DropBackpackContentsOnGround:run is neither the stock one (' .. BACKPACK_DROP_FILE .. ':7-28) nor combat_keep_backpack\'s wrapper of it'
+   end
+   if DBC.start_thinking ~= nil or DBC.stop ~= nil or type(DBC.args) ~= 'table' then
+      return false, 'DropBackpackContentsOnGround is not the stock action (a start_thinking / stop of its own, or no argument list)'
+   end
+   local prev_run = DBC.run
+   -- the argument, for DEBUG's argument check (ai_service.lua process_action_arguments: a NIL default is not filled in)
+   DBC.args[BTS.ARG] = { type = 'string', default = stonehearth.ai.NIL }
+   BTS.report = every_minute('backpack_to_storage', BTS.describe)
+   local function run(self, ai, entity, args)
+      local site = type(args) == 'table' and args[BTS.ARG] or nil
+      if site and BTS.sites[site] and BTS.on() then
+         return BTS.unload(prev_run, self, ai, entity, args, site)
+      end
+      local before = BTS.count(entity)
+      prev_run(self, ai, entity, args)                       -- a caller no pin matched: stock's drop, counted
+      if before > 0 then
+         local dumped = before - BTS.count(entity)
+         if dumped > 0 then
+            BTS.counts.stock_site = BTS.counts.stock_site + dumped
+            BTS.report()
+         end
+      end
+   end
+   local function stop(self, ai, entity, args)
+      BTS.release(self, entity, true)
+   end
+   DBC.run, DBC.stop = run, stop
+   BTS.installed = { run = run, stop = stop, prev = prev_run, DBC = DBC }
+   return true
+end
+
+-- back to what install found (no caller matched); not when someone wrapped it since
+function BTS.uninstall()
+   local I = BTS.installed
+   if I and I.DBC.run == I.run and I.DBC.stop == I.stop then
+      I.DBC.run, I.DBC.stop, I.DBC.args[BTS.ARG] = I.prev, nil, nil
+      BTS.installed, BTS.report = nil, function() end
+   end
+end
+
+-- Marks one caller: its DUMP step (drop_backpack_contents_on_ground) gets the site, its DROP step (drop_carrying_now, if
+-- any) TSB.STAY when task_start_backpack is on. Pinned by the class's functions { name, first, last } and the whole step
+-- list. true + the compound, or false + why ('marked': already, by the other mod; 'ace': ACE's file, PATCH 113's)
+function BTS.mark_site(load, file, site, pins, steps)
+   if not BTS.installed then
+      return false, 'not installed'
+   end
+   local ok, f = pcall(radiant.mods.load_script, load)
+   if not ok or type(f) ~= 'table' then
+      return false, 'not found'
+   end
+   if rawget(f, '_stonehearth_expanded_unload') then
+      return false, 'marked'
+   end
+   local cls, seq = rawget(f, '_base_action'), rawget(f, '_activity_sequence')
+   if type(cls) ~= 'table' or type(seq) ~= 'table' then
+      return false, 'not a compound action'
+   end
+   for _, p in ipairs(pins) do
+      if not same_span(cls[p[1]], file, p[2], p[3]) then
+         local info = type(cls[p[1]]) == 'function' and debug.getinfo(cls[p[1]], 'S')
+         if info and type(info.source) == 'string' and not file:find('^stonehearth_ace/') and info.source:find('stonehearth_ace/', 1, true) then
+            return false, 'ace'
+         end
+         return false, p[1] .. ' is not ' .. file .. ':' .. p[2] .. '-' .. p[3]
+      end
+   end
+   local want, dump, drop = {}, nil, nil
+   for token in steps:gmatch('%S+') do
+      if token == 'DUMP' then
+         dump = #want + 1
+         want[#want + 1] = BTS.DROP
+      elseif token == 'DROP' then
+         drop = #want + 1
+         want[#want + 1] = TSB.DROP
+      elseif token:find('^ace:') then
+         want[#want + 1] = 'stonehearth_ace:' .. token:sub(5)
+      else
+         want[#want + 1] = 'stonehearth:' .. token
+      end
+   end
+   if #seq ~= #want then
+      return false, 'its steps changed (' .. #seq .. ' instead of ' .. #want .. ')'
+   end
+   for i, name in ipairs(want) do
+      if type(seq[i]) ~= 'table' or seq[i].name ~= name then
+         return false, 'its steps changed (step ' .. i .. ')'
+      end
+   end
+   for _, i in ipairs({ dump, drop or dump }) do
+      if type(seq[i].args) == 'table' and next(seq[i].args) ~= nil then
+         return false, 'its drop steps have arguments'
+      end
+   end
+   local DCN = drop and TSB.on() and TSB.dcn() or nil
+   if DCN then
+      TSB.declare(DCN)
+      seq[drop] = stonehearth.ai:create_activity(TSB.DROP, { [TSB.ARG] = true, [TSB.STAY] = true })
+   end
+   seq[dump] = stonehearth.ai:create_activity(BTS.DROP, { [BTS.ARG] = site })
+   rawset(f, '_stonehearth_expanded_unload', true)
+   return true, f
+end
+
+-- Marks a restock errand start (BTS.mark_site with its start_thinking and stop pinned), and makes its start_thinking wait
+-- (no output, no errand taken) while BTS.blocked says so. true, or false + why
+function BTS.mark_errand(load, file, think_first, think_last, stop_first, stop_last)
+   local ok, f = BTS.mark_site(load, file, 'errand', { { 'start_thinking', think_first, think_last }, { 'stop', stop_first, stop_last } },
+                               BTS.ERRAND_STEPS)
+   if not ok then
+      return false, f
+   end
+   local cls = rawget(f, '_base_action')
+   local inner = cls.start_thinking
+   cls.start_thinking = function(self, ai, entity, args)
+      if BTS.on() then
+         local why = BTS.blocked(entity, ai.CURRENT.carrying)
+         if why then
+            if not self._started then self._errand_id = nil end
+            BTS.counts.waits = BTS.counts.waits + 1
+            ai:set_debug_progress('waiting: ' .. why .. ' into storage first (backpack_to_storage)')
+            return
+         end
+      end
+      return inner(self, ai, entity, args)
+   end
+   BTS.errand_think = cls.start_thinking   -- (stonehearth_expanded_ace PATCH 115 accepts this wrapper of ACE's start_thinking)
+   return true
+end
+
+-- the idle drop's run, given an AI whose drop_backpack_contents_on_ground call is marked 'idle'
+function BTS.proxy(ai)
+   return TSB.proxy(ai, BTS.DROP, { [BTS.ARG] = 'idle' })
+end
+function BTS.wrap_idle(DCI)
+   local inner = DCI.run
+   local function run(self, ai, entity, args)
+      return inner(self, BTS.proxy(ai), entity, args)
+   end
+   DCI.run = run
+   BTS.idle_runs[run] = true
+   BTS.idle_ready = true
+end
+-- the idle drop's think: no offer for the backpack alone while it holds only leftovers tried within RETRY (stock's
+-- answer for an empty backpack), or while the unload action takes it (a full one still: the full-backpack rule); the
+-- hands still count, as stock
+function BTS.idle_waits(entity)
+   if BTS.settled(entity, true) then return true end
+   if not BTS.top_for(entity) then return false end
+   local bp = entity:get_component('stonehearth:storage')
+   return bp ~= nil and bp:get_type() == 'backpack' and not bp:is_full()
+end
+function BTS.gate_idle(DCI)
+   local inner = DCI.start_thinking
+   DCI.start_thinking = function(self, ai, entity, args)
+      if type(args) == 'table' and not args.hold_position and not ai.CURRENT.carrying and BTS.on() and BTS.idle_waits(entity) then
+         return
+      end
+      return inner(self, ai, entity, args)
+   end
+   BTS.idle_think = DCI.start_thinking
+end
+-- ACE's run of the idle drop, or PATCH 110's wrapper of it
+function BTS.is_ace(fn)
+   local ea = rawget(_G, 'stonehearth_expanded_ace')
+   if type(ea) == 'table' and fn ~= nil and rawget(ea, '_idle_grace_ace_run') == fn then return true end
+   local info = type(fn) == 'function' and debug.getinfo(fn, 'S')
+   return info and type(info.source) == 'string' and info.source:find('stonehearth_ace/', 1, true) ~= nil or false
+end
+
+stonehearth_expanded_bugfix._fix_backpack_to_storage = function()
+   local aoc_early = AOCP.early('backpack_to_storage')
+   if aoc_early then
+      return aoc_early
+   end
+   if not BTS.on() then
+      return 'off (mods.stonehearth_expanded_bugfix.backpack_to_storage = false; default true)'
+   end
+   local fresh = not BTS.installed
+   local ok, why = BTS.install()
+   if not ok then
+      return why
+   end
+   local sites, kept, ace = {}, {}, 0
+   local function note(name, okm, whym)
+      if okm then
+         sites[#sites + 1] = name
+      elseif whym == 'ace' or whym == 'marked' then
+         ace = ace + 1                                       -- ACE's file (marked, or to be, by PATCH 113)
+      else
+         kept[#kept + 1] = name .. ': ' .. tostring(whym)
+      end
+   end
+   note('the restock errand start', BTS.mark_errand(BTS.ERRAND_FILE, BTS.ERRAND_FILE, 11, 41, 126, 137))
+   for _, s in ipairs(BTS.stock) do
+      local path = 'stonehearth/ai/actions/' .. s[1]
+      note(s[5], BTS.mark_site(path, path, s[2], s[3], s[4]))
+   end
+   local okd, DCI = pcall(radiant.mods.require, 'stonehearth.ai.actions.drop_carrying_when_idle_action')
+   local grace = stonehearth_expanded_bugfix._idle_grace
+   if not okd or type(DCI) ~= 'table' then
+      kept[#kept + 1] = 'the idle drop: DropCarryingWhenIdle not found'
+   elseif BTS.idle_runs[DCI.run] then
+      ace = ace + 1                                         -- (PATCH 113 wrapped ACE's run already)
+   elseif same_span(DCI.run, IDLE_DROP_FILE, 30, 32) or (grace.wrapped ~= nil and DCI.run == grace.wrapped) then
+      BTS.wrap_idle(DCI)
+      sites[#sites + 1] = 'the idle drop'
+   elseif BTS.is_ace(DCI.run) then
+      ace = ace + 1
+   else
+      kept[#kept + 1] = 'the idle drop: DropCarryingWhenIdle:run is neither the stock one (' .. IDLE_DROP_FILE .. ':30-32) nor idle_drop_grace\'s wrapper of it'
+   end
+   if #sites == 0 and ace == 0 then
+      if fresh then BTS.uninstall() end
+      return 'no caller matched (' .. table.concat(kept, '; ') .. ')'
+   end
+   local gate = 'the idle drop waits for new items'
+   if okd and type(DCI) == 'table' and DCI.start_thinking ~= BTS.idle_think then
+      local combat_think = rawget(stonehearth_expanded_bugfix, '_combat_keep_backpack_think')
+      if same_span(DCI.start_thinking, IDLE_DROP_FILE, 17, 28) or (combat_think ~= nil and DCI.start_thinking == combat_think) then
+         BTS.gate_idle(DCI)
+      else
+         gate = 'the idle drop plans leftovers again at every idle (DropCarryingWhenIdle:start_thinking is neither the stock one (' .. IDLE_DROP_FILE .. ':17-28) nor combat_keep_backpack\'s wrapper of it)'
+      end
+   end
+   local top_why = BTS.install_top()
+   local top = top_why == nil
+         and string.format('the unload action takes the backpack between tasks (its path planned before it runs; priority %g, sunk-cost boost %g)', BTS.TOP_PRIORITY, BTS.TOP_SUNK)
+         or ('no unload action (' .. tostring(top_why) .. '): the idle drop walks')
+   log(string.format('backpack_to_storage: on (%s: the hands and backpack go into storage first, what no storage takes stays in the backpack%s; %s; %s%s)',
+         #sites > 0 and table.concat(sites, ', ') or 'no stock caller',
+         ace > 0 and string.format('; %d are ACE\'s (stonehearth_expanded_ace PATCH 113)', ace) or '', gate, top,
+         #kept > 0 and ('; stock drop kept for ' .. table.concat(kept, '; ')) or ''))
+end
+end
+
 -- GUARD unreachable_storage_warning (a WARNING only: no decision changes; Beta 4: opt-in in Settings, strict-aware) -----
 -- AOC list C13 / V-844 (user decisions 2026-11-26: warn, do not change gameplay; the warning only in the storage's own
 -- window: no notification, no bulletin, no sound, no marker). A placed storage that no hearthling can stand next to (a
@@ -5773,6 +8325,12 @@ end
 --   - every CHECK_MS real time (not while paused), a few public storages per step (inventory:get_all_public_storage(),
 --     placed in the world; stockpiles are not in that list), at most CALLS_PER_STEP engine calls per step (PER_CITIZEN
 --     for one citizen): first the citizen that last answered REACHABLE, then the town's other citizens until one does;
+--   - 1.1 (Beta 4 leftover; a round took ~1.5 min in a 74-storage town): a storage just placed (the inventory's
+--     'stonehearth:inventory:storage_added', stock inventory.lua:423, ACE keeps it) is checked ahead of the round,
+--     NEW_DELAY_STEPS steps after it was placed (its nav cells are made first), and storages that carry the warning are
+--     re-checked every WARNED_EVERY steps (the warning goes soon after the player opens a way to it). This lane spends
+--     at most URGENT_CALLS of a step's calls; a storage gets at most one verdict per step in either lane, so CONFIRM
+--     checks stay CHECK_MS apart. Something built next to a reachable storage is still found by the round;
 --   - a storage hanging from a wall (radiant.terrain.is_supported false) counts as reachable (ACE's own rule);
 --   - "unreachable" CONFIRM checks in a row: the storage component's saved field shexp_unreachable = true. The storage
 --     window (App.StonehearthStockpileView, stock and ACE's) shows "Nobody can reach this storage" through our T() while
@@ -5787,6 +8345,7 @@ end
 -- (mods\stonehearth_expanded_bugfix\defaults.json), the ONE place the Settings page reads it from too: OFF (user 2026-11-28:
 -- the warning is opt-in).
 local USW = { CHECK_MS = 2000, CALLS_PER_STEP = 16, PER_CITIZEN = 3, CONFIRM = 2, FIELD = 'shexp_unreachable',
+              NEW_DELAY_STEPS = 2, WARNED_EVERY = 5, URGENT_CALLS = 8,
               DEFAULTS = 'stonehearth/stonehearth_expanded/defaults.json' }
 stonehearth_expanded_bugfix._usw = USW   -- (offline test)
 
@@ -5838,9 +8397,6 @@ local function usw_each_storage(fn)
 end
 
 local function fix_unreachable_storage_warning()
-   if rawget(_G, 'aoc') ~= nil then
-      return 'AOC is installed'
-   end
    local got, topo = pcall(function() return _radiant.sim.topology end)
    local are_connected = got and topo and topo.are_connected
    local are_strictly_connected = got and topo and topo.are_strictly_connected
@@ -5867,7 +8423,8 @@ local function fix_unreachable_storage_warning()
    local ONE = Point3(1, 1, 1)
    local AROUND = { Point3(1, 0, 0), Point3(-1, 0, 0), Point3(0, 0, 1), Point3(0, 0, -1) }
    local st = { storages = {}, players = {}, queue = {}, qi = 1, calls = 0, steps = 0, warned = 0, cleared = 0, errors = 0,
-                yes = 0, no = 0, unknown = 0, skipped = 0, blocked = 0, on = nil, off_clean = false, looped = false }
+                yes = 0, no = 0, unknown = 0, skipped = 0, blocked = 0, on = nil, off_clean = false, looped = false,
+                urgent = {}, urgent_ids = {}, listening = {}, placed = 0, urgent_checks = 0 }
    USW.state = st
    -- the storages are loaded by the first game loop: an "off" clean-up before it would find nothing
    radiant.on_game_loop_once('stonehearth_expanded_bugfix unreachable_storage_warning loop', function() st.looped = true end)
@@ -5883,8 +8440,8 @@ local function fix_unreachable_storage_warning()
          for _, s in pairs(st.storages) do
             if s.warned then now = now + 1 end
          end
-         return string.format('%d storage(s) nobody can reach now; %d warned, %d cleared so far (%d engine calls; answers: %d reachable, %d no, %d no answer, %d not standing in a subspace; %d checks with no standable cell next to it)',
-               now, st.warned, st.cleared, st.calls, st.yes, st.no, st.unknown, st.skipped, st.blocked)
+         return string.format('%d storage(s) nobody can reach now; %d warned, %d cleared so far (%d engine calls; answers: %d reachable, %d no, %d no answer, %d not standing in a subspace; %d checks with no standable cell next to it; %d storages placed, %d checks ahead of the round)',
+               now, st.warned, st.cleared, st.calls, st.yes, st.no, st.unknown, st.skipped, st.blocked, st.placed, st.urgent_checks)
       end)
 
    local function clear(s, gone)
@@ -5961,6 +8518,47 @@ local function fix_unreachable_storage_warning()
       return 'unknown'
    end
 
+   -- the state of one storage (made on first sight; a field from the save is shown until a check says otherwise: no
+   -- flicker after a load)
+   local function track(id, e, player_id)
+      local s = st.storages[id]
+      if not s then
+         local sc = e:get_component('stonehearth:storage')
+         local saved = sc and type(sc._sv) == 'table' and sc._sv[USW.FIELD] == true
+         s = { id = id, entity = e, player_id = player_id, bad = saved and USW.CONFIRM or 0, warned = saved }
+         st.storages[id] = s
+      end
+      s.entity, s.player_id = e, player_id
+      return s
+   end
+
+   -- ahead of the round: a storage just placed (after NEW_DELAY_STEPS) or one that carries the warning
+   local function want_soon(id, e, player_id, delay)
+      if st.urgent_ids[id] then
+         return
+      end
+      st.urgent_ids[id] = true
+      st.urgent[#st.urgent + 1] = { id = id, entity = e, player_id = player_id, due = st.steps + delay }
+   end
+   -- one listener per player's inventory (made with that player's first round); cheap: no engine call in it
+   local function listen_inventory(player_id, inv)
+      if st.listening[player_id] or not inv or type(radiant.events) ~= 'table' or type(radiant.events.listen) ~= 'function' then
+         return
+      end
+      local ok, l = pcall(radiant.events.listen, inv, 'stonehearth:inventory:storage_added', function(e)
+            local ent = type(e) == 'table' and e.storage or nil
+            if st.on and usw_valid(ent) then
+               st.placed = st.placed + 1
+               want_soon(ent:get_id(), ent, player_id, USW.NEW_DELAY_STEPS)
+            end
+         end)
+      if ok and l then
+         st.listening[player_id] = l
+      else
+         st.listening[player_id] = false   -- (no event: the round finds it)
+      end
+   end
+
    -- the next round: every player's placed public storages, in id order (a fixed order: tests, and no player starves)
    local function new_round()
       local pops = stonehearth.population:get_non_npc_populations()
@@ -5973,6 +8571,7 @@ local function fix_unreachable_storage_warning()
          st.players[player_id] = p
          p.pop = pops[player_id]
          local inv = stonehearth.inventory:get_inventory(player_id)
+         listen_inventory(player_id, inv)
          local list = inv and inv:get_all_public_storage() or {}
          local ids = {}
          for id, e in pairs(list) do
@@ -5987,17 +8586,7 @@ local function fix_unreachable_storage_warning()
          table.sort(ids)
          for _, id in ipairs(ids) do
             seen[id] = true
-            local s = st.storages[id]
-            if not s then
-               local e = list[id]
-               local sc = e:get_component('stonehearth:storage')
-               local saved = sc and type(sc._sv) == 'table' and sc._sv[USW.FIELD] == true
-               -- a field from the save: shown until a check says otherwise (no flicker after a load)
-               s = { id = id, entity = e, player_id = player_id, bad = saved and USW.CONFIRM or 0, warned = saved }
-               st.storages[id] = s
-            end
-            s.entity, s.player_id = list[id], player_id
-            queue[#queue + 1] = s
+            queue[#queue + 1] = track(id, list[id], player_id)
          end
       end
       for id, s in pairs(st.storages) do   -- destroyed or out of the inventory: no warning
@@ -6019,6 +8608,9 @@ local function fix_unreachable_storage_warning()
          st.storages[s.id] = nil
          return true, budget
       end
+      if not s.scan and s.step == st.steps then   -- one verdict per step (the round and the lane ahead of it)
+         return true, budget
+      end
       local loc = get_loc(e)
       if not loc then
          clear(s, true)
@@ -6033,6 +8625,7 @@ local function fix_unreachable_storage_warning()
          if budget < 1 then
             return false, budget
          end
+         s.step = st.steps
          local R = adjacent_region(e, loc)
          if not R or R:get_area() <= 0 then   -- nothing to ask about: no verdict
             s.bad = 0
@@ -6074,7 +8667,7 @@ local function fix_unreachable_storage_warning()
             local answer = ask(p, s.R)
             budget = budget - (st.calls - before)
             if answer == 'yes' then
-               s.scan, s.R, s.last_ok, s.bad = nil, nil, c, 0
+               s.scan, s.R, s.last_ok, s.bad, s.step = nil, nil, c, 0, st.steps
                if s.warned then clear(s) end
                return true, budget
             elseif answer == 'no' then
@@ -6085,7 +8678,7 @@ local function fix_unreachable_storage_warning()
          end
       end
       local no, unknown = s.no, s.unknown
-      s.scan, s.R = nil, nil
+      s.scan, s.R, s.step = nil, nil, st.steps
       if no > 0 and unknown == 0 then
          unreachable(s)
       else
@@ -6099,6 +8692,7 @@ local function fix_unreachable_storage_warning()
       if st.on ~= false then
          st.on, st.off_clean = false, false
          st.storages, st.queue, st.qi = {}, {}, 1
+         st.urgent, st.urgent_ids = {}, {}
          log('unreachable_storage_warning: switched off (no checks; the warning is removed from every storage)')
       end
       if not st.off_clean and st.looped then
@@ -6111,6 +8705,68 @@ local function fix_unreachable_storage_warning()
             log(string.format('unreachable_storage_warning: off; the warning removed from %d storage(s)', removed))
          end
       end
+   end
+
+   -- an entry of the lane that the round would not check: gone, a stockpile zone, not in the world, or not (or no longer)
+   -- one of its player's public storages (the event also comes for private ones)
+   local function not_for_lane(u)
+      local e = u.entity
+      if not usw_valid(e) or e:get_component('stonehearth:stockpile') or not get_loc(e) then
+         return true
+      end
+      local inv = stonehearth.inventory:get_inventory(u.player_id)
+      local list = inv and inv:get_all_public_storage()
+      return not (list and list[u.id] == e)
+   end
+   -- the lane ahead of the round (see the header): due entries in order, at most URGENT_CALLS of the step's calls
+   local function urgent_step(budget)
+      if st.steps % USW.WARNED_EVERY == 0 then
+         for id, s in pairs(st.storages) do
+            if s.warned then
+               want_soon(id, s.entity, s.player_id, 0)
+            end
+         end
+      end
+      if #st.urgent == 0 then
+         return budget
+      end
+      local lane = budget < USW.URGENT_CALLS and budget or USW.URGENT_CALLS
+      local spent = 0
+      local keep = {}
+      for _, u in ipairs(st.urgent) do
+         local done = false
+         if u.due <= st.steps and lane > 0 then
+            if not_for_lane(u) then
+               done = true   -- (the round deals with it, or forgets it)
+            else
+               local s = track(u.id, u.entity, u.player_id)
+               local ok, fin, left = pcall(check, s, lane)
+               if not ok then
+                  err_once('a check', fin)
+                  s.scan, s.R = nil, nil
+                  done = true
+               else
+                  spent, lane = spent + (lane - left), left
+                  if fin then
+                     st.urgent_checks = st.urgent_checks + 1
+                     -- one "unreachable" check of a storage without the warning: the confirming one next step, here too
+                     if s.bad > 0 and not s.warned then
+                        u.due = st.steps + 1
+                     else
+                        done = true
+                     end
+                  end
+               end
+            end
+         end
+         if done then
+            st.urgent_ids[u.id] = nil
+         else
+            keep[#keep + 1] = u
+         end
+      end
+      st.urgent = keep
+      return budget - spent
    end
 
    local function step()
@@ -6130,7 +8786,7 @@ local function fix_unreachable_storage_warning()
       if st.qi > #st.queue then   -- a new round starts with a step (at most one round per step)
          new_round()
       end
-      local budget = USW.CALLS_PER_STEP
+      local budget = urgent_step(USW.CALLS_PER_STEP)
       while budget > 0 and st.qi <= #st.queue do
          local s = st.queue[st.qi]
          local ok, done, left = pcall(check, s, budget)
@@ -6152,17 +8808,3768 @@ local function fix_unreachable_storage_warning()
          local ok, e = pcall(step)
          if not ok then err_once('a step', e) end
       end)
-   log(string.format('unreachable_storage_warning: %s (opt-in, Settings > Gameplay; setting %s, default %s from %s; applies at once, installed for that; every %d ms, at most %d engine calls per step; strict topology: reachable = strictly connected, unreachable = no standable cell next to it or every citizen a definite no, %d checks in a row; the storage window says when nobody can reach it)',
+   log(string.format('unreachable_storage_warning: %s (opt-in, Settings > Gameplay; setting %s, default %s from %s; applies at once, installed for that; every %d ms, at most %d engine calls per step; strict topology: reachable = strictly connected, unreachable = no standable cell next to it or every citizen a definite no, %d checks in a row; a storage just placed is checked ahead of the round, warned ones every %d steps; the storage window says when nobody can reach it)',
          switched_on() and 'on' or 'off', tostring(config('unreachable_storage_warning', nil)), tostring(DEFAULT), default_from,
-         USW.CHECK_MS, USW.CALLS_PER_STEP, USW.CONFIRM))
+         USW.CHECK_MS, USW.CALLS_PER_STEP, USW.CONFIRM, USW.WARNED_EVERY))
 end
+
+-- PROBE combat_order_probe (diagnostic, logging only; OFF by default, opt-in: mods.stonehearth_expanded_bugfix.combat_order_probe
+-- = true; 1.1 item 18, "fighters ignore move orders in late-game towns") -----------------------------------------------
+-- Counters before any change. No decision changes: every wrapper calls the stock function with the same arguments and
+-- returns its results unchanged (callbacks it hands on call the original callback with the same arguments); the counting
+-- runs in pcall (a probe error is logged, at most 5 times, and changes nothing). Stock and ACE games alike: ACE replaces
+-- none of these files (manifest) and monkey-patches none of these functions (its _issue_individual_party_command is
+-- counted by stonehearth_expanded_ace PATCH 111).
+--  combat_order_probe: stock combat_server_commands_service.lua _issue_command_to_unit (171-210), where every order
+--    (move, attack-move, hold, attack, rescue; individual or a party member's) becomes the unit's once-task. Counted: a
+--    task made; an order that made none because the unit already has a task record (178-182: a party order under an
+--    individual one is stock's rule; any other case is a silent drop, logged with the stored and the new order type);
+--    no task group for it (188-191: "pending commands after a hearthling is demoted or switches active jobs"); no
+--    data / entity / target. Seen by reading _tasks_by_entity before and after the stock call.
+--  combat_order_probe_path: the order path's A*: stock FindPathToEntity (find_path_to_entity.lua: start_thinking 24-57 and
+--    stop_thinking 185-196, or path_backoff_per_target's wrappers of them; _start_pathfinder 59-114) and
+--    PathFinderComponent:find_path_to_entity (pathfinder_component.lua:127-141), for a search whose destination is the spot
+--    of the unit's current order task (its _tasks_by_entity target, a Point3; the proxy's debug_text 'combat command'
+--    is not used: create_entity reuses cached proxies whose text is that of their first use). Per search: real
+--    seconds from start_thinking to solved (back-off wait included), restarts (the unit moved more than 2 cells while
+--    it searched, more above 1x with buildfix path_restart_scaled: each restart throws the search away), exhausted
+--    (ai:reject), destination gone, stopped before a result (searching / still in the back-off wait).
+--  combat_order_probe_reach: stock WaitUntilReachable (wait_until_reachable.lua: start_thinking 12-28, stop_thinking 38-43,
+--    the step before that A* in run_to_entity): an order spot the topology does not connect to the unit waits for
+--    the topology; counted: connected at once, waiting, and a wait that ended still unconnected.
+-- Order events (a silent drop, no task group, each order path's result, an unconnected order spot) are logged as they
+-- happen (the first 30 of each kind, then every 25th); a summary every 5 min.
+(function()   -- (a function of its own: the main chunk has no room left for more active locals, at most 200)
+local PFC_PROBE_FILE = 'stonehearth/components/pathfinder/pathfinder_component.lua'
+local WUR_PROBE_FILE = 'stonehearth/ai/actions/wait_until_reachable.lua'
+local OP_REPORT_S = 300
+local OP_EVENT_LOGS, OP_EVENT_EVERY = 30, 25
+local OP_BUCKETS = { 0.5, 2, 10, 30 }                     -- real seconds
+local OP = { errors = 0, events = {}, last = nil, timer = nil }
+stonehearth_expanded_bugfix._combat_order_probe = OP                                -- (offline test)
+
+local function op_off()
+   if rawget(_G, 'aoc') ~= nil then
+      return 'AOC is installed'
+   end
+   if config('combat_order_probe', false) ~= true then
+      return 'off (diagnostic, opt-in: mods.stonehearth_expanded_bugfix.combat_order_probe = true; default false)'
+   end
+   return nil
+end
+local function op_error(err)
+   OP.errors = OP.errors + 1
+   if OP.errors <= 5 then log('combat_order_probe: probe error (the game is unaffected): ' .. tostring(err)) end
+end
+local function op_event(kind, msg)                       -- the first OP_EVENT_LOGS of a kind, then every OP_EVENT_EVERY-th
+   local n = (OP.events[kind] or 0) + 1
+   OP.events[kind] = n
+   if n <= OP_EVENT_LOGS or n % OP_EVENT_EVERY == 0 then
+      log(string.format('combat_order_probe: %s (%s #%d)', msg, kind, n))
+   end
+end
+local function op_side(data)
+   return data and data.party and 'party' or 'individual'
+end
+-- the command type of the entity's current order task when its target is the spot `dest` stands on, else nil
+local function op_order(entity, dest)
+   if entity == nil or dest == nil or not dest:is_valid() then
+      return nil
+   end
+   local svc = rawget(stonehearth, 'combat_server_commands')
+   local tasks = svc and svc._tasks_by_entity
+   local rec = tasks and tasks[entity:get_id()]
+   local data = rec and rec.data
+   local target = data and data.target
+   if target == nil or not radiant.util.is_a(target, OP.Point3) then
+      return nil
+   end
+   local loc = radiant.entities.get_world_grid_location(dest)
+   if loc == nil or loc.x ~= target.x or loc.y ~= target.y or loc.z ~= target.z then
+      return nil
+   end
+   return tostring(data.command_type) .. ' (' .. op_side(data) .. ')'
+end
+local function new_commands() return { created = 0, under_individual = 0, dropped = 0, no_group = 0, no_data = 0, pairs = {} } end
+local function new_paths()
+   return { searches = 0, solved = 0, exhausted = 0, gone = 0, stopped = 0, stopped_waiting = 0, restarts = 0, max_restarts = 0,
+            d = { 0, 0, 0, 0, 0 }, max_s = 0 }
+end
+local function new_reach() return { at_once = 0, waiting = 0, connected_later = 0, stopped_unconnected = 0 } end
+local function op_report()
+   local now = radiant.get_realtime()
+   local secs = now - (OP.last or now)
+   local c = OP.commands
+   if c then
+      local w = c.win
+      local list = {}
+      for k, v in pairs(w.pairs) do list[#list + 1] = k .. ' x' .. v end
+      table.sort(list)
+      log(string.format('combat_order_probe: orders, last %.0f s: task made %d; no task: party order under an individual one %d '
+            .. '(stock rule), dropped (a task record already there) %d%s, no task group %d, no data %d; since on: made %d, dropped %d, no task group %d',
+            secs, w.created, w.under_individual, w.dropped, #list > 0 and (' [' .. table.concat(list, '; ') .. ']') or '', w.no_group,
+            w.no_data, c.tot.created, c.tot.dropped, c.tot.no_group))
+      c.win = new_commands()
+   end
+   local p = OP.path
+   if p then
+      local w = p.win
+      log(string.format('combat_order_probe: order paths, last %.0f s: %d searches; solved %d (from start_thinking: <0.5 s %d, <2 s %d, '
+            .. '<10 s %d, <30 s %d, more %d; longest %.1f s), exhausted %d, destination gone %d, stopped while searching %d, '
+            .. 'stopped in the back-off wait %d; restarts %d (most in one search %d); since on: %d searches, %d solved, %d exhausted',
+            secs, w.searches, w.solved, w.d[1], w.d[2], w.d[3], w.d[4], w.d[5], w.max_s, w.exhausted, w.gone, w.stopped,
+            w.stopped_waiting, w.restarts, w.max_restarts, p.tot.searches, p.tot.solved, p.tot.exhausted))
+      p.win = new_paths()
+   end
+   local r = OP.reach
+   if r then
+      local w = r.win
+      log(string.format('combat_order_probe: order spots, last %.0f s: connected at once %d, not connected (waits for the topology) %d, '
+            .. 'connected later %d, wait ended still unconnected %d', secs, w.at_once, w.waiting, w.connected_later, w.stopped_unconnected))
+      r.win = new_reach()
+   end
+   OP.last = now
+end
+OP.report = op_report
+local function op_start_reports()
+   OP.Point3 = _radiant.csg.Point3
+   if OP.timer then return end
+   OP.last = radiant.get_realtime()
+   OP.timer = radiant.set_realtime_interval('stonehearth_expanded_bugfix combat_order_probe', 30000, function()
+         if radiant.get_realtime() - OP.last >= OP_REPORT_S then
+            local ok, err = pcall(op_report)
+            if not ok then op_error(err) end
+         end
+      end)
+end
+
+stonehearth_expanded_bugfix._fix_combat_order_probe = function()
+   local off = op_off()
+   if off then
+      return off
+   end
+   local ok, CSC = pcall(radiant.mods.require, 'stonehearth.services.server.combat_server_commands.combat_server_commands_service')
+   if not ok or type(CSC) ~= 'table' then
+      return 'CombatServerCommandsService not found'
+   end
+   if not same_span(CSC._issue_command_to_unit, COMBAT_ORDERS_FILE, 171, 210) then
+      return 'CombatServerCommandsService:_issue_command_to_unit is not the stock one (' .. COMBAT_ORDERS_FILE .. ':171-210)'
+   end
+   local C = { win = new_commands(), tot = { created = 0, dropped = 0, no_group = 0 } }
+   OP.commands = C
+   local stock_issue = CSC._issue_command_to_unit
+   local function before(self, data)
+      if not (data and data.entity and data.target) then
+         return { no_data = true }
+      end
+      local id = data.entity:get_id()
+      return { id = id, existing = self._tasks_by_entity and self._tasks_by_entity[id] }
+   end
+   local function after(self, data, pre)
+      local w = C.win
+      if pre.no_data then
+         w.no_data = w.no_data + 1
+         return
+      end
+      local now = self._tasks_by_entity and self._tasks_by_entity[pre.id]
+      local new_type = tostring(data.command_type) .. ' (' .. op_side(data) .. ')'
+      if pre.existing then
+         local old = pre.existing.data
+         if old and not old.party and data.party then                   -- stock :180-181
+            w.under_individual = w.under_individual + 1
+            return
+         end
+         local key = tostring(old and old.command_type) .. ' (' .. op_side(old) .. ') -> ' .. new_type
+         w.dropped, C.tot.dropped = w.dropped + 1, C.tot.dropped + 1
+         w.pairs[key] = (w.pairs[key] or 0) + 1
+         op_event('dropped', string.format('an order made no task: %s already has a task record (%s), the new order (%s) was dropped',
+               tostring(data.entity), tostring(old and old.command_type) .. ' (' .. op_side(old) .. ')', new_type))
+      elseif now ~= nil then
+         w.created, C.tot.created = w.created + 1, C.tot.created + 1
+      else
+         w.no_group, C.tot.no_group = w.no_group + 1, C.tot.no_group + 1
+         op_event('no_task_group', string.format('an order made no task: %s has no task group for it (%s)', tostring(data.entity), new_type))
+      end
+   end
+   local function issue_done(self, data, pre, ...)
+      if pre then
+         local ok2, err = pcall(after, self, data, pre)
+         if not ok2 then op_error(err) end
+      end
+      return ...
+   end
+   CSC._issue_command_to_unit = function(self, data, ...)
+      local okb, pre = pcall(before, self, data)
+      if not okb then
+         op_error(pre)
+         pre = nil
+      end
+      return issue_done(self, data, pre, stock_issue(self, data, ...))
+   end
+   op_start_reports()
+   log('combat_order_probe: on (diagnostic: combat orders that made no task; a report every 5 min)')
+end
+
+stonehearth_expanded_bugfix._fix_combat_order_probe_path = function()
+   local off = op_off()
+   if off then
+      return off
+   end
+   local ok, FPE = pcall(radiant.mods.load_script, FPE_BACKOFF_FILE)
+   if ok and type(FPE) == 'table' and type(FPE._base_action) == 'table' then
+      FPE = FPE._base_action
+   end
+   if not ok or type(FPE) ~= 'table' then
+      return 'FindPathToEntity not found'
+   end
+   local backoff = stonehearth_expanded_bugfix._path_backoff_fns or {}
+   local function stock_or_backoff(name, first, last)
+      local fn = FPE[name]
+      return same_span(fn, FPE_BACKOFF_FILE, first, last) or (fn ~= nil and fn == backoff[name])
+   end
+   if not stock_or_backoff('start_thinking', 24, 57) or not stock_or_backoff('stop_thinking', 185, 196)
+         or not same_span(FPE._start_pathfinder, FPE_BACKOFF_FILE, 59, 114) then
+      return 'FindPathToEntity is not the stock one (' .. FPE_BACKOFF_FILE .. ':24-57, 59-114, 185-196; or path_backoff_per_target\'s start / stop)'
+   end
+   local okp, PFC = pcall(radiant.mods.require, 'stonehearth.components.pathfinder.pathfinder_component')
+   if not okp or type(PFC) ~= 'table' or not same_span(PFC.find_path_to_entity, PFC_PROBE_FILE, 127, 141) then
+      return 'PathFinderComponent:find_path_to_entity is not the stock one (' .. PFC_PROBE_FILE .. ':127-141)'
+   end
+   local P = { win = new_paths(), tot = { searches = 0, solved = 0, exhausted = 0 } }
+   OP.path = P
+   local state = setmetatable({}, { __mode = 'k' })     -- FindPathToEntity instance -> its order search (this think)
+   local current = nil                                   -- the order search whose _start_pathfinder is running
+   local stock_start, stock_stop, stock_sp, stock_find = FPE.start_thinking, FPE.stop_thinking, FPE._start_pathfinder, PFC.find_path_to_entity
+   local LABEL = { solved = 'solved', exhausted = 'exhausted (rejected)', gone = 'destination gone',
+                   stopped = 'stopped while searching', stopped_waiting = 'stopped in the back-off wait' }
+   local function finish(st, outcome)
+      if st.done then
+         return
+      end
+      st.done = true
+      local w = P.win
+      w[outcome] = w[outcome] + 1
+      w.restarts = w.restarts + st.restarts
+      if st.restarts > w.max_restarts then w.max_restarts = st.restarts end
+      local dt = radiant.get_realtime() - st.t0
+      if outcome == 'solved' then
+         P.tot.solved = P.tot.solved + 1
+         local i = 1
+         while OP_BUCKETS[i] and dt >= OP_BUCKETS[i] do i = i + 1 end
+         w.d[i] = w.d[i] + 1
+         if dt > w.max_s then w.max_s = dt end
+      elseif outcome == 'exhausted' then
+         P.tot.exhausted = P.tot.exhausted + 1
+      end
+      op_event('path', string.format('%s %s order path: %s after %.2f s, %d restarts', tostring(st.unit), st.kind, LABEL[outcome], dt, st.restarts))
+   end
+   local function begin(self, entity, args)
+      local old = state[self]
+      if old and not old.done then finish(old, old.starts == 0 and 'stopped_waiting' or 'stopped') end
+      local kind = op_order(entity, args and args.destination)
+      if kind then
+         state[self] = { t0 = radiant.get_realtime(), kind = kind, unit = entity, starts = 0, restarts = 0, pf = 0, in_start = false, done = false }
+         P.win.searches, P.tot.searches = P.win.searches + 1, P.tot.searches + 1
+      else
+         state[self] = nil
+      end
+   end
+   FPE.start_thinking = function(self, ai, entity, args, ...)
+      local okb, err = pcall(begin, self, entity, args)
+      if not okb then op_error(err) end
+      return stock_start(self, ai, entity, args, ...)
+   end
+   local function sp_after(st, pf_before)
+      if current == st then current = nil end
+      st.in_start = false
+      if not st.done and st.pf == pf_before then
+         finish(st, 'gone')                                    -- stock :91-94: on_exhausted for a destination no longer valid
+      end
+   end
+   local function sp_done(st, pf_before, ...)
+      local oka, err = pcall(sp_after, st, pf_before)
+      if not oka then op_error(err) end
+      return ...
+   end
+   FPE._start_pathfinder = function(self, ai, ...)
+      local st = state[self]
+      if st == nil or st.done then
+         current = nil
+         return stock_sp(self, ai, ...)
+      end
+      st.starts = st.starts + 1
+      if st.starts > 1 then st.restarts = st.restarts + 1 end
+      current, st.in_start = st, true
+      return sp_done(st, st.pf, stock_sp(self, ai, ...))
+   end
+   local function result(st, gen, outcome)
+      if gen == st.pf then finish(st, outcome) end           -- (a callback of a search thrown away by a restart: not counted)
+   end
+   PFC.find_path_to_entity = function(self, location, item, solved_cb, exhausted_cb, ...)
+      local st = current
+      if st == nil or st.done or self._entity ~= st.unit then
+         return stock_find(self, location, item, solved_cb, exhausted_cb, ...)
+      end
+      current = nil                                            -- (one search per _start_pathfinder)
+      st.pf = st.pf + 1
+      local gen = st.pf
+      local solved, exhausted = solved_cb, exhausted_cb
+      if type(solved_cb) == 'function' then
+         solved = function(...)
+            local okr, err = pcall(result, st, gen, 'solved')
+            if not okr then op_error(err) end
+            return solved_cb(...)
+         end
+      end
+      if type(exhausted_cb) == 'function' then
+         exhausted = function(...)
+            local okr, err = pcall(result, st, gen, 'exhausted')
+            if not okr then op_error(err) end
+            return exhausted_cb(...)
+         end
+      end
+      return stock_find(self, location, item, solved, exhausted, ...)
+   end
+   local function stop_note(self)
+      local st = state[self]
+      if st and not st.done then
+         finish(st, st.in_start and 'gone' or (st.starts == 0 and 'stopped_waiting' or 'stopped'))
+      end
+   end
+   FPE.stop_thinking = function(self, ...)
+      local oks, err = pcall(stop_note, self)
+      if not oks then op_error(err) end
+      return stock_stop(self, ...)
+   end
+   op_start_reports()
+   log('combat_order_probe_path: on (diagnostic: the A* of order paths: time to solved, restarts, exhausted; a report every 5 min)')
+end
+
+stonehearth_expanded_bugfix._fix_combat_order_probe_reach = function()
+   local off = op_off()
+   if off then
+      return off
+   end
+   local ok, WUR = pcall(radiant.mods.load_script, WUR_PROBE_FILE)
+   if ok and type(WUR) == 'table' and type(WUR._base_action) == 'table' then
+      WUR = WUR._base_action
+   end
+   if not ok or type(WUR) ~= 'table' or not same_span(WUR.start_thinking, WUR_PROBE_FILE, 12, 28)
+         or not same_span(WUR.stop_thinking, WUR_PROBE_FILE, 38, 43) then
+      return 'WaitUntilReachable is not the stock one (' .. WUR_PROBE_FILE .. ':12-28, 38-43)'
+   end
+   local R = { win = new_reach() }
+   OP.reach = R
+   local waits = setmetatable({}, { __mode = 'k' })     -- action instance -> { unit, order, since } while it waits
+   local stock_start, stock_stop = WUR.start_thinking, WUR.stop_thinking
+   local function after(self, entity, kind)
+      waits[self] = nil
+      if not kind then
+         return
+      end
+      if self._guard == nil then                               -- stock :13-16: connected, think output at once
+         R.win.at_once = R.win.at_once + 1
+      else
+         R.win.waiting = R.win.waiting + 1
+         waits[self] = { unit = entity, kind = kind, since = radiant.get_realtime() }
+         op_event('unconnected', string.format('%s %s order spot is not connected to it (topology): the order waits', tostring(entity), kind))
+      end
+   end
+   local function start_done(self, entity, kind, ...)
+      local oka, err = pcall(after, self, entity, kind)
+      if not oka then op_error(err) end
+      return ...
+   end
+   WUR.start_thinking = function(self, ai, entity, args, ...)
+      local okk, kind = pcall(op_order, entity, args and args.entity)
+      if not okk then
+         op_error(kind)
+         kind = nil
+      end
+      return start_done(self, entity, kind, stock_start(self, ai, entity, args, ...))
+   end
+   local function stop_note(self)
+      local w = waits[self]
+      if not w then
+         return
+      end
+      waits[self] = nil
+      if self._guard == nil then
+         R.win.connected_later = R.win.connected_later + 1
+      else
+         R.win.stopped_unconnected = R.win.stopped_unconnected + 1
+         op_event('unconnected_end', string.format('%s %s order spot: the wait ended after %.1f s, still not connected',
+               tostring(w.unit), w.kind, radiant.get_realtime() - w.since))
+      end
+   end
+   WUR.stop_thinking = function(self, ...)
+      local oks, err = pcall(stop_note, self)
+      if not oks then op_error(err) end
+      return stock_stop(self, ...)
+   end
+   OP.wur_start = WUR.start_thinking                         -- (topo_probe accepts this wrapper in place of stock's)
+   op_start_reports()
+   log('combat_order_probe_reach: on (diagnostic: order spots the topology does not connect; a report every 5 min)')
+end
+end)()
+
+-- GAMEPLAY OPTION kite_finish (ON by default since 2026-12-05, user; item 29 / GitHub #7) --------------------------
+-- Between shots a ranged unit whose target is closer than its weapon range - 1 takes a combat idle kite: it walks
+-- straight away from the target (stock combat_idle_kite_action.lua; ACE's replacement of that file in ACE games). The
+-- next ranged attack (attack_after_cooldown, utility 0.33 against combat idle 0.15) is ready as soon as its cooldowns
+-- allow and stops the walk at once: in game a kite walk lasts 0.4 game s on average and covers 1-4 blocks, in the base
+-- game + ACE and in Expanded alike (runs\_kite\20261204_093704 / _091331, PATCH 111 probe), so archers hardly back off
+-- from a melee enemy. With mods.stonehearth_expanded_bugfix.kite_finish = true (Settings > Gameplay > "Stonehearth
+-- Expanded"; unset: stonehearth/stonehearth_expanded/defaults.json, ON since 2026-12-05), a kite walk that starts while the target is
+-- within KF.NEAR blocks holds the unit's next ranged attack until the first of: the unit is KF.CLEAR blocks from that
+-- target (out of melee reach), the walk ends (arrived, or stopped by anything else: a hit stun, an order, panic, the
+-- target gone), the unit's primary target changes, the unit steps outside its combat leash (a defend order's zone), or
+-- KF.HOLD_MS of game time passed; then the attack gets ready as before. No hold when the target's main weapon has a
+-- range (a ranged unit: ACE's in_range tells ranged from melee by the same field) or when the unit already stands
+-- outside its leash. One hold per shot: after a hold ends, the next kite walk holds nothing until the unit's next
+-- ranged attack has begun (no endless retreat). The switch is read at every kite start, so the setting applies at once
+-- (off: no new holds; a running one ends as above). In multiplayer the host's setting counts.
+-- Trimmed 2026-12-05 after the user's play test (notes kite_review_20261205.md): holds ran until the walk's end, up to
+-- 3 s (~20 blocks) toward range - 1, into a second enemy group or out of a defend zone with the shot held, and two
+-- archers paused each other; now a hold ends 12 blocks from the target, at a target switch or the leash edge, at 1.5 s
+-- at most, and only a melee target starts one. The kite's own destination (stock / ACE) is unchanged.
+-- Where: stock AttackRanged._choose_attack_action (attack_ranged_action.lua:48-63; ACE keeps it, its start_thinking calls
+-- it), the step that makes a ranged attack ready, waits while its unit holds and is called again when the hold ends (one
+-- game loop later: not inside the engine's stop of the kite); stock AttackRanged.stop_thinking (65-72) drops the wait;
+-- AttackRanged.run (pass-through tail call) clears the "one hold per shot" mark. The kite class gets start / stop (the
+-- engine calls them by name per run; neither the stock nor ACE's class has its own; stonehearth_expanded_ace PATCH 111's
+-- probe chains them). While a hold runs: a grid-location trace on the unit (every block it walks: the distance to the
+-- target and the leash) and a listener for its 'stonehearth:combat:primary_target_changed' (stock combat_state_component
+-- set_primary_target, only on a real change); both go with the hold. Counted once per real-time minute while it holds.
+;(function()   -- (a function of its own: the main chunk has no room left for more active locals, at most 200)
+local KF = { HOLD_MS = 1500, NEAR = 10, CLEAR = 12, ATTACK_FILE = 'stonehearth/ai/actions/combat/attack_ranged_action.lua',
+             KITE_URIS = { 'stonehearth:actions:combat:idle:kite', 'stonehearth/ai/actions/combat/combat_idle_kite_action.lua' },
+             DEFAULTS = 'stonehearth/stonehearth_expanded/defaults.json', errors = 0 }
+stonehearth_expanded_bugfix._kite_finish = KF                                       -- (offline test)
+
+local function kf_default()      -- the package default (defaults.json kite_finish; ON); unreadable: off (stock)
+   local load = radiant.resources and radiant.resources.load_json
+   local ok, d = false, nil
+   if type(load) == 'function' then ok, d = pcall(load, KF.DEFAULTS, true, false) end
+   if ok and type(d) == 'table' and type(d.kite_finish) == 'boolean' then
+      return d.kite_finish
+   end
+   return false
+end
+local function kf_error(where, err)
+   KF.errors = KF.errors + 1
+   if KF.errors <= 5 then log(string.format('kite_finish: %s failed (the kite and the attack go on as stock): %s', where, tostring(err))) end
+end
+
+stonehearth_expanded_bugfix._fix_kite_finish = function()
+   local okA, AR = pcall(radiant.mods.load_script, KF.ATTACK_FILE)
+   if not okA or type(AR) ~= 'table' then
+      return 'AttackRanged not found'
+   end
+   if not same_span(AR._choose_attack_action, KF.ATTACK_FILE, 48, 63) or not same_span(AR.stop_thinking, KF.ATTACK_FILE, 65, 72)
+         or type(AR.run) ~= 'function' then
+      return 'AttackRanged is not the stock one (' .. KF.ATTACK_FILE .. ':48-63, 65-72)'
+   end
+   local KITE
+   for _, uri in ipairs(KF.KITE_URIS) do
+      local ok, obj = pcall(radiant.mods.load_script, uri)
+      if ok and type(obj) == 'table' then
+         KITE = type(obj._base_action) == 'table' and obj._base_action or obj
+         break
+      end
+   end
+   if type(KITE) ~= 'table' or KITE.does ~= 'stonehearth:combat:idle' or type(KITE.start_thinking) ~= 'function' then
+      return 'the combat idle kite action not found'
+   end
+   local prev_start, prev_stop = rawget(KITE, 'start'), rawget(KITE, 'stop')
+   if (prev_start ~= nil or prev_stop ~= nil) and not rawget(KITE, '_shexp_kite_probe') then
+      return 'the combat idle kite action already has a start / stop of its own (not the stock one, nor ACE 0.9.6.21b-0.9.6.22c\'s)'
+   end
+   local DEFAULT = kf_default()
+   local function switched_on() return config('kite_finish', DEFAULT) == true end
+   local stock_choose, stock_stop, prev_run = AR._choose_attack_action, AR.stop_thinking, AR.run
+   local holds = {}                                       -- unit id -> its hold { kite = action instance, target, timer, trace, switch }
+   local owed = {}                                        -- unit id -> true: a hold ended; no new one before its next attack
+   local waiting = setmetatable({}, { __mode = 'k' })     -- AttackRanged instance -> { ai, entity, args, id, live }
+   local n = { holds = 0, far = 0, ranged = 0, outside = 0, owed = 0, waited = 0,
+               by_end = 0, by_clear = 0, by_switch = 0, by_leash = 0, by_limit = 0 }
+   KF.state = { holds = holds, owed = owed, waiting = waiting, n = n }
+   local report = every_minute('kite_finish', function()
+      return string.format('%d kite walks held the next shot (ended: %d by the walk\'s end, %d at %d blocks from the target, %d by a '
+            .. 'target switch, %d at the leash edge, %d by the %.1f s limit; %d attacks waited); not held: %d walks with the target '
+            .. 'farther than %d blocks, %d against a ranged target, %d outside the leash, %d walks before the next shot after a hold',
+            n.holds, n.by_end, n.by_clear, KF.CLEAR, n.by_switch, n.by_leash, n.by_limit, KF.HOLD_MS / 1000, n.waited, n.far,
+            KF.NEAR, n.ranged, n.outside, n.owed)
+   end)
+   local function ranged_target(target)       -- its main weapon has a range (ACE's in_range: range = ranged, else reach)
+      local weapon = stonehearth.combat:get_main_weapon(target)
+      if not weapon or not weapon:is_valid() then
+         return false
+      end
+      local data = radiant.entities.get_entity_data(weapon, 'stonehearth:combat:weapon_data')
+      return type(data) == 'table' and data.range ~= nil
+   end
+   local function outside_leash(entity)       -- (stock is_entity_outside_leash: false without a leash)
+      local combat = stonehearth.combat
+      return type(combat.is_entity_outside_leash) == 'function' and combat:is_entity_outside_leash(entity) == true
+   end
+
+   local function wake(w)                                 -- the held attack thinks again (the hold is over)
+      if w.live then
+         w.live = false
+         if waiting[w.inst] == w then waiting[w.inst] = nil end
+         AR._choose_attack_action(w.inst, w.ai, w.entity, w.args)
+      end
+   end
+   local function release(id, hold, why)
+      if holds[id] ~= hold then
+         return
+      end
+      holds[id] = nil
+      owed[id] = true
+      for _, key in ipairs({ 'timer', 'trace', 'switch' }) do
+         local t = hold[key]
+         if t then
+            hold[key] = nil
+            t:destroy()
+         end
+      end
+      n[why] = n[why] + 1
+      local woken = {}
+      for _, w in pairs(waiting) do
+         if w.id == id and w.live then woken[#woken + 1] = w end
+      end
+      if #woken > 0 then
+         radiant.on_game_loop_once('stonehearth_expanded_bugfix kite_finish wake', function()
+               for _, w in ipairs(woken) do
+                  local ok, err = pcall(wake, w)
+                  if not ok then kf_error('waking the held attack', err) end
+               end
+            end)
+      end
+   end
+   KF.release = release                                                               -- (offline test)
+
+   local function on_hold_step(id, hold, entity)          -- the held unit entered another block
+      if holds[id] ~= hold then
+         return
+      end
+      local target = hold.target
+      local el = radiant.entities.get_world_location(entity)
+      local tl = target:is_valid() and radiant.entities.get_world_location(target)
+      if el and tl and el:distance_to(tl) >= KF.CLEAR then
+         return release(id, hold, 'by_clear')
+      end
+      if outside_leash(entity) then
+         return release(id, hold, 'by_leash')
+      end
+   end
+   local function on_target_switch(id, hold, entity)      -- (the event is async: compare with the target now)
+      if holds[id] == hold and stonehearth.combat:get_primary_target(entity) ~= hold.target then
+         release(id, hold, 'by_switch')
+      end
+   end
+
+   local function on_kite_start(kite, entity, args)
+      if not switched_on() then
+         return
+      end
+      local id = entity:get_id()
+      if owed[id] then
+         n.owed = n.owed + 1
+         return
+      end
+      local target = args and args.target
+      local el = radiant.entities.get_world_location(entity)
+      local tl = target and target:is_valid() and radiant.entities.get_world_location(target)
+      if not el or not tl or el:distance_to(tl) > KF.NEAR then
+         n.far = n.far + 1
+         return
+      end
+      if ranged_target(target) then                       -- an archer duel: stock (no mutual pauses)
+         n.ranged = n.ranged + 1
+         return
+      end
+      if outside_leash(entity) then                       -- already outside its defend zone: stock
+         n.outside = n.outside + 1
+         return
+      end
+      local old = holds[id]
+      if old then release(id, old, 'by_end') end          -- (a start without the last run's stop)
+      local hold = { kite = kite, target = target }
+      holds[id] = hold
+      owed[id] = nil
+      n.holds = n.holds + 1
+      hold.timer = stonehearth.combat:set_timer('stonehearth_expanded_bugfix kite_finish limit', KF.HOLD_MS, function()
+            hold.timer = nil
+            local ok, err = pcall(release, id, hold, 'by_limit')
+            if not ok then kf_error('the time limit', err) end
+         end)
+      -- every block walked: out of melee reach (KF.CLEAR from the target) or outside the leash -> the shot is free again
+      hold.trace = radiant.entities.trace_grid_location(entity, 'stonehearth_expanded_bugfix kite_finish')
+            :on_changed(function()
+                  local ok, err = pcall(on_hold_step, id, hold, entity)
+                  if not ok then kf_error('the walk step', err) end
+               end)
+      -- another primary target (a nearer enemy, the old one dead): the shot at it is not held
+      hold.switch = radiant.events.listen(entity, 'stonehearth:combat:primary_target_changed', function()
+            local ok, err = pcall(on_target_switch, id, hold, entity)
+            if not ok then kf_error('the target switch', err) end
+         end)
+      report()
+   end
+   local function on_kite_stop(kite, entity)
+      for id, hold in pairs(holds) do
+         if hold.kite == kite then
+            return release(id, hold, 'by_end')
+         end
+      end
+   end
+
+   KITE._shexp_kite_finish = true
+   KITE.start = function(self, ai, entity, args, ...)
+      local ok, err = pcall(on_kite_start, self, entity, args)
+      if not ok then kf_error('the kite start', err) end
+      if prev_start then return prev_start(self, ai, entity, args, ...) end
+   end
+   KITE.stop = function(self, ai, entity, args, ...)
+      local ok, err = pcall(on_kite_stop, self, entity)
+      if not ok then kf_error('the kite stop', err) end
+      if prev_stop then return prev_stop(self, ai, entity, args, ...) end
+   end
+   AR._choose_attack_action = function(self, ai, entity, args)
+      local id = entity:get_id()
+      if holds[id] then
+         local w = waiting[self]
+         if w then w.live = false end
+         waiting[self] = { inst = self, ai = ai, entity = entity, args = args, id = id, live = true }
+         n.waited = n.waited + 1
+         return                                           -- [stonehearth_expanded] no think output while the kite walk runs
+      end
+      return stock_choose(self, ai, entity, args)
+   end
+   AR.stop_thinking = function(self, ai, entity, args)
+      local w = waiting[self]
+      if w then
+         w.live = false
+         waiting[self] = nil
+      end
+      return stock_stop(self, ai, entity, args)
+   end
+   AR.run = function(self, ai, entity, args, ...)
+      owed[entity:get_id()] = nil
+      return prev_run(self, ai, entity, args, ...)
+   end
+   log(string.format('kite_finish: ready (%s now; Settings > Gameplay; a kite walk with a melee target within %d blocks holds the next shot until the unit is %d blocks away, the walk ends, the target changes or the unit leaves its leash, at most %.1f game s, once per shot)',
+         switched_on() and 'ON' or 'off', KF.NEAR, KF.CLEAR, KF.HOLD_MS / 1000))
+end
+end)()
+
+-- FIX order_hold (on by default, GAMEPLAY: move orders; Public release 1.0 item 18, "fighters ignore move orders in late-game
+-- towns"; user yes 2026-12-04) ------------------------------------------------------------------------------------------
+-- A move order (individual or party: stock combat_server_commands_service.lua _get_action_and_data_for_command, the task
+-- 'stonehearth:goto_location_ignoring_threats' with reason 'combat command') takes over only once its path is found;
+-- until then the unit goes on with what it did, and stock find_path_to_entity.lua:144-168 throws a running search away
+-- whenever the unit has moved more than 2 blocks since it began. A fighter that patrols or hauls restarts a long path
+-- across a big town over and over and "ignores" the order (runs\_kite\20261204_120710, 200 save: 430 order path restarts
+-- in 330 s, up to 51 in one search; the base game + ACE and Expanded alike; short orders solve in under 0.5 s).
+-- Now the order's frame has a second action, ready at once: the unit stands where it is (stock's idle with
+-- hold_position, as stock's hold order waits at its banner) while the order's own run thinks, so its path search is not
+-- restarted. The engine replaces a running unit of a frame only with a ready one of a strictly higher priority (clamped
+-- to 0..1), so the stock run (RunToLocationIgnoringThreats, priority 0, the only other action of that frame) gets
+-- priority 1 and replaces the stand-still step the moment its path is ready. At most OH.HOLD_S real seconds per order
+-- (an unreachable or unconnected spot): then the step aborts (TaskAction:run never reaches __action_completed, the
+-- order stays) and is not ready again for that order, so the unit goes back to work while the order waits, as stock.
+;(function()   -- (a function of its own: the main chunk has no room left for more active locals, at most 200)
+local OH = { HOLD_S = 30, FILE = 'stonehearth/ai/actions/combat/run_to_location_ignoring_threats_action.lua',
+             URI = 'stonehearth:actions:combat:run_to_location_ignoring_threats_action',
+             KEY = '_stonehearth_expanded_order_hold', DOES = 'stonehearth:goto_location_ignoring_threats',
+             REASON = 'combat command', state = {}, made = 0,
+             held = 0, ended = 0, expired = 0, waits = { 0, 0, 0, 0 }, longest = 0 }
+OH.report = function() end
+stonehearth_expanded_bugfix._order_hold = OH                                         -- (offline test)
+local OH_BUCKETS = { 1, 5, 15 }                                                      -- real seconds
+
+-- the hold record of the unit's current order: a new one for a new order (the stock order record changed) or another
+-- spot; since = when its first hold began (one HOLD_S budget per order, however often it is held)
+function OH.state_for(entity, args)
+   local id = entity:get_id()
+   local cs = stonehearth.combat_server_commands
+   local tasks = cs and cs._tasks_by_entity
+   local rec = type(tasks) == 'table' and tasks[id] or nil
+   local loc = args.location
+   local key = string.format('%s,%s,%s', tostring(loc.x), tostring(loc.y), tostring(loc.z))
+   local st = OH.state[id]
+   if st == nil or st.key ~= key or (rec ~= nil and st.rec ~= nil and st.rec ~= rec) then
+      OH.made = OH.made + 1
+      if OH.made % 64 == 0 and type(tasks) == 'table' then             -- drop the records of finished orders now and then
+         for k in pairs(OH.state) do
+            if tasks[k] == nil then OH.state[k] = nil end
+         end
+      end
+      st = { key = key, rec = rec }
+      OH.state[id] = st
+   elseif st.rec == nil then
+      st.rec = rec
+   end
+   return st
+end
+
+local function make_hold_action()
+   local OrderHold = radiant.class()
+   OrderHold.name = 'stonehearth_expanded stand still while the order path is planned'
+   OrderHold.does = OH.DOES
+   OrderHold.args = { location = _radiant.csg.Point3, reason = 'string' }
+   OrderHold.priority = 0
+   function OrderHold:start_thinking(ai, entity, args)
+      if args.reason ~= OH.REASON then
+         return
+      end
+      local st = OH.state_for(entity, args)
+      if st.expired or (st.since and radiant.get_realtime() - st.since >= OH.HOLD_S) then
+         st.expired = true
+         return
+      end
+      ai:set_think_output()
+   end
+   function OrderHold:start(ai, entity, args)
+      local st = OH.state_for(entity, args)
+      local now = radiant.get_realtime()
+      st.since = st.since or now
+      self._st, self._t0, self._expired = st, now, false
+      OH.held = OH.held + 1
+   end
+   function OrderHold:run(ai, entity, args)
+      local st = self._st
+      while radiant.get_realtime() - st.since < OH.HOLD_S do
+         ai:execute('stonehearth:idle', { hold_position = true, set_status_text = false })
+      end
+      st.expired = true
+      self._expired = true
+      ai:abort('stonehearth_expanded order_hold: the order path was not ready in ' .. OH.HOLD_S .. ' s; back to work, the order still waits (as stock)')
+   end
+   function OrderHold:stop(ai, entity, args)
+      if self._t0 then
+         local s = radiant.get_realtime() - self._t0
+         local b = #OH_BUCKETS + 1
+         for i, lim in ipairs(OH_BUCKETS) do
+            if s < lim then b = i; break end
+         end
+         OH.waits[b] = OH.waits[b] + 1
+         if s > OH.longest then OH.longest = s end
+         if self._expired then OH.expired = OH.expired + 1 else OH.ended = OH.ended + 1 end
+         self._t0 = nil
+         OH.report()
+      end
+   end
+   return OrderHold
+end
+
+stonehearth_expanded_bugfix._fix_order_hold = function()
+   if config('order_hold', true) ~= true then
+      return 'off (mods.stonehearth_expanded_bugfix.order_hold = false; default true)'
+   end
+   local ok, RUN = pcall(radiant.mods.load_script, OH.FILE)
+   if not ok or type(RUN) ~= 'table' then
+      return 'the move order action not found (' .. OH.FILE .. ')'
+   end
+   local base, seq = rawget(RUN, '_base_action'), rawget(RUN, '_activity_sequence')
+   if RUN.does ~= OH.DOES or RUN.priority ~= 0 or type(base) ~= 'table' or base.priority ~= 0 or type(seq) ~= 'table'
+         or #seq ~= 1 or type(seq[1]) ~= 'table' or seq[1].name ~= 'stonehearth:goto_location' then
+      return 'the move order action is not the stock one (' .. OH.FILE .. ': priority 0, one stonehearth:goto_location step)'
+   end
+   local LS = stonehearth_expanded_bugfix._leave_site
+   local hooked, why = LS.hook()
+   if not hooked then
+      return why
+   end
+   local okh, hold = pcall(make_hold_action)
+   if not okh then
+      return 'the stand-still action could not be made (' .. tostring(hold) .. ')'
+   end
+   OH.action = hold
+   local list = LS.more[OH.URI] or {}
+   LS.more[OH.URI] = list
+   list[#list + 1] = { key = OH.KEY, action = hold, on = function() return true end }
+   RUN.priority, base.priority = 1, 1      -- (the compound copies its class's priority when made: both)
+   OH.report = every_minute('order_hold', function()
+      return string.format('%d move orders held their unit while the path was planned: %d ended by the order run (or another task), %d hit the %d s limit; waits <1 s %d, <5 s %d, <15 s %d, longer %d (longest %.1f s)',
+            OH.held, OH.ended, OH.expired, OH.HOLD_S, OH.waits[1], OH.waits[2], OH.waits[3], OH.waits[4], OH.longest)
+   end)
+   log(string.format('order_hold: on (a unit given a move order stands still while its path is planned, at most %d s)', OH.HOLD_S))
+end
+end)()
+
+-- AOC 0.99.1 comparison, stock half (docs\aoc_0991_changes.md, branch aoc0991-fixes, 2026-12-04) --------------------------------
+-- Each bug re-read in the stock 1.1.0.949 files (and radiant's); our own code, no AOC code. Every fix has its own switch
+-- mods.stonehearth_expanded_bugfix.<name> (default on), pins the exact stock function by its line span (stands down with
+-- the reason when the code differs), meets AOC as AOCP (near the top) says, and logs "patched code is running" when it changes
+-- what stock would do (the first time, then every 100th). Where ACE replaces the stock code, the fix stands down in ACE
+-- games (the ACE half is in stonehearth_expanded_ace). Applied at radiant:required_loaded with the others, except
+-- teleport_cooldown_alarm (at file load: teleporters make their alarm while the save loads) and fixture_ghost_cancel
+-- (at file load: buildings restore their ghost listeners while the save loads).
+;(function()   -- (a function of its own: the main chunk has no room left for more active locals, at most 200)
+local A9 = { n = {}, FILES = {
+   entities = 'radiant/modules/entities.lua',
+   storage = 'stonehearth/components/storage/storage_component.lua',
+   town = 'stonehearth/services/server/town/town.lua',
+   incap = 'stonehearth/components/incapacitation/incapacitation_component.lua',
+   shuffle = 'stonehearth/ai/actions/combat/combat_idle_shuffle_action.lua',
+   join = 'stonehearth/ai/actions/combat/join_combat_action.lua',
+   water = 'stonehearth/components/water/water_component.lua',
+   reembark = 'stonehearth/services/server/game_master/controllers/encounters/reembarkation_encounter.lua',
+   sleep = 'stonehearth/ai/actions/sleeping/goto_sleep_action.lua',
+   calendar = 'stonehearth/services/server/calendar/calendar_service.lua',
+   ladder = 'stonehearth/services/server/build/ladder_builder.lua',
+   teleport = 'stonehearth/components/teleportation/teleportation_component.lua',
+   faction = 'stonehearth/services/server/population/population_faction.lua',
+   trade = 'stonehearth/services/server/trade/trade.lua',
+   harvest = 'stonehearth/ai/actions/harvest_crop_adjacent.lua',
+   ingredients = 'stonehearth/components/workshop/ingredient_list.lua',
+   fixture_node = 'stonehearth/components/building2/plan/nodes/new_fixture_node.lua',
+   stall = 'stonehearth/components/player_market_stall/player_market_stall_component.lua',
+} }
+stonehearth_expanded_bugfix._aoc0991 = A9                                          -- (offline test)
+
+local function a9_off(name)
+   local aoc_early = AOCP.early(name)          -- keep / ace rows only; pair rows check their slot after the class is found
+   if aoc_early then
+      return aoc_early
+   end
+   if config(name, true) ~= true then
+      return 'off (mods.stonehearth_expanded_bugfix.' .. name .. ' = false; default true)'
+   end
+   return nil
+end
+local function a9_require(path)
+   local ok, M = pcall(radiant.mods.require, path)
+   if ok and type(M) == 'table' then
+      return M
+   end
+   return nil
+end
+local function a9_ran(name, what)
+   local c = (A9.n[name] or 0) + 1
+   A9.n[name] = c
+   if c == 1 or c % 100 == 0 then
+      log(string.format('%s: patched code is running: %s (%d times)', name, what, c))
+   end
+end
+local function a9_seen(fn)                                                         -- what a span check saw, for the log line
+   if type(fn) ~= 'function' then
+      return 'a ' .. type(fn)
+   end
+   local info = debug and debug.getinfo and debug.getinfo(fn, 'S')
+   if not info then
+      return 'a function (no debug info)'
+   end
+   local src = tostring(info.source):gsub('^@', '')
+   if #src > 160 then
+      src = '...' .. src:sub(-157)
+   end
+   return string.format('%s:%s-%s', src, tostring(info.linedefined), tostring(info.lastlinedefined))
+end
+
+-- FIX remove_children_gone (error path; V-1281) radiant entities.lua:210-222 remove_all_children lists the parent's
+-- children first and then removes them one by one. A removal can destroy a sibling (with ACE: an extensible object's
+-- extensions go when it leaves its parent, extensible_object_component.lua:46-52), and remove_child then fails
+-- radiant.check.is_entity (check.lua:3-9) on that sibling: the error stops the caller, e.g. a building structure's destroy
+-- (structure.lua:86) before the items on it are dropped. Now a child that is already destroyed is skipped.
+A9.remove_children_gone = function()
+   local why = a9_off('remove_children_gone')
+   if why then
+      return why
+   end
+   local E = radiant.entities
+   local aoc_why = AOCP.pair('remove_children_gone', type(E) == 'table' and E.remove_all_children)
+   if aoc_why then
+      return aoc_why
+   end
+   if type(E) ~= 'table' or not same_span(E.remove_all_children, A9.FILES.entities, 210, 222) then
+      return 'radiant.entities.remove_all_children is not the stock one (' .. A9.FILES.entities .. ':210-222)'
+   end
+   -- stock 210-222
+   E.remove_all_children = function(parent)
+      local ec = parent:get('entity_container')
+      if not ec then
+         return
+      end
+      local ec_children = {}
+      for id, child in ec:each_child() do
+         ec_children[id] = child
+      end
+      for id, child in pairs(ec_children) do
+         if child:is_valid() then                                                          -- [stonehearth_expanded]
+            radiant.entities.remove_child(parent, child)
+         else
+            a9_ran('remove_children_gone', 'a child destroyed by the removal of a sibling was skipped')   -- [stonehearth_expanded]
+         end
+      end
+   end
+   log('remove_children_gone: on (taking a parent\'s children out skips a child that is already destroyed)')
+end
+
+-- FIX storage_filter_dead_item (error path; V-1345) storage_component.lua:533-539 _filter_item asks the storage's filter
+-- about an item and files it by id; for an item destroyed while still listed in the storage that raises, and set_filter
+-- (:611-640; ACE wraps it and calls it) stops in its loop: the items after it end up in neither list. Now a destroyed
+-- item is filed in neither list and the loop goes on (our storage_count_repair drops such entries at load). ACE does
+-- not replace _filter_item: stock and ACE games.
+A9.storage_filter_dead_item = function()
+   local why = a9_off('storage_filter_dead_item')
+   if why then
+      return why
+   end
+   local SC = a9_require('stonehearth.components.storage.storage_component')
+   if not SC then
+      return 'StorageComponent not found'
+   end
+   local aoc_why = AOCP.pair('storage_filter_dead_item', SC._filter_item)
+   if aoc_why then
+      return aoc_why
+   end
+   if not same_span(SC._filter_item, A9.FILES.storage, 533, 539) then
+      return 'StorageComponent:_filter_item is not the stock one (' .. A9.FILES.storage .. ':533-539)'
+   end
+   -- stock 533-539
+   SC._filter_item = function(self, item)
+      if not item:is_valid() then                                                          -- [stonehearth_expanded]
+         a9_ran('storage_filter_dead_item', 'a destroyed item still listed in a storage was left out of its filter lists')
+         return
+      end
+      if self:passes(item) then
+         self._passed_items[item:get_id()] = item
+      else
+         self._filtered_items[item:get_id()] = item
+      end
+   end
+   log('storage_filter_dead_item: on (a storage filter change goes on past a destroyed item)')
+end
+
+-- FIX cancel_rescue_task (BEHAVIOUR, needs a play test; V-1350) the Cancel tool on a downed hearthling (town.lua:714-728
+-- remove_previous_task_on_item -> its task tracker's cancel_current_task) clears the rescue mark but not the
+-- incapacitation component's rescue task: a worker still comes for the patient, and ordering Rescue again fails the assert
+-- in _start_rescue_task (incapacitation_component.lua:140). Now, where stock clears the mark, the rescue ends as the
+-- Rescue toggle and the party commands end it (clear_rescue_task :101-111: the mark and the task); a worker on the way or
+-- carrying stops as when Rescue is toggled off. ACE keeps stock's rescue code: stock and ACE games.
+A9.cancel_rescue_task = function()
+   local why = a9_off('cancel_rescue_task')
+   if why then
+      return why
+   end
+   local T = a9_require('stonehearth.services.server.town.town')
+   local IC = a9_require('stonehearth.components.incapacitation.incapacitation_component')
+   if not T or not IC then
+      return 'Town / IncapacitationComponent not found'
+   end
+   if not same_span(T.remove_previous_task_on_item, A9.FILES.town, 714, 728) or not same_span(T._can_cancel_tasks_on_item, A9.FILES.town, 730, 761)
+         or not same_span(IC.clear_rescue_task, A9.FILES.incap, 101, 111) or not same_span(IC._start_rescue_task, A9.FILES.incap, 139, 152) then
+      return 'Town remove_previous_task_on_item / _can_cancel_tasks_on_item, IncapacitationComponent clear_rescue_task / _start_rescue_task are not the stock ones ('
+            .. A9.FILES.town .. ':714-728, 730-761; ' .. A9.FILES.incap .. ':101-111, 139-152)'
+   end
+   local stock_remove = T.remove_previous_task_on_item
+   T.remove_previous_task_on_item = function(self, item, ...)
+      if item and item:is_valid() then
+         local ic = item:get_component('stonehearth:incapacitation')
+         -- [stonehearth_expanded] the rescue task too, not only its mark (only where stock would clear the mark)
+         if ic and ic._rescue_task and self:_can_cancel_tasks_on_item(item) and ic:clear_rescue_task() then
+            a9_ran('cancel_rescue_task', 'the Cancel tool ended a rescue (its mark and its task)')
+         end
+      end
+      return stock_remove(self, item, ...)
+   end
+   log('cancel_rescue_task: on (the Cancel tool ends a rescue, not only its mark; behaviour change)')
+end
+
+-- FIX combat_shuffle_offworld (error path; V-1407) combat_idle_shuffle_action.lua:52-101 _choose_destination reads the
+-- fighter's and the target's world positions without a check: a fighter or a target that is not in the world raises in
+-- start_thinking. Now there is no sidestep then (stock's answer when it finds no spot). ACE replaces only _no_shuffle in
+-- this file; our combat_shuffle_level (same span pinned) is applied first. Stock and ACE games.
+A9.combat_shuffle_offworld = function()
+   local why = a9_off('combat_shuffle_offworld')
+   if why then
+      return why
+   end
+   local CIS = a9_require('stonehearth.ai.actions.combat.combat_idle_shuffle_action')
+   if not CIS then
+      return 'CombatIdleShuffle not found'
+   end
+   -- aoc-best-of-2 (runner 7, item 28 B): AOC loaded first, its V-1407 (the twin, aoc/patches/v1407_shuffle.lua) wraps
+   -- stock's _choose_destination with the same three reads. Ours goes over it: a fighter or target out of the world
+   -- returns here first, so V-1407's own branch never runs, and everything else reaches stock's body through it.
+   -- (Ours first: V-1407's pin skips it.)
+   local over_v1407 = AOCP.holds(CIS._choose_destination, 'v1407_shuffle.lua')
+   if not over_v1407 and not same_span(CIS._choose_destination, A9.FILES.shuffle, 52, 101) then
+      return 'CombatIdleShuffle:_choose_destination is not the stock one (' .. A9.FILES.shuffle .. ':52-101)'
+   end
+   if over_v1407 then
+      log('combat_shuffle_offworld: on (AOC loaded first: ours goes over AOC\'s V-1407 (aoc/patches/v1407_shuffle.lua), whose branch for a fighter or target out of the world then never runs)')
+   end
+   local stock_choose = CIS._choose_destination
+   CIS._choose_destination = function(self, entity, target)
+      local here = entity:add_component('mob')                                          -- (stock's own reads, :53-55)
+      local there = target:add_component('mob')
+      if not (here:get_world_grid_location() and there:get_world_location()) then           -- [stonehearth_expanded]
+         a9_ran('combat_shuffle_offworld', 'no sidestep: the fighter or its target is not in the world')
+         return nil
+      end
+      return stock_choose(self, entity, target)
+   end
+   log('combat_shuffle_offworld: on (no sidestep for a fighter or target that is not in the world)')
+end
+
+-- FIX join_combat_offworld (error path; V-1302; games without ACE) join_combat_action.lua:23-70 _update_think_output
+-- measures the distance to every party member that is fighting an enemy without checking that the member (or the unit
+-- itself) is in the world: such a member raises while the unit decides whether to join the fight. Now such a member is
+-- not a candidate (no position, no distance). ACE 0.9.6.22c replaces this file with its own, which has the checks.
+A9.join_combat_offworld = function()
+   local why = a9_off('join_combat_offworld')
+   if why then
+      return why
+   end
+   if rawget(_G, 'stonehearth_ace') ~= nil then
+      return 'ACE is installed (its own join_combat_action.lua replaces the stock file and checks the positions)'
+   end
+   local obj = a9_require('stonehearth.ai.actions.combat.join_combat_action')
+   local JC = obj and (type(obj._base_action) == 'table' and obj._base_action or obj)
+   if not JC then
+      return 'JoinCombat not found'
+   end
+   local aoc_why = AOCP.pair('join_combat_offworld', JC._update_think_output)
+   if aoc_why then
+      return aoc_why
+   end
+   if not same_span(JC._update_think_output, A9.FILES.join, 23, 70) then
+      return 'JoinCombat:_update_think_output is not the stock one (' .. A9.FILES.join .. ':23-70)'
+   end
+   -- stock 23-70
+   JC._update_think_output = function(self, ai, entity, args)
+      local party_component = radiant.entities.get_party_component(entity)
+      if not party_component then
+         return
+      end
+
+      local target = stonehearth.combat:get_primary_target(entity)
+      if target then
+         -- already in combat, nothing to do
+         -- no need to clear think output
+         return
+      end
+
+      local stance = stonehearth.combat:get_stance(entity)
+      if stance ~= 'aggressive' then
+         return
+      end
+
+      local closest_distance_sq = nil
+      local closest_member = nil
+      local location = radiant.entities.get_world_location(entity)
+
+      for id, member in party_component:each_member() do
+         if member ~= entity then
+            local target = stonehearth.combat:get_primary_target(member)
+            local targeting_an_enemy = target ~= nil
+                                   and target:get_player_id() ~= member:get_player_id()
+                                   -- to avoid combat units chasing hunters into "combat" with animals
+                                   and radiant.entities.get_attribute(target, 'menace', 1) >= stonehearth.constants.combat.MIN_MENACE_FOR_COMBAT
+            if targeting_an_enemy then
+               local member_location = radiant.entities.get_world_location(member)
+               if location ~= nil and member_location ~= nil then                        -- [stonehearth_expanded]
+                  local distance_sq = location:distance_to_squared(member_location)
+                  if not closest_distance_sq or distance_sq < closest_distance_sq then
+                     closest_distance_sq = distance_sq
+                     closest_member = member
+                  end
+               else                                                                       -- [stonehearth_expanded]
+                  a9_ran('join_combat_offworld', 'a party member or unit not in the world was left out of the join-the-fight choice')
+               end
+            end
+         end
+      end
+
+      -- don't chase if we're already close to our ally, looks silly and can ai spin when
+      -- chase entity executes trivially
+      if closest_member and closest_distance_sq > 4 then
+         self._ready = true
+         ai:set_think_output({ entity = closest_member })
+         self:_cleanup()
+      end
+   end
+   log('join_combat_offworld: on (a party member that is not in the world is left out when a unit decides to join a fight)')
+end
+
+-- FIX water_top_layer_height (error path; V-1343; games without ACE) water_component.lua:812-860 _remove_from_region_impl:
+-- when a removal empties the top layer it lowers the layer index by one (:837) but leaves the height, so a top layer that
+-- was partly filled leaves the height above the new top layer; the next evaporation check (top_layer_in_wetting_mode ->
+-- _normalize, :545-546) then fails its assert, at every check. Now, after an index drop, a height above the new top
+-- layer is set to its top (index + 1), the value stock's own layer lowering (_lower_layer) leaves. ACE replaces this
+-- function (ace_water_component.lua): its half is in stonehearth_expanded_ace.
+A9.water_top_layer_height = function()
+   local why = a9_off('water_top_layer_height')
+   if why then
+      return why
+   end
+   if rawget(_G, 'stonehearth_ace') ~= nil then
+      return 'ACE is installed (ACE replaces WaterComponent:_remove_from_region_impl; the ACE half is in stonehearth_expanded_ace)'
+   end
+   local WC = a9_require('stonehearth.components.water.water_component')
+   if not WC then
+      return 'WaterComponent not found'
+   end
+   if not same_span(WC._remove_from_region_impl, A9.FILES.water, 812, 860) then
+      return 'WaterComponent:_remove_from_region_impl is not the stock one (' .. A9.FILES.water .. ':812-860)'
+   end
+   local stock_impl = WC._remove_from_region_impl
+   WC._remove_from_region_impl = function(self, region_to_remove, destroy_orphaned_channels, force_top_layer_changed)
+      local index_before = self._sv._top_layer_index
+      stock_impl(self, region_to_remove, destroy_orphaned_channels, force_top_layer_changed)
+      local index = self._sv._top_layer_index
+      if index < index_before and self._sv.height > index + 1 then                          -- [stonehearth_expanded]
+         self._sv.height = index + 1
+         self.__saved_variables:mark_changed()
+         a9_ran('water_top_layer_height', 'a water body\'s top layer was removed: its height now matches the new top layer')
+      end
+   end
+   log('water_top_layer_height: on (a removed top water layer takes the height down with it)')
+end
+
+-- FIX reembark_reject_once (error path; V-1355) reembarkation_encounter.lua:64-74 _on_reject has no answered check
+-- (_on_confirm :76-79 has one): a second "no", or a "no" after "yes", on the re-embark offer moves the campaign on again.
+-- Now a "no" on an offer that was already answered (accepted, celebrating, or declined) does nothing. ACE keeps stock's
+-- _on_reject: stock and ACE games.
+A9.reembark_reject_once = function()
+   local why = a9_off('reembark_reject_once')
+   if why then
+      return why
+   end
+   local RE = a9_require('stonehearth.services.server.game_master.controllers.encounters.reembarkation_encounter')
+   if not RE then
+      return 'ReembarkationEncounter not found'
+   end
+   local aoc_why = AOCP.pair('reembark_reject_once', RE._on_reject)
+   if aoc_why then
+      return aoc_why
+   end
+   if not same_span(RE._on_reject, A9.FILES.reembark, 64, 74) then
+      return 'ReembarkationEncounter:_on_reject is not the stock one (' .. A9.FILES.reembark .. ':64-74)'
+   end
+   local stock_reject = RE._on_reject
+   RE._on_reject = function(self, session, request, ...)
+      local sv = self._sv
+      if sv.is_celebrating or sv.departees ~= nil or sv.resolved_out_edge ~= nil then        -- [stonehearth_expanded] already answered
+         a9_ran('reembark_reject_once', 'a "no" on a re-embark offer that was already answered was ignored')
+         return
+      end
+      return stock_reject(self, session, request, ...)
+   end
+   log('reembark_reject_once: on (the re-embark offer takes one answer)')
+end
+
+-- FIX sleep_alarm_sweep (leak, exact; V-1420; games without ACE) goto_sleep_action.lua:8-34 start_thinking makes two
+-- calendar alarms (bedtime start and end) each time the action starts thinking, and stop_thinking (:36-56) destroys them,
+-- which only marks them dead: the calendar drops a dead alarm only when its hour comes (_fire_alarms :445-461) or at
+-- midnight (_reset_all_alarms :463-472), so with hearthlings re-thinking all day thousands of dead alarms sit in its
+-- lists, in memory and in the save (AOC: 8,725 in 5 min at 105 citizens). Now, once more alarms were destroyed by this
+-- action since the last sweep than the calendar had live ones (at least 256), the dead alarms (of any owner) are taken
+-- out of both lists. Those lists only ever skip or drop a dead alarm, so every live alarm still goes off when it would
+-- (only the order among alarms set for the very same second may differ: stock's heap keeps no order there either).
+-- Chosen over sharing one alarm per bedtime: that changes when a new alarm first goes off in edge cases. ACE replaces
+-- this file: the ACE half is in stonehearth_expanded_ace.
+A9.sleep_alarm_sweep = function()
+   local why = a9_off('sleep_alarm_sweep')
+   if why then
+      return why
+   end
+   if rawget(_G, 'stonehearth_ace') ~= nil then
+      return 'ACE is installed (its own goto_sleep_action.lua replaces the stock file; the ACE half is in stonehearth_expanded_ace)'
+   end
+   local obj = a9_require('stonehearth.ai.actions.sleeping.goto_sleep_action')
+   local GS = obj and (type(obj._base_action) == 'table' and obj._base_action or obj)
+   local CS = a9_require('stonehearth.services.server.calendar.calendar_service')
+   if not GS or not CS then
+      return 'GoToSleep / CalendarService not found'
+   end
+   if not same_span(GS.start_thinking, A9.FILES.sleep, 8, 34) or not same_span(GS.stop_thinking, A9.FILES.sleep, 36, 56) then
+      return 'GoToSleep start_thinking / stop_thinking are not the stock ones (' .. A9.FILES.sleep .. ':8-34, 36-56)'
+   end
+   if not same_span(CS._queue_alarm, A9.FILES.calendar, 428, 435) or not same_span(CS._fire_alarms, A9.FILES.calendar, 445, 461)
+         or not same_span(CS._reset_all_alarms, A9.FILES.calendar, 463, 472) then
+      return 'CalendarService _queue_alarm / _fire_alarms / _reset_all_alarms are not the stock ones (' .. A9.FILES.calendar .. ':428-435, 445-461, 463-472)'
+   end
+   local S = { dead = 0, live = 0, sweeps = 0, dropped = 0 }
+   A9.sleep = S                                                                       -- (offline test)
+   local function is_dead(alarm)
+      return type(alarm) == 'table' and type(alarm.is_dead) == 'function' and alarm:is_dead()
+   end
+   local function sweep()
+      local calendar = stonehearth.calendar
+      local sv = type(calendar) == 'table' and calendar._sv or nil
+      local heap, past = sv and sv._future_alarms, sv and sv._past_alarms
+      if type(heap) ~= 'table' or type(heap.getSize) ~= 'function' or type(heap.pop) ~= 'function' or type(heap.insert) ~= 'function'
+            or type(past) ~= 'table' then
+         return
+      end
+      local keep, dropped = {}, 0
+      while heap:getSize() > 0 do
+         local expire_time, alarm = heap:pop()
+         if is_dead(alarm) then
+            dropped = dropped + 1
+         else
+            keep[#keep + 1] = { expire_time, alarm }
+         end
+      end
+      for i = 1, #keep do
+         heap:insert(keep[i][1], keep[i][2])
+      end
+      local n = 0
+      for i = 1, #past do
+         local alarm = past[i]
+         if is_dead(alarm) then
+            dropped = dropped + 1
+         else
+            n = n + 1
+            past[n] = alarm
+         end
+      end
+      for i = #past, n + 1, -1 do
+         past[i] = nil
+      end
+      calendar.__saved_variables:mark_changed()
+      S.dead, S.live = 0, #keep + n
+      S.sweeps, S.dropped = S.sweeps + 1, S.dropped + dropped
+      a9_ran('sleep_alarm_sweep', string.format('%d dead calendar alarms taken out of the calendar\'s lists (%d live kept)', dropped, S.live))
+   end
+   local stock_stop = GS.stop_thinking
+   GS.stop_thinking = function(self, ai, entity, args)
+      local made = (self._bedtime_start_alarm ~= nil and 1 or 0) + (self._bedtime_end_alarm ~= nil and 1 or 0)
+      stock_stop(self, ai, entity, args)
+      if made > 0 then
+         S.dead = S.dead + made
+         if S.dead > 256 and S.dead > S.live then
+            sweep()
+         end
+      end
+   end
+   log('sleep_alarm_sweep: on (dead go-to-sleep alarms are swept out of the calendar now and then)')
+end
+
+-- FIX calendar_whole_units (display; V-1056) calendar_service.lua:210-221 convert_to_date and :224-236
+-- get_converted_elapsed_time count a unit only when the time is MORE than one of it (`>`), so exactly one hour reads
+-- "0 h 60 min" and exactly one day "0 d 24 h" (quest timers, happiness durations, ACE's crop growth times, the save's
+-- play time). Now `>=`. One caller decides on it: the nutrition observer's "a full day without food"
+-- (nutrition_score_observer.lua:87-88) now counts at exactly 1.000 day instead of the next check. ACE does not replace
+-- them: stock and ACE games.
+A9.calendar_whole_units = function()
+   local why = a9_off('calendar_whole_units')
+   if why then
+      return why
+   end
+   local CS = a9_require('stonehearth.services.server.calendar.calendar_service')
+   if not CS then
+      return 'CalendarService not found'
+   end
+   local aoc_why = AOCP.pair('calendar_whole_units', CS.convert_to_date, CS.get_converted_elapsed_time)
+   if aoc_why then
+      return aoc_why
+   end
+   if not same_span(CS.convert_to_date, A9.FILES.calendar, 210, 221) or not same_span(CS.get_converted_elapsed_time, A9.FILES.calendar, 224, 236) then
+      return 'CalendarService convert_to_date / get_converted_elapsed_time are not the stock ones (' .. A9.FILES.calendar .. ':210-221, 224-236)'
+   end
+   local SHORT = { 'day', 'hour', 'minute', 'second' }                  -- stock TIMESTEPS (:209)
+   local LONG = { 'year', 'month', 'day', 'hour' }                      -- stock LONG_TIMESTEPS (:223)
+   local function split(self, elapsed_seconds, steps)
+      local durations = self:get_time_durations()                        -- stock's TIME_DURATIONS table
+      local values = {}
+      for _, v in ipairs(steps) do
+         local count = 0
+         if elapsed_seconds >= durations[v] then                          -- [stonehearth_expanded] stock: >
+            if elapsed_seconds == durations[v] then
+               a9_ran('calendar_whole_units', 'a time of exactly one ' .. v .. ' counted as one ' .. v)
+            end
+            count = math.floor(elapsed_seconds / durations[v])
+            elapsed_seconds = elapsed_seconds - (count * durations[v])
+         end
+         values[v] = count
+      end
+      return values
+   end
+   -- stock 210-221
+   CS.convert_to_date = function(self, elapsed_seconds)
+      return split(self, elapsed_seconds, SHORT)
+   end
+   -- stock 224-236
+   CS.get_converted_elapsed_time = function(self)
+      return split(self, self:get_elapsed_time(), LONG)
+   end
+   log('calendar_whole_units: on (exactly one hour / day / ... counts as one)')
+end
+
+-- FIX ladder_builder_requests (save size, forward only; V-1421) building.lua:208-213 (destroy), :712-723 (instabuild)
+-- and :956-967 (_unveil_done) destroy a building's support-ladder builders and then just empty their request list. The
+-- requests (ladder_builder_destructor controllers, reachability_node.lua:46-48) are never released, so each dead builder
+-- keeps them in its saved request list (ladder_builder.lua:166-189) and each request keeps its builder: a pair that
+-- nothing else holds stays in every later save. Now a ladder builder that is destroyed (ladder_builder.lua:129-156)
+-- forgets its requests: each entry of its list becomes `false`, so the list keeps its length and every answer about it
+-- stays stock's (has_point :217-219, get_num_handles :221-223, a request's is_last_handle; release_handle of a builder
+-- without a ladder returns before reading the list, :193-197, and only a builder with a ladder reads the entries,
+-- _get_climb_to :275-290). The user-extension request is forgotten too (only remove_user_extension reads it, a command
+-- of the ladder entity, which the destroy took away). Only builders destroyed from now on; pairs already in a save stay
+-- (no clean-up). ACE keeps stock's destroy (its class library keeps it as __user_destroy): stock and ACE games.
+A9.ladder_builder_requests = function()
+   local why = a9_off('ladder_builder_requests')
+   if why then
+      return why
+   end
+   local LB = a9_require('stonehearth.services.server.build.ladder_builder')
+   if not LB then
+      return 'LadderBuilder not found'
+   end
+   local stock_destroy = rawget(LB, '__user_destroy') or LB.destroy                   -- (ACE's class library keeps destroy as __user_destroy)
+   if not same_span(stock_destroy, A9.FILES.ladder, 129, 156) then
+      return 'LadderBuilder:destroy is not the stock one (' .. A9.FILES.ladder .. ':129-156; seen: ' .. a9_seen(stock_destroy)
+            .. (rawget(LB, '__user_destroy') and ' (as __user_destroy)' or '') .. ')'
+   end
+   LB.destroy = function(self, ...)
+      local sv = self._sv
+      local alive = sv.ladder ~= nil                                                   -- (a builder destroyed earlier, or loaded dead, is left as it is)
+      stock_destroy(self, ...)
+      if alive and (next(sv.ladder_handles) ~= nil or sv.user_extension_handle ~= nil) then   -- [stonehearth_expanded]
+         local placeholders = {}
+         for i = 1, #sv.ladder_handles do
+            placeholders[i] = false                                                  -- (same length: the same answers)
+         end
+         sv.ladder_handles = placeholders
+         sv.user_extension_handle = nil
+         self.__saved_variables:mark_changed()
+         a9_ran('ladder_builder_requests', 'a destroyed ladder builder let go of its ladder requests')
+      end
+   end
+   log('ladder_builder_requests: on (a destroyed ladder builder lets go of its requests; forward only)')
+end
+
+-- FIX teleport_cooldown_alarm (leak + display; V-1331) teleportation_component.lua:39-56 update_enabled: while on
+-- cooldown it sets a midnight alarm whose callback drops the alarm without destroying it. A calendar alarm goes off every
+-- day until destroyed, so that alarm fires every midnight for the rest of the session, and each later cooldown adds
+-- another; the callback never updates the "on cooldown" note either (the UI shows it until something else calls
+-- update_enabled). Now the alarm is kept while the cooldown lasts (multi-day cooldowns are re-checked every midnight, as
+-- before) and destroyed when it is over, and the note is updated at each check. The "enabled" result is stock's at every
+-- check. Applied at file load (teleporters set the alarm while the save loads). ACE only wraps set_teleported: stock and
+-- ACE games.
+A9.teleport_cooldown_alarm = function()
+   if config('teleport_cooldown_alarm', true) ~= true then
+      return 'off (mods.stonehearth_expanded_bugfix.teleport_cooldown_alarm = false; default true)'
+   end
+   local TC = a9_require('stonehearth.components.teleportation.teleportation_component')
+   if not TC then
+      return 'TeleportationComponent not found'
+   end
+   if not same_span(TC.update_enabled, A9.FILES.teleport, 39, 56) then
+      return 'TeleportationComponent:update_enabled is not the stock one (' .. A9.FILES.teleport .. ':39-56)'
+   end
+   -- stock 39-56
+   TC.update_enabled = function(self)
+      self._sv.enabled = self:_should_be_enabled()
+      local is_past_cooldown = self:_is_past_cooldown()
+      self._sv.on_cooldown = not is_past_cooldown
+      self.__saved_variables:mark_changed()
+
+      if self._sv.enabled then
+         return
+      end
+
+      if not is_past_cooldown and not self._reenable_alarm then
+         self._reenable_alarm = stonehearth.calendar:set_alarm('0:00', function()
+               self._sv.enabled = self:_should_be_enabled()
+               local past = self:_is_past_cooldown()                                     -- [stonehearth_expanded]
+               self._sv.on_cooldown = not past                                            -- [stonehearth_expanded] the note too
+               if past then                                                               -- [stonehearth_expanded] stock: = nil, alarm left running
+                  local alarm = self._reenable_alarm
+                  self._reenable_alarm = nil
+                  if alarm then
+                     alarm:destroy()
+                     a9_ran('teleport_cooldown_alarm', 'a teleporter\'s cooldown alarm was destroyed when the cooldown ended')
+                  end
+               end
+               self.__saved_variables:mark_changed()
+            end)
+      end
+   end
+   log('teleport_cooldown_alarm: on, applied at load (a teleporter\'s midnight cooldown alarm ends with the cooldown)')
+end
+
+-- FIX hostility_memo_dead (leak, memory only; V-752) population_faction.lua:774-787 _get_threat_level remembers per
+-- visitor id whether the visitor is hostile (self._entity_hostility), and the memo is emptied only on an amenity change
+-- (:713) or a load: one entry for every entity a citizen ever saw. Entity ids are never reused and only a valid visitor
+-- is looked up (:790-793), so an entry for a destroyed entity is never read again. Now, when the memo has gained more new
+-- entries than it had live ones (at least 256) since the last look, the entries of destroyed entities are dropped. Every
+-- answer is stock's. ACE does not replace it: stock and ACE games.
+A9.hostility_memo_dead = function()
+   local why = a9_off('hostility_memo_dead')
+   if why then
+      return why
+   end
+   local PF = a9_require('stonehearth.services.server.population.population_faction')
+   if not PF then
+      return 'PopulationFaction not found'
+   end
+   local aoc_why = AOCP.pair('hostility_memo_dead', PF._get_threat_level)
+   if aoc_why then
+      return aoc_why
+   end
+   if not same_span(PF._get_threat_level, A9.FILES.faction, 774, 787) then
+      return 'PopulationFaction:_get_threat_level is not the stock one (' .. A9.FILES.faction .. ':774-787)'
+   end
+   local M = { swept = 0, dropped = 0 }
+   A9.memo = M                                                                        -- (offline test)
+   local state = setmetatable({}, { __mode = 'k' })                                  -- memo table -> { new = n, live = n }
+   local function sweep(memo, st)
+      local get_entity = radiant.entities.get_entity
+      local live, dropped = 0, 0
+      for id in pairs(memo) do
+         local e = get_entity(id)
+         if e == nil or not e:is_valid() then
+            memo[id] = nil                                                              -- (clearing a field during pairs is allowed)
+            dropped = dropped + 1
+         else
+            live = live + 1
+         end
+      end
+      st.new, st.live = 0, live
+      M.swept, M.dropped = M.swept + 1, M.dropped + dropped
+      if dropped > 0 then
+         a9_ran('hostility_memo_dead', string.format('%d entries of destroyed visitors dropped from a town\'s hostility memo (%d kept)', dropped, live))
+      end
+   end
+   local stock_threat = PF._get_threat_level
+   PF._get_threat_level = function(self, visitor, visitor_id)
+      local memo = self._entity_hostility
+      if memo ~= nil and memo[visitor_id] == nil then                                   -- stock adds an entry now
+         local st = state[memo]
+         if st == nil then
+            st = { new = 0, live = 0 }
+            state[memo] = st
+         end
+         st.new = st.new + 1
+         if st.new > 256 and st.new > st.live then
+            sweep(memo, st)
+         end
+      end
+      return stock_threat(self, visitor, visitor_id)
+   end
+   log('hostility_memo_dead: on (a town\'s hostility memo drops destroyed visitors now and then)')
+end
+
+-- FIX trade_release_once (exact, multiplayer; V-1496) trade.lua:81-109 destroy releases the trade's offered items
+-- (release_all_items :267-275) although accept, reject and cancel_open_trade (:366-371, :373-487, :489-494) released them
+-- when the trade ended; the list is never emptied. So the clean-up of a finished trade (20 min later, or at the next
+-- load) puts its items back into the sender's item trackers and re-enables their commands, also for an item that a newer
+-- trade holds now. Now destroy releases the items only of a trade that never ended (no end bulletin, :130-149, which all
+-- three end paths post right after their release). ACE does not change trades: stock and ACE games.
+A9.trade_release_once = function()
+   local why = a9_off('trade_release_once')
+   if why then
+      return why
+   end
+   local TR = a9_require('stonehearth.services.server.trade.trade')
+   if not TR then
+      return 'Trade not found'
+   end
+   local stock_destroy = rawget(TR, '__user_destroy') or TR.destroy                   -- (ACE's class library keeps destroy as __user_destroy)
+   local aoc_why = AOCP.pair('trade_release_once', stock_destroy)
+   if aoc_why then
+      return aoc_why
+   end
+   -- AOC first with its V-1496 off and V-1498 on (aoc-best-of-2): accept holds AOC's V-1498 (aoc/patches/
+   -- v1498_trade_requests.lua, the twin of our trade_empty_request: it drops emptied request groups, then calls stock's
+   -- accept with the same arguments). Ours does not change accept (it relies on accept's release before the end
+   -- bulletin, which V-1498 keeps), so it goes on over it; the other spans check the file.
+   local accept_v1498 = AOCP.holds(TR.accept, 'v1498_trade_requests.lua')
+   if not same_span(stock_destroy, A9.FILES.trade, 81, 109) or not same_span(TR.post_trade_end_bulletin, A9.FILES.trade, 130, 149)
+         or not same_span(TR.cancel_open_trade, A9.FILES.trade, 366, 371)
+         or not (accept_v1498 or same_span(TR.accept, A9.FILES.trade, 373, 487))
+         or not same_span(TR.reject, A9.FILES.trade, 489, 494) then
+      return 'Trade destroy / post_trade_end_bulletin / cancel_open_trade / accept / reject are not the stock ones (' .. A9.FILES.trade
+            .. ':81-109, 130-149, 366-371, 373-487, 489-494; seen: destroy ' .. a9_seen(stock_destroy)
+            .. (rawget(TR, '__user_destroy') and ' (as __user_destroy)' or '') .. ')'
+   end
+   -- stock 81-109
+   TR.destroy = function(self)
+      if self._sv._trade_end_bulletin == nil then                                        -- [stonehearth_expanded] ended trades released at their end
+         self:release_all_items()
+      else
+         a9_ran('trade_release_once', 'a finished trade was cleaned up without releasing its items a second time')
+      end
+
+      self:_close_open_trade_bulletins()
+
+      if self._sv._trade_end_bulletin then
+         stonehearth.bulletin_board:remove_bulletin(self._sv._trade_end_bulletin)
+         self._sv._trade_end_bulletin = nil
+      end
+
+      if self._cleanup_trade_timer then
+         self._cleanup_trade_timer:destroy()
+         self._cleanup_trade_timer = nil
+      end
+
+      if self._source_gold_trace then
+         self._source_gold_trace:destroy()
+         self._source_gold_trace = nil
+      end
+
+      if self._target_gold_trace then
+         self._target_gold_trace:destroy()
+         self._target_gold_trace = nil
+      end
+
+      if radiant.entities.exists(self._sv.trade_entity) then
+         radiant.entities.destroy_entity(self._sv.trade_entity)
+      end
+   end
+   log('trade_release_once: on (a finished trade does not release its items again when it is cleaned up'
+         .. (accept_v1498 and '; Trade:accept is AOC\'s V-1498, aoc/patches/v1498_trade_requests.lua, left in place)' or ')'))
+end
+
+-- FIX trade_empty_request (exact, multiplayer; V-1498) trade.lua:310-324 remove_requests leaves an empty entry when the
+-- last requested count of an item is taken back, and accept (:392-397) fails the whole trade on any requested item the
+-- other town does not have, empty entry or not: a trade with an item added to the request and taken back again fails
+-- (even a gift of gold) when the other town has none of that item. Now accept first drops request entries that ask for
+-- nothing. ACE does not change trades: stock and ACE games.
+A9.trade_empty_request = function()
+   local why = a9_off('trade_empty_request')
+   if why then
+      return why
+   end
+   local TR = a9_require('stonehearth.services.server.trade.trade')
+   if not TR then
+      return 'Trade not found'
+   end
+   local aoc_why = AOCP.pair('trade_empty_request', TR.accept, TR.remove_requests)
+   if aoc_why then
+      return aoc_why
+   end
+   if not same_span(TR.accept, A9.FILES.trade, 373, 487) or not same_span(TR.remove_requests, A9.FILES.trade, 310, 324) then
+      return 'Trade accept / remove_requests are not the stock ones (' .. A9.FILES.trade .. ':373-487, 310-324)'
+   end
+   local stock_accept = TR.accept
+   TR.accept = function(self, ...)
+      local requested = self._sv.requested_items
+      if type(requested) == 'table' then
+         local dropped = false
+         for uri, qualities in pairs(requested) do
+            if type(qualities) == 'table' and next(qualities) == nil then                 -- [stonehearth_expanded] asks for nothing
+               requested[uri] = nil
+               dropped = true
+            end
+         end
+         if dropped then
+            self.__saved_variables:mark_changed()
+            a9_ran('trade_empty_request', 'a request entry taken back to nothing was dropped before the trade was checked')
+         end
+      end
+      return stock_accept(self, ...)
+   end
+   log('trade_empty_request: on (an item taken back out of a trade request no longer fails the trade)')
+end
+
+-- FIX harvest_crop_gone (error path; V-1464, stock half; games without ACE) harvest_crop_adjacent.lua:65-124
+-- _harvest_one_time plays the harvest animation and then reads the crop again without a check: a crop destroyed during
+-- the animation (its field removed, another farmer) raises there (:88, :121) or in run (:136), and with a full hand the
+-- farmer's carried stack had already grown by one for a crop that is gone. Now, when the crop is gone after the
+-- animation, nothing is harvested and the harvest loop ends (run's own end: nothing is dropped unless the hand is full,
+-- as stock). ACE replaces this function with its own (ACE half: stonehearth_expanded_ace).
+A9.harvest_crop_gone = function()
+   local why = a9_off('harvest_crop_gone')
+   if why then
+      return why
+   end
+   if rawget(_G, 'stonehearth_ace') ~= nil then
+      return 'ACE is installed (ACE replaces HarvestCropAdjacent:_harvest_one_time; the ACE half is in stonehearth_expanded_ace)'
+   end
+   local HC = a9_require('stonehearth.ai.actions.harvest_crop_adjacent')
+   if not HC then
+      return 'HarvestCropAdjacent not found'
+   end
+   if not same_span(HC._harvest_one_time, A9.FILES.harvest, 65, 124) then
+      return 'HarvestCropAdjacent:_harvest_one_time is not the stock one (' .. A9.FILES.harvest .. ':65-124)'
+   end
+   -- stock 65-124
+   HC._harvest_one_time = function(self, ai, entity)
+      assert(self._crop and self._crop:is_valid())
+
+      local carrying = radiant.entities.get_carrying(entity)
+
+      -- make sure we can pick up more of the crop
+      if carrying then
+         if not self:_can_carry_more(entity, carrying) then
+            return false
+         end
+      end
+
+      -- all good!  harvest once
+      radiant.entities.turn_to_face(entity, self._crop)
+      ai:execute('stonehearth:run_effect', { effect = 'fiddle' })
+
+      if not (self._crop and self._crop:is_valid()) then                                -- [stonehearth_expanded] gone during the animation
+         a9_ran('harvest_crop_gone', 'a crop destroyed during the harvest animation was not harvested')
+         return false
+      end
+
+      -- bump up the count on the one we're carrying.
+      if carrying then
+         radiant.entities.increment_carrying(entity, self._spawn_count)
+         return true
+      end
+
+      -- oops, not carrying!  stick something in our hands.
+      local product_uri = self._crop:get_component('stonehearth:crop')
+                                       :get_product()
+
+      if not product_uri then
+         -- Product is nil likely because the crop has rotted in the field.
+         -- We should just destroy it and keep going.
+         return true
+      end
+
+      local product = radiant.entities.create_entity(product_uri, { owner = entity })
+      local entity_forms = product:get_component('stonehearth:entity_forms')
+
+      --If there is an entity_forms component, then you want to put the iconic version
+      --in the farmer's arms, not the actual entity (ie, if we had a chair crop)
+      --This also prevents the item component from being added to the full sized versions of things.
+      if entity_forms then
+         local iconic = entity_forms:get_iconic_entity()
+         if iconic then
+            product = iconic
+         end
+      end
+      local stacks_component = product:get_component('stonehearth:stacks')
+      if stacks_component then
+         stacks_component:set_stacks(1)
+      end
+
+      radiant.entities.pickup_item(entity, product)
+
+      -- newly harvested drops go into your inventory immediately unless your inventory is full
+      stonehearth.inventory:get_inventory(radiant.entities.get_player_id(entity))
+                              :add_item_if_not_full(product)
+
+      --Fire the event that describes the harvest
+      radiant.events.trigger(entity, 'stonehearth:harvest_crop', {crop_uri = self._crop:get_uri()})
+      self._log:detail('destroying crop %s', tostring(self._crop))
+      return true
+   end
+   log('harvest_crop_gone: on (a crop that is gone after the harvest animation is not harvested)')
+end
+
+-- (2d) behaviour fixes, the user's decisions 2026-12-04 (each "behaviour, needs a play test") ----------------------------
+
+-- FIX ingredient_pack_match (BEHAVIOUR, needs a play test; V-1342) a crafting order that goes on (after a load, a failed
+-- craft, an incapacitation) first crosses off what is already in the crafter's pack: collect_ingredients_orchestrator.lua
+-- :80-87 _check_off_crafter_pack_ingredients hands each pack ITEM (an entity) to ingredient_list.lua:43-50
+-- check_off_ingredient, which compares the rows' material / uri with the item's. An entity has neither field (nil), so
+-- every row matches (nil == nil) and each item crosses off the first row left, whatever it is: right only by chance
+-- (items collected in list order, none lost). With a pack item destroyed, or items not in list order, the wrong rows
+-- are crossed off: the crafter does not fetch an ingredient that is missing, fetches one it has, and the craft consumes
+-- what the pack holds. Now an item crosses off the row it really is: a uri row with the item's uri or its full-sized
+-- form's (as pickup_item_with_uri_action.lua takes it), else a material row it is made of (radiant.entities.is_material,
+-- as material_to_filter_fn_action.lua); a destroyed item, or one no row needs, crosses off nothing (the crafter fetches
+-- that row). A row (table) from the AI's collect action takes stock's path. ACE replaces neither function (its
+-- collect_ingredients run calls the stock _check_off_crafter_pack_ingredients on the stock IngredientList): stock and
+-- ACE games. With AOC (aoc-best-of-3; ace row in AOCP): AOC's V-1342 (ACE games, v1335_craft.lua, on
+-- CollectIngredients:_check_off_crafter_pack_ingredients) is the better fix of this bug: it matches the pack items to the
+-- rows as a maximum matching that prefers earlier rows (ours: each item takes the first row it fits, so an item that
+-- fits two rows can take the row another item needed), and it also checks a uri row's min_stacks and the iconic form
+-- rule of ACE's pickups. It pins check_off_ingredient, so ours (which replaces that) would make it skip, and with AOC
+-- first it would run the function under it. So in a game with ACE and AOC ours stands down in either load order (the
+-- first game loop logs whether V-1342 holds the slot); without ACE AOC has no fix of this bug and ours applies.
+A9.ingredient_pack_match = function()
+   local why = a9_off('ingredient_pack_match')
+   if why then
+      return why
+   end
+   local IL = a9_require('stonehearth.components.workshop.ingredient_list')
+   if not IL then
+      return 'IngredientList not found'
+   end
+   if not same_span(IL.check_off_ingredient, A9.FILES.ingredients, 43, 50) then
+      return 'IngredientList:check_off_ingredient is not the stock one (' .. A9.FILES.ingredients .. ':43-50; saw ' ..
+             a9_seen(IL.check_off_ingredient) .. ')'
+   end
+   local forms = a9_require('stonehearth.lib.entity_forms.entity_forms_lib')
+   if not forms or type(forms.get_root_entity) ~= 'function' then
+      return 'entity_forms_lib.get_root_entity not found'
+   end
+   local function row_of(rows, item)              -- the index of the first row the item is (uri rows first), or nil
+      if not item:is_valid() then
+         return nil
+      end
+      local uri = item:get_uri()
+      local root = forms.get_root_entity(item)
+      local root_uri = root ~= nil and root ~= item and root:is_valid() and root:get_uri() or nil
+      for i, row in ipairs(rows) do
+         if row.uri ~= nil and (row.uri == uri or row.uri == root_uri) then
+            return i
+         end
+      end
+      for i, row in ipairs(rows) do
+         if row.material ~= nil and radiant.entities.is_material(item, row.material) then
+            return i
+         end
+      end
+      return nil
+   end
+   -- stock 43-50
+   IL.check_off_ingredient = function(self, new_ingredient)
+      if type(new_ingredient) ~= 'table' then                                              -- [stonehearth_expanded]
+         local rows = self._remaining_ingredients
+         local i = row_of(rows, new_ingredient)
+         local stock_i = nil                       -- the row stock crosses off for an entity (no material / uri: nil == nil)
+         for k, row in ipairs(rows) do
+            if row.material == nil or row.uri == nil then
+               stock_i = k
+               break
+            end
+         end
+         if i ~= stock_i then
+            a9_ran('ingredient_pack_match', i and 'a pack item crossed off the recipe row it is, not the first one'
+                                            or 'a pack item no recipe row needs crossed off nothing')
+         end
+         if i then
+            table.remove(rows, i)
+         end
+         return
+      end
+      for i, ingredient in ipairs(self._remaining_ingredients) do
+         if ingredient.material == new_ingredient.material or ingredient.uri == new_ingredient.uri then
+            table.remove(self._remaining_ingredients, i)
+            return
+         end
+      end
+   end
+   log('ingredient_pack_match: on (an item already in a crafter\'s pack crosses off the recipe row it really is)')
+end
+
+-- FIX fixture_ghost_cancel (BEHAVIOUR, needs a play test; V-1516, forward only) a building's furniture step
+-- (new_fixture_node.lua) asks the town to place each fixture and listens, per ghost, for its placement only
+-- (_create_listener :93-95, stonehearth:item_placed_on_structure); the step is done when no fixture waits any more
+-- (_on_item_placed :129-143). A ghost the player cancels (or that goes any other way without a placement) never sends
+-- that event: the step, and the building, waits forever. Only a load lets go of it (restore :37-61 drops a fixture whose
+-- ghost is gone). Now each ghost's destroy is watched too; on the next game loop, if the node still waits for that
+-- ghost through the same listener (a placement takes the listener out first, :132, before the ghost is destroyed; a pause
+-- or the node's own destroy clear the listeners after destroying their ghosts, :80-87 / :26-34), its fixture is dropped
+-- as restore drops it, and the step completes when none is left (as :140-142). ACE replaces only restore
+-- (ace_new_fixture_node.lua), which calls _create_listener too: stock and ACE games. Applied at file load (buildings
+-- restore their listeners while the save loads). With AOC (aoc-best-of-2): this file loads before AOC installs, so ours
+-- is always first; AOC's V-1516 (v1516_skip_furniture.lua, a fix of this bug) pins _create_listener and checks all its
+-- pins before it writes anything, so it skips as a whole and nothing else of AOC's goes with it. Ours runs, AOC's twin
+-- is off, in every boot (no AOC stand-down any more).
+A9.fixture_ghost_cancel = function()
+   if config('fixture_ghost_cancel', true) ~= true then
+      return 'off (mods.stonehearth_expanded_bugfix.fixture_ghost_cancel = false; default true)'
+   end
+   local NFN = a9_require('stonehearth.components.building2.plan.nodes.new_fixture_node')
+   if not NFN then
+      return 'NewFixtureNode not found'
+   end
+   if not same_span(NFN._create_listener, A9.FILES.fixture_node, 93, 95) then
+      return 'NewFixtureNode:_create_listener is not the stock one (' .. A9.FILES.fixture_node .. ':93-95; saw ' ..
+             a9_seen(NFN._create_listener) .. ')'
+   end
+   if not same_span(NFN._on_item_placed, A9.FILES.fixture_node, 129, 143) then
+      return 'NewFixtureNode:_on_item_placed is not the stock one (' .. A9.FILES.fixture_node .. ':129-143; saw ' ..
+             a9_seen(NFN._on_item_placed) .. ')'
+   end
+   if type(radiant.on_game_loop_once) ~= 'function' then
+      return 'radiant.on_game_loop_once not found'
+   end
+   local FIXTURE = 'stonehearth:build2:fixture'                                   -- stock :9
+   local errors = 0
+   local function let_go(node, ghost_id, placement)
+      local listeners, fixtures = node._listeners, node._fixtures
+      if type(listeners) ~= 'table' or listeners[ghost_id] ~= placement or type(fixtures) ~= 'table' then
+         return                                    -- placed, paused or destroyed: the node let go of it itself
+      end
+      for id, fixture in pairs(fixtures) do
+         if fixture:get(FIXTURE):get_waiting_ghost_id() == ghost_id then
+            listeners[ghost_id] = nil
+            fixtures[id] = nil                     -- as restore (:52)
+            a9_ran('fixture_ghost_cancel', 'a building step let go of a furniture ghost that went without a placement')
+            if node:empty() then                   -- as _on_item_placed (:140-142)
+               radiant.events.trigger_async(node, 'stonehearth:build2:plan:node_complete')
+            end
+            return
+         end
+      end
+   end
+   -- stock 93-95
+   NFN._create_listener = function(self, ghost)
+      local placement = radiant.events.listen_once(ghost, 'stonehearth:item_placed_on_structure', self, self._on_item_placed)
+      local ghost_id = ghost:get_id()                                                       -- [stonehearth_expanded]
+      radiant.events.listen_once(ghost, 'radiant:entity:pre_destroy', function()
+            radiant.on_game_loop_once('stonehearth_expanded fixture_ghost_cancel', function()
+                  local ok, err = pcall(let_go, self, ghost_id, placement)
+                  if not ok then
+                     errors = errors + 1
+                     if errors <= 5 then
+                        log('fixture_ghost_cancel: error (the node waits, as stock): ' .. tostring(err))
+                     end
+                  end
+               end)
+         end)
+      return placement
+   end
+   log('fixture_ghost_cancel: on (a building step lets go of a furniture ghost that is gone without a placement)')
+end
+
+-- FIX sales_shelf_root_quality (BEHAVIOUR, economy, needs a play test; V-1349 stock half; games without ACE) the sales shelf
+-- sells to travelers (player_market_stall_component.lua:93-127 sell_next_items) and prices each item with
+-- radiant.entities.get_item_quality(entity) (:116). The shelf holds furniture and other placeable items in their packed
+-- (iconic) form, but a crafted item's quality is set on its full-sized (root) form only (crafter_component.lua:208-212):
+-- a masterwork chair sells at the normal price. Now the higher quality of the item and its root form (never lower than
+-- stock's); everything else is stock's function line for line. ACE replaces sell_next_items (its half:
+-- stonehearth_expanded_ace PATCH 158, the same rule).
+A9.sales_shelf_root_quality = function()
+   local why = a9_off('sales_shelf_root_quality')
+   if why then
+      return why
+   end
+   if rawget(_G, 'stonehearth_ace') ~= nil then
+      return 'ACE is installed (ACE replaces PlayerMarketStall:sell_next_items; the ACE half is stonehearth_expanded_ace PATCH 158)'
+   end
+   local MSC = a9_require('stonehearth.components.player_market_stall.player_market_stall_component')
+   if not MSC then
+      return 'PlayerMarketStall not found'
+   end
+   local aoc_why = AOCP.pair('sales_shelf_root_quality', MSC.sell_next_items)
+   if aoc_why then
+      return aoc_why
+   end
+   if not same_span(MSC.sell_next_items, A9.FILES.stall, 93, 127) then
+      return 'PlayerMarketStall:sell_next_items is not the stock one (' .. A9.FILES.stall .. ':93-127; saw ' ..
+             a9_seen(MSC.sell_next_items) .. ')'
+   end
+   local forms = a9_require('stonehearth.lib.entity_forms.entity_forms_lib')
+   if not forms or type(forms.get_root_entity) ~= 'function' then
+      return 'entity_forms_lib.get_root_entity not found'
+   end
+   local function quality_of(entity)               -- the item's quality, or its root form's if higher
+      local quality = radiant.entities.get_item_quality(entity)
+      local okg, root = pcall(forms.get_root_entity, entity)
+      if okg and root ~= nil and root ~= entity and root:is_valid() then
+         local root_quality = radiant.entities.get_item_quality(root)
+         if type(root_quality) == 'number' and type(quality) == 'number' and root_quality > quality then
+            a9_ran('sales_shelf_root_quality', 'a packed item was priced with its full-sized form\'s quality')
+            return root_quality
+         end
+      end
+      return quality
+   end
+   -- stock 93-127
+   MSC.sell_next_items = function(self, max_quantity)
+      local storage = self._entity:get_component('stonehearth:storage')
+
+      local item_list = {}
+      local item_count = 0
+      for id, item in pairs(storage:get_items()) do
+         item_count = item_count + 1
+         item_list[item_count] = item
+
+         if item_count >= max_quantity then
+            break
+         end
+      end
+
+      if item_count <= 0 then
+         return false
+      end
+
+      local player_id = radiant.entities.get_player_id(self._entity)
+      local from_inventory = stonehearth.inventory:get_inventory(player_id)
+
+      for _, entity in ipairs(item_list) do
+         local item_catalog_data = stonehearth.catalog.get_catalog_data(stonehearth.catalog, entity:get_uri())
+         local quality = quality_of(entity)                         -- [stonehearth_expanded] stock: get_item_quality(entity)
+         local item_cost = radiant.entities.apply_item_quality_bonus('net_worth', item_catalog_data.net_worth, quality)
+
+         from_inventory:remove_item(entity:get_id())
+         from_inventory:add_gold(item_cost)
+         radiant.effects.run_effect(self._entity, 'stonehearth:effects:poof_sell_effect:small')
+         radiant.entities.destroy_entity(entity)
+      end
+
+      stonehearth.ai:reconsider_entity(self._entity, 'purchased item was removed from storage')
+      return true
+   end
+   log('sales_shelf_root_quality: on (the sales shelf prices a packed item with its full-sized form\'s quality)')
+end
+
+-- teleport_cooldown_alarm and fixture_ghost_cancel apply right here, at load (see their sections); reported with the others
+do
+   local ok, why = pcall(A9.teleport_cooldown_alarm)
+   A9.teleport_result = (not ok and ('error: ' .. tostring(why))) or why
+   ok, why = pcall(A9.fixture_ghost_cancel)
+   A9.fixture_result = (not ok and ('error: ' .. tostring(why))) or why
+end
+stonehearth_expanded_bugfix._fix_fixture_ghost_cancel = function()
+   return A9.fixture_result
+end
+stonehearth_expanded_bugfix._fix_teleport_cooldown_alarm = function()
+   return A9.teleport_result
+end
+for _, name in ipairs({ 'remove_children_gone', 'storage_filter_dead_item', 'cancel_rescue_task', 'combat_shuffle_offworld',
+                        'join_combat_offworld', 'water_top_layer_height', 'reembark_reject_once', 'sleep_alarm_sweep',
+                        'calendar_whole_units', 'ladder_builder_requests', 'hostility_memo_dead', 'trade_release_once',
+                        'trade_empty_request', 'harvest_crop_gone', 'ingredient_pack_match', 'sales_shelf_root_quality' }) do
+   stonehearth_expanded_bugfix['_fix_' .. name] = A9[name]
+end
+end)()
+
+-- FIX party_spot_fallback (on by default, GAMEPLAY: party move orders; Public release 1.0 item 18 follow-up, "fighters
+-- ignore move orders in late-game towns"; user yes 2026-12-04: "get started on the party formation fallback") ----------
+-- A party move order (stock combat_server_commands_service.lua move_party_to_target_location 653-658 -> _issue_party_event
+-- 707-716) gives each member its own spot in _issue_individual_party_command (718-735): PartyComponent:
+-- get_desired_member_location (party_component.lua:200-205) = the party's spot + the member's formation offset, cut back
+-- to where a direct path from the party's spot ends (:731), handed straight to _issue_move_event (351-367, :732): the
+-- member's order task 'stonehearth:goto_location_ignoring_threats' to that spot, and the saved target by which
+-- check_command_complete (564-648) sees it arrive (within 1.5 blocks). The order's run (run_to_location_action.lua: a
+-- proxy at the spot whose destination and adjacent region are that one cell, then run_to_entity) waits in
+-- WaitUntilReachable (wait_until_reachable.lua:12-28) until _radiant.sim.topology.are_connected(unit, proxy); until then
+-- the member does its other work. In the item 18 verify run (runs\_kite\20261204_132311, order_hold on) 8 of a party's 10
+-- members got a formation spot the topology did not connect to them, and 2 of 10 came to the town centre.
+-- Now, when stock hands a member such a spot, the member is asked the order's own question first: are_connected(member,
+-- a proxy at the spot made as RunToLocation makes it: destination and adjacent region the origin cell, run_to_location_
+-- action.lua:20-33; placed with add_child at the exact point, create_entity_action.lua:56-64). Connected, or the spot is
+-- the party's spot itself (the patrol lead): stock's spot. Not connected: the same question for the party's own spot (the
+-- point the player clicked, where stock sends the patrol lead); connected -> the member's order goes there instead (its
+-- task, saved target and arrival check all use it), so it comes. Neither connected (the member on a ladder or in a bed,
+-- or both spots cut off from it): stock's spot, the order waits as stock. A check that fails: stock's spot.
+-- The engine's answer (decompile: the binding calls_topology_e9f6d0 -> topology_b037f0): from the unit's grid location to
+-- each cell of the proxy's adjacent region the unit can stand on (navgrid_652850: the region clipped by its nav filter),
+-- non-strict: a cell without a nav subspace never connects, two coloured subspaces connect when their colours match, and
+-- a colouring still queued counts as connected. So "not connected" is the topology's definite answer at that moment, the
+-- one the order's wait gets right after. (The point form are_connected(unit, Point3) skips the clip: not used here.
+-- Stock's proxy cache, create_entity_action.lua:39-50, reuses proxies without applying the options again, so an order
+-- now and then gets one a stop_when_adjacent run made, whose region is the cells around the spot; the question asked
+-- here is the one RunToLocation means to ask for a move order.)
+-- When: every time stock picks a member's spot for a party move order: the order itself, a member who joins while it
+-- stands (apply_party_commands_to_entity 738-756), a member whose individual order ended or was cancelled (stock gives the
+-- party order back, :636-645, :814-820), ACE giving it back when the member's job is enabled again. A loaded game issues
+-- the saved target again as it is (:91-106; stock does not recompute formation spots either). Only party MOVE orders
+-- ('stonehearth:move_party_unit_to_location'); party attack-move / hold / attack orders, individual orders, formation
+-- walks and the combat leash keep stock's spots.
+-- How the two calls are tied: the wrapper of get_desired_member_location keeps its last result (member, the party's spot,
+-- the spot object); the wrapper of _issue_move_event checks a party move order only when its unit and target are those
+-- very objects (rawequal), which stock's :731-732 hand straight on. ACE's _issue_individual_party_command (its job
+-- gate, ace_combat_server_commands_service.lua:28-40) calls stock's, whichever is mixed in first; ACE itself replaces
+-- neither wrapped function (its get_formation_offset gives other offsets: used as they are). Stock and ACE games.
+-- Shared with stonehearth_expanded_ace PATCH 38 follow_attack_order, which wraps _issue_move_event too (it re-checks the
+-- unit's target after an attack order). The two applies follow different required_loaded events, so either may come
+-- first; until 2026-12-04 each wanted stock's function in the slot and the second stood down (in the game log of an ACE
+-- save, follow_attack_order: NOT applied). Now they stack in either order: the first of ours records stock's function
+-- and its own wrapper on the class (CombatServerCommandsService._stonehearth_expanded_issue_move_event = { stock = fn,
+-- ours = { [wrapper] = name } }), each checks the recorded stock function (else the slot) by its span and that the slot holds it or one of
+-- our recorded wrappers (anything else: stands down), then calls what was in the slot: stock <- first <- second. The
+-- wrappers touch different orders (this one party move orders, before stock; PATCH 38 attack orders, after it).
+-- Off: mods.stonehearth_expanded_bugfix.party_spot_fallback = false.
+;(function()   -- (a function of its own: the main chunk has no room left for more active locals, at most 200)
+local PSF = { PARTY_FILE = 'stonehearth/components/party/party_component.lua', MOVE = 'stonehearth:move_party_unit_to_location',
+              PARTY = 'party', PROXY_URI = 'stonehearth:object:transient', LOG_FIRST = 20, LOG_EVERY = 50, ERR_LOGS = 5,
+              ISSUE_MOVE_SHARED = '_stonehearth_expanded_issue_move_event',   -- (the same key in stonehearth_expanded_ace PATCH 38)
+              n = { checked = 0, kept = 0, fallback = 0, neither = 0, same = 0, errors = 0 } }
+PSF.report = function() end
+stonehearth_expanded_bugfix._party_spot_fallback = PSF                              -- (offline test)
+
+local function psf_error(err)
+   PSF.n.errors = PSF.n.errors + 1
+   if PSF.n.errors <= PSF.ERR_LOGS then
+      log('party_spot_fallback: the check failed (' .. tostring(err) .. '); the member keeps stock\'s spot')
+   end
+end
+
+local function psf_note(kind, msg)
+   local c = PSF.n[kind]
+   if c <= PSF.LOG_FIRST or c % PSF.LOG_EVERY == 0 then
+      log(string.format('party_spot_fallback: %s (%d times)', msg, c))
+   end
+end
+
+-- the order's own question about spot p: wait_until_reachable.lua:13 on a proxy placed as create_entity_action.lua:64
+local function psf_connected(entity, proxy, p)
+   radiant.entities.add_child(radiant._root_entity, proxy, p)
+   return _radiant.sim.topology.are_connected(entity, proxy) and true or false
+end
+
+-- the spot of a member's party move order: stock's, or the party's own when stock's is not connected to the member and
+-- the party's is
+function PSF.choose(entity, spot, party_spot)
+   local n = PSF.n
+   if spot == party_spot then
+      n.same = n.same + 1
+      return spot
+   end
+   n.checked = n.checked + 1
+   local proxy
+   local ok, verdict = pcall(function()
+      proxy = radiant.entities.create_entity(PSF.PROXY_URI, { debug_text = 'stonehearth_expanded party_spot_fallback',
+            destination_region = PSF.origin, adjacent_region = PSF.origin })
+      if psf_connected(entity, proxy, spot) then
+         return 'kept'
+      elseif psf_connected(entity, proxy, party_spot) then
+         return 'fallback'
+      end
+      return 'neither'
+   end)
+   if proxy ~= nil then
+      pcall(radiant.entities.destroy_entity, proxy)
+   end
+   if not ok then
+      psf_error(verdict)
+      PSF.report()
+      return spot
+   end
+   n[verdict] = n[verdict] + 1
+   if verdict == 'fallback' then
+      psf_note('fallback', string.format('%s: its formation spot %s is not connected to it (topology), the party\'s own spot %s is: its order goes there',
+            tostring(entity), tostring(spot), tostring(party_spot)))
+      PSF.report()
+      return _radiant.csg.Point3(party_spot.x, party_spot.y, party_spot.z)
+   elseif verdict == 'neither' then
+      local okl, here = pcall(radiant.entities.get_world_grid_location, entity)
+      psf_note('neither', string.format('%s at %s: neither its formation spot %s nor the party\'s spot %s is connected to it (topology): stock\'s spot, the order waits as stock',
+            tostring(entity), okl and tostring(here) or '?', tostring(spot), tostring(party_spot)))
+   end
+   PSF.report()
+   return spot
+end
+
+stonehearth_expanded_bugfix._fix_party_spot_fallback = function()
+   if config('party_spot_fallback', true) ~= true then
+      return 'off (mods.stonehearth_expanded_bugfix.party_spot_fallback = false; default true)'
+   end
+   local okp, PC = pcall(radiant.mods.require, 'stonehearth.components.party.party_component')
+   if not okp or type(PC) ~= 'table' then
+      return 'PartyComponent not found'
+   end
+   local okc, CSC = pcall(radiant.mods.require, 'stonehearth.services.server.combat_server_commands.combat_server_commands_service')
+   if not okc or type(CSC) ~= 'table' then
+      return 'CombatServerCommandsService not found'
+   end
+   if not same_span(PC.get_desired_member_location, PSF.PARTY_FILE, 200, 205) then
+      return 'PartyComponent:get_desired_member_location is not the stock one (' .. PSF.PARTY_FILE .. ':200-205)'
+   end
+   -- stock's function: the one recorded by stonehearth_expanded_ace PATCH 38 when it wrapped first, else the slot's
+   local shared = rawget(CSC, PSF.ISSUE_MOVE_SHARED)
+   if shared ~= nil and (type(shared) ~= 'table' or type(shared.ours) ~= 'table') then
+      return 'CombatServerCommandsService.' .. PSF.ISSUE_MOVE_SHARED .. ' is not our record ({ stock, ours })'
+   end
+   local prev_move = CSC._issue_move_event
+   if not same_span(shared and shared.stock or prev_move, COMBAT_ORDERS_FILE, 351, 367) then
+      return 'CombatServerCommandsService:_issue_move_event is not the stock one (' .. COMBAT_ORDERS_FILE .. ':351-367)'
+   end
+   if shared and prev_move ~= shared.stock and shared.ours[prev_move] == nil then
+      return 'CombatServerCommandsService:_issue_move_event was replaced over the stock one by something other than stonehearth_expanded_ace PATCH 38'
+   end
+   local okt, are_connected = pcall(function() return _radiant.sim.topology.are_connected end)
+   if not okt or type(are_connected) ~= 'function' then
+      return '_radiant.sim.topology.are_connected not found'
+   end
+   local okr, origin = pcall(function()                     -- RunToLocation's own (run_to_location_action.lua:20-23)
+      local r = _radiant.sim.alloc_region3()
+      r:modify(function(cursor)
+            cursor:add_point(_radiant.csg.Point3.zero)
+         end)
+      return r
+   end)
+   if not okr or origin == nil then
+      return 'the one-cell region could not be made (' .. tostring(origin) .. ')'
+   end
+   PSF.origin = origin
+   local stock_spot, stock_move = PC.get_desired_member_location, prev_move   -- (stock_move: stock's, or PATCH 38's wrapper of it)
+   PC.get_desired_member_location = function(self, party_location, member, ...)
+      local spot = stock_spot(self, party_location, member, ...)
+      PSF.member, PSF.party_spot, PSF.spot = member, party_location, spot
+      return spot
+   end
+   CSC._issue_move_event = function(self, entity, target, move_type, command_type, party, ...)
+      local member, party_spot, spot = PSF.member, PSF.party_spot, PSF.spot
+      PSF.member, PSF.party_spot, PSF.spot = nil, nil, nil
+      if command_type == PSF.PARTY and move_type == PSF.MOVE and party ~= nil and target ~= nil and party_spot ~= nil
+            and rawequal(target, spot) and rawequal(entity, member) then
+         local okd, chosen = pcall(PSF.choose, entity, target, party_spot)
+         if not okd then
+            psf_error(chosen)
+         elseif chosen ~= nil then
+            target = chosen
+         end
+      end
+      return stock_move(self, entity, target, move_type, command_type, party, ...)
+   end
+   shared = shared or { stock = prev_move, ours = {} }
+   shared.ours[CSC._issue_move_event] = 'party_spot_fallback'
+   CSC[PSF.ISSUE_MOVE_SHARED] = shared
+   PSF.fns = { spot = PC.get_desired_member_location, move = CSC._issue_move_event }   -- (offline test)
+   PSF.on = true
+   PSF.report = every_minute('party_spot_fallback', function()
+      local n = PSF.n
+      return string.format('%d party move spots checked: %d connected (stock\'s spot), %d not connected -> the party\'s own spot, %d neither connected (stock\'s spot, the order waits as stock), %d check errors; %d were the party\'s spot itself',
+            n.checked, n.kept, n.fallback, n.neither, n.errors, n.same)
+   end)
+   log('party_spot_fallback: on (a party member whose formation spot for a move order is not connected to it goes to the party\'s own spot when that one is)')
+end
+end)()
+
+-- PROBE topo_probe (diagnostic, logging only; OFF by default, opt-in: mods.stonehearth_expanded_bugfix.topo_probe = true;
+-- Public release 1.0 item 18, "fighters ignore move orders in late-game towns"; docs\release_1.1_plan.md) ---------------
+-- Asks why the topology says a unit's order spot is not connected to it: really cut off, or a stale / wrong colouring?
+-- When: stock WaitUntilReachable (wait_until_reachable.lua:12-28, or combat_order_probe_reach's wrapper of it) starts
+--   waiting because the unit's current order spot (its _tasks_by_entity target, the test combat_order_probe uses) is not
+--   connected (stock set self._guard); and TP.check_orders() (the kite test's -TopoProbe) for every unit with an order
+--   spot the order's own question (are_connected(unit, proxy at the spot)) says no to. At most 2 probes at a time, 6
+--   queued, a unit at most once per 120 real s, NPC units at most 4 per 5 min.
+-- Per unit, spread over game loops (at most about 4 ms and 1500 engine calls a loop):
+--   1. the answers when it starts: the unit's cell U and the spot S each classed (no nav subspace / uncoloured /
+--      coloured: the point form are_connected and are_strictly_connected of the cell with itself), are_connected(U, S),
+--      the strict form, and the order's own question again (connected by now: the probe ends there; the wait only asks
+--      again on the next topology-processed signal).
+--   2. an A* from the unit to the spot (a pathfinder of its own on the same graph and cost bound as the order's, at
+--      most 25 real s): solved (time, length; the walked path is bisected for a step whose two cells the topology
+--      colours apart), exhausted (time) or no answer.
+--   3. a straight line U -> S: every 2 blocks or more (at most 200 columns) the cells the unit can stand on within the
+--      y range of both ends +-4, each connected to U, to S, to both (uncoloured), to neither; a run-length string.
+--   4. a walk from both ends over cells the unit can stand on (4 directions with a step of -1 / 0 / +1 block, and
+--      straight up / down for ladders), greedy towards the other end, at most 12000 cells a side and 30 real s: met
+--      (a walk exists; bisected as the A* path), or a side enclosed (all its cells seen: count, box, the doors / locked
+--      doors / ladders in that box).
+--   Verdict: unit / spot off the nav grid (no subspace at its cell), spot not standable for the unit (the order's
+--   question clips it away), REACHABLE (the A* solved: a topology artefact), WALKABLE (the walk met but the A* did
+--   not: a door or guard only the A* sees, or its cost bound), CUT OFF (a side enclosed, no A* path), connected by the
+--   probe start, INCONCLUSIVE. One line per probe (the first 30, then every 10th), a summary every 5 min (plus
+--   TP.report()) with the topology-processed signal's count and longest gap.
+-- Side effects: the probe's own pathfinder and proxy, destroyed when it ends; a point question about an uncoloured
+-- subspace queues its colouring, as any are_connected does. No decision changes: stock's wait runs as it is.
+;(function()   -- (a function of its own: the main chunk has no room left for more active locals, at most 200)
+local TP = { FILE = 'stonehearth/ai/actions/wait_until_reachable.lua', PROXY_URI = 'stonehearth:object:transient',
+             MAX_RUNNING = 2, MAX_QUEUE = 6, COOLDOWN_S = 120, NPC_PER_WINDOW = 4, TICK_MS = 4, TICK_CALLS = 1500,
+             WALK_CAP = 12000, WALK_S = 30, ASTAR_S = 25, LINE_STEP = 2, LINE_PAD = 4, LINE_COLUMNS = 200, LINE_RUNS = 16,
+             LOG_FIRST = 30, LOG_EVERY = 10, REPORT_S = 300, BOX_MAX = 400000, BOX_PAD = 2, ERR_LOGS = 5,
+             queue = {}, running = {}, last_probe = {}, seq = 0, errors = 0, npc_since = nil, npc_count = 0, on = false,
+             calls_left = 0, since_clock = 0, slice_end = 0, heart = { calls = 0, win_calls = 0, last = nil, max_gap = 0 } }
+stonehearth_expanded_bugfix._topo_probe = TP                                        -- (offline test; the kite test)
+local TP_VERDICTS = { 'unit_off_grid', 'spot_off_grid', 'spot_unstandable', 'reachable', 'walkable', 'cut_off', 'connected_now', 'inconclusive', 'gone', 'error' }
+local TP_LABEL = { unit_off_grid = 'UNIT OFF THE NAV GRID (no subspace at its cell)', spot_off_grid = 'SPOT OFF THE NAV GRID (no subspace at the spot)',
+                   spot_unstandable = 'SPOT NOT STANDABLE for the unit (the order\'s question keeps only spot cells it can stand on: none)',
+                   reachable = 'REACHABLE (the A* found a path: a topology artefact)',
+                   walkable = 'WALKABLE (the walk met, the A* found no path: a door / guard only the A* sees, or its cost bound)',
+                   cut_off = 'CUT OFF (a side is enclosed and the A* found no path)', connected_now = 'CONNECTED BY THE PROBE START (the wait asks again only on the next topology-processed signal)',
+                   inconclusive = 'INCONCLUSIVE', gone = 'unit gone', error = 'probe error' }
+-- unit cell steps of the walk: the A* graph's (4 directions, -1 / 0 / +1 block; ladders: straight up / down)
+local TP_STEPS = { { 1, 0, 0 }, { -1, 0, 0 }, { 0, 0, 1 }, { 0, 0, -1 }, { 1, 1, 0 }, { -1, 1, 0 }, { 0, 1, 1 }, { 0, 1, -1 },
+                   { 1, -1, 0 }, { -1, -1, 0 }, { 0, -1, 1 }, { 0, -1, -1 }, { 0, 1, 0 }, { 0, -1, 0 } }
+
+local function tp_new()
+   local c = { events = 0, probes = 0, cooldown = 0, npc_cap = 0, queue_full = 0, dup = 0 }
+   for _, v in ipairs(TP_VERDICTS) do c[v] = 0 end
+   return c
+end
+TP.win = tp_new()
+local function tp_error(err)
+   TP.errors = TP.errors + 1
+   if TP.errors <= TP.ERR_LOGS then log('topo_probe: probe error (the game is unaffected): ' .. tostring(err)) end
+end
+local function tp_clock()                                 -- ms; _host's clock moves within a game loop, radiant's does not
+   local host = rawget(_G, '_host')
+   if host ~= nil then return host:get_realtime() * 1000 end
+   return radiant.get_realtime() * 1000
+end
+local function tp_spend(n)                                -- false once this game loop's share is used up
+   TP.calls_left = TP.calls_left - n
+   if TP.calls_left <= 0 then return false end
+   TP.since_clock = TP.since_clock + n
+   if TP.since_clock >= 64 then
+      TP.since_clock = 0
+      if tp_clock() >= TP.slice_end then
+         TP.calls_left = 0
+         return false
+      end
+   end
+   return true
+end
+local function tp_key(x, y, z) return ((x + 8192) * 16384 + (z + 8192)) * 1024 + (y + 512) end
+local function tp_unkey(k)
+   local y = k % 1024
+   local t = (k - y) / 1024
+   local z = t % 16384
+   return (t - z) / 16384 - 8192, y - 512, z - 8192
+end
+local function tp_pt(p) return string.format('(%d,%d,%d)', p.x, p.y, p.z) end
+local function tp_yes(b) return b and 'yes' or 'no' end
+-- a cell's nav state: point-form are_connected of the cell with itself is false only without a subspace there; the
+-- strict form is false for an uncoloured one too
+local function tp_class(p)
+   local topo = _radiant.sim.topology
+   if not topo.are_connected(p, p, 0) then return 'no_subspace' end
+   if topo.are_strictly_connected(p, p, 0) then return 'coloured' end
+   return 'uncoloured'
+end
+-- the unit's current order: its spot (a Point3) and kind, else nil
+local function tp_order(entity)
+   local svc = rawget(stonehearth, 'combat_server_commands')
+   local tasks = svc and svc._tasks_by_entity
+   local rec = entity and tasks and tasks[entity:get_id()]
+   local data = rec and rec.data
+   local target = data and data.target
+   if target == nil or not radiant.util.is_a(target, TP.Point3) then
+      return nil
+   end
+   return target, tostring(data.command_type) .. ' (' .. (data.party and 'party' or 'individual') .. ')'
+end
+
+local function tp_enqueue(unit, spot, kind, why)
+   local id = unit:get_id()
+   local now = radiant.get_realtime()
+   local w = TP.win
+   for _, list in ipairs({ TP.running, TP.queue }) do
+      for _, j in ipairs(list) do
+         if j.id == id then
+            w.dup = w.dup + 1
+            return false
+         end
+      end
+   end
+   local last = TP.last_probe[id]
+   if last ~= nil and now - last < TP.COOLDOWN_S then
+      w.cooldown = w.cooldown + 1
+      return false
+   end
+   if #TP.queue >= TP.MAX_QUEUE then
+      w.queue_full = w.queue_full + 1
+      return false
+   end
+   local okn, npc = pcall(function() return stonehearth.player:is_npc(unit) end)
+   npc = okn and npc == true
+   if npc then
+      if TP.npc_since == nil or now - TP.npc_since >= TP.REPORT_S then
+         TP.npc_since, TP.npc_count = now, 0
+      end
+      if TP.npc_count >= TP.NPC_PER_WINDOW then
+         w.npc_cap = w.npc_cap + 1
+         return false
+      end
+      TP.npc_count = TP.npc_count + 1
+   end
+   TP.last_probe[id] = now
+   TP.queue[#TP.queue + 1] = { unit = unit, id = id, spot = TP.Point3(spot.x, spot.y, spot.z), kind = kind, why = why, npc = npc }
+   if TP.loop == nil then
+      TP.loop = radiant.on_game_loop('stonehearth_expanded_bugfix topo_probe', TP.on_loop)
+   end
+   return true
+end
+
+local function tp_solved(job, path)
+   if job.astar == nil and not job.closed then
+      job.astar, job.astar_ms = 'solved', tp_clock() - job.t_astar
+      job.path_len = path:get_path_length()
+      job.path = path:get_points()
+   end
+end
+local function tp_exhausted(job)
+   if job.astar == nil and not job.closed then
+      job.astar, job.astar_ms = 'exhausted', tp_clock() - job.t_astar
+   end
+end
+
+-- 1. the answers, the proxy, the A*
+local function tp_begin(job)
+   local unit, S = job.unit, job.spot
+   local topo = _radiant.sim.topology
+   local here = radiant.entities.get_world_grid_location(unit)
+   if here == nil then
+      job.verdict, job.stage = 'gone', 'done'
+      return
+   end
+   local U = TP.Point3(here.x, here.y, here.z)
+   job.U, job.t0 = U, radiant.get_realtime()
+   job.cls_u, job.cls_s = tp_class(U), tp_class(S)
+   job.conn, job.strict = topo.are_connected(U, S, 0) and true or false, topo.are_strictly_connected(U, S, 0) and true or false
+   job.stand_u, job.stand_s = radiant.terrain.is_standable(unit, U) and true or false, radiant.terrain.is_standable(unit, S) and true or false
+   local ai = unit:get_component('stonehearth:ai')
+   job.status = ai and ai.get_status_text_key and ai:get_status_text_key()
+   job.proxy = radiant.entities.create_entity(TP.PROXY_URI, { debug_text = 'stonehearth_expanded topo_probe',
+         destination_region = TP.origin, adjacent_region = TP.origin })
+   radiant.entities.add_child(radiant._root_entity, job.proxy, S)
+   job.order_form = topo.are_connected(unit, job.proxy) and true or false
+   if job.order_form then
+      job.verdict, job.stage = 'connected_now', 'done'
+      return
+   end
+   job.t_astar = tp_clock()
+   local pf = _radiant.sim.create_astar_path_finder(unit, 'stonehearth_expanded topo_probe')
+   job.pf = pf
+   pf:set_source(U)
+   pf:set_solved_cb(function(path)
+         local ok, err = pcall(tp_solved, job, path)
+         if not ok then tp_error(err) end
+         return true
+      end)
+   pf:set_search_exhausted_cb(function()
+         local ok, err = pcall(tp_exhausted, job)
+         if not ok then tp_error(err) end
+      end)
+   pf:add_destination(job.proxy)
+   pf:start()
+   job.stage = 'line'
+end
+
+-- 3. the straight line U -> S
+local function tp_line(job)
+   local L = job.line
+   local U, S = job.U, job.spot
+   if L == nil then
+      local len = math.max(math.abs(S.x - U.x), math.abs(S.z - U.z))
+      local step = math.max(TP.LINE_STEP, math.ceil(len / TP.LINE_COLUMNS))
+      L = { c = 0, n = math.max(1, math.floor(len / step)), step = step, runs = {},
+            ylo = math.min(U.y, S.y) - TP.LINE_PAD, yhi = math.max(U.y, S.y) + TP.LINE_PAD }
+      job.line = L
+   end
+   local unit, P, topo = job.unit, TP.scratch, _radiant.sim.topology
+   while L.c <= L.n do
+      if not tp_spend(L.yhi - L.ylo + 1) then
+         return
+      end
+      local t = L.c / L.n
+      local x, z = math.floor(U.x + (S.x - U.x) * t + 0.5), math.floor(U.z + (S.z - U.z) * t + 0.5)
+      local fu, fs, fx, asked = false, false, false, 0
+      for y = L.ylo, L.yhi do
+         P.x, P.y, P.z = x, y, z
+         if radiant.terrain.is_standable(unit, P) then
+            local cu, cs = topo.are_connected(U, P, 0), topo.are_connected(S, P, 0)
+            asked = asked + 2
+            if cu then fu = true end
+            if cs then fs = true end
+            if not cu and not cs then fx = true end
+         end
+      end
+      TP.calls_left = TP.calls_left - asked
+      local mark = (fu and fs) and 'b' or fu and 'u' or fs and 's' or fx and 'x' or '.'
+      local last = L.runs[#L.runs]
+      if last ~= nil and last.m == mark then
+         last.n = last.n + 1
+      else
+         L.runs[#L.runs + 1] = { m = mark, n = 1, x = x, z = z }
+      end
+      L.c = L.c + 1
+   end
+   job.stage = 'walk'
+end
+
+-- 4. the walk from both ends (greedy best-first: a binary heap on the distance to the other end)
+local function tp_side(from, to)
+   local k = tp_key(from.x, from.y, from.z)
+   return { seen = { [k] = 0 }, hk = { k }, hp = { 0 }, size = 1, count = 1, tx = to.x, ty = to.y, tz = to.z, state = 'open',
+            x0 = from.x, x1 = from.x, y0 = from.y, y1 = from.y, z0 = from.z, z1 = from.z }
+end
+local function tp_push(s, k, pri)
+   local hk, hp = s.hk, s.hp
+   local i = s.size + 1
+   s.size = i
+   while i > 1 do
+      local up = math.floor(i / 2)
+      if hp[up] <= pri then break end
+      hk[i], hp[i] = hk[up], hp[up]
+      i = up
+   end
+   hk[i], hp[i] = k, pri
+end
+local function tp_pop(s)
+   local hk, hp = s.hk, s.hp
+   local top, n = hk[1], s.size
+   local k, pri = hk[n], hp[n]
+   hk[n], hp[n] = nil, nil
+   n = n - 1
+   s.size = n
+   if n > 0 then
+      local i = 1
+      while true do
+         local c = i * 2
+         if c > n then break end
+         if c < n and hp[c + 1] < hp[c] then c = c + 1 end
+         if hp[c] >= pri then break end
+         hk[i], hp[i] = hk[c], hp[c]
+         i = c
+      end
+      hk[i], hp[i] = k, pri
+   end
+   return top
+end
+local function tp_expand(unit, s, other)                  -- one cell of side s; the key where it meets the other side, else nil
+   local k = tp_pop(s)
+   local x, y, z = tp_unkey(k)
+   local P, seen, oseen = TP.scratch, s.seen, other.seen
+   for i = 1, #TP_STEPS do
+      local d = TP_STEPS[i]
+      local nx, ny, nz = x + d[1], y + d[2], z + d[3]
+      local nk = tp_key(nx, ny, nz)
+      if seen[nk] == nil then
+         P.x, P.y, P.z = nx, ny, nz
+         if radiant.terrain.is_standable(unit, P) then
+            seen[nk] = k
+            s.count = s.count + 1
+            if nx < s.x0 then s.x0 = nx elseif nx > s.x1 then s.x1 = nx end
+            if ny < s.y0 then s.y0 = ny elseif ny > s.y1 then s.y1 = ny end
+            if nz < s.z0 then s.z0 = nz elseif nz > s.z1 then s.z1 = nz end
+            if oseen[nk] ~= nil then
+               return nk
+            end
+            tp_push(s, nk, math.abs(nx - s.tx) + math.abs(ny - s.ty) + math.abs(nz - s.tz))
+         end
+      end
+   end
+   return nil
+end
+local function tp_walk(job)
+   local Wk = job.walk
+   if Wk == nil then
+      Wk = { a = tp_side(job.U, job.spot), b = tp_side(job.spot, job.U), turn = false, t0 = radiant.get_realtime() }
+      job.walk = Wk
+      if Wk.a.seen[tp_key(job.spot.x, job.spot.y, job.spot.z)] ~= nil then
+         Wk.met = tp_key(job.spot.x, job.spot.y, job.spot.z)
+      end
+   end
+   while Wk.met == nil do
+      if Wk.a.state == 'enclosed' or Wk.b.state == 'enclosed' or (Wk.a.state ~= 'open' and Wk.b.state ~= 'open') then
+         break
+      end
+      if radiant.get_realtime() - Wk.t0 > TP.WALK_S then
+         if Wk.a.state == 'open' then Wk.a.state = 'time' end
+         if Wk.b.state == 'open' then Wk.b.state = 'time' end
+         break
+      end
+      Wk.turn = not Wk.turn
+      local s, o = Wk.a, Wk.b
+      if not Wk.turn then s, o = Wk.b, Wk.a end
+      if s.state == 'open' then
+         if s.size == 0 then
+            s.state = 'enclosed'
+         elseif s.count >= TP.WALK_CAP then
+            s.state = 'cap'
+         else
+            if not tp_spend(#TP_STEPS) then
+               return
+            end
+            Wk.met = tp_expand(job.unit, s, o)
+         end
+      end
+   end
+   job.stage = 'wait'
+end
+
+-- a step of a walk from U's side (cells 1..n, get(i) its i-th cell) whose two cells the topology colours apart
+local function tp_bisect(U, n, get)
+   local topo = _radiant.sim.topology
+   if n < 2 then return 'too short to bisect' end
+   if not topo.are_connected(U, get(1), 0) then return 'its first cell is not connected to the unit cell' end
+   if topo.are_connected(U, get(n), 0) then return 'its last cell is connected to the unit cell now (the topology caught up)' end
+   local lo, hi = 1, n
+   while hi - lo > 1 do
+      local mid = math.floor((lo + hi) / 2)
+      if topo.are_connected(U, get(mid), 0) then lo = mid else hi = mid end
+   end
+   local a, b = get(lo), get(hi)
+   return string.format('step %d of %d, %s -> %s, crosses colours (cells %s / %s, the topology connects them: %s)', lo, n, tp_pt(a), tp_pt(b),
+         tp_class(a), tp_class(b), tp_yes(topo.are_connected(a, b, 0)))
+end
+local function tp_walk_cells(Wk)                          -- the walk's keys from U to S through the meeting cell
+   local back, list = {}, {}
+   local k = Wk.met
+   while k ~= nil and k ~= 0 do
+      back[#back + 1] = k
+      k = Wk.a.seen[k]
+   end
+   for i = #back, 1, -1 do list[#list + 1] = back[i] end
+   k = Wk.b.seen[Wk.met]
+   while k ~= nil and k ~= 0 do
+      list[#list + 1] = k
+      k = Wk.b.seen[k]
+   end
+   return list
+end
+local function tp_box(s)                                  -- doors / locked doors / ladders in a side's box
+   local pad = TP.BOX_PAD
+   local x0, y0, z0, x1, y1, z1 = s.x0 - pad, s.y0 - pad, s.z0 - pad, s.x1 + pad + 1, s.y1 + pad + 1, s.z1 + pad + 1
+   if (x1 - x0) * (y1 - y0) * (z1 - z0) > TP.BOX_MAX then
+      return 'box too big to list doors'
+   end
+   local cube = _radiant.csg.Cube3(TP.Point3(x0, y0, z0), TP.Point3(x1, y1, z1))
+   local doors, locked, ladders = 0, 0, 0
+   for _, e in pairs(radiant.terrain.get_entities_in_cube(cube) or {}) do
+      local door = e:get_component('stonehearth:door')
+      if door ~= nil then
+         doors = doors + 1
+         if door.is_lockable and door:is_lockable() and door.is_locked and door:is_locked() then locked = locked + 1 end
+      end
+      if e:get_component('stonehearth:ladder') ~= nil then ladders = ladders + 1 end
+   end
+   return string.format('doors %d (locked %d), ladders %d in its box', doors, locked, ladders)
+end
+local function tp_side_text(name, s)
+   if s == nil then return name .. ' -' end
+   local text = string.format('%s %s %d cells, box (%d,%d,%d)-(%d,%d,%d)', name, s.state == 'enclosed' and 'ENCLOSED' or (s.state == 'cap' and 'at the cell cap,' or
+         (s.state == 'time' and 'out of time,' or 'open,')), s.count, s.x0, s.y0, s.z0, s.x1, s.y1, s.z1)
+   if s.state == 'enclosed' then
+      local ok, things = pcall(tp_box, s)
+      text = text .. ', ' .. (ok and things or ('doors not listed: ' .. tostring(things)))
+   end
+   return text
+end
+
+local function tp_finish(job)
+   local Wk, v = job.walk, job.verdict
+   if job.err ~= nil then
+      v = 'error'
+   elseif v == nil then
+      if job.cls_u == 'no_subspace' then v = 'unit_off_grid'
+      elseif job.cls_s == 'no_subspace' then v = 'spot_off_grid'
+      elseif not job.stand_s then v = 'spot_unstandable'
+      elseif job.astar == 'solved' then v = 'reachable'
+      elseif Wk ~= nil and Wk.met ~= nil then v = 'walkable'
+      elseif Wk ~= nil and (Wk.a.state == 'enclosed' or Wk.b.state == 'enclosed') then v = 'cut_off'
+      else v = 'inconclusive' end
+   end
+   local w = TP.win
+   w.probes, w[v] = w.probes + 1, w[v] + 1
+   local c = w[v]
+   TP.probed = (TP.probed or 0) + 1
+   if TP.probed > TP.LOG_FIRST and TP.probed % TP.LOG_EVERY ~= 0 then
+      return
+   end
+   local parts = { string.format('topo_probe: #%d %s %s (%s)%s at %s -> spot %s (%.0f blocks), status %s: %s', job.n, tostring(job.unit), tostring(job.kind),
+         tostring(job.why), job.npc and ' [NPC]' or '', job.U and tp_pt(job.U) or '?', tp_pt(job.spot), job.U and job.U:distance_to(job.spot) or -1,
+         tostring(job.status), TP_LABEL[v]) }
+   if job.err ~= nil then parts[#parts + 1] = 'error ' .. job.err end
+   if job.cls_u ~= nil then
+      parts[#parts + 1] = string.format('topology at the start: unit cell %s (standable %s), spot cell %s (standable %s), connected %s (strict %s), the order\'s question %s',
+            job.cls_u, tp_yes(job.stand_u), job.cls_s, tp_yes(job.stand_s), tp_yes(job.conn), tp_yes(job.strict), tp_yes(job.order_form))
+   end
+   if job.pf ~= nil then
+      if job.astar == 'solved' then
+         local path = job.path or {}
+         local okb, cut = pcall(tp_bisect, job.U, #path, function(i) return path[i] end)
+         parts[#parts + 1] = string.format('A* solved in %.2f s, length %.0f; its path: %s', job.astar_ms / 1000, job.path_len or -1, okb and cut or ('not bisected: ' .. tostring(cut)))
+      elseif job.astar == 'exhausted' then
+         parts[#parts + 1] = string.format('A* exhausted after %.2f s', job.astar_ms / 1000)
+      else
+         parts[#parts + 1] = string.format('A* no answer within %d s', TP.ASTAR_S)
+      end
+   end
+   local L = job.line
+   if L ~= nil then
+      local runs = {}
+      for i, r in ipairs(L.runs) do
+         if i > TP.LINE_RUNS then
+            runs[#runs + 1] = '...'
+            break
+         end
+         runs[#runs + 1] = string.format('%s%d@(%d,%d)', r.m, r.n, r.x, r.z)
+      end
+      parts[#parts + 1] = string.format('line every %d blocks, y %d..%d (u to the unit, s to the spot, b both, x neither, . nothing to stand on)%s: %s',
+            L.step, L.ylo, L.yhi, L.c <= L.n and ' [cut short]' or '', table.concat(runs, ' '))
+   end
+   if Wk ~= nil then
+      local text = 'walk: ' .. tp_side_text('unit side', Wk.a) .. '; ' .. tp_side_text('spot side', Wk.b)
+      if Wk.met ~= nil then
+         local keys = tp_walk_cells(Wk)
+         local okb, cut = pcall(tp_bisect, job.U, #keys, function(i) local x, y, z = tp_unkey(keys[i]); return TP.Point3(x, y, z) end)
+         text = text .. string.format('; MET, a walk of %d cells: %s', #keys, okb and cut or ('not bisected: ' .. tostring(cut)))
+      end
+      parts[#parts + 1] = text
+   end
+   local h = TP.heart
+   parts[#parts + 1] = h.last and string.format('last topology-processed signal %.1f s ago', radiant.get_realtime() - h.last) or 'no topology-processed signal yet'
+   log(table.concat(parts, '; ') .. string.format(' (%s #%d)', v, c))
+end
+local function tp_close(job)
+   job.closed = true
+   if job.pf ~= nil then
+      local pf = job.pf
+      local ok, err = pcall(function() pf:destroy() end)
+      if not ok then tp_error(err) end
+      job.pf_destroyed = true
+   end
+   if job.proxy ~= nil then
+      local ok, err = pcall(radiant.entities.destroy_entity, job.proxy)
+      if not ok then tp_error(err) end
+   end
+   job.walk, job.path, job.line = nil, nil, nil
+end
+local function tp_advance(job)
+   if not job.unit:is_valid() then
+      job.verdict, job.stage = 'gone', 'done'
+      return
+   end
+   if job.stage == 'start' then tp_begin(job) end
+   if job.stage == 'line' then tp_line(job) end
+   if job.stage == 'walk' then tp_walk(job) end
+   if job.stage == 'wait' and (job.astar ~= nil or radiant.get_realtime() - job.t0 >= TP.ASTAR_S) then
+      job.stage = 'done'
+   end
+end
+local function tp_step()
+   TP.calls_left, TP.since_clock, TP.slice_end = TP.TICK_CALLS, 0, tp_clock() + TP.TICK_MS
+   while #TP.running < TP.MAX_RUNNING and #TP.queue > 0 do
+      local job = table.remove(TP.queue, 1)
+      TP.seq = TP.seq + 1
+      job.n, job.stage = TP.seq, 'start'
+      TP.running[#TP.running + 1] = job
+   end
+   local i = 1
+   while i <= #TP.running do
+      local job = TP.running[i]
+      if TP.calls_left > 0 or job.stage == 'wait' then
+         local ok, err = pcall(tp_advance, job)
+         if not ok then
+            job.err, job.stage = tostring(err), 'done'
+            tp_error(err)
+         end
+      end
+      if job.stage == 'done' then
+         table.remove(TP.running, i)
+         local ok, err = pcall(tp_finish, job)
+         if not ok then tp_error(err) end
+         tp_close(job)
+      else
+         i = i + 1
+      end
+   end
+end
+TP.on_loop = function()
+   local ok, err = pcall(tp_step)
+   if not ok then tp_error(err) end
+   if #TP.running == 0 and #TP.queue == 0 and TP.loop ~= nil then
+      local l = TP.loop
+      TP.loop = nil
+      pcall(function() l:destroy() end)
+   end
+end
+TP.busy = function() return #TP.queue + #TP.running end
+
+-- the kite test: every unit with an order spot the order's own question says no to is queued (limits as above)
+function TP.check_orders()
+   if not TP.on then
+      return 'topo_probe is off'
+   end
+   local svc = rawget(stonehearth, 'combat_server_commands')
+   local tasks = svc and svc._tasks_by_entity
+   if tasks == nil then
+      return 'no combat orders service'
+   end
+   local n, unconnected, queued = 0, 0, 0
+   local proxy = radiant.entities.create_entity(TP.PROXY_URI, { debug_text = 'stonehearth_expanded topo_probe scan',
+         destination_region = TP.origin, adjacent_region = TP.origin })
+   local ok, err = pcall(function()
+      for _, rec in pairs(tasks) do
+         local data = rec.data
+         local unit, target = data and data.entity, data and data.target
+         if unit ~= nil and unit:is_valid() and target ~= nil and radiant.util.is_a(target, TP.Point3) then
+            n = n + 1
+            radiant.entities.add_child(radiant._root_entity, proxy, target)
+            if not _radiant.sim.topology.are_connected(unit, proxy) then
+               unconnected = unconnected + 1
+               if tp_enqueue(unit, target, tostring(data.command_type) .. ' (' .. (data.party and 'party' or 'individual') .. ')', 'scan') then
+                  queued = queued + 1
+               end
+            end
+         end
+      end
+   end)
+   pcall(radiant.entities.destroy_entity, proxy)
+   local msg = string.format('order scan: %d units with an order spot, %d not connected (topology), %d queued for a probe', n, unconnected, queued)
+   if not ok then msg = msg .. ' (scan stopped: ' .. tostring(err) .. ')' end
+   log('topo_probe: ' .. msg)
+   return msg
+end
+function TP.report()
+   local now = radiant.get_realtime()
+   local w, h = TP.win, TP.heart
+   log(string.format('topo_probe: last %.0f s: %d order waits seen, %d probed (not probed: cooldown %d, NPC cap %d, queue full %d, already queued %d; '
+         .. 'waiting %d, running %d): unit off the nav grid %d, spot off the nav grid %d, spot not standable %d, REACHABLE (A* path) %d, WALKABLE (walk met, no A* path) %d, '
+         .. 'CUT OFF %d, connected by the probe start %d, inconclusive %d, unit gone %d, errors %d; topology-processed signal %d times '
+         .. '(longest gap %.1f s, %s)', now - (TP.last_report or now), w.events, w.probes, w.cooldown, w.npc_cap, w.queue_full, w.dup,
+         #TP.queue, #TP.running, w.unit_off_grid, w.spot_off_grid, w.spot_unstandable, w.reachable, w.walkable, w.cut_off, w.connected_now, w.inconclusive,
+         w.gone, w.error, h.win_calls, h.max_gap, h.last and string.format('the last %.1f s ago', now - h.last) or 'none yet'))
+   TP.win, h.win_calls, h.max_gap, TP.last_report = tp_new(), 0, 0, now
+end
+
+local function tp_note(self, entity, args)
+   if self._guard == nil or entity == nil then                -- stock :13-16: connected, the think output is set
+      return
+   end
+   local target, kind = tp_order(entity)
+   local dest = args and args.entity
+   if target == nil or dest == nil or not dest:is_valid() then
+      return
+   end
+   local loc = radiant.entities.get_world_grid_location(dest)
+   if loc == nil or loc.x ~= target.x or loc.y ~= target.y or loc.z ~= target.z then
+      return
+   end
+   TP.win.events = TP.win.events + 1
+   tp_enqueue(entity, target, kind, 'wait')
+end
+local function tp_after(self, entity, args, ...)
+   local ok, err = pcall(tp_note, self, entity, args)
+   if not ok then tp_error(err) end
+   return ...
+end
+
+stonehearth_expanded_bugfix._fix_topo_probe = function()
+   if config('topo_probe', false) ~= true then
+      return 'off (diagnostic, opt-in: mods.stonehearth_expanded_bugfix.topo_probe = true; default false)'
+   end
+   local okt, topo = pcall(function() return _radiant.sim.topology end)
+   if not okt or topo == nil or type(topo.are_connected) ~= 'function' or type(topo.are_strictly_connected) ~= 'function'
+         or type(topo.on_topology_processed) ~= 'function' or type(_radiant.sim.create_astar_path_finder) ~= 'function' then
+      return '_radiant.sim.topology (are_connected, are_strictly_connected, on_topology_processed) or create_astar_path_finder not found'
+   end
+   local ok, WUR = pcall(radiant.mods.load_script, TP.FILE)
+   if ok and type(WUR) == 'table' and type(WUR._base_action) == 'table' then
+      WUR = WUR._base_action
+   end
+   if not ok or type(WUR) ~= 'table' then
+      return 'WaitUntilReachable not found'
+   end
+   local prev = WUR.start_thinking
+   local probe = rawget(stonehearth_expanded_bugfix, '_combat_order_probe')
+   if not same_span(prev, TP.FILE, 12, 28) and not (prev ~= nil and probe ~= nil and rawequal(prev, probe.wur_start)) then
+      return 'WaitUntilReachable:start_thinking is not the stock one (' .. TP.FILE .. ':12-28; or combat_order_probe_reach\'s wrapper of it)'
+   end
+   local okr, origin = pcall(function()                     -- RunToLocation's own (run_to_location_action.lua:20-23)
+      local r = _radiant.sim.alloc_region3()
+      r:modify(function(cursor)
+            cursor:add_point(_radiant.csg.Point3.zero)
+         end)
+      return r
+   end)
+   if not okr or origin == nil then
+      return 'the one-cell region could not be made (' .. tostring(origin) .. ')'
+   end
+   TP.origin, TP.Point3, TP.scratch = origin, _radiant.csg.Point3, _radiant.csg.Point3(0, 0, 0)
+   TP.heart_guard = topo.on_topology_processed(0, function()
+         local okh, now = pcall(radiant.get_realtime)
+         if okh and type(now) == 'number' then
+            local h = TP.heart
+            if h.last ~= nil and now - h.last > h.max_gap then h.max_gap = now - h.last end
+            h.last, h.calls, h.win_calls = now, h.calls + 1, h.win_calls + 1
+         end
+      end)
+   WUR.start_thinking = function(self, ai, entity, args, ...)
+      return tp_after(self, entity, args, prev(self, ai, entity, args, ...))
+   end
+   TP.wur_start = WUR.start_thinking                                                   -- (offline test)
+   TP.on, TP.last_report = true, radiant.get_realtime()
+   TP.timer = radiant.set_realtime_interval('stonehearth_expanded_bugfix topo_probe', 30000, function()
+         if radiant.get_realtime() - TP.last_report >= TP.REPORT_S then
+            local okp, err = pcall(TP.report)
+            if not okp then tp_error(err) end
+         end
+      end)
+   log('topo_probe: on (diagnostic: why an order spot is not connected: A*, a line and a walk per unit; a report every 5 min)')
+end
+end)()
+-- AOC-missing fixes, stock half (docs\aoc_missing_fixes.md, branch aoc-missing-fixes, 2026-12-05) --------------------------------
+-- Base-game bugs that AOC fixes and we did not. Each bug re-read in the stock 1.1.0.949 files; our own code, no AOC code
+-- (AOC was read only to learn which bug an id names). Each fix has its own switch mods.stonehearth_expanded_bugfix.<name>
+-- (default on: exact), pins the stock functions it changes by their line span (stands down with the reason), meets AOC
+-- as a pair row of AOCP (AOC's fix of the bug in the slot: ours stands down, logged; ours first: AOC's pin then skips
+-- AOC's twin), and logs "patched code is running" the first time (then every 100th). Both apply at file load (before
+-- the save loads: piles restore their component, ghosts re-add themselves to the town), and are reported with the
+-- others at radiant:required_loaded.
+;(function()   -- (a function of its own: the main chunk has no room left for more active locals, at most 200)
+local AM = { n = {}, FILES = {
+   inventory = 'stonehearth/services/server/inventory/inventory.lua',
+   building = 'stonehearth/services/server/building/building_service.lua',
+   restoration = 'stonehearth/components/terrain_restoration/terrain_restoration.lua',
+} }
+stonehearth_expanded_bugfix._aoc_missing = AM                                      -- (offline test)
+
+local function am_ran(name, what)
+   local c = (AM.n[name] or 0) + 1
+   AM.n[name] = c
+   if c == 1 or c % 100 == 0 then
+      log(string.format('%s: patched code is running: %s (%d times)', name, what, c))
+   end
+end
+local function am_require(path)
+   local ok, M = pcall(radiant.mods.require, path)
+   if ok and type(M) == 'table' then
+      return M
+   end
+   return nil
+end
+
+-- FIX placed_count_nil_uri (error path, exact; V-1157) stock inventory.lua:744-759 Inventory:update_placeable_items_placed.
+-- A ghost (an ordered placement) whose iconic uri has no root form in the catalog keeps _root_entity_uri nil
+-- (ghost_form_component.lua:207-220 reports "Could not find root entity uri" and goes on); stock's and ACE's
+-- _add_to_town / _remove_from_town then count that nil as placed: trackers:contains(nil) on the tracker's string map
+-- has no overload, a second script error per such placement (seen with another mod's furniture data). Now a nil uri
+-- gets the answer an uri the tracker does not know gets: false, nothing counted, so _added_to_town stays unset and the
+-- removal counts nothing down either. The catalog report stays (it names the data at fault). Every other call is
+-- stock's. With ACE, its placement-task request then reads the catalog entry of an uri the catalog does not know: ACE
+-- half, stonehearth_expanded_ace PATCH 202 placement_task_no_catalog.
+AM.placed_count_nil_uri = function()
+   if config('placed_count_nil_uri', true) ~= true then
+      return 'off (mods.stonehearth_expanded_bugfix.placed_count_nil_uri = false; default true)'
+   end
+   local Inv = am_require('stonehearth.services.server.inventory.inventory')
+   if not Inv then
+      return 'Inventory not found'
+   end
+   local aoc = AOCP.pair('placed_count_nil_uri', Inv.update_placeable_items_placed)
+   if aoc then
+      return aoc
+   end
+   if not same_span(Inv.update_placeable_items_placed, AM.FILES.inventory, 744, 759) then
+      return 'Inventory:update_placeable_items_placed is not the stock one (' .. AM.FILES.inventory .. ':744-759)'
+   end
+   local stock_update = Inv.update_placeable_items_placed
+   Inv.update_placeable_items_placed = function(self, iconic_uri, quality, update_amount)
+      if iconic_uri == nil then
+         am_ran('placed_count_nil_uri', 'a placement without a catalog root form was not counted (stock: script error)')
+         return false
+      end
+      return stock_update(self, iconic_uri, quality, update_amount)
+   end
+   AM.placed_update = Inv.update_placeable_items_placed                             -- (offline test)
+   log('placed_count_nil_uri: on (a placement whose item has no catalog root form is not counted as placed)')
+end
+
+-- FIX restore_pile_release (exact; V-1344) stock building_service.lua:290-321 BuildingService:restore_terrain_command. A
+-- dirt pile's "Restore terrain" (the pile a goblin camp or another dig leaves) starts a building project for the hole
+-- and marks the pile restoring, which takes its button away (terrain_restoration.lua:65-79). The old build service
+-- handed the pile its projects (build_service.lua:1741 set_buildings), and the pile's own pre_destroy listener on them
+-- (:97-110) is what gives the button back. The new building service never hands them over: a project the player
+-- cancels (or one destroyed any other way) leaves the pile restoring for good, without its button, in the save too.
+-- Now the command's new project (the one it adds to the service's self-destruct list) is kept on the pile by id
+-- (_sv.stonehearth_expanded_restore_project) and watched; when it is gone and the pile is still restoring with no
+-- project, the pile's own set_restoring(false) gives the button back - a short while (10 game minutes) after the
+-- project went, so that a finished project's pile is taken by stock's terrain check first (the project goes at
+-- 'building_complete', and the pile is destroyed when its hole is filled). Unlike the old hand-over, the pile does not
+-- own the project (destroying the pile leaves the project to the service). After a load the watch is made again from
+-- the saved id. A pile left stuck by this bug in an older save (restoring, no project of either kind) gets its button
+-- back at load only while the building service has no restore project alive at all (else it cannot tell whose it is:
+-- left as it is, logged). Applied at file load (piles restore during the save's load).
+AM.restore_pile_release = function()
+   if config('restore_pile_release', true) ~= true then
+      return 'off (mods.stonehearth_expanded_bugfix.restore_pile_release = false; default true)'
+   end
+   local BS = am_require('stonehearth.services.server.building.building_service')
+   local TR = am_require('stonehearth.components.terrain_restoration.terrain_restoration')
+   if not BS or not TR then
+      return 'BuildingService / TerrainRestoration not found'
+   end
+   local aoc = AOCP.pair('restore_pile_release', BS.restore_terrain_command, TR.restore)
+   if aoc then
+      return aoc
+   end
+   if not same_span(BS.restore_terrain_command, AM.FILES.building, 290, 321)
+         or not same_span(TR.restore, AM.FILES.restoration, 22, 29)
+         or not same_span(TR.set_restoring, AM.FILES.restoration, 65, 79)
+         or not same_span(TR.get_buildings, AM.FILES.restoration, 81, 83) then
+      return 'BuildingService:restore_terrain_command / TerrainRestoration restore, set_restoring, get_buildings are not the stock ones ('
+            .. AM.FILES.building .. ':290-321, ' .. AM.FILES.restoration .. ':22-29, 65-79, 81-83)'
+   end
+   local KEY = 'stonehearth_expanded_restore_project'
+   local RP = { pending = {}, unlinked = {} }
+   AM.rp = RP                                                                       -- (offline test)
+   local function pile_ok(comp)
+      return comp ~= nil and comp._entity ~= nil and comp._entity:is_valid()
+   end
+   -- the project with this id went (or is not there after a load): the pile gets its button back if it still waits
+   function RP.release(comp, id)
+      if not pile_ok(comp) or comp._sv[KEY] ~= id then
+         return                                       -- pile gone, or a newer project linked meanwhile
+      end
+      comp._sv[KEY] = nil
+      comp.__saved_variables:mark_changed()
+      if comp:is_restoring() and next(comp:get_buildings()) == nil then
+         am_ran('restore_pile_release', 'a dirt pile whose restore project is gone has its Restore terrain button back')
+         comp:set_restoring(false)
+      end
+   end
+   function RP.watch(comp, building, id)
+      radiant.events.listen_once(building, 'radiant:entity:pre_destroy', function()
+            stonehearth.calendar:set_timer('stonehearth_expanded_bugfix restore_pile_release', '10m', function()
+                  RP.release(comp, id)
+               end)
+         end)
+   end
+   local stock_command = BS.restore_terrain_command
+   BS.restore_terrain_command = function(self, session, response, entity)
+      local list = self._sv._self_destruct_buildings
+      local before = {}
+      for id in pairs(list or {}) do
+         before[id] = true
+      end
+      local r = stock_command(self, session, response, entity)
+      list = self._sv._self_destruct_buildings
+      local new_id
+      for id in pairs(list or {}) do
+         if not before[id] then
+            new_id = id
+         end
+      end
+      local building = new_id ~= nil and self:get_building(new_id) or nil
+      local okf, forms = pcall(radiant.mods.require, 'stonehearth.lib.entity_forms.entity_forms_lib')
+      local root = building and okf and type(forms) == 'table' and forms.get_root_entity(entity) or nil
+      local comp = root and root:get_component('stonehearth:terrain_restoration')
+      if comp and comp:is_restoring() and next(comp:get_buildings()) == nil then
+         local bid = building:get_id()
+         comp._sv[KEY] = bid
+         comp.__saved_variables:mark_changed()
+         RP.watch(comp, building, bid)
+      end
+      return r
+   end
+   local stock_restore = TR.restore
+   TR.restore = function(self, ...)
+      local r = stock_restore(self, ...)
+      if self._sv._restoring then
+         if self._sv[KEY] ~= nil then
+            RP.pending[#RP.pending + 1] = self
+         elseif next(self._sv._buildings or {}) == nil then
+            RP.unlinked[#RP.unlinked + 1] = self
+         end
+      end
+      return r
+   end
+   -- after the load: the saved links are watched again; old stuck piles are released when no restore project is alive
+   function RP.on_loaded()
+      local pending, unlinked = RP.pending, RP.unlinked
+      RP.pending, RP.unlinked = {}, {}
+      for _, comp in ipairs(pending) do
+         local id = pile_ok(comp) and comp._sv[KEY]
+         if id ~= nil then
+            local b = radiant.entities.get_entity(id)
+            if b and b:is_valid() then
+               RP.watch(comp, b, id)
+            else
+               RP.release(comp, id)
+            end
+         end
+      end
+      if #unlinked > 0 then
+         local alive = 0
+         local service = rawget(stonehearth, 'building')
+         local list = service and service._sv and service._sv._self_destruct_buildings
+         for id in pairs(list or {}) do
+            if service:get_building(id) then
+               alive = alive + 1
+            end
+         end
+         for _, comp in ipairs(unlinked) do
+            if pile_ok(comp) and comp:is_restoring() and next(comp:get_buildings()) == nil and comp._sv[KEY] == nil then
+               if alive == 0 then
+                  am_ran('restore_pile_release', 'a dirt pile left restoring without a project by an older save has its Restore terrain button back')
+                  comp:set_restoring(false)
+               else
+                  log(string.format('restore_pile_release: %s is restoring without a known project while %d restore project(s) exist; left as it is',
+                        tostring(comp._entity), alive))
+               end
+            end
+         end
+      end
+   end
+   radiant.events.listen(radiant, 'radiant:game_loaded', function()
+         local ok, err = pcall(RP.on_loaded)
+         if not ok then
+            log('restore_pile_release: the load check failed: ' .. tostring(err))
+         end
+      end)
+   log('restore_pile_release: on (a dirt pile whose restore project is gone gets its Restore terrain button back)')
+end
+
+do
+   local ok, why = pcall(AM.placed_count_nil_uri)
+   AM.placed_result = (not ok and ('error: ' .. tostring(why))) or why
+   ok, why = pcall(AM.restore_pile_release)
+   AM.restore_result = (not ok and ('error: ' .. tostring(why))) or why
+end
+stonehearth_expanded_bugfix._fix_placed_count_nil_uri = function()
+   return AM.placed_result
+end
+stonehearth_expanded_bugfix._fix_restore_pile_release = function()
+   return AM.restore_result
+end
+end)()
+-- AOC gameplay fixes, stock half (docs\aoc_gameplay_fixes_stock.md, branch aoc-gp-stock, 2026-12-05) -----------------------------
+-- Base-game bugs that AOC fixes too; the user approved each one on 2026-12-05 (they change what happens in a game: on by
+-- default, each with its own switch mods.stonehearth_expanded_bugfix.<name>, a play test follows). Each bug was re-read in
+-- the stock 1.1.0.949 files and the fix written from those; AOC was read only to learn which bug an id names. Each fix
+-- pins the stock functions it changes by their line span (stands down with the reason) and logs "patched code is
+-- running" the first time it changes something (then every 100th). With AOC: the pair rows of AOCP above (AOC's fix of
+-- the bug already in the slot: ours stands down; ours first: AOC's own pin then skips AOC's twin). The world, trap,
+-- storm and stairs fixes apply at file load (before any other mod's script, so before AOC's install); the template
+-- import part of stairs_hole_keep and the two chase fixes apply at radiant:required_loaded with the others.
+;(function()   -- (a function of its own: the main chunk has no room left for more active locals, at most 200)
+local GP = { n = {}, result = {}, FILES = {
+   trapping = 'stonehearth/components/trapping/trapping_grounds_component.lua',
+   util = 'radiant/lib/util.lua',
+   scenario_index = 'stonehearth/services/server/world_generation/scenario_index.lua',
+   thunderstorm = 'stonehearth/data/weather/thunderstorm/thunderstorm.lua',
+   titanstorm = 'stonehearth/data/weather/titanstorm/titanstorm.lua',
+   stairs = 'stonehearth/lib/building/stairs_data.lua',
+   building_data = 'stonehearth/lib/building/building_data.lua',
+   template = 'stonehearth/lib/building/template_utils.lua',
+   template_ace = 'stonehearth_ace/lib/building/template_utils.lua',
+   chase = 'stonehearth/ai/actions/chase_entity_action.lua',
+} }
+stonehearth_expanded_bugfix._aoc_gameplay = GP                                     -- (offline test)
+
+local function gp_ran(name, what)
+   local c = (GP.n[name] or 0) + 1
+   GP.n[name] = c
+   if c == 1 or c % 100 == 0 then
+      log(string.format('%s: patched code is running: %s (%d times)', name, what, c))
+   end
+end
+local function gp_require(path)
+   local ok, M = pcall(radiant.mods.require, path)
+   if ok and type(M) == 'table' then
+      return M
+   end
+   return nil
+end
+local function default_rng()
+   return _radiant.math.get_default_rng()
+end
+
+-- FIX trap_spawn_ground (GAMEPLAY; V-1519) stock trapping_grounds_component.lua:603-607 _get_actual_spawn_location. A
+-- trapping ground spawns its animal at the end of a straight walk from a trap towards a random point 15 blocks away
+-- (_get_spawn_location :586-590, _get_proposed_spawn_location :592-601; get_direct_path_end_point). The spawn
+-- (:497-500; ACE's copy tries 5 times while no spot comes back) puts the animal there with radiant.terrain.place_entity,
+-- which lifts it to the first spot above where its whole body fits (terrain.lua:66-80, get_standable_point): under a low
+-- tree crown that is the top of the crown, and the animal (and later its loot, when the trapper kills it) sits up in the
+-- tree. Now a spot that would lift the animal by 2 blocks or more is not used as it is: the same straight walk is tried
+-- to points closer to the trap (4/5, 3/5, 2/5, 1/5 of the way, while at least 4 blocks out) and the first end that lifts
+-- it by less is used (still on the straight walk from the trap, so the trapper and the bait task reach it as before);
+-- when none does, no spot comes back for this try (stock's answer when the walk finds none: ACE tries again, the game
+-- without ACE skips this spawn). A spot that lifts by 0 or 1 block (flat ground, a step, a slope) is stock's spot.
+local TRAP_LIFT = 2
+local TRAP_TRIES = 4
+local TRAP_MIN_BLOCKS = 4
+GP.trap_spawn_ground = function()
+   if config('trap_spawn_ground', true) ~= true then
+      return 'off (mods.stonehearth_expanded_bugfix.trap_spawn_ground = false; default true)'
+   end
+   local TG = gp_require('stonehearth.components.trapping.trapping_grounds_component')
+   if not TG then
+      return 'TrappingGroundsComponent not found'
+   end
+   local aoc = AOCP.pair('trap_spawn_ground', TG._get_actual_spawn_location)
+   if aoc then
+      return aoc
+   end
+   if not same_span(TG._get_actual_spawn_location, GP.FILES.trapping, 603, 607)
+         or not same_span(TG._get_spawn_location, GP.FILES.trapping, 586, 590)
+         or not same_span(TG._get_proposed_spawn_location, GP.FILES.trapping, 592, 601) then
+      return 'TrappingGroundsComponent _get_actual_spawn_location / _get_spawn_location / _get_proposed_spawn_location are not the stock ones ('
+            .. GP.FILES.trapping .. ':603-607, 586-590, 592-601)'
+   end
+   local Point3 = _radiant.csg.Point3
+   local stock_actual = TG._get_actual_spawn_location
+   local function lift(animal, spot)
+      local p = radiant.terrain.get_standable_point(animal, spot)
+      return p and (p.y - spot.y) or 0
+   end
+   GP.trap_lift = lift                                                              -- (offline test)
+   TG._get_actual_spawn_location = function(self, trap, proposed, animal, ...)
+      local spot = stock_actual(self, trap, proposed, animal, ...)
+      if spot == nil or animal == nil or lift(animal, spot) < TRAP_LIFT then
+         return spot
+      end
+      local from = radiant.entities.get_world_grid_location(trap)
+      if from then
+         local dx, dz = spot.x - from.x, spot.z - from.z
+         local length = math.sqrt(dx * dx + dz * dz)
+         for k = 1, TRAP_TRIES do
+            local f = 1 - k / (TRAP_TRIES + 1)
+            if length * f < TRAP_MIN_BLOCKS then
+               break
+            end
+            local nearer = Point3(math.floor(from.x + dx * f + 0.5), from.y, math.floor(from.z + dz * f + 0.5))
+            local cand = radiant.terrain.get_direct_path_end_point(from, nearer, animal)
+            if cand and lift(animal, cand) < TRAP_LIFT then
+               gp_ran('trap_spawn_ground', 'a trapped animal spawns nearer the trap instead of on top of a tree crown')
+               return cand
+            end
+         end
+      end
+      gp_ran('trap_spawn_ground', 'no spawn spot this try (every spot on the way would lift the animal onto something)')
+      return nil
+   end
+   log('trap_spawn_ground: on (a trapped animal is not spawned where it would be lifted 2 or more blocks, onto a tree crown)')
+end
+
+-- FIX shuffle_list_uniform (GAMEPLAY: new worlds and later random orders; V-581) radiant/lib/util.lua:51-57
+-- util.shuffle_list draws every swap partner from the whole list (get_int(1, size)) instead of from the part not yet
+-- shuffled, so some orders come up more often than others (3 items: the 27 draw sequences give the 6 orders 4, 5, 5, 4,
+-- 5, 4 times). Users: world generation's tile order (world_generation_service.lua:282, which picks which tile gets the
+-- landmarks first), a traveler's itinerary (traveler_component.lua:78) and the social / pet conversation partners. Now
+-- partner i comes from 1..i (an even shuffle), the same number of draws in the same order on the same random
+-- generator (the given one, else the default one, as stock). Nothing that is saved is shuffled again at a load: a
+-- saved world, itinerary or conversation stays as it is; new ones come out evenly. The same world seed makes a
+-- different world than the base game from now on (the tile order changes).
+GP.shuffle_list_uniform = function()
+   if config('shuffle_list_uniform', true) ~= true then
+      return 'off (mods.stonehearth_expanded_bugfix.shuffle_list_uniform = false; default true)'
+   end
+   local U = radiant.util
+   if type(U) ~= 'table' or type(U.shuffle_list) ~= 'function' then
+      return 'radiant.util.shuffle_list not found'
+   end
+   local aoc = AOCP.pair('shuffle_list_uniform', U.shuffle_list)
+   if aoc then
+      return aoc
+   end
+   if not same_span(U.shuffle_list, GP.FILES.util, 51, 57) then
+      return 'radiant.util.shuffle_list is not the stock one (' .. GP.FILES.util .. ':51-57)'
+   end
+   U.shuffle_list = function(list, opt_rng)
+      local rng = opt_rng or default_rng()
+      for i = #list, 1, -1 do
+         local j = rng:get_int(1, i)                    -- [stonehearth_expanded] stock: rng:get_int(1, size)
+         list[i], list[j] = list[j], list[i]
+      end
+      if not GP.n.shuffle_list_uniform then
+         gp_ran('shuffle_list_uniform', 'a list was shuffled evenly')
+      end
+   end
+   log('shuffle_list_uniform: on (radiant.util.shuffle_list gives every order the same chance)')
+end
+
+-- FIX scenario_random_order (GAMEPLAY: new worlds only; V-582) stock scenario_index.lua:62-105 ScenarioIndex:_sort_scenarios.
+-- World generation places the scenarios it selected for a tile in this order. Categories with priority 'random'
+-- (stock: the 'random' entries of scenario_index.json; ACE has its own) are meant to come in a random order after the
+-- sorted ones, but :99 calls radiant.util.shuffle(list, self._rng): that function takes one argument, draws from the
+-- default generator and RETURNS a shuffled copy, which is thrown away. So those scenarios keep the order they were
+-- selected in, every world. Now, after stock's sort (its draws included), the 'random' entries of the result are put in
+-- an even random order among their own places with the index's own generator (the world's, seeded by the world seed).
+-- The sorted entries keep their places. Only world generation calls this: saves are not touched; a new world from the
+-- same seed differs from the base game's.
+GP.scenario_random_order = function()
+   if config('scenario_random_order', true) ~= true then
+      return 'off (mods.stonehearth_expanded_bugfix.scenario_random_order = false; default true)'
+   end
+   local SI = gp_require('stonehearth.services.server.world_generation.scenario_index')
+   if not SI then
+      return 'ScenarioIndex not found'
+   end
+   local aoc = AOCP.pair('scenario_random_order', SI._sort_scenarios)
+   if aoc then
+      return aoc
+   end
+   if not same_span(SI._sort_scenarios, GP.FILES.scenario_index, 62, 105) then
+      return 'ScenarioIndex:_sort_scenarios is not the stock one (' .. GP.FILES.scenario_index .. ':62-105)'
+   end
+   local stock_sort = SI._sort_scenarios
+   SI._sort_scenarios = function(self, scenarios, ...)
+      local result = stock_sort(self, scenarios, ...)
+      local categories, rng = self._categories, self._rng
+      if type(result) ~= 'table' or type(categories) ~= 'table' or rng == nil then
+         return result
+      end
+      local places = {}
+      for i, scenario in ipairs(result) do
+         local category = type(scenario) == 'table' and categories[scenario.category]
+         if category and category.priority == 'random' then
+            places[#places + 1] = i
+         end
+      end
+      for k = #places, 2, -1 do
+         local m = rng:get_int(1, k)
+         local a, b = places[k], places[m]
+         result[a], result[b] = result[b], result[a]
+      end
+      if #places > 1 then
+         gp_ran('scenario_random_order', 'world generation put its random-order scenarios in a random order')
+      end
+      return result
+   end
+   log('scenario_random_order: on (world generation shuffles the "random" priority scenarios with the world\'s generator)')
+end
+
+-- FIX storm_pick_town (multiplayer; V-611) stock thunderstorm.lua:114-140 and titanstorm.lua:379-405
+-- _select_random_player_character, the citizen a lightning strike goes for. One draw from 1..(all players' citizens),
+-- then a walk over the players' populations: when the number is past a population, stock takes that population's count
+-- off but then still counts down through the same population's citizens, so a strike meant for a later town lands in an
+-- earlier one (towns of 2 and 3 citizens: draws 3, 4, 5 give A1, A2, A1 instead of B1, B2, B3). Now a population the
+-- number is past is skipped whole; the number counts down only through the population it falls in. The same single draw
+-- on the same generator. With one player (single player) every draw picks the same citizen as stock; NPC populations
+-- stay out. No players' citizens at all: stock's code runs (its own draw).
+GP.storm_pick_town = function()
+   if config('storm_pick_town', true) ~= true then
+      return 'off (mods.stonehearth_expanded_bugfix.storm_pick_town = false; default true)'
+   end
+   local TS = gp_require('stonehearth.data.weather.thunderstorm.thunderstorm')
+   local TT = gp_require('stonehearth.data.weather.titanstorm.titanstorm')
+   if not TS or not TT then
+      return 'ThunderstormWeather / TitanstormWeather not found'
+   end
+   local aoc = AOCP.pair('storm_pick_town', TS._select_random_player_character, TT._select_random_player_character)
+   if aoc then
+      return aoc
+   end
+   if not same_span(TS._select_random_player_character, GP.FILES.thunderstorm, 114, 140)
+         or not same_span(TT._select_random_player_character, GP.FILES.titanstorm, 379, 405) then
+      return '_select_random_player_character is not the stock one (' .. GP.FILES.thunderstorm .. ':114-140, '
+            .. GP.FILES.titanstorm .. ':379-405)'
+   end
+   local function pick_with(stock_pick)
+      return function(self, ...)
+         local pops = stonehearth.population:get_all_populations()
+         local total, players = 0, 0
+         for _, pop in pairs(pops) do
+            if not pop:is_npc() then
+               total = total + pop:get_citizen_count()
+               players = players + 1
+            end
+         end
+         if total < 1 then
+            return stock_pick(self, ...)
+         end
+         local n = default_rng():get_int(1, total)
+         for _, pop in pairs(pops) do
+            if not pop:is_npc() then
+               local count = pop:get_citizen_count()
+               if n > count then
+                  n = n - count                          -- [stonehearth_expanded] past this town: skip it whole
+               else
+                  for _, citizen in pop:get_citizens():each() do
+                     n = n - 1
+                     if n == 0 then
+                        if players > 1 then
+                           gp_ran('storm_pick_town', 'a lightning strike picked its citizen across the towns evenly')
+                        end
+                        return citizen
+                     end
+                  end
+               end
+            end
+         end
+         return nil
+      end
+   end
+   TS._select_random_player_character = pick_with(TS._select_random_player_character)
+   TT._select_random_player_character = pick_with(TT._select_random_player_character)
+   log('storm_pick_town: on (a lightning strike\'s citizen is picked evenly across the players\' towns)')
+end
+
+-- FIX stairs_hole_keep (BUILDING; V-520) stock stairs_data.lua:232-276 StairsData:_new and :310-355 dangerous_rotate, and
+-- the template import StairsData_FromJson (template_utils.lua:118-147; ACE's copy of the file :121-150, the same body).
+-- Every building part keeps the holes cut into it (the hole tool, mutation_utils add_hole: BuildingData:add_hole makes a
+-- copy with the new hole through _new) in hole_region, and walls, rooms and roofs pass it on. Stairs do not:
+-- StairsData:_new reads params.hole_region (:250) and never hands it to the new StairsData (:255-273), so a hole cut into
+-- stairs is dropped at once, and every other copy (set_style, set_facing, rotate, the template save's _new({}) copy)
+-- drops it too; dangerous_rotate (a template placed turned) computes the turned hole (:334) and drops it; and
+-- StairsData_FromJson reads the template's hole (BuildingData_FromJson) and drops it, so a template's stairs lose their
+-- holes in the preview (V-520) and when placed. Now _new and dangerous_rotate are stock's bodies with the hole passed on
+-- (the constructor's own last argument, StairsData:__init :53-64), and the template import gives a stairs part the hole
+-- its template entry has. Holes cut into stairs before (stock: none survived) stay as they were.
+local function stairs_new(SD)
+   local Point3 = _radiant.csg.Point3
+   return function(self, params)                                               -- stock stairs_data.lua:232-276
+      local p1 = params.p1 or self.p1
+      local p2 = params.p2 or self.p2
+      local origin = params.origin or (self.origin + Point3(0, 0, 0))
+      local stride = params.stride or self.stride
+      local height = params.height or self.height
+      local style = params.style or self.style
+      local facing = params.facing or self.facing
+      local fixtures = params.fixtures or self.fixtures
+      local masks = params.masks or self.masks
+      local masked = params.masked or self.masked
+      local color_region = params.color_region or self.color_region
+      local supported = params.supported or self.supported
+      local supports = params.supports or self.supports
+      local adjacent = params.adjacent or self.adjacent
+      local stairs_brush = params.stairs_brush or self.stairs_brush
+      local invalid_placement = self.invalid_placement
+      local hole_region = params.hole_region or self.hole_region
+      if params.invalid_placement ~= nil then
+         invalid_placement = params.invalid_placement
+      end
+      return SD(self.building_id, self.bid, p1, p2, origin, height, stride, style, facing, stairs_brush,
+            fixtures, masks, masked, supports, supported, adjacent, color_region, invalid_placement,
+            hole_region)                                                       -- [stonehearth_expanded] stock drops it
+   end
+end
+local function stairs_rotate(SD, BuildingData, wall_utils)
+   return function(self, point_w, degrees)                                     -- stock stairs_data.lua:310-355
+      degrees = degrees % 360
+      degrees = (degrees + 360) % 360
+
+      local new_p1 = wall_utils.rotate_point(self.p1, degrees, (point_w - self:get_world_origin()).xz)
+      local new_p2 = wall_utils.rotate_point(self.p2, degrees, (point_w - self:get_world_origin()).xz)
+
+      if degrees == 90 then
+         new_p1.x = new_p1.x + 1
+         new_p2.x = new_p2.x + 1
+      elseif degrees == 180 then
+         new_p1.x = new_p1.x + 1
+         new_p2.x = new_p2.x + 1
+
+         new_p1.y = new_p1.y + 1
+         new_p2.y = new_p2.y + 1
+      elseif degrees == 270 then
+         new_p1.y = new_p1.y + 1
+         new_p2.y = new_p2.y + 1
+      end
+
+      local new_facing = SD.rotate_facing(self.facing, degrees)
+      local new_color_region, new_hole_region = BuildingData.rotate(self, point_w, degrees)
+
+      return self:__init(self.building_id, self.bid, new_p1, new_p2, self.origin, self.height, self.stride, self.style,
+            new_facing, self.stairs_brush, self.fixtures, self.masks, self.masked, self.supports, self.supported,
+            self.adjacent, new_color_region, self.invalid_placement,
+            new_hole_region)                                                   -- [stonehearth_expanded] stock drops it
+   end
+end
+GP.stairs_hole_keep = function()
+   if config('stairs_hole_keep', true) ~= true then
+      return 'off (mods.stonehearth_expanded_bugfix.stairs_hole_keep = false; default true)'
+   end
+   local SD = gp_require('stonehearth.lib.building.stairs_data')
+   local BD = gp_require('stonehearth.lib.building.building_data')
+   local WU = gp_require('stonehearth.lib.building.wall_utils')
+   if not SD or not BD or not WU then
+      return 'StairsData / BuildingData / wall_utils not found'
+   end
+   local aoc = AOCP.pair('stairs_hole_keep', SD._new, SD.dangerous_rotate)
+   if aoc then
+      return aoc
+   end
+   if not same_span(SD._new, GP.FILES.stairs, 232, 276) or not same_span(SD.dangerous_rotate, GP.FILES.stairs, 310, 355)
+         or not same_span(SD.__init, GP.FILES.stairs, 53, 64) or not same_span(BD.rotate, GP.FILES.building_data, 37, 44)
+         or not same_span(BD._init, GP.FILES.building_data, 46, 61) then
+      return 'StairsData _new / dangerous_rotate / __init or BuildingData rotate / _init are not the stock ones ('
+            .. GP.FILES.stairs .. ':232-276, 310-355, 53-64; ' .. GP.FILES.building_data .. ':37-44, 46-61)'
+   end
+   SD._new = stairs_new(SD)
+   SD.dangerous_rotate = stairs_rotate(SD, BD, WU)
+   GP.stairs_core = true
+   log('stairs_hole_keep: on (stairs keep the holes cut into them: copies and turned placements pass the hole on)')
+end
+-- the template import part (at radiant:required_loaded: the template utils file is loaded by then, stock's or ACE's).
+-- StairsData_FromJson is a global function of that file (the game's scripts share one global table), looked up at each
+-- call by _json_to_data, so the global is wrapped: the stock import runs, then a stairs part without a hole gets the
+-- hole of its template entry (the same Region3:load as BuildingData_FromJson's).
+GP.stairs_hole_template = function()
+   if not GP.stairs_core then
+      return nil
+   end
+   gp_require('stonehearth.lib.building.template_utils')
+   local from_json = rawget(_G, 'StairsData_FromJson')
+   if not (same_span(from_json, GP.FILES.template, 118, 147) or same_span(from_json, GP.FILES.template_ace, 121, 150)) then
+      return 'the template import StairsData_FromJson is not the stock / ACE one (' .. GP.FILES.template .. ':118-147, '
+            .. GP.FILES.template_ace .. ':121-150); holes cut into stairs are kept, a template\'s stairs holes are not'
+   end
+   local Region3 = _radiant.csg.Region3
+   rawset(_G, 'StairsData_FromJson', function(json, building_id, bidmap, ...)
+      local data = from_json(json, building_id, bidmap, ...)
+      if type(json) == 'table' and json.hole_region ~= nil and type(data) == 'table' then
+         local ok, hole = pcall(function()
+               local r = Region3()
+               r:load(json.hole_region)
+               return r
+            end)
+         if ok and hole and not hole:empty() and (data.hole_region == nil or data.hole_region:empty()) then
+            data.hole_region = hole
+            gp_ran('stairs_hole_keep', 'a template\'s stairs part keeps its hole')
+         end
+      end
+      return data
+   end)
+   return nil
+end
+
+-- FIX stairs_material_change (BUILDING; no AOC twin: AOC 0.99.1 has no fix of this bug) stock stairs_data.lua:208-230
+-- StairsData:value_equals. A material picked for placed stairs in the building editor (material list -> the client's
+-- set_brush_command 'stairs' -> the server's set_stairs_brush_command, building_service.lua:743-746 ->
+-- mutation_utils.set_stairs_brushes :1408-1410 -> StairsData:set_brushes :398-404) makes a copy with the new brush, but a
+-- building keeps a changed part only when the copy is not :equals the old one (building.lua:370,
+-- Building:commit_transaction). StairsData:equals (:200-206) is BuildingData:_equals (building_data.lua:283-376: no
+-- brush) and value_equals (p1, p2, height, stride, style: no brush), so the new material is dropped without a word (stock
+-- and ACE, with or without a hole; the style works, it is compared). Walls, roofs and rooms compare their brushes
+-- (wall_data.lua:198-204, roof_data.lua:679-689, room_data.lua:398). Now stairs with another brush are not equal, the
+-- rest is stock's: the material change is an ordinary building edit (undo puts the old material back). Server only: the
+-- client's own uses (stairs_widget.lua:138 / :147, the drag preview and its rulers) stay stock. AOC's V-520 and our
+-- stairs_hole_keep replace _new / dangerous_rotate, not this, so all of them hold in either load order.
+GP.stairs_material_change = function()
+   if config('stairs_material_change', true) ~= true then
+      return 'off (mods.stonehearth_expanded_bugfix.stairs_material_change = false; default true)'
+   end
+   local SD = gp_require('stonehearth.lib.building.stairs_data')
+   if not SD then
+      return 'StairsData not found'
+   end
+   if not same_span(SD.value_equals, GP.FILES.stairs, 208, 230) then
+      return 'StairsData:value_equals is not the stock one (' .. GP.FILES.stairs .. ':208-230)'
+   end
+   local stock_value_equals = SD.value_equals
+   SD.value_equals = function(self, other)
+      if self.stairs_brush ~= other.stairs_brush then                        -- [stonehearth_expanded] stock: not compared
+         gp_ran('stairs_material_change', 'a stairs part with another material counts as changed (the new material is kept)')
+         return false
+      end
+      return stock_value_equals(self, other)
+   end
+   log('stairs_material_change: on (a material picked for placed stairs is kept)')
+end
+
+do
+   for _, name in ipairs({ 'trap_spawn_ground', 'shuffle_list_uniform', 'scenario_random_order', 'storm_pick_town', 'stairs_hole_keep',
+                           'stairs_material_change' }) do
+      local ok, why = pcall(GP[name])
+      GP.result[name] = (not ok and ('error: ' .. tostring(why))) or why
+   end
+end
+for _, name in ipairs({ 'trap_spawn_ground', 'shuffle_list_uniform', 'scenario_random_order', 'storm_pick_town', 'stairs_material_change' }) do
+   stonehearth_expanded_bugfix['_fix_' .. name] = function()
+      return GP.result[name]
+   end
+end
+stonehearth_expanded_bugfix._fix_stairs_hole_keep = function()
+   if GP.result.stairs_hole_keep ~= nil then
+      return GP.result.stairs_hole_keep
+   end
+   local why = GP.stairs_hole_template()
+   if why then
+      log('stairs_hole_keep: template part NOT applied (' .. why .. ')')
+   else
+      log('stairs_hole_keep: template part on (a template\'s stairs keep their holes in the preview and when placed)')
+   end
+   return nil
+end
+
+-- The chase fixes (D5 in docs\aoc_vanilla_bugs.md; next to chase_repath above, which covers the stale route when there
+-- is no straight line). Stock chase_entity_action.lua (melee attacks, ranged chase until in range, join combat, animal
+-- collection, ...): the first path is a straight (direct) path when one exists, else an A* path; while running it
+-- re-paths with straight paths only. Both fixes go over stock's _try_recalculate_path (:142-154), or AOC's V-1495 copy of
+-- it (games without ACE), or chase_repath's wrapper of either; chase_continue_path goes over chase_far_route's.
+local CHASE_RUN, CHASE_TRY = { 277, 399 }, { 142, 154 }
+local function chase_try_known(CE, accept)
+   local fn = CE._try_recalculate_path
+   if fn == rawget(stonehearth_expanded_bugfix, '_chase_repath_try') or (accept and fn == accept)
+         or AOCP.holds(fn, 'v1495_chasequiet.lua') then
+      return true
+   end
+   return same_span(fn, GP.FILES.chase, CHASE_TRY[1], CHASE_TRY[2])
+end
+local function chase_class()
+   local ok, CE = pcall(radiant.mods.load_script, GP.FILES.chase)
+   if ok and type(CE) == 'table' then
+      return CE
+   end
+   return nil
+end
+
+-- FIX chase_far_route (GAMEPLAY: combat movement; V-868 with V-925) A chase of a hostile target more than 16 blocks away
+-- (straight, across the ground) walks the straight line whenever one exists, and re-aims along straight lines while the
+-- target moves: roads (faster ground) are never used, and slower ground (mud, brambles, fields, water) is walked through
+-- at its slow speed (raider and soldier both: "the enemy went past everything along the roads while mine went straight
+-- at them, and they were faster"). The engine's A* weighs ground speed (roads) and the ground's nav preference; the
+-- straight line weighs nothing. Now, for such a far hostile chase, a background A* from where the walker is to the
+-- target starts when the run starts and then at most every 4 s of game time while the target moves; the walker keeps
+-- walking meanwhile (no freeze, stock's concern at :156). When it solves, both routes are timed: the A* path and a fresh
+-- straight path from the walker's spot, each as the sum of its length over the ground speed along it (the speed scale
+-- the walker moves with, follow_path.lua:211-217, read every block or so). The A* path is taken only when it is at least
+-- 15 % faster; so a road or firmer ground that saves time is used, and an A* detour that only follows the ground's nav
+-- preference (ACE: doors, gates, fields, counters; AOC's V-925) is not. A taken route is kept while the target stays
+-- within 8 blocks of its end and the chase is still far (a straight re-aim would throw it away); else stock's re-aim
+-- runs again. Within 16 blocks, non-hostile chases (pets, followers, herding) and without the switch: stock. Cost: at
+-- most one A* per 4 s per far hostile chase.
+local ROUTE_FAR = 16
+local ROUTE_STALE = 8
+local ROUTE_GAIN = 0.85
+local ROUTE_INTERVAL_MS = 4000
+local ROUTE_TIMEOUT_MS = 10000
+local ROUTE_MAX_SAMPLES = 96
+-- the time to walk a path at speed 1: its length over the ground speed scale along it (nil: no points)
+local function route_time(path)
+   local ok, pts = pcall(path.get_points, path)
+   if not ok or type(pts) ~= 'table' or #pts == 0 then
+      return nil
+   end
+   local Point3 = _radiant.csg.Point3
+   local total = 0
+   for i = 2, #pts do
+      local a, b = pts[i - 1], pts[i]
+      total = total + math.sqrt((b.x - a.x) ^ 2 + (b.y - a.y) ^ 2 + (b.z - a.z) ^ 2)
+   end
+   local step = math.max(1, total / ROUTE_MAX_SAMPLES)
+   local t = 0
+   for i = 2, #pts do
+      local a, b = pts[i - 1], pts[i]
+      local len = math.sqrt((b.x - a.x) ^ 2 + (b.y - a.y) ^ 2 + (b.z - a.z) ^ 2)
+      if len > 0 then
+         local n = math.max(1, math.ceil(len / step))
+         for k = 1, n do
+            local f = (k - 0.5) / n
+            local s = radiant.terrain.get_movement_speed_modifier(Point3(a.x + (b.x - a.x) * f, a.y + (b.y - a.y) * f, a.z + (b.z - a.z) * f))
+            s = tonumber(s) or 1
+            if s < 0.1 then
+               s = 0.1
+            end
+            t = t + (len / n) / s
+         end
+      end
+   end
+   return t
+end
+GP.route_time = route_time                                                          -- (offline test)
+local function flat_far(a, b, blocks)
+   local dx, dz = a.x - b.x, a.z - b.z
+   return dx * dx + dz * dz > blocks * blocks
+end
+GP.chase_far_route = function()
+   local aoc_early = AOCP.early('chase_far_route')
+   if aoc_early then
+      return aoc_early
+   end
+   if config('chase_far_route', true) ~= true then
+      return 'off (mods.stonehearth_expanded_bugfix.chase_far_route = false; default true)'
+   end
+   local CE = chase_class()
+   if not CE then
+      return 'ChaseEntity not found'
+   end
+   local aoc = AOCP.pair('chase_far_route', CE._get_direct_path_to_entity)
+   if aoc then
+      return aoc
+   end
+   if not chase_try_known(CE) or not same_span(CE.run, GP.FILES.chase, CHASE_RUN[1], CHASE_RUN[2])
+         or not same_span(CE._should_start, GP.FILES.chase, 401, 418) or not same_span(CE._get_direct_path_to_entity, GP.FILES.chase, 189, 200)
+         or not same_span(CE._destroy_mover, GP.FILES.chase, 491, 496) or not same_span(CE._path_is_outside_leash, GP.FILES.chase, 237, 245)
+         or not same_span(CE._destroy_path_finder, GP.FILES.chase, 505, 510) then
+      return 'ChaseEntity is not the stock one (' .. GP.FILES.chase .. ' spans differ)'
+   end
+   local st = { started = 0, taken = 0, kept_straight = 0, kept_route = 0, stale = 0, ended = 0 }
+   GP.route = st                                                                    -- (offline test)
+   local function drop(self, pf)
+      if not rawequal(rawget(self, '_stonehearth_expanded_route'), pf) then
+         return
+      end
+      self._stonehearth_expanded_route = nil
+      pcall(pf.stop, pf)
+   end
+   local function far_and_hostile(self)
+      local entity, target = rawget(self, '_entity'), rawget(self, '_target')
+      if not (entity and target and target:is_valid()) then
+         return false
+      end
+      local a = radiant.entities.get_world_grid_location(entity)
+      local b = radiant.entities.get_world_grid_location(target)
+      if not (a and b) or not flat_far(a, b, ROUTE_FAR) then
+         return false
+      end
+      return stonehearth.player:are_entities_hostile(entity, target) == true
+   end
+   local function on_solved(self, pf, path)
+      if not rawequal(rawget(self, '_stonehearth_expanded_route'), pf) then
+         return
+      end
+      self._stonehearth_expanded_route = nil
+      pf:stop()
+      if not (self._is_suspended and self._mover and self._ai and self._target and self._target:is_valid()) then
+         st.stale = st.stale + 1                         -- the run moved on meanwhile
+         return
+      end
+      if self:_path_is_outside_leash(path) then
+         st.stale = st.stale + 1
+         return
+      end
+      local t_route = route_time(path)
+      local straight = self:_get_direct_path_to_entity(self._entity, self._target)
+      local t_straight = straight and route_time(straight)
+      if not t_route or (t_straight and t_route > ROUTE_GAIN * t_straight) then
+         st.kept_straight = st.kept_straight + 1
+         return
+      end
+      -- stock's restart (chase_entity_action.lua:108-116) with the timed route
+      st.taken = st.taken + 1
+      gp_ran('chase_far_route', 'a far chase took a faster route (roads or firmer ground) instead of the straight line')
+      self._path = path
+      self._stonehearth_expanded_route_path = path
+      self._target_location_history = {}
+      self._last_recalculated_target_location = self._target:add_component('mob'):get_world_location()
+      self._mover_stop_time = radiant.gamestate.now()
+      self:_destroy_mover()
+      self._is_suspended = false
+      self._ai:resume('restarting mover')
+   end
+   local function maybe_route(self)
+      if not (rawget(self, '_selected_to_run') and rawget(self, '_ai') and rawget(self, '_path')) then
+         return
+      end
+      if rawget(self, '_stonehearth_expanded_repath') then
+         return                                          -- chase_repath's search runs: one search at a time
+      end
+      local now = radiant.gamestate.now()
+      local pending = rawget(self, '_stonehearth_expanded_route')
+      local since = rawget(self, '_stonehearth_expanded_route_t')
+      if pending then
+         if since and now - since < ROUTE_TIMEOUT_MS then
+            return
+         end
+         drop(self, pending)
+         st.ended = st.ended + 1
+      end
+      if since and now - since < ROUTE_INTERVAL_MS then
+         return
+      end
+      if not far_and_hostile(self) then
+         return
+      end
+      local pf = _radiant.sim.create_astar_path_finder(self._entity, 'chase entity route')
+      local id = (rawget(self, '_stonehearth_expanded_route_id') or 0) + 1
+      self._stonehearth_expanded_route, self._stonehearth_expanded_route_t, self._stonehearth_expanded_route_id = pf, now, id
+      -- the callbacks hold the chase and the search's number, never the path finder (see chase_repath: the engine keeps
+      -- them in the registry until the path finder's destructor)
+      local function current()
+         local p = rawget(self, '_stonehearth_expanded_route')
+         if p ~= nil and rawget(self, '_stonehearth_expanded_route_id') == id then return p end
+         return nil
+      end
+      local oks, err = pcall(function()
+            pf:set_solved_cb(function(found)
+                  local p = current()
+                  if p ~= nil then
+                     local okp, perr = pcall(on_solved, self, p, found)
+                     if not okp then log('chase_far_route: error ' .. tostring(perr)) end
+                  end
+                  return true
+               end)
+            pf:set_search_exhausted_cb(function()
+                  local p = current()
+                  if p ~= nil then
+                     drop(self, p)
+                     st.ended = st.ended + 1
+                  end
+               end)
+            pf:add_destination(self._target)
+            pf:start()
+         end)
+      if not oks then
+         drop(self, pf)
+         st.ended = st.ended + 1
+         log('chase_far_route: a route search failed to start: ' .. tostring(err))
+         return
+      end
+      st.started = st.started + 1
+      if st.started == 1 or st.started % 100 == 0 then
+         log(string.format('chase_far_route: %d route searches started, %d routes taken, %d straight lines kept (faster or as fast), %d re-aims kept on a route, %d no longer needed',
+               st.started, st.taken, st.kept_straight, st.kept_route, st.stale))
+      end
+   end
+   local inner_try, stock_should, stock_destroy_pf = CE._try_recalculate_path, CE._should_start, CE._destroy_path_finder
+   local function try_route(self)
+      local path = inner_try(self)
+      if path ~= nil then
+         local route = rawget(self, '_stonehearth_expanded_route_path')
+         if route ~= nil and rawequal(rawget(self, '_path'), route) then
+            local target_loc = radiant.entities.get_world_grid_location(self._target)
+            local finish = route:get_finish_point()
+            if target_loc and finish and not flat_far(finish, target_loc, ROUTE_STALE) and far_and_hostile(self) then
+               st.kept_route = st.kept_route + 1
+               return nil                                -- [stonehearth_expanded] keep walking the faster route
+            end
+         end
+      end
+      local okr, err = pcall(maybe_route, self)
+      if not okr then log('chase_far_route: error ' .. tostring(err)) end
+      return path
+   end
+   CE._try_recalculate_path = try_route
+   CE._should_start = function(self, entity, args, ...)
+      local r = stock_should(self, entity, args, ...)
+      if r then
+         local okr, err = pcall(maybe_route, self)
+         if not okr then log('chase_far_route: error ' .. tostring(err)) end
+      end
+      return r
+   end
+   CE._destroy_path_finder = function(self, ...)
+      local pf = rawget(self, '_stonehearth_expanded_route')
+      if pf then
+         self._stonehearth_expanded_route = nil
+         pcall(pf.stop, pf)
+      end
+      self._stonehearth_expanded_route_path = nil
+      return stock_destroy_pf(self, ...)
+   end
+   GP.chase_far_try = try_route
+   log(string.format('chase_far_route: on (a hostile chase more than %d blocks away takes an A* route when it is at least %d %% faster than the straight line)',
+         ROUTE_FAR, math.floor((1 - ROUTE_GAIN) * 100 + 0.5)))
+end
+
+-- FIX chase_continue_path (GAMEPLAY: combat movement; V-584) stock chase_entity_action.lua:350-366, ChaseEntity:run's
+-- arrival callback. A walker that reaches the end of a path to an older spot of the target (a partial path) asks
+-- _try_recalculate_path for the next part; a found path only sets `finished = false` (:356) and is never stored, so the
+-- next mover (:347) is built on the OLD path, which ends where the walker already stands: it arrives at once, and the
+-- walker re-asks every time, or (when that arrival comes during mover:start) waits suspended until the target moves
+-- again: the chaser stands still next to where the target was. Now a path found while the chase runs is stored as the
+-- chase's path, so the next mover walks it (what stock's own target-moved restart does, :111). A found path that ends
+-- where the walker already stands is not handed on (nothing to walk; the chase then ends and the AI thinks again, as
+-- stock does when nothing is found).
+GP.chase_continue_path = function()
+   local aoc_early = AOCP.early('chase_continue_path')
+   if aoc_early then
+      return aoc_early
+   end
+   if config('chase_continue_path', true) ~= true then
+      return 'off (mods.stonehearth_expanded_bugfix.chase_continue_path = false; default true)'
+   end
+   local CE = chase_class()
+   if not CE then
+      return 'ChaseEntity not found'
+   end
+   local aoc = AOCP.pair('chase_continue_path', CE.run)
+   if aoc then
+      return aoc
+   end
+   if not chase_try_known(CE, GP.chase_far_try) or not same_span(CE.run, GP.FILES.chase, CHASE_RUN[1], CHASE_RUN[2]) then
+      return 'ChaseEntity:run / _try_recalculate_path are not the stock ones (' .. GP.FILES.chase .. ':277-399, 142-154)'
+   end
+   local inner_try = CE._try_recalculate_path
+   CE._try_recalculate_path = function(self)
+      local path = inner_try(self)
+      if path ~= nil and rawget(self, '_selected_to_run') and rawget(self, '_mover') ~= nil then
+         local here = rawget(self, '_entity') and radiant.entities.get_world_grid_location(self._entity)
+         local finish = path:get_finish_point()
+         if here and finish and finish.x == here.x and finish.y == here.y and finish.z == here.z then
+            return nil                                   -- [stonehearth_expanded] nothing left to walk
+         end
+         if not rawequal(rawget(self, '_path'), path) then
+            gp_ran('chase_continue_path', 'a chase walks the next part of its path instead of the old one')
+         end
+         self._path = path                               -- [stonehearth_expanded] stock: the next mover gets the old path
+      end
+      return path
+   end
+   log('chase_continue_path: on (a chase that reaches the end of a partial path walks the found next part)')
+end
+
+stonehearth_expanded_bugfix._fix_chase_far_route = function() return GP.chase_far_route() end
+stonehearth_expanded_bugfix._fix_chase_continue_path = function() return GP.chase_continue_path() end
+end)()
 -- -----------------------------------------------------------------------------------------------------------------------
 local ORDER = { 'missing_effect', 'clock_repair', 'cooldown_stall', 'death_effect_unplaced', 'ai_destroyed_task_group',
                 'stale_target_drop', 'speed_cap', 'chase_repath', 'target_table_untrace', 'threat_menace_listener', 'combat_music_threat',
                 'faction_destroyed_listeners',   -- after combat_music_threat (it recognises that fix's replacement)
                 'drop_all_once', 'heal_score_gone', 'healer_observer_cleanup', 'rescue_order_done', 'raider_give_up', 'campaign_subtype_late', 'feed_data_missing',
                 'ladder_worker_unplaced', 'sleep_interrupted_rest', 'path_backoff_per_target', 'ingredient_no_conversation',
-                'nearby_search_early_finish', 'social_value_missing', 'combat_shuffle_level', 'combat_keep_backpack',
+                'nearby_search_early_finish', 'social_value_missing', 'combat_shuffle_level',
+                'combat_shuffle_offworld',   -- after combat_shuffle_level (that one pins _choose_destination, this one wraps it)
+                'combat_keep_backpack',
                 'panic_second_threat', 'permit_earliest_expiry', 'safety_point_shared',
                 'talk_under_orders',   -- after social_value_missing (it wraps that guard's wrapper)
                 'opinion_keep_extreme', 'nearby_items_early_end', 'jungle_day_restore', 'jungle_day_repeat', 'gift_letter_expiry',
@@ -6171,7 +12578,27 @@ local ORDER = { 'missing_effect', 'clock_repair', 'cooldown_stall', 'death_effec
                 'desires_tracker_log_warn', 'daily_report_bulletin_pair', 'worldgen_flora_leftovers', 'party_attack_hostile_only',
                 'commands_restore_state', 'titan_summon_cancel', 'player_color_release', 'backpack_unload_wait', 'dispatch_abandon_keep',
                 'build_site_drops', 'sleep_off_build_site',
-                'unreachable_storage_warning' }
+                'wrong_material_backpack',   -- after build_site_drops (calls its run wrapper for the ground drop)
+                'idle_drop_grace',
+                'task_start_backpack',   -- after build_site_drops (accepts its wrapper of DropCarryingNow:run)
+                'backpack_to_storage',   -- after combat_keep_backpack, idle_drop_grace (accepts their wrappers), task_start_backpack
+                'unreachable_storage_warning',
+                'combat_order_probe',
+                'combat_order_probe_path',   -- after path_backoff_per_target (accepts its start / stop wrappers)
+                'combat_order_probe_reach',
+                'kite_finish',
+                'order_hold',
+                'party_spot_fallback',
+                'topo_probe',   -- after combat_order_probe_reach (accepts its wrapper of WaitUntilReachable:start_thinking)
+                'remove_children_gone', 'storage_filter_dead_item', 'cancel_rescue_task', 'join_combat_offworld',
+                'water_top_layer_height', 'reembark_reject_once', 'sleep_alarm_sweep', 'calendar_whole_units',
+                'ladder_builder_requests', 'teleport_cooldown_alarm', 'hostility_memo_dead', 'trade_release_once',
+                'trade_empty_request', 'harvest_crop_gone', 'ingredient_pack_match', 'fixture_ghost_cancel',
+                'sales_shelf_root_quality',
+                'placed_count_nil_uri', 'restore_pile_release',
+                'trap_spawn_ground', 'shuffle_list_uniform', 'scenario_random_order', 'storm_pick_town', 'stairs_hole_keep',
+                'stairs_material_change',
+                'chase_far_route', 'chase_continue_path' }   -- (the two chase fixes after chase_repath, continue_path last)
 local APPLY = { missing_effect = fix_missing_effect, clock_repair = fix_clock_repair, cooldown_stall = fix_cooldown_stall,
                 death_effect_unplaced = fix_death_effect_unplaced, ai_destroyed_task_group = fix_ai_destroyed_task_group,
                 stale_target_drop = fix_stale_target_drop, speed_cap = fix_speed_cap,
@@ -6204,7 +12631,30 @@ local APPLY = { missing_effect = fix_missing_effect, clock_repair = fix_clock_re
                 player_color_release = fix_player_color_release, backpack_unload_wait = fix_backpack_unload_wait,
                 dispatch_abandon_keep = fix_dispatch_abandon_keep,
                 build_site_drops = fix_build_site_drops, sleep_off_build_site = fix_sleep_off_build_site,
-                unreachable_storage_warning = fix_unreachable_storage_warning }
+                wrong_material_backpack = fix_wrong_material_backpack, idle_drop_grace = fix_idle_drop_grace,
+                task_start_backpack = stonehearth_expanded_bugfix._fix_task_start_backpack,
+                backpack_to_storage = stonehearth_expanded_bugfix._fix_backpack_to_storage,
+                unreachable_storage_warning = fix_unreachable_storage_warning,
+                combat_order_probe = stonehearth_expanded_bugfix._fix_combat_order_probe,
+                combat_order_probe_path = stonehearth_expanded_bugfix._fix_combat_order_probe_path,
+                combat_order_probe_reach = stonehearth_expanded_bugfix._fix_combat_order_probe_reach,
+                kite_finish = stonehearth_expanded_bugfix._fix_kite_finish,
+                order_hold = stonehearth_expanded_bugfix._fix_order_hold,
+                party_spot_fallback = stonehearth_expanded_bugfix._fix_party_spot_fallback,
+                topo_probe = stonehearth_expanded_bugfix._fix_topo_probe }
+;(function()   -- the AOC 0.99.1 comparison fixes (a function: a loop here would add main-chunk locals, at most 200)
+   for _, name in ipairs({ 'remove_children_gone', 'storage_filter_dead_item', 'cancel_rescue_task', 'combat_shuffle_offworld',
+                           'join_combat_offworld', 'water_top_layer_height', 'reembark_reject_once', 'sleep_alarm_sweep',
+                           'calendar_whole_units', 'ladder_builder_requests', 'teleport_cooldown_alarm', 'hostility_memo_dead',
+                           'trade_release_once', 'trade_empty_request', 'harvest_crop_gone', 'ingredient_pack_match',
+                           'fixture_ghost_cancel', 'sales_shelf_root_quality',
+                           'placed_count_nil_uri', 'restore_pile_release',
+                           'trap_spawn_ground', 'shuffle_list_uniform', 'scenario_random_order', 'storm_pick_town', 'stairs_hole_keep',
+                           'stairs_material_change',
+                           'chase_far_route', 'chase_continue_path' }) do
+      APPLY[name] = stonehearth_expanded_bugfix['_fix_' .. name]
+   end
+end)()
 stonehearth_expanded_bugfix._fix_blueprint_fixup = fix_blueprint_fixup             -- (offline test; applied at load, below)
 stonehearth_expanded_bugfix._fixes = APPLY
 
@@ -6219,15 +12669,39 @@ function stonehearth_expanded_bugfix:_apply()
          log(name .. ': applied')
       end
    end
-   -- animal_despawn was applied (or not) when this file loaded; report it here with the others
-   if AD.on and rawget(_G, 'aoc') ~= nil then
-      -- AOC not in the mod list at load, but its global is here now. The functions are not put back: ACE may have
-      -- wrapped ours by now (create_citizens, convert_to_pet) and putting stock's back would drop ACE's wrapper too.
-      -- Every wrapper checks AD.on and then passes straight through to stock.
-      AD.on = false
-      log('animal_despawn: AOC is installed (not in the mod list at load): every part now passes straight through to stock')
-   elseif AD.on then
-      log('animal_despawn: applied at load (' .. AD.summary .. ')')
+   -- the fixes that stood down for "AOC is installed": is AOC's fix of the bug in the slot once everything is installed?
+   if #AOCP.order > 0 and type(radiant.on_game_loop_once) == 'function' then
+      radiant.on_game_loop_once('stonehearth_expanded_bugfix aoc check', AOCP.check)
+   end
+   -- animal_despawn was applied (or not) when this file loaded; report it here with the others. With AOC (its global
+   -- here now, or in the mod list) every part stays in (aoc-best-of-2 (b)); AOC's V-502 is taken out of ACE's mission
+   -- roles at the first game loop, after AOC's install in either order (AD.take_v502).
+   if AD.on and (rawget(_G, 'aoc') ~= nil or ad_aoc_in_mod_list()) and type(radiant.on_game_loop_once) == 'function' then
+      radiant.on_game_loop_once('stonehearth_expanded_bugfix animal_despawn (after AOC)', function()
+            local ok, msg, kept = pcall(AD.take_v502)
+            if not ok then
+               log('animal_despawn: AOC\'s V-502 left in place (error: ' .. tostring(msg) .. ')')
+            elseif kept then
+               log('animal_despawn: AOC\'s V-502 left in place (' .. tostring(msg) .. ')')
+            else
+               log('animal_despawn: ' .. tostring(msg))
+            end
+         end)
+   end
+   -- Hunter Tweaks (cy_hunter_changes) in the mod list: at the first game loop, after its patch went in, ours stands
+   -- down for The Hunter's hunt animals it tags itself (AD.take_cy_spawn)
+   if AD.on and AD.mod_installed(AD.CY_MOD) and type(radiant.on_game_loop_once) == 'function' then
+      radiant.on_game_loop_once('stonehearth_expanded_bugfix animal_despawn (with Hunter Tweaks)', function()
+            local ok, msg = pcall(AD.take_cy_spawn)
+            log('animal_despawn: ' .. (ok and tostring(msg) or ('with Hunter Tweaks: not set up (error: ' .. tostring(msg) ..
+                  '); ours tags The Hunter\'s hunt animals as usual')))
+         end)
+   end
+   if AD.on then
+      log('animal_despawn: applied at load (' .. AD.summary .. '); switch ' ..
+            (AD.active() and 'on' or 'off (no new tags and no old-save clean-up until it is turned on; the pet clean-up and the guard stay on for animals already tagged)') ..
+            ' (Settings > Gameplay, mods.stonehearth_expanded_bugfix.animal_despawn, read live; unset: ' ..
+            tostring(AD.default) .. ', ' .. tostring(AD.default_src) .. ')')
    else
       log('animal_despawn: NOT applied (' .. tostring(AD.load_result) .. ')')
    end
@@ -6292,7 +12766,11 @@ radiant.events.listen(radiant, 'radiant:game_loaded', function()
       if not AD.on then
          return
       end
-      AD.on_game_loaded()
+      if AD.active() then
+         AD.on_game_loaded()
+      else
+         log('animal_despawn: switched off (Settings > Gameplay); no old-save clean-up at this load')
+      end
       local hours = tonumber(number_config('animal_despawn_census', 0))
       if hours and hours > 0 then
          AD.start_census(hours)

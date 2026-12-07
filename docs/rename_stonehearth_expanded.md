@@ -141,9 +141,9 @@ need a short work folder (C:\Dev\x: the session scratchpad path is too long).
    (`git apply --3way`), then `-Check` (exit 0 = nothing left). It refuses a checkout with uncommitted changes. If the
    patch conflicts (main changed the same lines), it names the files and stops: resolve them, `git add`, commit, run
    `-Check`.
-3. Builds: native\build.cmd (`stonehearth_expanded.dll`, `stonehearth_expanded_inject.exe`), launcher\build.cmd,
-   ShUiHost (its status route changed name), the smods rebaked, and **native\lua51\build_lua.cmd + commit
-   native\lua51\build\lua-5.1.5.dll**: the DLL is tracked and its hook loader names the folders (UTF-16
+3. Builds: hook\build.cmd (`stonehearth_expanded.dll`, `stonehearth_expanded_inject.exe`), launcher\build.cmd,
+   ShUiHost (its status route changed name), the smods rebaked, and **hook\lua51\build_lua.cmd + commit
+   hook\lua51\build\lua-5.1.5.dll**: the DLL is tracked and its hook loader names the folders (UTF-16
    `%s\shperf\shperf_hook.dll`, `%s\shperf\hook_off` before the rename); the script lists it under "REBUILD AND COMMIT"
    and never edits a binary, and tools\make_release.ps1 refuses a Lua DLL older than its source. Not rebuilt, the
    shipped Lua DLL would look for the old folder, and every start (PLAY too: no injection since beta 3) would run
@@ -151,8 +151,8 @@ need a short work folder (C:\Dev\x: the session scratchpad path is too long).
 4. Offline checks as below; the Lua regression with its paths renamed:
    `sed -e 's/shperf_hook_only/stonehearth_expanded_hook/g; s/shperf_hook/stonehearth_expanded/g; s/SHPERF/SHEXP/g; s/shperf/stonehearth_expanded/g' aoc_fixes_regress.sh > aoc_fixes_regress_renamed.sh`
    (run it on DLL copies, not on the dev copy's x64 DLLs).
-5. Once, after the merge: `tools\rename_shperf.ps1 -DevCopy C:\Dev\Stonehearth` (below), then rebuild native\build and
-   install the new Lua DLL in the dev copy before any dev run (a stale native\build would test nothing new).
+5. Once, after the merge: `tools\rename_shperf.ps1 -DevCopy C:\Dev\Stonehearth` (below), then rebuild hook\build and
+   install the new Lua DLL in the dev copy before any dev run (a stale hook\build would test nothing new).
 
 Rehearsed on main 36b65e6 (2026-11-26): the run gives exactly the tree that passed the checks below; on a simulated
 later main (a new `shperf_*` switch, an edit next to a compat hunk in Manager.cs) the three-way step applied cleanly and
@@ -181,7 +181,7 @@ the new switch was renamed.
 
 ## Checks (2026-11-26, on main 36b65e6: the rehearsal run)
 
-- launcher `offline_test.ps1`: 297 of 297 (one needs a ShUiHost build in native\build\uihost: the injection check);
+- launcher `offline_test.ps1`: 297 of 297 (one needs a ShUiHost build in hook\build\uihost: the injection check);
   `beta1_upgrade_test.ps1` from a real beta 2 install (dev build of b78a14b, `-OldVersion 1.0.0-beta2`) and from a
   real beta 1 install: 35 of 35 each.
 - native: hookload 29, hashgate 12 cases, heap_kind (NT + segment), window_icon 19, net_zlib (+ mutants), save_keep (+

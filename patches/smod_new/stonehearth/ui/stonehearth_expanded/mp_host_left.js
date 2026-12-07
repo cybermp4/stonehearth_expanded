@@ -46,8 +46,8 @@
       var container = App.shellView;
       if (!(App.StonehearthConfirmView && container && container.addView)) { return false; }
       var title = T('mp_host_left.title', 'Multiplayer game ended');
-      var text = T('mp_host_left.text', 'You are back in the main menu because the multiplayer game ended: the host left it, ' +
-                   'removed you, or the connection to the host was lost.');
+      var text = T('mp_host_left.text', 'The multiplayer game ended: the host left, removed you, or the connection ' +
+                   'was lost.');
       // the stock confirm dialog; the text goes in after rendering, not through i18n (a ':' would read as a namespace)
       var v = container.addView(App.StonehearthConfirmView, { title: '', message: '', buttons: [{ label: T('mp_host_left.ok', 'OK') }] });
       Ember.run.scheduleOnce('afterRender', v, function() {

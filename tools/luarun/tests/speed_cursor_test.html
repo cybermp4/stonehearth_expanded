@@ -9,7 +9,7 @@
 // Compiles with the game's own less-1.3.3.js and the cursor mixins of base.less (both unpatched by us; taken from a
 // stonehearth.smod and served as /src/stock/ by the local test server; nothing of it is in this repo) and checks each
 // case twice: "classic" = the compiled CSS as Chrome 54
-// gets it, "modern" = after ShUiHost's cursor shim (kCursorShim, read from native/uihost/host_client.cpp), which turns
+// gets it, "modern" = after ShUiHost's cursor shim (kCursorShim, read from hook/uihost/host_client.cpp), which turns
 // each url() cursor into image-set(url() 32x). Served by scratchpad uitest_serve.ps1: /repo/ = this repo.
 (async function () {
    var out = document.getElementById('out'), lines = [], fails = 0;
@@ -52,7 +52,7 @@
       var base = await get('/src/stock/stonehearth/ui/root/css/base.less');
       var ourSpeed = await get('/repo/patches/smod/stonehearth/ui/game/widgets/game_speed/game_speed.less');
       var ourSettings = await get('/repo/mods/stonehearth_expanded_settings/ui/stonehearth_expanded_settings.less');
-      var hostCpp = await get('/repo/native/uihost/host_client.cpp');
+      var hostCpp = await get('/repo/hook/uihost/host_client.cpp');
       shim = hostCpp.split('R"JS(')[1].split(')JS"')[0];
       // base.less needs variables of other stock files: take only the mixins the cursors come from, as the game has them
       var mixin = function (name) {

@@ -187,8 +187,8 @@ try {
     $Nat = if ($Native) { $Native } else { $Main }
     Log "payload: patches from $Main, native parts from $Nat"
     $o = & "$Bin\shexp_payload.exe" --out $P --version 1.0.0-devtest --stock-smods "$Source\mods" --repo $Main `
-        --hook "$Nat\native\build\stonehearth_expanded.dll" --features "$Main\native\features.ini" --lua "$Nat\native\lua51\build\lua-5.1.5.dll" `
-        --openssl $OpenSsl --uihost "$Nat\native\build\uihost" --credits "$Nat\packaging\CREDITS.html" 2>&1 | Select-Object -Last 1
+        --hook "$Nat\hook\build\stonehearth_expanded.dll" --features "$Main\hook\features.ini" --lua "$Nat\hook\lua51\build\lua-5.1.5.dll" `
+        --openssl $OpenSsl --uihost "$Nat\hook\build\uihost" --credits "$Nat\packaging\CREDITS.html" 2>&1 | Select-Object -Last 1
     Log "payload: $o"; if ($LASTEXITCODE -ne 0) { throw 'payload build failed' }
     $r = Invoke-Launcher install, '--game', $Game, '--payload', $P
     if ($r.code -ne 0) { throw 'install failed' }

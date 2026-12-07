@@ -27,12 +27,16 @@ rem /pathmap: the exes keep no build path (the PDB path in their debug entry and
 rem tool's --scan-personal checks them)
 set CSOPT=/nologo /noconfig /nostdlib+ /langversion:latest /optimize+ /debug:portable /platform:anycpu /deterministic+ /warn:4 /nowarn:1591,1701 "/pathmap:%ROOT:~0,-1%=launcher" %DEF%
 
+rem the launcher's translations (release item 13; launcher\src\Lang.cs, docs\translation.md "The launcher"): every
+rem launcher\lang\<code>.txt but en.txt (the English is in the code) is embedded as ShExp.lang.<code>.txt
+set LANGRES=
+for %%F in ("%ROOT%lang\*.txt") do if /i not "%%~nF"=="en" call set LANGRES=%%LANGRES%% /resource:"%%~fF",ShExp.lang.%%~nF.txt
 rem the banner picture is embedded (user 2026-11-23; assets\launcher\README.md): GameAssets reads ShExp.banner_town.jpg
 rem our icon (user, beta 2: assets\logo\stonehearth_expanded.ico): the exe's Win32 icon (Explorer, the desktop shortcut)
 rem and ShExp.app.ico (ExeIcon.cs: the window's icon, the lower-memory copy's icon)
-%CSC% %CSOPT% /target:winexe /win32manifest:"%ROOT%src\app.manifest" /win32icon:"%ROOT%..\assets\logo\stonehearth_expanded.ico" /resource:"%ROOT%..\assets\launcher\banner_town.jpg",ShExp.banner_town.jpg /resource:"%ROOT%..\assets\logo\stonehearth_expanded.ico",ShExp.app.ico /out:"%OUT%\StonehearthExpanded.exe" %REFS% "%ROOT%src\*.cs" "%OUT%\gen\DevProtect.cs" || exit /b 1
+%CSC% %CSOPT% /target:winexe /win32manifest:"%ROOT%src\app.manifest" /win32icon:"%ROOT%..\assets\logo\stonehearth_expanded.ico" /resource:"%ROOT%..\assets\launcher\banner_town.jpg",ShExp.banner_town.jpg /resource:"%ROOT%..\assets\logo\stonehearth_expanded.ico",ShExp.app.ico %LANGRES% /out:"%OUT%\StonehearthExpanded.exe" %REFS% "%ROOT%src\*.cs" "%OUT%\gen\DevProtect.cs" || exit /b 1
 copy /y "%ROOT%src\App.config" "%OUT%\StonehearthExpanded.exe.config" >nul
-%CSC% %CSOPT% /target:exe /out:"%OUT%\shexp_payload.exe" %REFS% "%ROOT%tools\PayloadTool.cs" "%ROOT%src\Util.cs" "%ROOT%src\Known.cs" "%ROOT%src\LineDiff.cs" "%ROOT%src\SmodPatcher.cs" "%ROOT%src\Model.cs" "%ROOT%src\SegHeap.cs" "%ROOT%src\SmodGen.cs" "%OUT%\gen\DevProtect.cs" || exit /b 1
+%CSC% %CSOPT% /target:exe /out:"%OUT%\shexp_payload.exe" %REFS% "%ROOT%tools\PayloadTool.cs" "%ROOT%src\Util.cs" "%ROOT%src\Known.cs" "%ROOT%src\LineDiff.cs" "%ROOT%src\SmodPatcher.cs" "%ROOT%src\Model.cs" "%ROOT%src\SegHeap.cs" "%ROOT%src\Platform.cs" "%ROOT%src\SmodGen.cs" "%ROOT%src\GenFont.cs" "%ROOT%src\Lang.cs" "%OUT%\gen\DevProtect.cs" || exit /b 1
 rem (no native starter since beta 3, A2: the launcher starts the game itself, our Lua DLL loads the hook; a stale
 rem shexp_start.exe from an older build is removed so no test or package picks it up)
 if exist "%OUT%\shexp_start.exe" del /q "%OUT%\shexp_start.exe"

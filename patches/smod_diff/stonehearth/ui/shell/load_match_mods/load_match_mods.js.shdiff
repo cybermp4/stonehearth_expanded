@@ -1,6 +1,6 @@
 SHEXPDIFF 1
 base 97A1EB56D4CDE873167CCDEB0AAADD2467DF6F98B202F87FE9BF7C5FA37B920C 165
-result CCDF978A043AC9F9EE524D7E4B5E0DD152281DBF3D39A5240CFFFC531EDA9192 214
+result 6FED4468C90E358A2BFB0E8F80D71580EBF78ADEA1DD07E9D69D43BF3E282679 214
 @ 43 0 4
       // Stonehearth Expanded (hook switch base_hash_same): before the list is built, ask the hook which radiant /
       // stonehearth hash differences are the player's own stock archive or one of our installed builds
@@ -14,7 +14,7 @@ result CCDF978A043AC9F9EE524D7E4B5E0DD152281DBF3D39A5240CFFFC531EDA9192 214
 @ 136 0 43
    },
 
-   // Stonehearth Expanded (hook switch base_hash_same, native\hook\base_hash.h): for radiant / stonehearth only, a save
+   // Stonehearth Expanded (hook switch base_hash_same, hook\src\base_hash.h): for radiant / stonehearth only, a save
    // made with the player's own stock archive, or with one of our patched builds the launcher installed, counts as the
    // same mod while the loaded archive is exactly the one the launcher installed. The hook decides:
    // GET /stonehearth/ui/stonehearth_expanded_hook/hashsame/<mod>/<saved hash>/<loaded hash> answers "1". The engine's own load
