@@ -20,6 +20,7 @@
 #include "lgc.h"
 #include "lobject.h"
 #include "lopcodes.h"
+#include "lradiant_fast.h"  /* [perf] */
 #include "lstate.h"
 #include "lstring.h"
 #include "ltable.h"
@@ -50,6 +51,17 @@ int luaV_tostring (lua_State *L, StkId obj) {
   else {
     char s[LUAI_MAXNUMBER2STR];
     lua_Number n = nvalue(obj);
+#if defined(RADIANT_LUA_FASTPATHS)
+    if (luai_fpon(LUAI_FP_NUM2STR)) {  /* [perf] an integer below 1e14: the digits sprintf("%.14g") prints, without it */
+      int len = luai_fpint2str(s, n);
+      if (len >= 0) {
+        luai_fpcount(L, n2s_fast);
+        setsvalue2s(L, obj, luaS_newlstr(L, s, (size_t)len));  /* = luaS_new(L, s): len = strlen(s) */
+        return 1;
+      }
+      luai_fpcount(L, n2s_slow);
+    }
+#endif
     lua_number2str(s, n);
     setsvalue2s(L, obj, luaS_new(L, s));
     return 1;
@@ -588,6 +600,15 @@ void luaV_execute (lua_State *L, int nexeccalls) {
         int nresults = GETARG_C(i) - 1;
         if (b != 0) L->top = ra+b;  /* else previous instruction set top */
         L->savedpc = pc;
+#if defined(RADIANT_LUA_FASTPATHS)
+        if (luai_fpon(LUAI_FP_CCALL) && ttisfunction(ra) && clvalue(ra)->c.isC && luaD_ccallok(L)) {
+          /* [perf] a C function: luaD_precall's C branch inline (ldo.h), then as case PCRC below */
+          if (luaD_ccallfast(L, ra, nresults) != PCRC) return;  /* yield */
+          if (nresults >= 0) L->top = L->ci->top;
+          base = L->base;
+          continue;
+        }
+#endif
         switch (luaD_precall(L, ra, nresults)) {
           case PCRLUA: {
             nexeccalls++;
@@ -683,8 +704,47 @@ void luaV_execute (lua_State *L, int nexeccalls) {
         setobjs2s(L, cb+2, ra+2);
         setobjs2s(L, cb+1, ra+1);
         setobjs2s(L, cb, ra);
+#if defined(RADIANT_LUA_FASTPATHS)
+        /* [perf] LUAI_FP_NEXT: the iterator is the base library's next (pairs, or `next' itself) on a table: do what
+        ** luaD_call(next) would do, without the call. Only where the call would neither raise nor grow anything (C
+        ** stack limit, Lua stack, CallInfo array) and no call / return hook would run; an unknown key goes the stock
+        ** way (which raises "invalid key to 'next'" from next's own frame). The stack ends up exactly as after the call
+        ** (key at cb+2, value at cb+3, results moved down to cb, nil-filled), then the same GC check as luaD_call. */
+        if (luai_fpon(LUAI_FP_NEXT)) {
+          if (ttisfunction(ra) && clvalue(ra)->c.isC && clvalue(ra)->c.f == luaB_next && ttistable(cb+1) &&
+              !(L->hookmask & (LUA_MASKCALL | LUA_MASKRET)) && L->nCcalls + 1 < LUAI_MAXCCALLS &&
+              L->ci != L->end_ci &&
+              (char *)L->stack_last - (char *)(cb+3) > LUA_MINSTACK*(int)sizeof(TValue)) {
+            int more;
+            L->savedpc = pc;
+            more = luaH_nextfast(L, hvalue(cb+1), cb+2);
+            if (more >= 0) {
+              StkId res = cb, first = cb+2, top = cb+3+more;  /* next returned 2 values (key, value) or 1 (nil) */
+              int wanted = GETARG_C(i);
+              if (!more) setnilvalue(cb+2);
+              L->ci->savedpc = pc;
+              for (; wanted != 0 && first < top; wanted--)
+                setobjs2s(L, res++, first++);
+              while (wanted-- > 0)
+                setnilvalue(res++);
+              L->top = res;
+              luai_fpcount(L, next_fast);
+              Protect(luaC_checkGC(L));
+              goto tforcalled;
+            }
+            luai_fpcount(L, next_slow);
+          }
+          else if (ttisfunction(ra) && clvalue(ra)->c.isC && clvalue(ra)->c.f == luaB_next)
+            luai_fpcount(L, next_slow);
+          else
+            luai_fpcount(L, tfor_other);
+        }
+#endif
         L->top = cb+3;  /* func. + 2 args (state and index) */
         Protect(luaD_call(L, cb, GETARG_C(i)));
+#if defined(RADIANT_LUA_FASTPATHS)
+       tforcalled:
+#endif
         L->top = L->ci->top;
         cb = RA(i) + 3;  /* previous call may change the stack */
         if (!ttisnil(cb)) {  /* continue loop? */

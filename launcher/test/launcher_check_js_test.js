@@ -44,6 +44,12 @@ function runUntil(t) {
 G.console = { log: function (m) { logs.push(String(m)); } };
 var store = {}; G.sessionStorage = { getItem: function (k) { return store.hasOwnProperty(k) ? store[k] : null; }, setItem: function (k, v) { store[k] = String(v); } };
 function promise(ok, value) { var p = { done: function (f) { if (ok) { f(value); } return p; }, fail: function (f) { if (!ok) { f(); } return p; }, always: function (f) { f(); return p; } }; return p; }
+// "update": an OLDER install (Beta 4: its baked copy, its hook) next to this Workshop copy -> the Workshop copy's update
+// notice (U), the installed copy itself shows nothing (user 2026-12-06)
+var newest = (/var EXPECTS = '([^']*)'/.exec(bakedSrc) || [])[1] || "?";
+var newestName = (/var DISPLAY = '([^']*)'/.exec(bakedSrc) || [])[1] || newest;
+if (mode === "update") { bakedSrc = bakedSrc.replace(/var EXPECTS = '[^']*'/, "var EXPECTS = '1.0.0-beta4'").replace(/var DISPLAY = '[^']*'/, "var DISPLAY = 'Beta 4'"); }
+var configAnswer = {};   // what radiant:get_config answers (no saved choice)
 var expects = (/var EXPECTS = '([^']*)'/.exec(bakedSrc) || [])[1] || "?";   // the hook version the scripts ship with
 var display = (/var DISPLAY = '([^']*)'/.exec(bakedSrc) || [])[1] || "";   // its name for players ("Beta 3"; "" = the version)
 var base = mode === "reload" || mode === "quickload" ? "nohook" : mode === "stocknomods" ? "stock" : mode;
@@ -102,7 +108,7 @@ G.$.each = function (o, f) { for (var k in o) { if (o.hasOwnProperty(k)) { f(k, 
 G.radiant = {
    call: function (name, a, b) {
       calls.push({ what: name, at: now });
-      if (name === "radiant:get_config") { return promise(true, {}); }
+      if (name === "radiant:get_config") { return promise(true, configAnswer); }
       if (name === "radiant:set_config") { setConfig.push(a + "=" + b); return promise(true, null); }
       if (name === "radiant:open_url_external") { opened.push(a); return promise(true, null); }
       return promise(true, null);
@@ -117,7 +123,7 @@ function newApp() {
       return { $: function (sel) {
          if (!sel) { return {}; }
          return { css: function (c) { if (sel === "#buttons") { opts.buttonsCss = c; } }, first: function () { return {
-            text: function (t) { if (sel === ".title") { opts.shownTitle = String(t); } },
+            text: function (t) { if (sel === ".title") { opts.shownTitle = String(t); } if (sel === "p") { opts.shownText = String(t); } },
             html: function (h) { if (sel === "p") { opts.shownHtml = String(h); } } }; } };
       } };
    } } };
@@ -176,7 +182,19 @@ if (base === "stock") {
 } else {
    check(!p1.workshopFlag, "the Workshop copy stays out with the launcher installed (the baked copy not blocked)");
    var want = base === "nohook" && mode !== "quickload" ? "B" : base === "older" ? "C" : "";
-   check(kinds() === want, "the baked copy: " + (want ? "pop-up " + want + " once" : "no pop-up") + " (got '" + kinds() + "')");
+   if (mode === "update") {
+      check(kinds() === "U" && popups.length === 1, "the installed copy shows nothing, the Workshop copy the update notice once (got '" + kinds() + "', " + popups.length + " pop-up(s))");
+      var pu = popups.length ? popups[0] : {}, lu = []; for (var u = 0; u < (pu.buttons || []).length; u++) { lu.push(pu.buttons[u].label); }
+      check(pu.shownTitle === "A new update of Stonehearth Expanded is available", "its title ('" + pu.shownTitle + "')");
+      check(pu.shownText === "Stonehearth Expanded " + newestName + " is out (you have 1.0.0-beta4). Download it from the release page and install it with its launcher.", "its text names the new version and the installed one ('" + pu.shownText + "')");
+      check(lu.join("|") === "Release page|Don't show again|Continue" && pu.buttonsCss && pu.buttonsCss["white-space"] === "normal", "its 3 buttons, the row may wrap (" + lu.join(" | ") + ")");
+      opened = []; setConfig = [];
+      if (pu.buttons) { pu.buttons[0].click(); pu.buttons[1].click(); }
+      check(opened.length === 1 && opened[0] === DOWNLOAD, "'Release page' opens the release page (" + opened.join(", ") + ")");
+      check(setConfig.join(",") === "stonehearth_expanded_update_notice=" + newest, "'Don't show again' keeps it off for this version only (" + setConfig.join(",") + ")");
+   } else {
+      check(kinds() === want, "the baked copy: " + (want ? "pop-up " + want + " once" : "no pop-up") + " (got '" + kinds() + "')");
+   }
    check(links.length === 1, "one menu link (" + links.length + ")");
    check(readies === (hook ? 1 : 0), "the ready signal " + (hook ? "once" : "not sent (no hook)") + " (" + readies + ")");
    // the matching hook by the display name, an older one by its version (a mismatch stays visible)
@@ -202,6 +220,8 @@ if (base !== "stock") { check(menuButtons.length === 0 && getDivs === 0 && getSt
 var g1 = firstAt(isGetConfig, p1.from);
 if (mode === "same") {
    check(count(isGetConfig) === 0, "no config call with a matching hook (" + count(isGetConfig) + ")");
+} else if (mode === "update") {
+   check(count(isGetConfig) === 1 && g1 >= t1 + 7000, "one config read (the notice's), 7 s or more after the title screen (" + count(isGetConfig) + ", at +" + (g1 - t1) + " ms)");
 } else if (mode === "quickload") {
    check(count(isGetConfig) === 0 && popups.length === 0, "left the title screen before 5 s: no config call, no pop-up (" + count(isGetConfig) + " call(s), " + popups.length + " pop-up(s))");
 } else {
@@ -217,5 +237,18 @@ if (mode === "reload") {
    var p2 = pageLoad(0);
    check(calls.length === before, "a page reload in the same process asks nothing (" + (calls.length - before) + " new call(s))");
    check(popups.length === popupsBefore && links.length === 1, "no second pop-up, the link again (" + (popups.length - popupsBefore) + " new pop-up(s), " + links.length + " link(s))");
+}
+if (mode === "update") {
+   // the same process again (Quit to main menu): nothing; a new process after "Don't show again": one read, no pop-up
+   var before2 = calls.length, popups2 = popups.length;
+   links = []; pageLoad(0);
+   check(popups.length === popups2 && count(isGetConfig) === 1, "a page reload: no second notice, no second config read (" + (popups.length - popups2) + " pop-up(s))");
+   store = {}; configAnswer = { stonehearth_expanded_update_notice: newest };
+   var gBefore = count(isGetConfig);
+   links = []; pageLoad(0);
+   check(popups.length === popups2 && count(isGetConfig) === gBefore + 1, "a new start after 'Don't show again': one config read, no notice (" + (popups.length - popups2) + " pop-up(s))");
+   store = {}; configAnswer = {};
+   links = []; pageLoad(2000);
+   check(popups.length === popups2, "a new start that leaves the title screen within 7 s: no notice (" + (popups.length - popups2) + " pop-up(s))");
 }
 WScript.Echo("RESULT: " + pass + " passed, " + fail + " failed");

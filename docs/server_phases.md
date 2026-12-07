@@ -666,3 +666,50 @@ frames >= 50 / >= 75 ms and t/s. Both go through the coordinator; the default fl
   - Per update: `sensor_incr` skips 3.09 M of 4.18 M updates at 4.3 us (re-testing 14.4 entries), `sensor_nochange`
     skips 0.51 M at 7.7 us. ~0.57 M (14 %) run the original after a wasted re-scan (8.6 us).
   - The engine's average update was ~18.5 us.
+### 6.8 `sensor_mt` (item 22, built 2026-12-04 on branch sensor-mt; off by default, needs `sensor_nochange`, 2 = verify)
+- **Why:** 405 save at 4x (run 20261204_151903): physics 8.65 ms/t, contents updates 7.74 ms/t (453 per tick). Still
+  sensors 6.4 ms/t (4.85 M of 5.49 M unchanged by `sensor_incr` at 7.7 us; 0.64 M changed -> original), moving sensors
+  0.36 M at 46 us. The tick ends at 48.2 ms, past the job deadline at 43.9 ms.
+- **Hook:** `0x662030` (the dirty-sensor loop; prologue 6 bytes stolen). Its list is the NavGrid's dirty
+  `unordered_set<shared_ptr<SensorTracker>>` (grid+0x420: head pointer +0x428, size +0x430; node {next, prev,
+  shared_ptr}); the original move-constructs it (`0x63F3C0`, order kept) and calls `0x683C50` per node in list order.
+  - **Prep** (server thread): read the list; serial = Sensor gone, a second tracker of the same Sensor (later in the
+    list), tile cache unreadable; tile caches and `sensor_incr` eligibility from the `sensor_nochange` records (the
+    records are built in one pass, read in a second; a drop in between -> the tick runs serially).
+  - **Phase A** (up to 3 workers = physical cores - 2, plus the server thread, claiming sensors one by one):
+    `sensor_mt_core.h` `mt_compute` = `sensor_incr`'s check when eligible, else the full scan with the passing entities'
+    weak_ptr values; Map equal -> no change; else the entities in the engine's local-map order.
+  - **Phase B** (`hk_sensor_update`, list order): no change -> +0xF8 cleared under the perfmon state (as
+    `sensor_nochange`'s skip); changed -> `mt_apply` = the engine's own diff with the engine's functions: Sensor lock
+    `0x687E30`, node copies (weak + 1), per entity in local-map order "find, not there -> `dm_map_adding`" (thunk
+    `0x3F1D9`), the Map walked with the engine's iterator thunks (`0x58602` begin, `0x237C7` end, `0x7E541` !=,
+    `0x7B29C` *, `0x4CF5F` ++) AFTER the adds, `dm_map_removing` (thunk `0x18525`, key by value) in that order, then the
+    node and Sensor releases. Same calls, arguments and order as `0x683C50` from `0x684A28` on.
+- **The local map's order (`0x683C50`):** a tr1-style hash map on a node pool, B = `0x2D23A0`(lower_bound) of
+  `0x2D24C0(0x41)` (largest table prime <= 0x41) over the 256-entry table at `0x1B8F070` = **61** (read at install and
+  logged), max load factor 10000 (rehash only past 610,000 elements; refused at B * 5000). New node at the HEAD of
+  bucket `(uint64)(int64)id % B`; iteration = buckets 0..B-1, each chain from its head -> bucket ascending, scan order
+  descending.
+- **Exactness guard (world epoch `g_mtWorld`, server thread):** bumped by tile notifications, sensor tile walks, nav
+  tile constructors, SensorTracker destructors, contents Map loads / clears and any luabind pcall (`0x10D6240`) while
+  the loop runs (a synchronous trace; stock and ACE trace sensors asynchronously). Off-thread record drops count too.
+  From the first sensor whose turn comes after it moved, or whose list position does not match, the rest of the tick
+  runs the serial path. Serial ticks: log level >= 5, fewer than 16 sensors, list unreadable, records dropped in prep,
+  after a phase A fault (then for good).
+- **Records:** an applied sensor's record is left as the serial path leaves it (notifications taken before the apply,
+  validated after, this update's multi-tracker list). The `sensor nochange` / `sensor incr` log lines now count the
+  serial path's updates only; threaded ones are in `sensor mt`.
+- **Verify (= 2):** phase A runs, the original applies with its Map calls recorded at the census call sites: no change
+  -> no calls; changed -> the adds (key, weak value, order) equal phase A's prediction, removes = the Map's count minus
+  the kept ids, distinct, none passing; the Map afterwards holds exactly the passing ids. Mode 1 checks that last
+  point after every apply ("post-apply bad").
+- **Offline test** `hook\test\sensor_mt_test.cpp` (`build_sensor_mt_test.cmd`, mutants `sensor_mt_mutants.ps1`):
+  engine model of `0x683C50` (linear de-dup, head-insertion buckets, Map model whose order changes as it grows or
+  loses keys, iterator functions) vs prep + phase A on 0 or 3 threads + phase B, 3,200 ticks with `sensor_incr`
+  records across ticks (notified changes plus unnotified multi-tracker record changes), shared Sensors, dead
+  Sensors, negative ids: same Map calls in the same order, same end Maps, use / weak counts and +0xF8 flags; a
+  synchronous callback inside an add that changes the world: the fallback matches, without it 552 of 1,147 ticks
+  differ.
+- **Log:** hook.log `sensor mt` (per minute): ticks threaded / serial by reason, updates threaded (by workers), no
+  change (by `sensor_incr`) / changed (adds, removes), serial updates by reason, prep + phase A / phase B / loop ms per
+  threaded tick, post-apply bad, verify mismatches by kind. summary.txt `sensor_mt_*` rows.

@@ -1,0 +1,378 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>multiplayer chat test</title></head>
+<body style="margin:0;background:#1b1b1b">
+<!-- Offline test of the patched stonehearth/ui/game/chat/chat.js + chat.less (Public release 1.0 item 8: the chat sound for
+     new messages from other players, Settings > Gameplay "Chat sound for new messages", and the emojis) on the REAL chat
+     window: the stock template (chat.html), the stock App.View, real Ember 1.8.1 / Handlebars / jQuery, the real
+     radiant object.js + our trace.js on the fake engine (ui_fake_engine.js: the chat service is a trace, the posts and
+     sounds are calls), the game's LESS 1.3.3 (style.less + chat.less). Serve over http (file:// pages cannot fetch):
+       /repo/ = this worktree, /src/ = the extracted stock smods (%TEMP%\stonehearth_expanded_luatests: stock/stonehearth/...,
+       radiant/radiant/...)
+     and open /repo/tools/luarun/tests/chat_test.html (about 1000 x 700 px). Each run is a fresh iframe with one copy of
+     chat.js and one saved value of mods.stonehearth.stonehearth_expanded_chat_sound:
+       default / saved_true / saved_junk / no_defaults   ON: nothing saved (the repo's defaults.json: ON) / true / "maybe"
+                                         (no switch value: the default) / nothing and no defaults.json (the literal: ON)
+       saved_false / saved_off / defaults_off           OFF: false / " Off " / nothing with a defaults.json that says false
+       stock      the base game's chat.js + chat.less: its sound bug must show (your own message plays the sound again
+                  after one from another player) and its text must stay escaped
+       mutation:N our chat.js with mutation N (setting ON): the check it names must FAIL
+     Per run, in order: the history (messages of both players) arrives; a message from player_2; another at once (within
+     2 s); your own message sent with Enter through the real input; one from player_2 while you type in the chat (no
+     sound); one with the chat input still focused but the game window in the background (alt-tab: the sound); one
+     with the setting switched off live (and on again); one after the 2 s gap. Every step's sound calls are recorded
+     (radiant:play_sound with the game's chat sound, volume 30, one at a time). Then the rendering: codes and emoticons
+     as emojis (text nodes + emoji spans), a message full of HTML (nothing of it becomes an element, nothing runs), plain
+     text untouched, things that are no codes (URLs, times, a:)b, :foo:); the picker (32 emojis, a code at the cursor,
+     the input + button as wide as the stock input); a long emoji message cut to the 1024 bytes the server keeps, on a
+     character boundary; the pure helpers (parse, cutBytes, newSince with equal messages).
+     Shows PASS or the failed checks in #out and as the page title (ALL OK / FAILED n); ?run=... is one iframe run. -->
+<pre id="out" style="color:#ddd;font:12px Consolas,monospace;white-space:pre-wrap">running</pre>
+<div id="area"></div>
+<script>
+var out = document.getElementById('out');
+function param(name, dflt) { var m = new RegExp('[?&]' + name + '=([^&]*)').exec(location.search); return m ? decodeURIComponent(m[1]) : dflt; }
+var OURS_JS = '/repo/patches/smod/stonehearth/ui/game/chat/chat.js';
+var OURS_LESS = '/repo/patches/smod/stonehearth/ui/game/chat/chat.less';
+var DEFAULTS = '/repo/mods/stonehearth_expanded_bugfix/defaults.json';
+var CFG = 'mods.stonehearth.stonehearth_expanded_chat_sound';
+var STOCK = '/src/stock/stonehearth/ui/';
+var BASE = ['/src/radiant/radiant/js/external/jquery-2.1.4.js', '/src/radiant/radiant/js/external/underscore-1.5.2.js',
+            '/src/radiant/radiant/js/external/simple_class.js', '/src/radiant/radiant/js/radiant/core.js',
+            '/repo/tools/luarun/tests/ui_fake_engine.js', '/src/radiant/radiant/js/radiant/object.js',
+            '/repo/patches/smod/radiant/js/radiant/trace.js',
+            STOCK + 'root/js/libs/jquery-ui-1.10.3.min.js', STOCK + 'root/js/libs/i18next-1.10.1.js',
+            STOCK + 'root/js/libs/handlebars-v1.3.0.js', STOCK + 'root/js/libs/ember-1.8.1.min.js', STOCK + 'root/js/libs/less-1.3.3.js'];
+var SAVED = { default: undefined, saved_true: true, saved_junk: 'maybe', no_defaults: undefined,
+              saved_false: false, saved_off: ' Off ', defaults_off: undefined, stock: undefined, mutation: undefined };
+var ON = { default: 1, saved_true: 1, saved_junk: 1, no_defaults: 1, mutation: 1 };
+// [from, to, the check that must fail]
+var MUTATIONS = [
+   ['return m && m.player_id != me; }', 'return !!m; }', 'own'],                                                   // 0 your own messages sound too
+   ['var MIN_GAP_MS = 2000;', 'var MIN_GAP_MS = 0;', 'throttle'],                                                  // 1 no 2 s gap
+   ["if (input && input.length && typing(input[0])) { return 'typing in the chat'; }", 'void 0;', 'typing'],       // 2 sound while typing
+   ["if (!prev) { return 'history'; }", 'if (!prev) { prev = []; }', 'history'],                                    // 3 the history sounds
+   ['out.appendChild(document.createTextNode(p.t));', "out.insertAdjacentHTML('beforeend', p.t);", 'xss'],         // 4 text as HTML
+   ["(^|\\\\s)(' + emo.join('|') + ')(?=$|[\\\\s.,!?])", "()(' + emo.join('|') + ')", 'no_convert'],               // 5 emoticons anywhere
+   ['n = 4; w = 2;', 'n = 2; w = 2;', 'bytes'],                                                                    // 6 UTF-16 units, not bytes
+   ['C.on = switchValue(v, C.def) === true;', 'C.on = true;', 'live_off'],                                          // 7 the setting ignored
+   ['volume: CHAT_VOLUME, max_instances: 1 }', '}', 'other'],                                                       // 8 the stock loudness
+   ['if (!prev.length) { return list.slice(0); }\n      for (var d = 0;', 'for (var d = 1;', 'newsince'],          // 9 a list whose start was dropped
+   ["var stock = view.$('.chatMessage > span').last();", "var stock = view.$('.chatMessage > span').first();", 'emoji_render'],  // 10 wrong span
+   ["$box.addClass('shexpHasEmoji').append($button);", '$box.append($button);', 'layout'],                          // 11 input not narrowed
+   ['document.activeElement === el && (!document.hasFocus || document.hasFocus());', 'document.activeElement === el;', 'away']   // 12 alt-tabbed = typing
+];
+
+// ---- one run, inside an iframe --------------------------------------------------------------------------------------
+function loadScript(src) {
+   return new Promise(function (resolve, reject) {
+      var s = document.createElement('script'); s.src = src; s.onload = resolve;
+      s.onerror = function () { reject('could not load ' + src); };
+      document.head.appendChild(s);
+   });
+}
+function fetchText(src) { return fetch(src, { cache: 'no-store' }).then(function (r) { if (!r.ok) { throw 'could not fetch ' + src; } return r.text(); }); }
+function inject(text, name) { var s = document.createElement('script'); s.textContent = text + '\n//# sourceURL=' + name; document.head.appendChild(s); }
+function replaceOnce(text, from, to, what) {
+   var i = text.indexOf(from);
+   if (i < 0 || text.indexOf(from, i + 1) >= 0) { throw what + ': edit text not found exactly once: ' + from; }
+   return text.substring(0, i) + to + text.substring(i + from.length);
+}
+function compileLess(urls) {
+   return fetchText(STOCK + 'root/css/style.less').then(function (data) {
+      urls.forEach(function (u) { data += '\n@import "' + u + '";'; });
+      return new Promise(function (resolve, reject) {
+         new less.Parser({ paths: [STOCK + 'root/css/'] }).parse(data, function (err, tree) {
+            if (err) { reject('LESS: ' + JSON.stringify(err)); return; }
+            $('<style/>').html(tree.toCSS()).appendTo('head');
+            resolve();
+         });
+      });
+   });
+}
+function E(cp) {   // a code point as a string (no \u escapes in this file)
+   return cp > 0xFFFF ? String.fromCharCode(0xD800 + ((cp - 0x10000) >> 10), 0xDC00 + ((cp - 0x10000) & 0x3FF)) : String.fromCharCode(cp);
+}
+function utf8Bytes(s) { return unescape(encodeURIComponent(s)).length; }
+
+async function runOne(spec) {
+   for (var i = 0; i < BASE.length; i++) { await loadScript(BASE[i]); }
+   var variant = spec.variant, saved = SAVED[variant], mu = variant === 'mutation' ? MUTATIONS[spec.mutation] : null;
+   var ours = variant !== 'stock';
+   FakeEngine.handlers['radiant:get_config'] = function (k) { var o = {}; o[k] = k === CFG ? saved : undefined; return o; };
+   var realAjax = jQuery.ajax;
+   jQuery.ajax = function (opts) {
+      if (opts && opts.url === '/stonehearth/stonehearth_expanded/defaults.json') {
+         if (variant === 'defaults_off' || variant === 'no_defaults') {
+            var dd = jQuery.Deferred();
+            setTimeout(function () { if (variant === 'defaults_off') { dd.resolve({ chat_sound: false }); } else { dd.reject({ status: 404 }, 'error', 'Not Found'); } }, 0);
+            return dd.promise();
+         }
+         opts = $.extend({}, opts, { url: DEFAULTS });
+      }
+      return realAjax.call(this, opts);
+   };
+   i18n.init({ lng: 'en', resStore: { en: { translation: {} } }, fallbackLng: false, getAsync: false });
+   var logs = [], consoleLog = console.log;
+   console.log = function () { logs.push(Array.prototype.join.call(arguments, ' ')); return consoleLog.apply(console, arguments); };
+   // message times: the history before this window opened, the new ones after (the stock check compares them with the
+   // time the window opened)
+   var URI = 'object://game/chat_service', list = [], ts = Math.floor(Date.now() / 1000) - 100, posted = [];
+   document.hasFocus = function () { return true; };   // (this page as the focused game window: :focus follows focus())
+   var msg = function (player, text) { ts += 1; return { player_id: player, chat_text: text, timestamp: ts }; };
+   var push = function () { FakeEngine.push(URI, { chat_messages: list.slice() }); };
+   FakeEngine.handlers['stonehearth:get_service'] = function (name) { return name === 'chat' ? { result: URI } : {}; };
+   FakeEngine.handlers['stonehearth.chat post_chat_message_command'] = function (text) {
+      posted.push(text); list.push(msg('player_1', text)); setTimeout(push, 0); return {};
+   };
+   FakeEngine.handlers['radiant:play_sound'] = function () { return { sound_id: 1 }; };
+   window.App = Ember.Namespace.create({
+      stonehearth: { modalStack: [] },
+      hotkeyManager: { bindActionsWithin: function () {}, unbindActionsWithin: function () {} },
+      stonehearthClient: { getPlayerId: function () { return 'player_1'; }, isHostPlayer: function () { return true; } },
+      presenceClient: { getSteamName: function (p) { return p === 'player_1' ? 'Me' : 'Friend'; }, getPlayerDisplayName: function (p) { return p; },
+                        getPlayerColor: function () { return { x: 200, y: 180, z: 90 }; } },
+      constants: { multiplayer: { communication: { CHAT_SOUND: 'stonehearth:sounds:chat_message_posted', CHAT_DENIED_SOUND: 'stonehearth:sounds:chat_denied' } } }
+   });
+   await loadScript(STOCK + 'root/js/stonehearth/view.js');
+   var html = await fetchText(STOCK + 'game/chat/chat.html');
+   html.replace(/<script type="text\/x-handlebars" data-template-name="([^"]+)">([\s\S]*?)<\/script>/g, function (all, name, body) {
+      Ember.TEMPLATES[name] = Ember.Handlebars.compile(body);
+   });
+   var text = (await fetchText(ours ? OURS_JS : STOCK + 'game/chat/chat.js')).replace(/\r/g, '');
+   if (mu) { text = replaceOnce(text, mu[0], mu[1], 'mutation ' + spec.mutation); }
+   inject(text, 'chat.js');
+   await compileLess([ours ? OURS_LESS : STOCK + 'game/chat/chat.less']);
+   await new Promise(function (r) { $(r); });
+   await FakeEngine.settle(6);   // defaults.json + the saved value
+
+   var d = { checks: [], errors: [], probe: null, logs: [] };
+   var check = function (name, ok, info) { d.checks.push({ name: name, ok: !!ok, info: info === undefined ? '' : String(info) }); };
+   window.addEventListener('error', function (e) { d.errors.push(String(e.message)); });
+   var C = window.stonehearthExpandedChat;
+   var on = !!ON[variant];
+   if (ours) {
+      check('installed', C && typeof C.onMessages === 'function' && typeof C.set === 'function', typeof C);
+      check('setting', C && C.on === on, C && ('on=' + C.on + ' def=' + C.def + ' saved=' + JSON.stringify(C.saved)));
+   }
+   var sounds = function () { return FakeEngine.calls.filter(function (c) { return c.fn === 'radiant:play_sound'; }); };
+   var chatSounds = function () { return sounds().filter(function (c) { return c.args[0] && c.args[0].track === 'stonehearth:sounds:chat_message_posted'; }).length; };
+   var gap = function () { if (C) { C.lastSound = -1e15; } };
+
+   // the history: there before the window (messages of both players, one with a code)
+   list.push(msg('player_2', 'hello from before :)'), msg('player_1', 'my old message'), msg('player_2', 'old again'));
+   FakeEngine.values[URI] = { chat_messages: list.slice() };
+   var view = App.StonehearthChatView.create({ container: Ember.Application.buildContainer(App) });
+   Ember.run(function () { view.appendTo('#area'); });
+   await FakeEngine.settle(6);
+   var $input = view.$('#input');
+   check('history', chatSounds() === 0, chatSounds());
+   check('history rendered', view.$('.chatMessage').length === 3, view.$('.chatMessage').length);
+   ts = Math.floor(Date.now() / 1000) + 5;
+
+   list.push(msg('player_2', 'hi there :smile:')); push(); await FakeEngine.settle(4);
+   var s1 = sounds()[0];
+   check('other', on ? chatSounds() === 1 && s1 && JSON.stringify(s1.args[0]) === JSON.stringify({ track: 'stonehearth:sounds:chat_message_posted', volume: 30, max_instances: 1 })
+                     : chatSounds() === 0, chatSounds() + ' ' + JSON.stringify(s1 && s1.args));
+   list.push(msg('player_2', 'second at once')); push(); await FakeEngine.settle(4);
+   check('throttle', chatSounds() === (on ? 1 : 0), chatSounds());
+
+   gap();
+   var before = chatSounds();
+   $input.val('my own message :D');
+   $input.trigger($.Event('keydown', { keyCode: 13, which: 13, originalEvent: { repeat: false } }));
+   await FakeEngine.settle(6);
+   check('own sent', posted.length === 1 && posted[0] === 'my own message :D' && $input.val() === '', JSON.stringify(posted));
+   check('own', chatSounds() === before, before + ' -> ' + chatSounds());
+   d.stockBug = chatSounds() > before;   // (the stock run: the old mark makes your own message sound again)
+
+   gap(); before = chatSounds();
+   $input.focus();
+   var focused = document.activeElement === $input[0];   // (jQuery's :focus goes to the browser's own, which asks the real window)
+   list.push(msg('player_2', 'while you type')); push(); await FakeEngine.settle(4);
+   check('typing', focused && chatSounds() === before, 'focused=' + focused + ' ' + before + ' -> ' + chatSounds());
+   d.typingFocus = focused;
+   // the game window in the background (alt-tab), the chat input still focused: not typing, so the sound (setting on)
+   gap(); before = chatSounds();
+   document.hasFocus = function () { return false; };
+   list.push(msg('player_2', 'while you are away')); push(); await FakeEngine.settle(4);
+   check('away', document.activeElement === $input[0] && chatSounds() === before + (on ? 1 : 0), before + ' -> ' + chatSounds());
+   document.hasFocus = function () { return true; };
+   $input.blur();
+
+   if (C) {
+      gap(); before = chatSounds();
+      C.set(false);
+      list.push(msg('player_2', 'with the setting off')); push(); await FakeEngine.settle(4);
+      check('live_off', chatSounds() === before, before + ' -> ' + chatSounds());
+      C.set(true); gap();
+      list.push(msg('player_2', 'with the setting on again')); push(); await FakeEngine.settle(4);
+      check('live_on', chatSounds() === before + 1, before + ' -> ' + chatSounds());
+      C.set(saved);
+      check('setting restored', C.on === on, C.on);
+   }
+   if (C) { C.lastSound = Date.now() - 2100; }   // the 2 s gap has passed
+   before = chatSounds();
+   list.push(msg('player_2', 'after the gap')); push(); await FakeEngine.settle(4);
+   check('after_gap', chatSounds() === before + (on ? 1 : 0), before + ' -> ' + chatSounds());
+   check('one at a time', sounds().every(function (c) { return !ours || (c.args[0] && c.args[0].max_instances === 1); }), sounds().length);
+
+   // ---- rendering
+   var msgText = function (t) {   // the shown message whose data is t: what the player sees in its text part
+      var v = view.$('.chatMessage').filter(function () { return $(this).find('span').eq(2).text() === t; }).first();
+      if (!v.length) { return null; }
+      var mine = v.find('.shexpChatText'), stockSpan = v.find('> span').eq(2);
+      var shown = mine.length ? mine : stockSpan;
+      return { el: v, mine: mine.length, stockHidden: stockSpan.css('display') === 'none', text: shown.text(),
+               emojis: shown.find('.shexpEmoji').map(function () { return $(this).text() + '=' + this.title; }).get().join(' '),
+               elements: shown.find('*').not('.shexpEmoji').length, nodes: mine.length ? mine[0].childNodes.length : 0 };
+   };
+   var XSS = '<img src="x" onerror="window.__xss=1"><b>bold</b> :) <script>window.__xss=2<\/script> & "q" \'a\' :heart:';
+   var CASES = ['hello :smile: and :) ok', 'plain text, nothing to change', XSS,
+                'http://example.com/a:)b 10:30:00 a:)b :foo: :: x:D <3<3 :o: :-)', ':D', 'XD! <3. ;) :P :thumbsup::fire:',
+                ':SMILE: :+1: :-1: :100:', 'emoji typed raw ' + E(0x1F600) + ' stays'];
+   CASES.forEach(function (t) { list.push(msg('player_2', t)); });
+   push(); await FakeEngine.settle(6);
+   var r0 = msgText(CASES[0]), r1 = msgText(CASES[1]), r2 = msgText(CASES[2]), r3 = msgText(CASES[3]), r4 = msgText(CASES[4]);
+   var r5 = msgText(CASES[5]), r6 = msgText(CASES[6]), r7 = msgText(CASES[7]);
+   d.rendered = [r0, r2, r3, r5, r6].map(function (r) { return r && { text: r.text, emojis: r.emojis }; });
+   if (ours) {
+      check('emoji_render', r0 && r0.mine && r0.stockHidden && r0.text === 'hello ' + E(0x1F604) + ' and ' + E(0x1F642) + ' ok' &&
+            r0.emojis === E(0x1F604) + '=:smile: ' + E(0x1F642) + '=:)' && r0.elements === 0 && r0.nodes === 5, JSON.stringify(r0 && { t: r0.text, e: r0.emojis, n: r0.nodes }));
+      check('plain', r1 && !r1.mine && !r1.stockHidden && r1.text === CASES[1], JSON.stringify(r1 && { m: r1.mine, h: r1.stockHidden }));
+      check('xss', r2 && r2.mine && r2.elements === 0 && window.__xss === undefined && view.$('img, b, script').length === 0 &&
+            r2.text === XSS.replace(' :) ', ' ' + E(0x1F642) + ' ').replace(':heart:', E(0x2764) + E(0xFE0F)),
+            JSON.stringify(r2 && { t: r2.text, el: r2.elements, xss: window.__xss }));
+      check('no_convert', r3 && r3.mine && r3.text === 'http://example.com/a:)b 10:30:00 a:)b :foo: :: x:D <3<3 :o: ' + E(0x1F642),
+            JSON.stringify(r3 && r3.text));
+      check('emoticons alone', r4 && r4.text === E(0x1F603) && r5 && r5.text === E(0x1F606) + '! ' + E(0x2764) + E(0xFE0F) + '. ' + E(0x1F609) + ' ' + E(0x1F61B) + ' ' + E(0x1F44D) + E(0x1F525),
+            JSON.stringify([r4 && r4.text, r5 && r5.text]));
+      check('names', r6 && r6.text === E(0x1F604) + ' ' + E(0x1F44D) + ' ' + E(0x1F44E) + ' ' + E(0x1F4AF), JSON.stringify(r6 && r6.text));
+      check('raw emoji untouched', r7 && !r7.mine && r7.text === CASES[7], JSON.stringify(r7 && r7.text));
+      check('history codes rendered', !!msgText('hello from before :)') && msgText('hello from before :)').mine === 1, '');
+   } else {
+      d.stockEscaped = !!(r2 && r2.elements === 0 && window.__xss === undefined && view.$('img, b, script').length === 0 && r2.text === XSS);
+   }
+
+   // ---- the picker (ours) and the layout
+   if (ours) {
+      var $btn = view.$('.shexpEmojiButton'), $panel = view.$('.shexpEmojiPanel');
+      check('picker', $btn.length === 1 && $panel.length === 1 && !$panel.is(':visible') && $panel.find('.shexpEmojiPick').length === 32,
+            $btn.length + ' ' + $panel.length + ' ' + $panel.find('.shexpEmojiPick').length);
+      $input.val('gg'); $input.focus(); $input[0].setSelectionRange(2, 2);
+      $btn.trigger($.Event('mousedown', { which: 1 }));
+      var openOk = $panel.is(':visible');
+      var pick = $panel.find('.shexpEmojiPick').filter(function () { return $(this).attr('data-code') === ':thumbsup:'; });
+      pick.trigger($.Event('mousedown', { which: 1 })); pick.trigger('click');
+      check('picker insert', openOk && pick.length === 1 && pick.text() === E(0x1F44D) && $input.val() === 'gg :thumbsup: ' && !$panel.is(':visible') &&
+            $input[0].selectionStart === 14, 'open=' + openOk + ' value=' + JSON.stringify($input.val()) + ' caret=' + $input[0].selectionStart);
+      $input.val('a b'); $input[0].setSelectionRange(1, 2);   // a selection is replaced; no double space
+      C.insert($input[0], ':fire:');
+      check('picker insert at a selection', $input.val() === 'a :fire: b', JSON.stringify($input.val()));
+      $input.val('');
+      $btn.trigger($.Event('mousedown', { which: 1 }));
+      $input.trigger($.Event('keydown', { keyCode: 27, which: 27, originalEvent: { repeat: false } }));
+      check('picker closes on Esc', !$panel.is(':visible'), $panel.is(':visible'));
+      var ir = $input[0].getBoundingClientRect(), br = $btn[0].getBoundingClientRect();
+      var w = view.$('.window')[0].getBoundingClientRect(), bx = view.$('.input')[0];
+      d.layout = { input: [Math.round(ir.left), Math.round(ir.right), Math.round(ir.top), Math.round(ir.height)], button: [Math.round(br.left), Math.round(br.right), Math.round(br.top), Math.round(br.height)],
+                   window: [Math.round(w.left), Math.round(w.right)], box: [bx.offsetWidth, bx.clientWidth, bx.scrollHeight, bx.clientHeight] };
+      // (the button right of the input, the two as wide as the stock input, as high, and no scrollbar in the box)
+      check('layout', br.left >= ir.right && br.right <= w.right - 9 && Math.abs(br.right - (ir.left + 544)) <= 1 && Math.abs(br.top - ir.top) <= 1 &&
+            Math.abs(br.bottom - ir.bottom) <= 1 && bx.offsetWidth === bx.clientWidth && bx.scrollHeight <= bx.clientHeight, JSON.stringify(d.layout));
+   }
+   // the stock input's own width (for the stock run's note)
+   if (!ours) { var sr = $input[0].getBoundingClientRect(); d.layout = { input: [Math.round(sr.left), Math.round(sr.right)] }; }
+
+   // ---- the byte limit (the server keeps 1024 bytes)
+   posted.length = 0;
+   var big = 'a' + new Array(301).join(E(0x1F600));   // 1 + 300 x 4 bytes
+   $input.val(big);
+   $input.trigger($.Event('keydown', { keyCode: 13, which: 13, originalEvent: { repeat: false } }));
+   await FakeEngine.settle(6);
+   var p = posted[0] || '';
+   if (ours) {
+      check('bytes', utf8Bytes(p) === 1021 && p === 'a' + new Array(256).join(E(0x1F600)) && !/[\uD800-\uDBFF]$/.test(p), p.length + ' units, ' + utf8Bytes(p) + ' bytes');
+   } else {
+      d.stockBytes = utf8Bytes(p);
+   }
+
+   // ---- the pure helpers
+   if (ours) {
+      var pr = C.parse('x :smile: y'), cut = C.cutBytes;
+      check('parse_units', pr.length === 3 && pr[0].t === 'x ' && pr[1].e === E(0x1F604) && pr[1].code === ':smile:' && pr[2].t === ' y' &&
+            cut('abc', 2) === 'ab' && cut(E(0xE9) + E(0xE9), 3) === E(0xE9) && cut(E(0x1F600) + 'a', 3) === '' && cut(E(0x20AC), 3) === E(0x20AC) && cut('', 5) === '',
+            JSON.stringify(pr));
+      var A = { timestamp: 1, player_id: 'player_2', chat_text: 'same' }, B = { timestamp: 1, player_id: 'player_2', chat_text: 'same' };
+      var Cm = { timestamp: 2, player_id: 'player_1', chat_text: 'x' };
+      var fp = function (l) { return l.map(function (m) { return m.timestamp + '|' + m.player_id + '|' + m.chat_text; }); };
+      var n1 = C.newSince(fp([A]), fp([A, B]), [A, B]), n2 = C.newSince(fp([A, Cm]), fp([Cm, A]), [Cm, A]);
+      var n3 = C.newSince(fp([Cm, A]), fp([A, B]), [A, B]), n4 = C.newSince(fp([A, B]), fp([A, B]), [A, B]), n5 = C.newSince([], fp([A]), [A]);
+      check('newsince', n1.length === 1 && n1[0] === B && n2.length === 1 && n2[0] === A && n3.length === 1 && n3[0] === B && n4.length === 0 && n5.length === 1,
+            [n1.length, n2.length, n3.length, n4.length, n5.length].join(','));
+      d.probe = C.emojiProbe;
+   }
+   d.logs = logs.filter(function (l) { return /stonehearth_expanded/.test(l); });
+   if (d.errors.length) { check('no script errors', false, d.errors.join(' | ')); }
+   console.log = consoleLog;
+   return d;
+}
+
+// ---- the orchestrator -----------------------------------------------------------------------------------------------
+function runInFrame(spec) {
+   return new Promise(function (resolve) {
+      // (visible but off-screen: a hidden page's input cannot take the focus)
+      var fr = document.createElement('iframe'); fr.style.cssText = 'position:absolute;left:-1200px;top:0;width:1000px;height:700px;border:0';
+      var done = false;
+      var timer = setTimeout(function () { if (!done) { done = true; fr.remove(); resolve({ error: 'timeout' }); } }, 60000);
+      window.addEventListener('message', function onMsg(ev) {
+         if (done || ev.source !== fr.contentWindow) { return; }
+         done = true; clearTimeout(timer); window.removeEventListener('message', onMsg); fr.remove(); resolve(ev.data);
+      });
+      fr.src = location.pathname + '?run=' + encodeURIComponent(JSON.stringify(spec));
+      document.body.appendChild(fr);
+   });
+}
+var RUN = param('run', '');
+if (RUN) {
+   runOne(JSON.parse(RUN)).then(function (r) { parent.postMessage(r, '*'); },
+                                function (e) { parent.postMessage({ error: String(e && e.stack || e) }, '*'); });
+} else {
+   (async function () {
+      var lines = [], fails = [], notes = [];
+      var specs = ['default', 'saved_true', 'saved_junk', 'no_defaults', 'saved_false', 'saved_off', 'defaults_off', 'stock']
+                  .map(function (v) { return { variant: v }; });
+      for (var mi = 0; mi < MUTATIONS.length; mi++) { specs.push({ variant: 'mutation', mutation: mi }); }
+      for (var si = 0; si < specs.length; si++) {
+         var s = specs[si], r = await runInFrame(s), bad = [];
+         var label = s.variant + (s.mutation !== undefined ? ' ' + s.mutation + ' (' + MUTATIONS[s.mutation][2] + ')' : '');
+         var failed = (r.checks || []).filter(function (c) { return !c.ok; });
+         if (r.error) { bad.push('error: ' + String(r.error).split(/\n/).slice(0, 3).join(' / ')); }
+         else if (s.variant === 'mutation') {
+            var target = MUTATIONS[s.mutation][2];
+            if (!failed.some(function (c) { return c.name === target; })) { bad.push('mutation not caught by "' + target + '" (failed: ' + failed.map(function (c) { return c.name; }).join(', ') + ')'); }
+            else { label += '  caught: ' + failed.map(function (c) { return c.name; }).join(', '); }
+         } else if (s.variant === 'stock') {
+            if (!r.stockBug) { bad.push('the stock sound bug did not show (own message after one from another player: no sound)'); }
+            if (!r.stockEscaped) { bad.push('the stock text was not escaped as expected'); }
+            failed = failed.filter(function (c) { return ['own', 'other', 'live_off', 'live_on', 'throttle', 'after_gap', 'typing', 'away'].indexOf(c.name) < 0; });
+            failed.forEach(function (c) { bad.push(c.name + ': ' + c.info); });
+            label += '  (bug shown: ' + !!r.stockBug + ', escaped: ' + !!r.stockEscaped + ', long message sent: ' + r.stockBytes + ' bytes, stock input ' + JSON.stringify(r.layout) + ')';
+         } else {
+            failed.forEach(function (c) { bad.push(c.name + ': ' + c.info); });
+         }
+         lines.push((bad.length ? 'FAIL ' : 'ok   ') + label);
+         if (bad.length) { fails.push(label + ':\n  ' + bad.join('\n  ')); }
+         if (s.variant === 'default' && r.checks) {
+            notes.push('default run: ' + r.checks.length + ' checks; emoji probe: ' + r.probe + '; typing focus: ' + r.typingFocus);
+            notes.push('layout: ' + JSON.stringify(r.layout));
+            notes.push('log: ' + (r.logs || []).join(' | '));
+            (r.rendered || []).forEach(function (x) { notes.push('shown: ' + JSON.stringify(x)); });
+         }
+         out.textContent = lines.join('\n') + '\n... running';
+      }
+      out.textContent = (fails.length ? 'FAILED ' + fails.length + '\n\n' + fails.join('\n\n') + '\n\n' : 'ALL OK\n\n') + lines.join('\n') + '\n\n' + notes.join('\n');
+      document.title = fails.length ? 'FAILED ' + fails.length : 'ALL OK';
+   })();
+}
+</script>
+</body></html>

@@ -313,6 +313,16 @@ try {
             $have = if (Test-Path -LiteralPath $uf) { [IO.File]::ReadAllText($uf) } else { '' }
             if ($have -notmatch '(?m)^\s*discord\s*=\s*0\s*$') { [IO.File]::WriteAllText($uf, (($have.TrimEnd() + "`r`ndiscord=0`r`n").TrimStart())) }
         }
+        # the update check (release item 33): a release launcher's window on an installed game asks GitHub's release list.
+        # Tests make no real request: update_check=0 in launcher.ini before every window (dev builds ask only a stand-in anyway)
+        function UpdateCheckOff {
+            $li = "$G\stonehearth_expanded\launcher.ini"
+            if (-not (Test-Path -LiteralPath (Split-Path $li))) { return }   # not installed: the window does not ask
+            $have = if (Test-Path -LiteralPath $li) { [IO.File]::ReadAllText($li) } else { '' }
+            if ($have -match '(?m)^\s*update_check\s*=\s*0\s*$') { return }
+            $kept = @($have -split "`r?`n" | Where-Object { $_ -notmatch '^\s*update_check\s*=' -and $_ -ne '' })
+            [IO.File]::WriteAllText($li, ((@($kept) + 'update_check=0') -join "`r`n") + "`r`n")
+        }
         # -NoDiscord: the newest start's hook.log has no Discord start line (g_feat.discord off: no pipe opened)
         function CheckHookNoDiscord([string] $what) {
             if (-not $NoDiscord) { return }
@@ -373,6 +383,7 @@ public static class ShexpClean {
             if ($FromZipMode) { $psi.EnvironmentVariables['SHEXP_PROTECT'] = $env:SHEXP_PROTECT }   # release build: the live library refused
             else { $psi.EnvironmentVariables['SHEXP_TEST_BACKUP_DIR'] = $BackupDir }   # the one test switch: save backups stay in -Work
             DiscordOff
+            UpdateCheckOff
             $from = (LogText).Length; $script:WinFrom = $from
             $p = [Diagnostics.Process]::Start($psi)
             $t = (Get-Date).AddSeconds(20)

@@ -9,6 +9,7 @@
 
 
 #include "lobject.h"
+#include "lradiant_gcphase.h"  /* [perf] item 21: atomic() phase record */
 
 
 /*
@@ -101,10 +102,18 @@
 #define setage(o,a)	((o)->gch.gcage = cast_byte(a))
 #define isold(o)	(cast_byte(getage(o) - G_OLD0) <= (G_TOUCHED2 - G_OLD0))  /* old0 .. touched2 */
 
-/* 1 if the environment asks for generational mode (RADIANT_LUA_GCMODE=gen; lradiant_stats.c, live process environment) */
+/* 1 if the environment asks for generational mode (RADIANT_LUA_GCMODE=gen; lradiant_stats.c, live process environment).
+** Tests only: such a state wants gen mode for its whole life. In the game the hook uses radiant_gc_setmode instead. */
 LUAI_FUNC int luai_gcmode_wanted (void);
 LUAI_FUNC int luai_gcenv_int (const char *name, int dflt);
-LUAI_FUNC int luai_gcgen_allowed (void);  /* the hook allowed the switch (game loaded and running) */
+/* [perf] the player's choice through the hook (radiant_gc_setmode, lradiant_stats.c): the wanted mode (0 incremental,
+** 1 generational) and the gate epoch, bumped by every setmode(1). A state may enter gen mode only when the epoch moved
+** since the state was created (global_State.gcgenepoch): the hook re-opens the gate while a game is in play, so a state
+** made by a later load waits until that game runs (no switch while loading). */
+LUAI_FUNC int luai_gcgen_mode (void);
+LUAI_FUNC unsigned int luai_gcgen_epoch (void);
+/* [perf] apply the wanted mode at a safe point (a GC step on the state's thread: luaC_step, lua_gc STEP) */
+LUAI_FUNC void luaC_genapply (lua_State *L);
 /* gen mode: registry array slot `i' got a young value (lapi.c lua_rawseti): dirty its card (lgc.c) */
 LUAI_FUNC void luaC_regcard (lua_State *L, int i);
 /* backward barrier for a store into slot `slot' of black table `t' (registry: card / hash flag; others: barrierback) */
@@ -140,7 +149,7 @@ LUAI_FUNC void luaC_genfree (struct global_State *g);
 
 /* [perf] same, for a store whose destination slot is known: in gen mode a store into the registry marks only that slot
 ** (its array card, or the small hash part) instead of re-traversing the whole ~2 M-slot table (lgc.c luaC_barrierslot) */
-#if defined(RADIANT_LUA_REGCARDS)
+#if defined(RADIANT_LUA_GENGC) || defined(RADIANT_LUA_REGCARDS)
 #define luaC_barriertslot(L,t,v,slot) { luaC_lifetouchv(L,t,v); \
 	if (valiswhite(v) && isblack(obj2gco(t)))  \
 	luaC_barrierslot(L,t,slot); }
@@ -164,6 +173,31 @@ LUAI_FUNC void luaC_link (lua_State *L, GCObject *o, lu_byte tt);
 LUAI_FUNC void luaC_linkupval (lua_State *L, UpVal *uv);
 LUAI_FUNC void luaC_barrierf (lua_State *L, GCObject *o, GCObject *v);
 LUAI_FUNC void luaC_barrierback (lua_State *L, Table *t);
+/* [perf] GC 2a: lua_setmetatable on a table (its weak mode may change): a black weak table is filed for atomic() */
+LUAI_FUNC void luaC_wkmeta (lua_State *L, Table *t);
+
+/*
+** [perf] item 21, "separate in the sweep" (RADIANT_LUA_GCSEPSWEEP, lgc.c; switch RADIANT_LUA_GCSEPSWEEP = features.ini
+** lua_gc_sepsweep). The pin set: the tables that are the metatable or env of a userdata not yet finalized, collected
+** since the latest atomic() (new userdata, lua_setmetatable / lua_setfenv on one, and the sweep for every one it keeps).
+** Userdata header bits (bits 4 and 7 are unused by userdata in 5.1): the sweep's separation decision for a dead userdata
+** whose metatable changed after atomic() (taken then, from atomic()'s snapshot).
+*/
+#define SEPDECIDEDBIT	4	/* (= tables' VALUEWEAKBIT) */
+#define SEPGCBIT	7
+#if defined(RADIANT_LUA_GCSEPSWEEP)
+struct global_State;
+LUAI_FUNC void luaC_sepnote_ (struct global_State *g, Udata *u, Table *t);
+/* t became the metatable / env of userdata u: a pin for the next atomic() (unless u is finalized or dead) */
+#define luaC_sepnote(g,u,t)	{ if ((g)->gcsep) luaC_sepnote_((g), (u), (t)); }
+/* u's metatable is about to change (lua_setmetatable): a dead userdata waiting for the sweep keeps atomic()'s decision */
+LUAI_FUNC void luaC_sepsetmt (lua_State *L, Udata *u);
+LUAI_FUNC void luaC_sepfree (struct global_State *g);
+#else
+#define luaC_sepnote(g,u,t)	((void)0)
+#define luaC_sepsetmt(L,u)	((void)0)
+#define luaC_sepfree(g)	((void)0)
+#endif
 
 /* [perf] userdata-walk prefetch hints (RADIANT_LUA_GCPREFETCH; no-ops otherwise) */
 #if defined(RADIANT_LUA_GCPREFETCH)
@@ -191,7 +225,25 @@ LUAI_FUNC void luai_gcstat_youngreg (const void *g, int reghash, unsigned long l
                                      unsigned long long regresizes);
 LUAI_FUNC void luai_gcstat_fin (const void *g, unsigned long long pending, unsigned long long finalized,
                                 unsigned long long finticks);
+/* (version 5) heap size at the start of a pause (the slot keeps the largest), and mode switches (1 into gen, 0 out) */
+LUAI_FUNC void luai_gcstat_peak (const void *g, unsigned long long totalbytes);
+LUAI_FUNC void luai_gcstat_switch (const void *g, int togen);
+/* [perf] item 21: one atomic() by phase (lradiant_gcphase.h), and what a sepsweep sweep separated (export radiant_gcphases) */
+LUAI_FUNC void luai_gcstat_phases (const void *g, const LuaiGCPhaseRec *r);
+LUAI_FUNC void luai_gcstat_sweepsep (const void *g, unsigned long long nsep, int verified, int mismatch,
+                                     unsigned long long unpinned, unsigned long long anomalies);
+/* [perf] GC step probe (lua_gc_stepprobe): one probed luaC_step, ticks by state (LUAI_GCST_N); adds and clears acc's free
+** counters (export radiant_gcsteps) */
+LUAI_FUNC void luai_gcstat_step (const void *g, int idle, const unsigned long long *st, LuaiGCStepAcc *acc);
+/* [perf] GC 2a (lua_gc_weakcards): one atomic() with weak-table cards: weak tables linked, those re-traversed, whether
+** the dirty array overflowed (all re-traversed), and in verify mode the tables checked / found with a missed barrier
+** (export radiant_gcweak) */
+LUAI_FUNC void luai_gcstat_weak (const void *g, unsigned long long listed, unsigned long long retraversed, int all,
+                                 int verify, unsigned long long verified, unsigned long long missed);
 #else
+#define luai_gcstat_weak(g,l,r,a,v,vd,m)	((void)0)
+#define luai_gcstat_phases(g,r)	((void)0)
+#define luai_gcstat_sweepsep(g,n,v,m,u,a)	((void)0)
 #define luai_gcstat_now()	0ull
 #define luai_gcstat_ticks_us()	1ull
 #define luai_gcstat_atomic(g,t0)	((void)0)
@@ -200,6 +252,8 @@ LUAI_FUNC void luai_gcstat_fin (const void *g, unsigned long long pending, unsig
 #define luai_gcstat_young(g,ph,sw,fr,idle,tc,ts,th,cd,rt,yb)	((void)0)
 #define luai_gcstat_youngreg(g,rh,rs,rz)	((void)0)
 #define luai_gcstat_fin(g,pd,fz,ft)	((void)0)
+#define luai_gcstat_peak(g,tb)	((void)0)
+#define luai_gcstat_switch(g,tg)	((void)0)
 #endif
 /* pause of a given kind (0 atomic, 1 young collection, 2 sweep-to-old, 3 enter gen), counted in both histograms */
 #define luai_gcstat_pause(g,kind,t0) { luai_gcstat_atomic(g, t0); \

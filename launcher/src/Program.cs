@@ -17,14 +17,17 @@ static class Program {
     static int Main(string[] args) {
         if (args.Length > 0 && (args[0] == "--cli" || args[0] == "--version")) {
             if (GetStdHandle(-11) == IntPtr.Zero) AttachConsole(-1);   // started from a console without redirection
+            // English (scripts and tests read the output); SHEXP_LANG=<code> shows a language file's texts (Lang.cs)
+            if (!string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("SHEXP_LANG"))) L.Use("en");
             return Cli.Run(args[0] == "--version" ? new[] { "--cli", "version" } : args);
         }
         AppContext_.SweepCleanupCopies();
         if (args.Length >= 3 && args[0] == "--cleanup") return AppContext_.Cleanup(args[1], int.Parse(args[2]), args.Length > 3 && args[3] == "keep-logs");
 
+        L.Use(L.Auto);   // Windows' language until the game folder's launcher.ini is read (MainForm.LoadGame)
         bool created;
         using (var one = new Mutex(true, @"Local\StonehearthExpanded.Launcher", out created)) {
-            if (!created) { MessageBox.Show("The Stonehearth Expanded launcher is already open.", Product.Name); return 0; }
+            if (!created) { MessageBox.Show(L.T("app.already_open", "The Stonehearth Expanded launcher is already open."), Product.Name); return 0; }
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);
             // nothing unexpected ends the window without a word (pre-beta review item 11): logged, then said in plain words
@@ -45,9 +48,9 @@ static class Program {
         try { Log.W("unexpected error" + (fatal ? " (the launcher ends)" : "") + ": " + e); } catch { }
         if (Interlocked.Increment(ref unexpectedShown) > 3) return;   // no message storm
         try {
-            MessageBox.Show("Something went wrong in the launcher: " + (e?.Message ?? "unknown error") + "\n\n" +
-                            (Log.File_ != null ? "Details are in " + Log.File_ + "." : "") +
-                            (fatal ? "\n\nThe launcher has to close. Your game files are not changed by this." : "\n\nYou can go on; if something looks wrong, close the launcher and start it again."),
+            MessageBox.Show(L.F("app.unexpected", "Something went wrong in the launcher: {0}", e?.Message ?? L.T("app.unknown_error", "unknown error")) + "\n\n" +
+                            (Log.File_ != null ? L.F("app.details_in", "Details are in {0}.", Log.File_) : "") +
+                            "\n\n" + (fatal ? L.T("app.must_close", "The launcher has to close. Your game files are not changed by this.") : L.T("app.can_go_on", "You can go on. If something looks wrong, restart the launcher.")),
                             Product.Name, MessageBoxButtons.OK, MessageBoxIcon.Warning);
         } catch { }
     }

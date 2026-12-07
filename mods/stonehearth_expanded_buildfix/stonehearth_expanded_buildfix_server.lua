@@ -693,22 +693,42 @@ local function fix_trapped_ladder()
    end
    stonehearth_expanded_buildfix._trap_area = trapped_area                        -- (offline test)
 
-   -- the shortest ladder in a free column next to the spot, top rung one below the feet
+   -- rescue_ladder_ground (GAMEPLAY, off by default; docs\build_stall_ladders.md, plan item 32, cause L1): the rescue
+   -- request has no ignore_scaffolding, so stock get_ladder_base (build_util.lua:1411-1432, 1434-1479) stops on top of
+   -- building scaffolding (stonehearth:build2:entities:scaffolding has a collision shape) and the ladder stands ON the
+   -- scaffolding. When the plan takes that scaffolding down, the ladder's foot hangs in the air; a released rescue is
+   -- torn down from its base only (stock ladder_builder.lua:319-325: no top destination without a player's removal), so
+   -- nobody can reach it and the ladder stays. With the switch on the base is looked for through building scaffolding,
+   -- as stock does for the scaffolding's own ladders (scaffolding.lua:282, reachability_node.lua:46); when that base is
+   -- not standable the old base is used, so no rescue is lost. On: mods.stonehearth_expanded_buildfix.rescue_ladder_ground.
+   local ground = config('rescue_ladder_ground', false)
+   local PLAIN_OPTIONS = { category = 'common' }
+   local GROUND_OPTIONS = { category = 'common', ignore_scaffolding = true }
+   if ground then
+      log('trapped_ladder: rescue_ladder_ground on (a rescue ladder stands on the ground below building scaffolding)')
+   end
+
+   -- the shortest ladder in a free column next to the spot, top rung one below the feet; also returns the base options
+   -- (the same go into the request: stock ladder_manager.lua:25 finds the base again from them)
    local function pick_ladder(entity, s)
-      local best, best_h, best_d, best_base
+      local best, best_h, best_d, best_base, best_options
       for _, d in ipairs(DIRS) do
          local to = Point3(s.x + d.x, s.y - 1, s.z + d.z)
          if radiant.terrain.in_bounds(to) and not radiant.terrain.is_blocked(to) then
-            local base = build_util.get_ladder_base(to, { category = 'common' })
-            if base then
-               local h = to.y - base.y
-               if h >= 1 and radiant.terrain.is_standable(entity, base) and (best_h == nil or h < best_h) then
-                  best, best_h, best_d, best_base = to, h, d, base
+            local tries = ground and { GROUND_OPTIONS, PLAIN_OPTIONS } or { PLAIN_OPTIONS }
+            for _, options in ipairs(tries) do
+               local base = build_util.get_ladder_base(to, options)
+               local h = base and to.y - base.y
+               if h and h >= 1 and radiant.terrain.is_standable(entity, base) then
+                  if best_h == nil or h < best_h then
+                     best, best_h, best_d, best_base, best_options = to, h, d, base, options
+                  end
+                  break
                end
             end
          end
       end
-      return best, best_d, best_base
+      return best, best_d, best_base, best_options
    end
 
    -- true when no ladder builder stands at that base yet (stock ladder_manager.lua:39, keyed by the base as in
@@ -806,13 +826,13 @@ local function fix_trapped_ladder()
       end
       w.hits = w.hits + 1
       stats.trapped = stats.trapped + 1
-      local to, d, base = pick_ladder(entity, loc)
+      local to, d, base, base_options = pick_ladder(entity, loc)
       if not to then
          stats.no_spot = stats.no_spot + 1
          w.hits = 0
          return
       end
-      local options = { category = 'common' }
+      local options = { category = 'common', ignore_scaffolding = base_options.ignore_scaffolding }
       if fresh_base(base) then
          options.user_removable = true      -- the stock "Remove ladder" command works on it (also without this fix)
          stats.user_removable = stats.user_removable + 1
@@ -828,7 +848,8 @@ local function fix_trapped_ladder()
       store:mark_changed()
       watch[id] = nil
       stats.requested = stats.requested + 1
-      log(string.format('trapped_ladder: %s walled in at %s; ladder requested at %s', tostring(entity), tostring(loc), tostring(to)))
+      log(string.format('trapped_ladder: %s walled in at %s; ladder requested at %s (base %s%s)', tostring(entity),
+            tostring(loc), tostring(to), tostring(base), options.ignore_scaffolding and ', below scaffolding' or ''))
    end
 
    local function tick()
@@ -894,9 +915,6 @@ local STOCK_BLOCKS_PER_BUILDER = 8                  -- as stock chunk.lua:555
 local BUILDER_CAP_DEFAULT = 4                       -- builder_cap = true
 
 local function fix_builder_cap()
-   if rawget(_G, 'aoc') ~= nil then
-      return 'AOC is installed (it sets its own builder cap)'
-   end
    local value = config('builder_cap', true, function(v) return type(v) == 'number' and v >= 2 and v <= 64 end)
    if value == false then
       return 'off (default on; off: mods.stonehearth_expanded_buildfix.builder_cap = false; on: mods.stonehearth_expanded_buildfix.builder_cap = <blocks per builder 2-64, stock 8>; true / 1 = 4)'
@@ -938,6 +956,76 @@ local function fix_builder_cap()
    stonehearth_expanded_buildfix._builder_cap_per = per                                    -- (offline test)
 end
 
+-- FIX band_catch_up (GAMEPLAY, ON by default since 2026-12-06, user: "Yes, turn it on" after a player report of buildings
+-- stuck on an undug bottom floor; docs\build_stall_ladders.md, plan item 31, cause B1) -----------------------------------
+-- Stock lets a piece (chunk) be built only inside a band of build_height layers (chunk.lua:127-130) and moves the band
+-- up by ONE band per update of the piece's structure, and only when the band holds no block left
+-- (Chunk:_update_allowed_mask, chunk.lua:203-215; called only from _on_structure_updated, 609). The worker cap
+-- (552-556) and the work spots (731-733) come from the blocks left inside the band. When the band it moves to is empty
+-- too (a window or door hole taller than the band inside the piece, so the blocks above start two bands up), or the
+-- blocks left lie below the band (a block built and later removed again), the piece ends with 0 workers allowed and no
+-- work spot; nobody builds, its structure gets no update, and the band never moves again: the building waits for good
+-- unless another piece of the same structure is still being built and sends updates. With the switch on, when the band
+-- stock moves to holds no block left either, the band starts at the lowest block left instead. When it does hold one
+-- (every build that does not stall), the band is stock's. Off: mods.stonehearth_expanded_buildfix.band_catch_up = false.
+-- chunk_batch checks this function too (its exactness needs stock's, which returns at once for scaffolding chunks; so
+-- does this one). Until 2026-12-05 it wanted stock's in the slot, so band_catch_up on (it applies first) switched
+-- chunk_batch off. Now band_catch_up records stock's function and its own on the class (Chunk.
+-- _stonehearth_expanded_update_allowed_mask = { stock = fn, ours = { [fn] = 'band_catch_up' } }); chunk_batch checks the
+-- recorded stock function by its span and accepts in the slot only stock's or a recorded one of ours (anything else: it
+-- stands down). Applied after chunk_batch (chunk_batch leaves this function alone), it finds stock's in the slot.
+local ALLOWED_MASK_SHARED = '_stonehearth_expanded_update_allowed_mask'   -- (read by chunk_batch)
+local function fix_band_catch_up()
+   if not config('band_catch_up', true) then
+      return 'off (mods.stonehearth_expanded_buildfix.band_catch_up = false; default true)'
+   end
+   local Chunk = radiant.mods.require('stonehearth.components.building2.plan.chunk')
+   if type(Chunk) ~= 'table' then
+      return 'Chunk not found'
+   end
+   if not same_span(Chunk._update_allowed_mask, CHUNK_FILE, 203, 215) then
+      return 'Chunk is not the stock one (chunk.lua:_update_allowed_mask span differs)'
+   end
+   local shared = rawget(Chunk, ALLOWED_MASK_SHARED)
+   if shared ~= nil and (type(shared) ~= 'table' or type(shared.ours) ~= 'table' or shared.stock ~= Chunk._update_allowed_mask) then
+      return 'Chunk.' .. ALLOWED_MASK_SHARED .. ' is not our record of the stock function ({ stock, ours })'
+   end
+   local stock_mask = Chunk._update_allowed_mask
+   local Point3, Cube3 = _radiant.csg.Point3, _radiant.csg.Cube3
+   local n = { moves = 0, caught_up = 0 }
+   stonehearth_expanded_buildfix._band_catch_up = n                                       -- (offline test)
+
+   function Chunk:_update_allowed_mask()
+      if self._sv._allow_unrestricted_building then
+         return
+      end
+
+      if self._sv._remaining_l:empty() then
+         return
+      end
+
+      if self._sv._remaining_l:intersect_cube(self._sv._allowed_mask):empty() then
+         self._sv._allowed_mask = self._sv._allowed_mask:translated(Point3(0, self._sv._build_height, 0))
+         n.moves = n.moves + 1
+         -- [stonehearth_expanded] stock stops here, also when the new band holds no block left either
+         local h = self._sv._build_height
+         if h > 0 and self._sv._remaining_l:intersect_cube(self._sv._allowed_mask):empty() then
+            local mask = self._sv._allowed_mask
+            local bottom = self._sv._remaining_l:get_bounds().min.y
+            self._sv._allowed_mask = Cube3(Point3(mask.min.x, bottom, mask.min.z), Point3(mask.max.x, bottom + h, mask.max.z))
+            n.caught_up = n.caught_up + 1
+            if n.caught_up == 1 or n.caught_up % 100 == 0 then
+               log(string.format('band_catch_up: a piece whose next band was empty builds on from its lowest block left '
+                     .. '(y %d; %d time(s) of %d band moves)', bottom, n.caught_up, n.moves))
+            end
+         end
+      end
+   end
+   shared = shared or { stock = stock_mask, ours = {} }
+   shared.ours[Chunk._update_allowed_mask] = 'band_catch_up'
+   Chunk[ALLOWED_MASK_SHARED] = shared
+end
+
 -- FIX chunk_batch (on by default, PERFORMANCE, meant to be exact; #11 in docs\building_templates.md) -------------------------------
 -- new_chunk_node.lua:83-121 NewChunkNode:start spawns every chunk of a plan stage in one loop and asks the scaffolding set
 -- for each chunk's scaffolding: every scaffolding cube becomes a scaffolding chunk (scaffolding_set.lua:101-129), and
@@ -961,7 +1049,10 @@ end
 -- (_update_allowed_mask returns at once) and do not wait for updates. A scaffolding chunk that is still empty when noted
 -- reads as wall-shaped; if it turns out volume-shaped it is not updated again at the end, and its own later updates
 -- already ran as stock.
--- Off by default: mods.stonehearth_expanded_buildfix.chunk_batch = true.
+-- _update_allowed_mask may also be band_catch_up's (recorded on the class, see there): it returns at once for an
+-- unrestricted chunk as stock's does, and the building chunks' updates are not batched, so the argument holds with it
+-- too. Any other replacement of it makes chunk_batch stand down.
+-- On by default; off: mods.stonehearth_expanded_buildfix.chunk_batch = false.
 local NEW_CHUNK_NODE_FILE = 'stonehearth/components/building2/plan/nodes/new_chunk_node.lua'
 local SCAFFOLDING_SET_FILE = 'stonehearth/components/building2/scaffolding/scaffolding_set.lua'
 local SCAFFOLDING_REGION_FILE = 'stonehearth/components/building2/scaffolding/scaffolding_region.lua'
@@ -997,7 +1088,6 @@ local function fix_chunk_batch()
       return 'ScaffoldingRegion is not the stock one (scaffolding_region.lua spans differ)'
    end
    if not same_span(Chunk._on_structure_updated, CHUNK_FILE, 558, 612) or not same_span(Chunk.start, CHUNK_FILE, 171, 181)
-         or not same_span(Chunk._update_allowed_mask, CHUNK_FILE, 203, 215)
          or not same_span(Chunk.update_desired_region, CHUNK_FILE, 217, 228)
          or not same_span(Chunk.is_solid, CHUNK_FILE, 324, 326)
          or not same_span(Chunk._update_material_counts, CHUNK_FILE, 630, 661)
@@ -1010,6 +1100,18 @@ local function fix_chunk_batch()
       return 'Chunk is not the stock one (chunk.lua spans differ)'
    end
    -- (Chunk:_update_max_workers is left out on purpose: builder_cap may replace it; either version only reads the chunk)
+   -- Chunk:_update_allowed_mask: stock's, or band_catch_up's replacement of it (recorded on the class; see above)
+   local mask_shared = rawget(Chunk, ALLOWED_MASK_SHARED)
+   if mask_shared ~= nil and (type(mask_shared) ~= 'table' or type(mask_shared.ours) ~= 'table') then
+      return 'Chunk.' .. ALLOWED_MASK_SHARED .. ' is not our record ({ stock, ours })'
+   end
+   local slot_mask = Chunk._update_allowed_mask
+   if not same_span(mask_shared and mask_shared.stock or slot_mask, CHUNK_FILE, 203, 215) then
+      return 'Chunk is not the stock one (chunk.lua:_update_allowed_mask span differs)'
+   end
+   if mask_shared and slot_mask ~= mask_shared.stock and mask_shared.ours[slot_mask] == nil then
+      return 'Chunk:_update_allowed_mask was replaced over the stock one by something other than band_catch_up'
+   end
 
    local stock_start = NCN.start
    local stock_update = SC._update_clip_mask
@@ -1109,9 +1211,6 @@ local FPE_FILE = 'stonehearth/ai/actions/find_path_to_entity.lua'
 local STOCK_RESTART_CELLS = 2
 
 local function fix_path_restart_scaled()
-   if rawget(_G, 'aoc') ~= nil then
-      return 'AOC is installed'
-   end
    if config('path_restart_scaled', true) ~= true then
       return 'off (mods.stonehearth_expanded_buildfix.path_restart_scaled = false; default true)'
    end
@@ -1612,13 +1711,455 @@ local function fix_unveil_rescue()
    end
    log('unveil_rescue: on (a citizen left on a finished building with no way down gets a rescue ladder)')
 end
-local ORDER = { 'permit_reap', 'ladder_keep', 'trapped_ladder', 'builder_cap', 'chunk_batch', 'path_restart_scaled',
-                'unveil_once', 'unveil_when_clear', 'unveil_rescue' }   -- unveil_once first: unveil_when_clear wraps its
-                                                                       -- _start_unveil; unveil_rescue after trapped_ladder (its ladders)
+
+-- PROBE build_stall_probe (LOGGING ONLY, off by default; docs\build_stall_ladders.md, plan items 31 / 32) ----------------
+-- User report 2026-12-04 (Beta 4): a building stops near the end with one block never dug out or never placed, and some
+-- build ladders are never taken down. The candidate causes (docs\build_stall_ladders.md) cannot be told apart offline;
+-- this probe writes what tells them apart. It only reads game state; its own timer is all it makes.
+-- Every 60 s of game state time (radiant.gamestate.set_interval: stops while paused):
+--  * a building whose plan runs (not paused) and whose active plan stage shows the same remaining work for 5 checks is
+--    reported (again every 30 checks while it stays so): per unfinished chunk (smallest first, at most 8) its remaining
+--    blocks, those inside its allowed height band (chunk.lua:202-214, 552-556), the wait / pause flags (chunk.lua:55-58,
+--    616-629), the permits held / allowed / released (chunk_permits.lua), the destination / reserved / adjacent sizes,
+--    the materials asked for and up to 4 remaining boxes; per mining zone its blocks, destination / reserved / adjacent
+--    sizes, ladders and up to 4 boxes;
+--  * a ladder in teardown, or in build without reaching its height, at the same height for 5 checks is reported once
+--    per height: base, category, requests, user extension, who asked for its removal, and what is under its base.
+-- One census line every 30 checks. On: mods.stonehearth_expanded_buildfix.build_stall_probe = true.
+local PROBE_CHECK_MS = 60000
+local PROBE_STALL_CHECKS = 5
+local PROBE_REPEAT_CHECKS = 30
+local PROBE_MAX_BOXES = 4
+local PROBE_MAX_ITEMS = 8
+
+local function fix_build_stall_probe()
+   if not config('build_stall_probe', false) then
+      return 'off (logging only; on: mods.stonehearth_expanded_buildfix.build_stall_probe = true)'
+   end
+   local Point3 = _radiant.csg.Point3
+   local probe = { checks = 0, building_reports = 0, ladder_reports = 0, errors = 0 }
+   stonehearth_expanded_buildfix._stall_probe = probe                    -- (offline test)
+   local seen_buildings, seen_ladders = {}, {}
+   local error_logged = {}
+
+   local function failed(what, err)
+      probe.errors = probe.errors + 1
+      if not error_logged[what] then
+         error_logged[what] = true
+         log('build_stall_probe: could not read ' .. what .. ' (logged once): ' .. tostring(err))
+      end
+   end
+   local function area(region)
+      return region and region:get_area() or -1
+   end
+   local function count(t)
+      local n = 0
+      if type(t) == 'table' then
+         for _ in pairs(t) do n = n + 1 end
+      end
+      return n
+   end
+   local function boxes(region, origin)
+      local out = {}
+      for cube in region:each_cube() do
+         if #out >= PROBE_MAX_BOXES then
+            out[#out + 1] = '...'
+            break
+         end
+         out[#out + 1] = tostring(origin and cube:translated(origin) or cube)
+      end
+      return #out > 0 and table.concat(out, ' ') or '-'
+   end
+   local function dst_sizes(dst)
+      if not dst then
+         return 'no destination'
+      end
+      return string.format('dst %d reserved %d adjacent %d', area(dst:get_region():get()), area(dst:get_reserved():get()),
+            area(dst:get_adjacent():get()))
+   end
+
+   local function chunk_line(entity, want)       -- want: the report line, else only the blocks left (each check)
+      local cc = entity:get_component('stonehearth:build2:chunk')
+      local s = cc and cc._sv
+      local remaining = s and s._remaining_l
+      local left = area(remaining)
+      if left <= 0 then
+         return nil, 0
+      end
+      if not want then
+         return true, left
+      end
+      local mask = s._allowed_mask
+      local origin = radiant.entities.get_world_grid_location(entity)
+      local p = cc._permits or {}
+      local mats = {}
+      for mat, n in pairs(cc._material_counts or {}) do
+         mats[#mats + 1] = string.format('%s x%s', tostring(mat), tostring(n))
+      end
+      table.sort(mats)
+      local b = remaining:get_bounds()
+      return string.format('chunk %s mode %s at %s: %d left (y %d..%d), %d in the allowed band y %d..%d%s; wait %s/%s '
+               .. 'last_bottom %s; paused %s; permits %d of %s (%d released); %s; needs %s; boxes %s',
+            tostring(entity:get_id()), tostring(s._mode), tostring(origin), left, b.min.y, b.max.y - 1,
+            remaining:intersect_cube(mask):get_area(), mask.min.y, mask.max.y - 1,
+            s._allow_unrestricted_building and ' (unrestricted)' or '', tostring(s._wait_for_updates),
+            tostring(s._waiting_for_update), tostring(s._last_bottom), tostring(s._paused), count(p._workers),
+            tostring(p._max_workers), count(p._released_permits), dst_sizes(cc._dst),
+            #mats > 0 and table.concat(mats, ', ') or 'nothing', boxes(remaining, origin)), left
+   end
+
+   local function zone_line(zone, want)
+      if not zone or not zone:is_valid() then
+         return nil, 0
+      end
+      local dst = zone:get_component('destination')
+      local region = dst and dst:get_region():get()
+      local mz = zone:get_component('stonehearth:mining_zone')
+      local zsv = mz and mz._sv
+      local left = area(region)
+      if not want then
+         return true, math.max(left, 0)
+      end
+      local origin = radiant.entities.get_world_grid_location(zone)
+      return string.format('mining zone %s at %s: %d to mine (zone %d); %s; ladders %d; boxes %s', tostring(zone:get_id()),
+            tostring(origin), left, zsv and zsv.region and area(zsv.region:get()) or -1, dst_sizes(dst),
+            count(zsv and zsv._ladder_handles), region and boxes(region, origin) or '-'), math.max(left, 0)
+   end
+
+   local function check_building(id, building)
+      local bc = building:get_component('stonehearth:build2:building')
+      local plan = bc and bc:get_plan()
+      local psv = plan and plan._sv
+      local node = psv and psv._nodes and psv._nodes[psv._current_active_node_id]
+      if not node or psv._paused then
+         seen_buildings[id] = nil
+         return false
+      end
+      local items, total = {}, 0
+      local chunks, zones = node._chunks, node._mining_zones
+      for _, c in pairs(chunks or {}) do
+         local e = c.chunk_entity
+         if e and e:is_valid() then
+            local ok, line, left = pcall(chunk_line, e, false)
+            if not ok then
+               failed('a chunk', line)
+            elseif line then
+               total = total + left
+               items[#items + 1] = { left = left, fn = chunk_line, obj = e }
+            end
+         end
+      end
+      for _, z in pairs(zones or {}) do
+         local ok, line, left = pcall(zone_line, z, false)
+         if not ok then
+            failed('a mining zone', line)
+         elseif line then
+            total = total + left
+            items[#items + 1] = { left = left, fn = zone_line, obj = z }
+         end
+      end
+      local sig = tostring(psv._current_active_node_id) .. ':' .. #items .. ':' .. total
+      local seen = seen_buildings[id]
+      if not seen or seen.sig ~= sig then
+         seen_buildings[id] = { sig = sig, same = 0 }
+         return true
+      end
+      seen.same = seen.same + 1
+      local over = seen.same - PROBE_STALL_CHECKS
+      if over < 0 or over % PROBE_REPEAT_CHECKS ~= 0 then
+         return true
+      end
+      probe.building_reports = probe.building_reports + 1
+      table.sort(items, function(a, b) return a.left < b.left end)
+      log(string.format('build_stall_probe: building %s (%s) plan stage %s (%s): no progress for %d checks; %d item(s), '
+               .. '%d block(s) left', tostring(id), tostring(radiant.entities.get_player_id(building)),
+            tostring(psv._current_active_node_id), chunks and 'chunks' or zones and 'mining' or 'other stage', seen.same,
+            #items, total))
+      for i, it in ipairs(items) do
+         if i > PROBE_MAX_ITEMS then
+            log(string.format('build_stall_probe:   ... and %d more', #items - PROBE_MAX_ITEMS))
+            break
+         end
+         local ok, line = pcall(it.fn, it.obj, true)
+         if not ok then
+            failed('a piece or zone for its report', line)
+         elseif line then
+            log('build_stall_probe:   ' .. line)
+         end
+      end
+      return true
+   end
+
+   local function check_ladder(key, builder, modes)
+      local bsv = builder._sv
+      local mode = bsv._build_mode
+      modes[tostring(mode)] = (modes[tostring(mode)] or 0) + 1
+      local ladder = bsv.ladder
+      if not ladder or not ladder:is_valid() then
+         seen_ladders[key] = nil
+         return
+      end
+      local height = area(ladder:get_component('vertical_pathing_region'):get_region():get())
+      local lc = ladder:get_component('stonehearth:ladder')
+      local desired = lc and lc:get_desired_height() or -1
+      if not (mode == 'teardown' or (mode == 'build' and height < desired)) then
+         seen_ladders[key] = nil
+         return
+      end
+      local sig = tostring(mode) .. ':' .. height
+      local seen = seen_ladders[key]
+      if not seen or seen.sig ~= sig then
+         seen_ladders[key] = { sig = sig, same = 0 }
+         return
+      end
+      seen.same = seen.same + 1
+      if seen.same ~= PROBE_STALL_CHECKS then
+         return
+      end
+      probe.ladder_reports = probe.ladder_reports + 1
+      local base = bsv.base
+      local below = Point3(base.x, base.y - 1, base.z)
+      local under = {}
+      for _, e in pairs(radiant.terrain.get_entities_at_point(below) or {}) do
+         under[#under + 1] = tostring(e:get_uri())
+      end
+      table.sort(under)
+      local removal = bsv.user_requested_removal
+      log(string.format('build_stall_probe: ladder at base %s (%s; %d request(s)%s; removal asked by %s): %s, height %d '
+               .. 'of %d, unchanged for %d checks; base standable %s; under the base: %s, %s', tostring(base),
+            tostring(bsv.category), count(bsv.ladder_handles), bsv.user_extension_handle and ', user extension' or '',
+            (removal ~= nil and removal ~= '') and tostring(removal) or 'nobody', tostring(mode), height, desired, seen.same,
+            tostring(radiant.terrain.is_standable(base)), radiant.terrain.is_blocked(below) and 'blocked' or 'not blocked',
+            #under > 0 and table.concat(under, ', ') or 'no entities'))
+   end
+
+   local function check()
+      probe.checks = probe.checks + 1
+      local running, buildings = 0, 0
+      local okb, list = pcall(function() return stonehearth.building:get_buildings() end)
+      if okb and list then
+         for id, building in list:each() do
+            buildings = buildings + 1
+            local ok, r = pcall(check_building, id, building)
+            if not ok then
+               failed('a building', r)
+            elseif r then
+               running = running + 1
+            end
+         end
+      else
+         failed('the buildings', list)
+      end
+      local modes, ladders = {}, 0
+      local okl, builders = pcall(function() return stonehearth.build._sv.ladder_manager._sv.ladder_builders end)
+      if okl and type(builders) == 'table' then
+         local alive = {}
+         for key, builder in pairs(builders) do
+            ladders = ladders + 1
+            alive[key] = true
+            local ok, err = pcall(check_ladder, key, builder, modes)
+            if not ok then
+               failed('a ladder builder', err)
+            end
+         end
+         for key in pairs(seen_ladders) do
+            if not alive[key] then
+               seen_ladders[key] = nil
+            end
+         end
+      else
+         failed('the ladder builders', builders)
+      end
+      if probe.checks % PROBE_REPEAT_CHECKS == 0 then
+         log(string.format('build_stall_probe: %d building(s), %d with a running plan; %d ladder builder(s) (build %d, '
+                  .. 'teardown %d, idle %d); %d building and %d ladder report(s) so far', buildings, running, ladders,
+               modes.build or 0, modes.teardown or 0, modes['nil'] or 0, probe.building_reports, probe.ladder_reports))
+      end
+   end
+   probe.check = check                                                     -- (offline test)
+   stonehearth_expanded_buildfix._probe_timer = radiant.gamestate.set_interval('stonehearth_expanded_buildfix build stall probe',
+         PROBE_CHECK_MS, function()
+            local ok, err = pcall(check)
+            if not ok then
+               failed('the game state', err)
+            end
+         end)
+   log('build_stall_probe: on (logging only: stalled building stages and ladders left standing, every 60 s of game time)')
+end
+
+-- FIX dig_unstick (on by default since 2026-12-06, user: "Yes, build it"; off: mods.stonehearth_expanded_buildfix.dig_unstick
+-- = false) ---------------------------------------------------------------------------------------------------------------------
+-- A dig zone (mining zone: a building's foundation or basement dig, or a player's mine) can keep blocks that nobody digs
+-- until the game is loaded again (a Workshop player's report, 2026-12-06, and the user's Beta 4 multiplayer game: "the
+-- bottom floor won't get dug; restarting the game fixes this"). A load does three things to every zone (stock
+-- mining_zone_component.lua): restore runs _on_region_changed (the blocks that can be dug now, worked out again from the
+-- terrain: _update_destination), post_activate clears every dig claim (the destination's reserved region, 76-84), and
+-- _on_reserved_changed, while restoring, rebuilds the standing spots in full (_update_adjacent_full, 356-362). Between
+-- loads the zone keeps both up to date piece by piece, and stock itself says it misses blocks that a terrain change
+-- outside the zone opens up (comment above _update_adjacent: nothing listens to the terrain); and a dig claim is given
+-- back only by the dig that made it (DigAdjacent:_release_blocks, from _mine_block or stop). Which of these strands a
+-- building is not known (the engine does call stop when a digger dies: ExecutionUnit destroy from running, vtable slot
+-- "stop"). So this does what a load does, for one stalled zone at a time: every 60 s of game time, a zone that is enabled,
+-- has blocks left and whose block count has not changed for 3 checks is refreshed:
+--  * dig claims no dig made in the last 2 game minutes are given back (claims are tracked by wrapping stock
+--    DigAdjacent:_reserve_blocks / _release_blocks; a claim nobody tracks counts as stale; a dig keeps a claim for one
+--    block's dig and the walk to it, seconds, and a zone being dug changes its block count), and the stale claim's dig
+--    forgets it, so a late release cannot take back another dig's claim;
+--  * _on_region_changed and _update_adjacent_full run, as at a load (stock's or ACE's, whichever is in force).
+-- A zone that stays stalled is refreshed again after 6, 12, then every 30 checks (no miner, or no path: a refresh does
+-- not change that). Each refresh logs what it changed (stale claim blocks freed; blocks that can be dug and standing
+-- spots, before and after), so players' logs show which cause it was. A zone that is being dug is never touched.
+local DIG_FILE = 'stonehearth/ai/actions/mining/dig_adjacent_action.lua'
+local DIG_CHECK_MS = 60000
+local DIG_STALL_CHECKS = 3
+local DIG_CLAIM_MAX_MS = 120000
+local DIG_AGAIN_CHECKS = { 6, 12, 30 }
+
+local function fix_dig_unstick()
+   if not config('dig_unstick', true) then
+      return 'off (mods.stonehearth_expanded_buildfix.dig_unstick = false; default true)'
+   end
+   local DA = radiant.mods.require('stonehearth.ai.actions.mining.dig_adjacent_action')
+   if type(DA) ~= 'table' then
+      return 'DigAdjacent not found'
+   end
+   if not same_span(DA._reserve_blocks, DIG_FILE, 177, 188) or not same_span(DA._release_blocks, DIG_FILE, 190, 202) then
+      return 'DigAdjacent:_reserve_blocks / _release_blocks are not the stock ones (' .. DIG_FILE .. ':177-188 / 190-202)'
+   end
+   local Region3 = _radiant.csg.Region3
+   local stock_reserve, stock_release = DA._reserve_blocks, DA._release_blocks
+   local claims = setmetatable({}, { __mode = 'k' })   -- dig action -> { zone = zone id, region = world region, at = game ms }
+   local state = {}                                     -- zone id -> { area, same, wait, refreshes }
+   local n = { checks = 0, refreshed = 0, freed = 0, errors = 0 }
+   stonehearth_expanded_buildfix._dig_unstick = { n = n, claims = claims, state = state }   -- (offline test)
+   local error_logged = {}
+   local function failed(what, err)
+      n.errors = n.errors + 1
+      if not error_logged[what] then
+         error_logged[what] = true
+         log('dig_unstick: ' .. what .. ' failed (logged once): ' .. tostring(err))
+      end
+   end
+
+   DA._reserve_blocks = function(self, region, mining_zone)
+      local reserved = stock_reserve(self, region, mining_zone)
+      if reserved and self._reserved_blocks ~= nil then
+         claims[self] = { zone = mining_zone:get_id(), region = self._reserved_blocks, at = radiant.gamestate.now() }
+      else
+         claims[self] = nil
+      end
+      return reserved
+   end
+   DA._release_blocks = function(self, mining_zone)
+      stock_release(self, mining_zone)
+      if self._reserved_blocks == nil then
+         claims[self] = nil
+      end
+   end
+
+   local function refresh(zone, mz, id, area, same, now)
+      local location = radiant.entities.get_world_grid_location(zone)
+      local dest = zone:get_component('destination')
+      if not location or not dest then
+         return
+      end
+      local keep = Region3()
+      for action, c in pairs(claims) do
+         if c.zone == id then
+            if now - c.at < DIG_CLAIM_MAX_MS then
+               keep:add_region(c.region:translated(-location))
+            else
+               claims[action] = nil
+               if action._reserved_blocks == c.region then
+                  action._reserved_blocks = nil
+               end
+            end
+         end
+      end
+      local reserved = dest:get_reserved()
+      local stale = reserved:get() - keep
+      local freed = stale:get_area()
+      local blocks_before, spots_before = dest:get_region():get():get_area(), dest:get_adjacent():get():get_area()
+      if freed > 0 then
+         reserved:modify(function(cursor)
+               cursor:subtract_region(stale)
+            end)
+      end
+      mz:_on_region_changed()
+      mz:_update_adjacent_full()
+      n.refreshed = n.refreshed + 1
+      n.freed = n.freed + freed
+      log(string.format('dig_unstick: dig zone %s stalled (%d block(s) left, unchanged for %d checks): %d stale claimed '
+               .. 'block(s) freed; blocks to dig now %d -> %d, standing spots %d -> %d (refresh %d so far)', tostring(id), area,
+            same, freed, blocks_before, dest:get_region():get():get_area(), spots_before, dest:get_adjacent():get():get_area(),
+            n.refreshed))
+   end
+
+   local function check_zone(zone, id, now)
+      local mz = zone:get_component('stonehearth:mining_zone')
+      local area = mz and mz:get_region():get():get_area() or 0
+      if area == 0 or not mz:get_enabled() then
+         state[id] = nil
+         return
+      end
+      local s = state[id]
+      if not s or s.area ~= area then
+         state[id] = { area = area, same = 0, wait = DIG_STALL_CHECKS, refreshes = 0 }
+         return
+      end
+      s.same = s.same + 1
+      if s.same < s.wait then
+         return
+      end
+      refresh(zone, mz, id, area, s.same, now)
+      s.refreshes = s.refreshes + 1
+      s.same = 0
+      s.wait = DIG_AGAIN_CHECKS[math.min(s.refreshes, #DIG_AGAIN_CHECKS)]
+   end
+
+   local function check()
+      n.checks = n.checks + 1
+      local now = radiant.gamestate.now()
+      local alive = {}
+      for _, town in pairs(stonehearth.town._sv.towns) do
+         local ok, zones = pcall(town.get_mining_zones, town)
+         if ok and type(zones) == 'table' then
+            for id, zone in pairs(zones) do
+               if zone ~= nil and zone:is_valid() then
+                  alive[id] = true
+                  local okz, err = pcall(check_zone, zone, id, now)
+                  if not okz then
+                     failed('a dig zone check', err)
+                  end
+               end
+            end
+         elseif not ok then
+            failed('a town\'s dig zones', zones)
+         end
+      end
+      for id in pairs(state) do
+         if not alive[id] then
+            state[id] = nil
+         end
+      end
+   end
+   stonehearth_expanded_buildfix._dig_unstick.check = check                  -- (offline test)
+   stonehearth_expanded_buildfix._dig_timer = radiant.gamestate.set_interval('stonehearth_expanded_buildfix dig unstick',
+         DIG_CHECK_MS, function()
+            local ok, err = pcall(check)
+            if not ok then
+               failed('the check', err)
+            end
+         end)
+end
+
+local ORDER = { 'permit_reap', 'ladder_keep', 'trapped_ladder', 'builder_cap', 'band_catch_up', 'chunk_batch', 'path_restart_scaled',
+                'unveil_once', 'unveil_when_clear', 'unveil_rescue', 'build_stall_probe', 'dig_unstick' }   -- unveil_once first:
+                         -- unveil_when_clear wraps its _start_unveil; unveil_rescue after trapped_ladder (its ladders)
 local APPLY = { permit_reap = fix_permit_reap, ladder_keep = fix_ladder_keep, trapped_ladder = fix_trapped_ladder,
-                builder_cap = fix_builder_cap, path_restart_scaled = fix_path_restart_scaled,
+                builder_cap = fix_builder_cap, band_catch_up = fix_band_catch_up, path_restart_scaled = fix_path_restart_scaled,
                 chunk_batch = fix_chunk_batch, unveil_once = fix_unveil_once, unveil_when_clear = fix_unveil_when_clear,
-                unveil_rescue = fix_unveil_rescue }
+                unveil_rescue = fix_unveil_rescue, build_stall_probe = fix_build_stall_probe, dig_unstick = fix_dig_unstick }
 stonehearth_expanded_buildfix._fixes = APPLY
 
 function stonehearth_expanded_buildfix:_apply()

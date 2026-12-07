@@ -1,12 +1,15 @@
-// BugReport.cs - "Bug report": a zip on the desktop and GitHub's new-issue page; nothing is ever sent by the launcher
-// (docs\launcher_design.md sections 11 and 17; user decisions 2026-11-22).
+// BugReport.cs - "Bug report": a zip on the desktop and GitHub's new-issue page; the launcher never sends any of it (the
+// player attaches the zip). The launcher's one network request is the update check, which sends nothing about the
+// player (UpdateCheck.cs). (docs\launcher_design.md sections 11, 17 and 37; user decisions 2026-11-22, 2026-12-05).
 // Build() collects and redacts everything first (the window shows it as a preview: what goes in, how much was
 // removed, which name lists could not be read), Write() then makes the zip. Text files are redacted:
 //  - the game folder, the Steam library / Steam paths, the user profile and C:\Users\<name> parts, the Windows user name,
 //    "OneDrive - <company>", stonehearth.log's "user id" GUID;
 //  - town names, hearthling names, the Steam display / account names and Steam ids (ReportData.cs NameScrub).
 // The zip also holds summary.txt: versions, mods, changed switches, refused fixes, how the last session ended, the
-// game's script errors grouped by signature (ReportData.cs). Crash dumps only when asked (they can hold game memory).
+// ends of the game log and the last hook.log, the game's script errors grouped by signature (ReportData.cs). Crash dumps
+// only when asked (they can hold game memory), and only as many as keep the zip under GitHub's 25 MB attachment limit
+// (Write). The issue text has one heading to type under; the rest is filled in.
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -53,9 +56,21 @@ public static class BugReport {
             s = Regex.Replace(s, Regex.Escape(prof.Replace('\\', '/')), P("%USERPROFILE%"), RegexOptions.IgnoreCase);
         }
         s = Regex.Replace(s, @"([A-Za-z]:[\\/]+Users[\\/]+)[^\\/\r\n""'<]+", m => { n.Paths++; return m.Groups[1].Value + "<user>"; }, RegexOptions.IgnoreCase);
+        // Linux / macOS (Wine, Proton: Platform.cs): /home/<user>, /var/home/<user> (also as Z:\home\<user>), /Users/<user>,
+        // /run/media/<user>; only at the start of a path (not ...\data\home\...)
+        s = Regex.Replace(s, @"((?<![A-Za-z0-9_.\-])(?:[A-Za-z]:)?[\\/]+(?:var[\\/]+)?home[\\/]+)[^<\\/\r\n""'>:\s][^\\/\r\n""'<>:]*", m => { n.Paths++; return m.Groups[1].Value + "<user>"; }, RegexOptions.IgnoreCase);
+        s = Regex.Replace(s, @"((?<![A-Za-z0-9_.\-:])[\\/]+(?:Users|run[\\/]+media)[\\/]+)[^<\\/\r\n""'>:\s][^\\/\r\n""'<>:]*", m => { n.Paths++; return m.Groups[1].Value + "<user>"; });
         s = Regex.Replace(s, @"(user id is\s+)[0-9a-fA-F-]{36}", m => { n.Paths++; return m.Groups[1].Value + "<removed>"; });
-        string user = Environment.UserName;
-        if (!string.IsNullOrEmpty(user) && user.Length >= 3) s = Regex.Replace(s, @"(?<![A-Za-z0-9])" + Regex.Escape(user) + @"(?![A-Za-z0-9])", P("<user>"), RegexOptions.IgnoreCase);
+        var users = new List<string> { Environment.UserName };
+        // under Wine the Linux login name too (Wine passes the Linux environment on), but not a generic one: every Steam
+        // Deck's user is "deck" ("Steam Deck" must stay readable), "root" is no one's name
+        if (Platform.IsWine)
+            foreach (var v in new[] { "USER", "LOGNAME" }) {
+                string lu = (Environment.GetEnvironmentVariable(v) ?? "").Trim();
+                if (lu.Length > 0 && !new[] { "deck", "root", "steamuser" }.Contains(lu.ToLowerInvariant())) users.Add(lu);
+            }
+        foreach (var user in users.Where(u => !string.IsNullOrEmpty(u) && u.Length >= 3).Distinct(StringComparer.OrdinalIgnoreCase))
+            s = Regex.Replace(s, @"(?<![A-Za-z0-9])" + Regex.Escape(user) + @"(?![A-Za-z0-9])", P("<user>"), RegexOptions.IgnoreCase);
         if (names != null) s = names.Replace(s, m => { n.Names++; return "<name>"; });
         return s;
     }
@@ -75,12 +90,13 @@ public static class BugReport {
     public static string SystemInfo(string game) {
         var sb = new StringBuilder();
         sb.AppendLine(Product.Name + " launcher " + VersionWithName(Product.Version));
-        sb.AppendLine("Windows build " + SegHeap.WindowsBuild() + ", 64-bit OS " + Environment.Is64BitOperatingSystem);
-        sb.AppendLine("Smart App Control: " + SacText());
+        foreach (var l in Platform.ReportLines(game)) sb.AppendLine(l);   // Windows or Wine / Proton (Platform.cs)
+        sb.AppendLine("Windows build " + SegHeap.WindowsBuild() + (Platform.IsWine ? " (as Wine reports it)" : "") + ", 64-bit OS " + Environment.Is64BitOperatingSystem);
+        if (!Platform.IsWine) sb.AppendLine("Smart App Control: " + SacText());
         sb.AppendLine("CPU: " + Wmi(@"root\cimv2", "SELECT Name, NumberOfCores, NumberOfLogicalProcessors FROM Win32_Processor", "Name", "NumberOfCores", "NumberOfLogicalProcessors"));
         sb.AppendLine("GPU: " + Wmi(@"root\cimv2", "SELECT Name, DriverVersion FROM Win32_VideoController", "Name", "DriverVersion"));
         sb.AppendLine("RAM: " + Wmi(@"root\cimv2", "SELECT TotalPhysicalMemory FROM Win32_ComputerSystem", "TotalPhysicalMemory"));
-        sb.AppendLine("Antivirus: " + Wmi(@"root\SecurityCenter2", "SELECT displayName FROM AntiVirusProduct", "displayName"));
+        if (!Platform.IsWine) sb.AppendLine("Antivirus: " + Wmi(@"root\SecurityCenter2", "SELECT displayName FROM AntiVirusProduct", "displayName"));
         sb.AppendLine(".NET: " + Environment.Version);
         sb.AppendLine("Game folder: " + game + (game != null && game.IndexOf(@"\steamapps\common\", StringComparison.OrdinalIgnoreCase) > 0 ? " (in a Steam library)" : " (not in a Steam library)"));
         return sb.ToString();
@@ -98,7 +114,8 @@ public static class BugReport {
         public Counts Removed = new Counts();
         public NameScrub.Result Names;
         public List<ScriptError> Errors = new List<ScriptError>();
-        public List<string> Notes = new List<string>();
+        public List<string> Notes = new List<string>();     // the player's language (the window)
+        public List<string> NotesEn = new List<string>();   // the same in English (summary.txt)
         public long TextBytes { get { return Texts.Sum(t => (long)Encoding.UTF8.GetByteCount(t.Value)); } }
         public string IssueUrl {
             get { return Product.GitHubUrl + "/issues/new?labels=bug&title=" + Uri.EscapeDataString(IssueTitle) + "&body=" + Uri.EscapeDataString(IssueBody); }
@@ -112,7 +129,7 @@ public static class BugReport {
         var p = new Plan { Game = game };
         var tokens = PathTokens(game);
         p.Names = NameScrub.Collect(game);
-        p.Notes.AddRange(p.Names.Notes);
+        p.Notes.AddRange(p.Names.Notes); p.NotesEn.AddRange(p.Names.NotesEn);
         var names = NameScrub.Pattern(p.Names.Names);
         Func<string, string> R = s => Redact(s, tokens, names, p.Removed);
         string sh = Path.Combine(game, "stonehearth_expanded");
@@ -151,51 +168,126 @@ public static class BugReport {
         string ace = mods.FirstOrDefault(x => x.StartsWith("stonehearth_ace ", StringComparison.OrdinalIgnoreCase) || x == "stonehearth_ace");
         string versions = "**Stonehearth Expanded:** launcher " + VersionWithName(Product.Version) + ", installed " + VersionWithName(installed) + ", hook " + EnvSummary.HookVersion(hookLog) + "\n" +
                           "**Game:** " + EnvSummary.GameVersion(gameLog) + ", ACE " + (ace != null ? "on" : "off") + "\n" +
-                          "**Windows:** build " + SegHeap.WindowsBuild() + (Environment.Is64BitOperatingSystem ? " (64-bit)" : " (32-bit)") + ", Smart App Control " + SacText() + "\n" +
+                          // Wine / Proton: the platform line (Wine, host, Proton, Steam Deck, wine_safe) in place of Windows'
+                          (Platform.IsWine ? R(Platform.IssueLine(game)) + "\n" :
+                          "**Windows:** build " + SegHeap.WindowsBuild() + (Environment.Is64BitOperatingSystem ? " (64-bit)" : " (32-bit)") + ", Smart App Control " + SacText() + "\n") +
                           "**Mode:** " + mode + "\n" +
-                          (lastRun != null ? "**Last session:** " + R(lastRun.Text) + "\n" : "");
+                          (lastRun != null ? "**Last session:** " + R(lastRun.TextEn) + "\n" : "");
         // summary.txt: everything, untruncated
         var sum = new StringBuilder();
         sum.Append(versions.Replace("**", "")).Append("\n");
-        sum.Append("Enabled mods (" + mods.Count + ", " + disabled + " disabled; Workshop ids in brackets):\n  " + (mods.Count > 0 ? string.Join("\n  ", mods) : "(none listed)") + "\n\n");
+        if (lastRun != null && lastRun.Where != null) {
+            // where the last session crashed (the hook's crash record, else Windows' record), every frame with its owner
+            sum.Append("Crash location (" + lastRun.Source + "): " + lastRun.Where + " (" + LastRun.Owner(lastRun.Where) + ")" +
+                       (lastRun.Thread != null ? ", " + lastRun.Thread + " thread" : "") + (lastRun.Access != null ? ", " + lastRun.Access + (lastRun.Addr != null ? " of " + lastRun.Addr : "") : "") +
+                       (lastRun.HookVersion != null ? ", hook " + lastRun.HookVersion : "") + "\n");
+            if (lastRun.Stack.Count > 0) sum.Append("Crash stack (innermost first):\n" + string.Join("", lastRun.Stack.Select(f => "  " + f.PadRight(40) + " " + LastRun.Owner(f) + "\n")));
+            sum.Append("\n");
+        }
+        sum.Append("Enabled mods (" + mods.Count + ", " + disabled + " switched off; the Workshop id or \"local\" in brackets; the game's own mods and ours not listed):\n  " +
+                   (mods.Count > 0 ? string.Join("\n  ", mods) : "(none)") + "\n\n");
         sum.Append("Switches changed from the recommended set (features.user.ini): " + (changed.Count > 0 ? "\n  " + string.Join("\n  ", changed) : "none") + "\n\n");
         sum.Append("Fixes the hook did not install (last run): " + (refused.Count > 0 ? "\n  " + string.Join("\n  ", refused) : "none") + "\n\n");
         sum.Append("Removed from this report: " + p.Removed.Paths + " user / folder names and paths, " + p.Removed.Names + " town / hearthling / Steam names (lists: " +
                    p.Names.Towns + " town(s), " + p.Names.Hearthlings + " hearthling name(s), " + p.Names.Steam + " Steam user(s))\n");
-        foreach (var note in p.Notes) sum.Append("NOTE: " + note + "\n");
+        foreach (var note in p.NotesEn) sum.Append("NOTE: " + note + "\n");
+        // the ends of the two logs (the full redacted files are in the zip): what the game and the hook did last
+        sum.Append("\nThe end of the game log (stonehearth.log, last 40 lines):\n" + EnvSummary.Tail(gameLog, 40));
+        sum.Append("\nThe end of the last run's hook.log (last 25 lines):\n" + EnvSummary.Tail(hookLog, 25));
         sum.Append("\nScript errors in the game log (grouped; numbers blanked for the grouping):\n\n" + ErrorDigest.Full(p.Errors));
         p.Summary = sum.ToString();
         p.Texts.Insert(0, new KeyValuePair<string, string>("summary.txt", p.Summary));
         p.Texts.Insert(1, new KeyValuePair<string, string>("system.txt", R(SystemInfo(game))));
         // the issue: title with the top error, body under GitHub's URL limit (the zip has the rest)
+        // the title: the last session's crash (already in the body's "Last session" line) and the top script error, so a
+        // player who types nothing still sends a title that says something
         string top = ErrorDigest.TitlePart(p.Errors);
-        p.IssueTitle = "Bug: " + (top.Length > 0 ? "(" + top + ") " : "");
-        for (int modsShown = Math.Min(mods.Count, 80), rows = 5; ; ) {
-            p.IssueBody = IssueBody(versions, mods, modsShown, changed, refused, p.Errors, rows);
-            if (p.IssueUrl.Length <= 7000 || (modsShown == 0 && rows == 0)) break;
-            if (modsShown > 0) modsShown = modsShown > 20 ? modsShown / 2 : 0; else rows--;
+        string crash = lastRun != null && lastRun.Code != null ? "crash " + lastRun.Code + (lastRun.Module != null ? " in " + R(lastRun.Module) : "") : "";
+        p.IssueTitle = "Bug: " + (crash.Length > 0 ? crash + " " : "") + (top.Length > 0 ? "(" + top + ") " : "");
+        // after an unexpected end: the crash location and the end of the game log too (what the game did last). Under the
+        // URL limit the mod list shrinks first, then the log lines (15, 8, none), then the error rows
+        string crashLines = CrashLines(lastRun, 8);
+        for (int modsShown = Math.Min(mods.Count, 80), rows = 5, logLines = lastRun != null ? 15 : 0; ; ) {
+            p.IssueBody = IssueBody(versions + crashLines, mods, modsShown, changed, refused, p.Errors, rows, LogTail(gameLog, logLines));
+            if (p.IssueUrl.Length <= 7000 || (modsShown == 0 && rows == 0 && logLines == 0)) break;
+            if (modsShown > 0) modsShown = modsShown > 20 ? modsShown / 2 : 0;
+            else if (logLines > 0) logLines = logLines > 8 ? 8 : 0;
+            else rows--;
         }
         Log.W("bug report: built " + p.Texts.Count + " files, " + p.TextBytes / 1024 + " KB of text, removed " + p.Removed.Paths + " paths / " + p.Removed.Names + " names, " +
               p.Errors.Count + " error kinds, issue link " + p.IssueUrl.Length + " characters" + (p.Notes.Count > 0 ? "; " + p.Notes.Count + " note(s)" : ""));
         return p;
     }
-    static string IssueBody(string versions, List<string> mods, int modsShown, List<string> changed, List<string> refused, List<ScriptError> errs, int rows) {
+    // one heading to type under, with its hint as an HTML comment (GitHub does not show it); everything else is filled in.
+    // The old form had five headings (steps 1-3, expected, save and mods) that players left empty (GitHub issue 8)
+    // the crash record in the issue: where (and who owns that module), the thread, what the access touched, our version,
+    // and the first frames of the stack (summary.txt has every frame); "" without a crash location
+    static string CrashLines(LastRun.Verdict v, int frames) {
+        if (v == null || v.Where == null) return "";
+        var parts = new List<string> { v.Where + " (" + LastRun.Owner(v.Where) + ")" };
+        if (v.Thread != null) parts.Add(v.Thread + " thread");
+        if (v.Access != null) parts.Add(v.Access + (v.Addr != null ? " of " + v.Addr : ""));
+        if (v.HookVersion != null) parts.Add("hook " + v.HookVersion);
+        return "**Crash:** " + string.Join(", ", parts) + "\n" +
+               (v.Stack.Count > 0 ? "**Crash stack:** " + string.Join(" < ", v.Stack.Take(frames)) + (v.Stack.Count > frames ? " < … (all in summary.txt)" : "") + "\n" : "");
+    }
+    // the last n lines of the (redacted) game log as a folded block; "" for n = 0 or no log
+    static string LogTail(string gameLog, int n) {
+        if (n <= 0 || string.IsNullOrEmpty(gameLog)) return "";
+        var lines = EnvSummary.Tail(gameLog, n).TrimEnd('\n').Split('\n').Select(l => Regex.Replace(l, " {2,}", " ").Replace("```", "'''"));
+        return "<details><summary>The end of the game log (last " + n + " lines, names and paths removed)</summary>\n\n```\n" + string.Join("\n", lines) + "\n```\n</details>\n\n";
+    }
+    static string IssueBody(string versions, List<string> mods, int modsShown, List<string> changed, List<string> refused, List<ScriptError> errs, int rows, string logTail) {
         return versions + "\n" +
-               "### What happened\n\n\n" +
-               "### Steps to reproduce\n1. \n2. \n3. \n\n" +
-               "### What you expected instead\n\n\n" +
-               "### Your save and mods\nDoes it happen in a new game too?\n\n" +
+               "### " + Two(() => L.T("report.issue_happened", "What happened")) + "\n" +
+               "<!-- " + Two(() => L.T("report.issue_hint", "One or two sentences are enough: what were you doing? Versions, mods, errors and logs are filled in for you.")) + " -->\n\n\n" +
                "**Enabled mods (" + mods.Count + "):** " + (mods.Count == 0 ? "none listed" : string.Join(", ", mods.Take(modsShown)) + (modsShown < mods.Count ? (modsShown > 0 ? ", " : "") + "… (all in summary.txt in the zip)" : "")) + "\n" +
                "**Switches changed from the recommended set:** " + (changed.Count > 0 ? string.Join(", ", changed.Take(15)) : "none") + "\n" +
                "**Fixes not installed:** " + (refused.Count > 0 ? string.Join("; ", refused.Take(5)) + (refused.Count > 5 ? " …" : "") : "none") + "\n\n" +
                "### Script errors (game log, names and paths removed)\n" + (rows > 0 ? ErrorDigest.Table(errs, rows) : "See summary.txt in the zip.\n") + "\n" +
-               "### The report zip\nDrag the StonehearthExpanded_report zip from your desktop into this box.\n";
+               logTail +
+               "### " + Two(() => L.T("report.issue_zip", "The report zip")) + "\n" + Two(() => L.T("report.issue_drag", "Drag the StonehearthExpanded_report zip from your desktop into this box.")) + "\n";
     }
-    // the plan's files into a zip (or, for "Look inside", into a folder); returns the path
-    public static string Write(Plan p, bool dumps, string outDir = null) {
+    // the parts of the issue the player fills in: English (the maintainers), and the player's language after it when the
+    // launcher shows another one ("What happened / ..."); the data (versions, mods, errors) stays English
+    static string Two(Func<string> text) { string t = text(), en; using (L.English()) en = text(); return t == en ? en : en + " / " + t; }
+    // ---- GitHub refuses an attachment over 25 MB (GitHub issue 9: a 33.8 MB zip with two 71 MB crash dumps). The zip stays
+    // under ZipLimit: the texts first, then the crash dumps newest first, each only while it still fits (its packed size is
+    // measured before it goes in: Deflate gives the same bytes every time). A dump left out stays on the player's PC: the
+    // window and --cli name it and its folder; the issue text does not.
+    public const long ZipLimit = 24L * 1000 * 1000;
+    const long ZipRoom = 64 * 1024;   // the zip's directory at the end and the dump's headers, with room to spare
+    public class Saved {
+        public string Zip; public long Bytes, Limit;
+        public List<FileInfo> DumpsIn = new List<FileInfo>(), DumpsLeft = new List<FileInfo>();
+    }
+    public static string Mb(long bytes) { return (bytes / 1e6).ToString(bytes < 10e6 ? "0.0" : "0", System.Globalization.CultureInfo.InvariantCulture) + " MB"; }
+    // the plan's files into a zip on the desktop (or outDir); dumps: the last 2 crash dumps, as many as fit
+    public static Saved Write(Plan p, bool dumps, string outDir = null) {
         outDir = outDir ?? Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory);
         string zip = Path.Combine(outDir, "StonehearthExpanded_report_" + DateTime.Now.ToString("yyyyMMdd_HHmmss") + ".zip");
         Fs.CheckUserFile(zip);   // a desktop on a network share is fine (review item 12)
+        long limit = ZipLimit;
+#if !SHEXP_RELEASE
+        long testLimit; if (long.TryParse(Environment.GetEnvironmentVariable("SHEXP_TEST_ZIP_LIMIT"), out testLimit) && testLimit > 0) limit = testLimit;   // dev builds (tests)
+#endif
+        var found = dumps ? RecentDumps(2).ToList() : new List<FileInfo>();
+        var skip = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        for (;;) {
+            var r = WriteZip(p, zip, found, skip, limit);
+            // (never seen: the measured size is the size written) over the limit after all: written again without the last dump
+            if (r.Bytes <= limit || r.DumpsIn.Count == 0) {
+                Log.W("bug report: saved, " + Mb(r.Bytes) + " (GitHub takes up to 25 MB), " + r.DumpsIn.Count + " crash dump(s) in" +
+                      (r.DumpsLeft.Count > 0 ? ", left out: " + string.Join(", ", r.DumpsLeft.Select(d => d.Name + " " + Mb(d.Length))) : ""));
+                return r;
+            }
+            Log.W("bug report: " + Mb(r.Bytes) + " is over the limit after all: written again without " + r.DumpsIn.Last().Name);
+            skip.Add(r.DumpsIn.Last().FullName);
+            Fs.DeleteUserFile(zip);
+        }
+    }
+    static Saved WriteZip(Plan p, string zip, List<FileInfo> found, HashSet<string> skip, long limit) {
+        var r = new Saved { Zip = zip, Limit = limit };
         using (var fs = new FileStream(zip, FileMode.CreateNew))
         using (var z = new ZipArchive(fs, ZipArchiveMode.Create)) {
             foreach (var kv in p.Texts) {
@@ -204,12 +296,39 @@ public static class BugReport {
             }
             var issue = z.CreateEntry("github_issue.txt", CompressionLevel.Optimal);
             using (var w = new StreamWriter(issue.Open(), new UTF8Encoding(false))) w.Write(p.IssueTitle + "\n\n" + p.IssueBody);
-            if (dumps) foreach (var d in RecentDumps(2)) {
-                if (d.Length > 400L * 1024 * 1024) continue;
+            foreach (var d in found) {
+                // (Create mode writes each entry when it is closed: the stream's position is the zip so far)
+                long room = limit - fs.Position - ZipRoom;
+                if (skip.Contains(d.FullName) || d.Length > 400L * 1024 * 1024) { r.DumpsLeft.Add(d); continue; }
+                // stored as is at worst: Deflate adds 5 bytes per 64 KB block to data it cannot pack
+                long packed = d.Length + d.Length / 1000 + 1024 <= room ? d.Length : PackedSize(d.FullName);
+                if (packed > room) { Log.W("bug report: " + d.Name + " (" + Mb(d.Length) + ", " + Mb(packed) + " packed) left out: the zip would pass " + Mb(limit)); r.DumpsLeft.Add(d); continue; }
                 z.CreateEntryFromFile(d.FullName, "dumps/" + d.Name, CompressionLevel.Optimal);
+                r.DumpsIn.Add(d);
             }
         }
-        return zip;
+        r.Bytes = new FileInfo(zip).Length;
+        return r;
+    }
+    // what a file packs to with the zip's own Deflate (the same level: the same bytes)
+    static long PackedSize(string path) {
+        var count = new CountingStream();
+        using (var f = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, 1 << 20))
+        using (var d = new DeflateStream(count, CompressionLevel.Optimal, true)) f.CopyTo(d, 1 << 20);
+        return count.Count;
+    }
+    sealed class CountingStream : Stream {
+        public long Count;
+        public override void Write(byte[] buffer, int offset, int n) { Count += n; }
+        public override bool CanRead { get { return false; } }
+        public override bool CanSeek { get { return false; } }
+        public override bool CanWrite { get { return true; } }
+        public override long Length { get { return Count; } }
+        public override long Position { get { return Count; } set { throw new NotSupportedException(); } }
+        public override void Flush() { }
+        public override int Read(byte[] buffer, int offset, int n) { throw new NotSupportedException(); }
+        public override long Seek(long offset, SeekOrigin origin) { throw new NotSupportedException(); }
+        public override void SetLength(long value) { throw new NotSupportedException(); }
     }
     // "Look inside": the same files, redacted, in a fresh folder under TEMP (opened in Explorer by the window)
     public static string WritePreview(Plan p) {
@@ -221,10 +340,17 @@ public static class BugReport {
         return dir;
     }
     // the old one-call form (--cli report): build, write
-    public static string Create(string game, bool dumps, string outDir = null) { return Write(Build(game, null, null), dumps, outDir); }
+    public static string Create(string game, bool dumps, string outDir = null) { return Write(Build(game, null, null), dumps, outDir).Zip; }
 
+    // Windows' crash dump folder (dev builds: SHEXP_TEST_DUMP_DIR, a fixture: tests never read the real dumps)
+    public static string DumpDir() {
+#if !SHEXP_RELEASE
+        string t = Environment.GetEnvironmentVariable("SHEXP_TEST_DUMP_DIR"); if (!string.IsNullOrEmpty(t)) return t;
+#endif
+        return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "CrashDumps");
+    }
     public static IEnumerable<FileInfo> RecentDumps(int n) {
-        var dirs = new[] { Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "CrashDumps") };
+        var dirs = new[] { DumpDir() };
         // the original's dumps and the lower-memory copy's (Stonehearth_Expanded.exe.<pid>.dmp: PLAY starts the copy)
         return dirs.Where(Directory.Exists).SelectMany(d => Product.GameProcessNames.SelectMany(nm => new DirectoryInfo(d).GetFiles(nm + ".exe.*.dmp")))
                    .OrderByDescending(f => f.LastWriteTimeUtc).Take(n);

@@ -296,7 +296,17 @@ int APIENTRY wWinMain(HINSTANCE instance, HINSTANCE, LPWSTR, int) {
   if (bridge) {
     if (gpu) bridge->EnableGpu();
     // bridge_test --navtest: skip the Nth navigation's LoadURL, as Chromium lost one in a player's log (beta 2 U2)
-    if (cl->HasSwitch("test-drop-navigate")) bridge->SetTestDropNavigate(_wtoi(opt("test-drop-navigate", L"0").c_str()));
+    if (cl->HasSwitch("test-drop-navigate")) {  // N or N,M,...
+      std::set<int> drop;
+      const std::wstring v = opt("test-drop-navigate", L"");
+      for (size_t p = 0; p < v.size();) {
+        size_t c = v.find(L',', p);
+        if (c == std::wstring::npos) c = v.size();
+        if (const int n = _wtoi(v.substr(p, c - p).c_str())) drop.insert(n);
+        p = c + 1;
+      }
+      bridge->SetTestDropNavigate(drop);
+    }
     bridge->host_ram_mb = [] { return SampleMemory().private_mb; };
     bridge->host_cpu_100ns = [] { return SampleCpu(); };
     bridge->Start();

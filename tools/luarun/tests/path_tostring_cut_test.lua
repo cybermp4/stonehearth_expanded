@@ -32,7 +32,8 @@ _G.radiant = { class = class, util = { get_global_config = function(k, d) if W.c
                           listen_once = function(obj, ev, s, fn) local l = { obj = obj, fn = fn, s = s }
                              function l:destroy() W.trace[#W.trace + 1] = 'destroy_listener'; self.dead = true end
                              obj.pre_destroy = l; return l end },
-               entities = { exists = function(e) return e ~= nil and e.valid end } }
+               entities = { exists = function(e) return e ~= nil and e.valid end },
+               on_game_loop_once = function(why, fn) if tostring(why):find('path_tostring_cut', 1, true) then W.loop[#W.loop + 1] = fn end; return { destroy = function() end } end }
 _G.stonehearth = {}
 _G._radiant = { sim = { Path = {} }, om = { Entity = {} }, csg = { Point3 = {}, Color4 = {} } }
 local function new_log()   -- the real logger module, fresh (its level cache is per module)
@@ -71,7 +72,7 @@ local function dest() return setmetatable({ name = 'chair', valid = true }, { __
 
 local function load_fp(src) return assert(loadstring(src or FP_SRC, '@stonehearth/ai/actions/find_path_to_reachable_entity.lua'))() end
 local function apply(FP, cfg, aoc, chunk)
-   W.modlog, W.cfg = {}, cfg or {}
+   W.modlog, W.cfg, W.loop = {}, cfg or {}, {}
    _G.aoc = aoc and {} or nil
    _G.stonehearth_expanded_aifix = nil
    radiant.mods = { load_script = function(p) if p == 'stonehearth/ai/actions/find_path_to_reachable_entity.lua' then return FP end error('not stubbed ' .. p) end,
@@ -156,7 +157,26 @@ do
    local Fa = load_fp()
    local sa = Fa.start_thinking
    apply(Fa, { ['mods.stonehearth_expanded_aifix.path_tostring_cut'] = true }, true)
-   expect(has('path_tostring_cut: NOT applied (AOC is installed)') and Fa.start_thinking == sa, 'C: AOC -> not applied')
+   -- aoc-best-of-2: with AOC the fix is decided at the first game loop (after AOC's install, in either load order)
+   expect(has('path_tostring_cut: AOC is installed: decided at the first game loop') and Fa.start_thinking == sa and #W.loop == 1, 'C: AOC -> decided at the first game loop')
+   W.loop[1]()
+   expect(has('path_tostring_cut: applied at the first game loop') and Fa.start_thinking ~= sa, 'C: AOC, its V-784 not in the slot -> ours at the first game loop')
+   new_log()
+   local Fv = load_fp()
+   apply(Fv, { ['mods.stonehearth_expanded_aifix.path_tostring_cut'] = true }, true)
+   local v784 = assert(loadstring('return function() end', '@aoc/patches/v784_reachbackoff.lua'))()
+   Fv.start_thinking = v784
+   W.loop[1]()
+   expect(has("path_tostring_cut: NOT applied at the first game loop (AOC's V-784 holds FindPathToReachableEntity:start_thinking (aoc/patches/v784_reachbackoff.lua)")
+          and Fv.start_thinking == v784, 'C: AOC, its V-784 in the slot -> ours stands down, V-784 stays')
+   new_log()
+   local Fo = load_fp()
+   apply(Fo, { ['mods.stonehearth_expanded_aifix.path_tostring_cut'] = true }, true)
+   local other = assert(loadstring('return function() end', '@aoc/patches/v9999_other.lua'))()
+   Fo.start_thinking = other
+   W.loop[1]()
+   expect(has('path_tostring_cut: NOT applied at the first game loop (FindPathToReachableEntity is not the stock one') and Fo.start_thinking == other,
+          'C: AOC, another AOC file in the slot -> not the stock one')
    new_log()
    local Fd = load_fp()
    local sd = Fd.start_thinking

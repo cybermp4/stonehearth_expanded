@@ -281,9 +281,12 @@ static const char* const kLateTT[] = { "set_now", "increment_now", nullptr };
 static const char* const kProbePF[] = { "set_current_path", "find_path_to_entity", nullptr };
 static const char* const kProbeIF[] = { "find_reachable_entity_type", nullptr };
 static const char* const kProbeIS[] = { "__init", "add_found_cb", "_start_item_finder", "_call_found_cbs", "_call_found_cb", "destroy", nullptr };
-static const char* const kProbeEnt[] = { "get_world_grid_location", "get_world_location", "is_entity_suspended", "has_buff",
+// late (after our fixes' same_span checks): stonehearth_expanded_aifix pet_friend_scan checks get_friends_nearby,
+// is_entity_suspended and has_buff, and stood down when they were wrapped at load (run 20261203_161157)
+static const char* const kProbeEnt[] = { "get_world_grid_location", "get_world_location",
                                          "get_entity_data", "get_player_id", "exists_in_world", "get_parent", "get_root_entity", "is_child_of", nullptr };
-static const char* const kProbePet[] = { "get_friends_nearby", nullptr };
+static const char* const kLateEnt[] = { "is_entity_suspended", "has_buff", nullptr };
+static const char* const kLatePet[] = { "get_friends_nearby", nullptr };
 static const char* const kLateET[] = { "__init", nullptr };
 static const char* const kProbeHap[] = { "_calculate_target_happiness", nullptr };
 static const char* const kProbeOSO[] = { "_raycast_base", nullptr };
@@ -300,11 +303,12 @@ static const char* const kProbeBuffs[] = { "has_buff", nullptr };
 
 static const FileDef kFiles[] = {
     { "radiant/controllers/time_tracker_controller.lua", nullptr, 0, kProbeTT, kLateTT },
+    { "radiant/controllers/timer_controller.lua", nullptr, 0, kNone, kNone },               // ln_timers only
     { "stonehearth/components/pathfinder/pathfinder_component.lua", kPortsPathfinder, 1, kProbePF, kNone },
     { "stonehearth/components/item_finder/item_finder.lua", nullptr, 0, kProbeIF, kNone },
     { "stonehearth/components/item_finder/item_search.lua", nullptr, 0, kProbeIS, kNone },
-    { "radiant/modules/entities.lua", nullptr, 0, kProbeEnt, kNone },
-    { "stonehearth/ai/lib/pet_lib.lua", nullptr, 0, kProbePet, kNone },
+    { "radiant/modules/entities.lua", nullptr, 0, kProbeEnt, kLateEnt },
+    { "stonehearth/ai/lib/pet_lib.lua", nullptr, 0, kNone, kLatePet },
     { "radiant/modules/effects/effect_tracks.lua", nullptr, 0, kNone, kLateET },
     { "stonehearth/components/happiness/happiness_component.lua", nullptr, 0, kProbeHap, kNone },
     { "stonehearth/ai/observers/open_space_observer.lua", nullptr, 0, kProbeOSO, kNone },
@@ -396,6 +400,140 @@ static int wrap_probes(lua_State* L, int t, const char* file, const char* const*
         k++;
     }
     return k;
+}
+
+// ---- timer attribution (ln_timers = 1, measurement only) -------------------------------------------------------------
+// Splits the time under TimeTracker:set_now (the fired timers' callbacks) by callback. The key is where the callback
+// function was defined (source:line from lua_getinfo ">S"; a C function by its address), so every timer made by one
+// line of game code adds into one row; the first `reason` string set_timer saw for that key is kept for reading.
+//   non-persistent timers: TimeTracker:set_timer(reason, duration, fn, repeating, persistent) (time_tracker_controller.lua)
+//     is wrapped; a function fn (argument 4) is replaced by a timing C closure (upvalue 1 = fn, 2 = the row) before
+//     the original runs, so the engine's NonPersistentTimer holds and calls the wrapper. It calls fn with lua_call:
+//     same arguments, same results, errors pass through unchanged (an errored call is counted, not timed).
+//   persistent timers (persistent = true): fn is saved with the timer controller, so it is never replaced. Instead
+//     TimerController:fire (radiant/controllers/timer_controller.lua) is timed, keyed by self._sv._fn read before the
+//     call (a saved binding, not a function: one "binding" row; no _fn: "no fn").
+// Visible change: one C frame more in an error traceback of a non-persistent callback. Server state only.
+// -> lua_native_timers.tsv (rows by time, descending) and summary.txt ln_timers_*.
+struct TimerStat { const void* key; int line; char name[80]; char reason[64];
+                   int64_t npMade, pMade, fires, ticks, maxTicks, baseFires, baseTicks; };
+static const int kMaxTimerRows = 256;                // the last row collects the overflow
+static TimerStat g_tr[kMaxTimerRows];
+static int g_nTr;
+static int g_trIdx[1024];                            // open addressing on (key, line) -> row + 1
+static int g_timers;                                 // ln_timers
+static int64_t g_trWrapped, g_trBound;               // non-persistent callbacks wrapped; persistent timers made
+static bool g_trBaseSet; static uint64_t g_trBaseTicks;
+
+static int timer_row(const void* key, int line, const char* name, lua_State* L, int reasonIdx) {
+    uint32_t h = (uint32_t)(((uintptr_t)key >> 3) * 2654435761u) ^ (uint32_t)(line * 40503);
+    for (int probe = 0; probe < 1024; probe++) {
+        const int i = (int)((h + (uint32_t)probe) & 1023);
+        const int r = g_trIdx[i];
+        if (r == 0) {
+            if (g_nTr >= kMaxTimerRows - 1) return kMaxTimerRows - 1;
+            const int row = g_nTr++;
+            TimerStat& s = g_tr[row];
+            s.key = key; s.line = line;
+            strncpy_s(s.name, name, _TRUNCATE);
+            if (L && reasonIdx && A.type(L, reasonIdx) == T_STRING) {
+                size_t n = 0; const char* rs = A.tolstring(L, reasonIdx, &n);
+                if (rs) strncpy_s(s.reason, rs, _TRUNCATE);
+            }
+            g_trIdx[i] = row + 1;
+            return row;
+        }
+        if (g_tr[r - 1].key == key && g_tr[r - 1].line == line) return r - 1;
+    }
+    return kMaxTimerRows - 1;
+}
+
+// the row of the value at idx (a function, a binding or nil); idx must be an absolute index
+static int timer_row_of(lua_State* L, int idx, int reasonIdx) {
+    const int t = A.type(L, idx);
+    if (t == T_NIL) return timer_row((const void*)2, -3, "(no fn)", nullptr, 0);
+    if (t != T_FUNCTION) return timer_row((const void*)1, -2, "(binding: radiant.invoke)", nullptr, 0);
+    char nm[80];
+    if (A.iscfunction(L, idx)) {
+        const void* p = (const void*)A.tocfunction(L, idx);
+        _snprintf_s(nm, _TRUNCATE, "[C] %p", p);
+        return timer_row(p, -1, nm, L, reasonIdx);
+    }
+    Dbg ar; memset(&ar, 0, sizeof(ar));
+    A.pushvalue(L, idx);
+    if (!A.getinfo(L, ">S", &ar) || !ar.source) return timer_row((const void*)3, -4, "(no info)", nullptr, 0);
+    _snprintf_s(nm, _TRUNCATE, "%s:%d", ar.short_src, ar.linedefined);
+    return timer_row(ar.source, ar.linedefined, nm, L, reasonIdx);
+}
+
+static void timer_add(int row, int64_t dt) {
+    TimerStat& s = g_tr[row];
+    s.ticks += dt;
+    if (dt > s.maxTicks) s.maxTicks = dt;
+}
+
+static int tt_fire(lua_State* L) {                   // upvalues: 1 the callback, 2 its row
+    const int row = (int)A.tonumber(L, upv(2));
+    const int n = A.gettop(L);
+    A.pushvalue(L, upv(1));
+    A.insert(L, 1);
+    if (row >= 0 && row < kMaxTimerRows) g_tr[row].fires++;
+    const int64_t t0 = qpc();
+    A.call(L, n, MULTRET);                           // errors pass through unchanged
+    if (row >= 0 && row < kMaxTimerRows) timer_add(row, qpc() - t0);
+    return A.gettop(L);
+}
+
+static int tt_set_timer(lua_State* L) {              // upvalue 1: TimeTracker.set_timer as it was
+    const int n = A.gettop(L);
+    if (n >= 4 && A.checkstack(L, 6)) {
+        const bool persistent = n >= 6 && A.toboolean(L, 6);
+        if (persistent) {
+            g_tr[timer_row_of(L, 4, 2)].pMade++;
+            g_trBound++;
+        } else if (A.type(L, 4) == T_FUNCTION) {
+            const int row = timer_row_of(L, 4, 2);
+            g_tr[row].npMade++;
+            g_trWrapped++;
+            A.pushvalue(L, 4);
+            A.pushnumber(L, row);
+            A.pushcclosure(L, tt_fire, 2);
+            A.insert(L, 4);                          // the wrapper at 4, fn moves to 5
+            A.remove(L, 5);
+        }
+    }
+    return call_original(L);
+}
+
+static int tc_fire(lua_State* L) {                   // upvalue 1: TimerController.fire as it was
+    int row = -1;
+    if (A.gettop(L) >= 1 && A.checkstack(L, 4) && raw_field(L, 1, "_sv")) {
+        if (raw_field(L, -1, "_fn")) { row = timer_row_of(L, A.gettop(L), 0); A.settop(L, -2); }
+        A.settop(L, -2);
+    }
+    if (row < 0) return call_original(L);
+    g_tr[row].fires++;
+    const int64_t t0 = qpc();
+    const int nres = call_original(L);
+    timer_add(row, qpc() - t0);
+    return nres;
+}
+
+static const char kTrackerFile[] = "radiant/controllers/time_tracker_controller.lua";
+static const char kTimerFile[] = "radiant/controllers/timer_controller.lua";
+static int wrap_timers(lua_State* L, int t, const char* path) {
+    const char* field; CFn fn;
+    if (!strcmp(path, kTrackerFile)) { field = "set_timer"; fn = tt_set_timer; }
+    else if (!strcmp(path, kTimerFile)) { field = "fire"; fn = tc_fire; }
+    else return 0;
+    A.pushstring(L, field);
+    A.rawget(L, t);
+    if (A.type(L, -1) != T_FUNCTION) { A.settop(L, -2); return 0; }
+    A.pushcclosure(L, fn, 1);                        // upvalue 1 = the function as it was
+    A.pushstring(L, field);
+    A.insert(L, -2);
+    A.rawset(L, t);
+    return 1;
 }
 
 // ---- ports -------------------------------------------------------------------------------------------------------------
@@ -493,6 +631,7 @@ static int chunk_run(lua_State* L) {                 // upvalues: 1 chunk, 2 sou
     const int t = 1;
     int ported = fd.nPorts ? apply_ports(L, t, fd) : 0;
     int probed = g_probe ? wrap_probes(L, t, fd.path, fd.probe) : 0;
+    const int timed = g_timers ? wrap_timers(L, t, fd.path) : 0;   // after the probe: times the probe wrapper too
     g_srcNow = nullptr; g_srcLen = 0;
     // main thread of the server state: remember it (and the table, for the late probes). A file of another state
     // loading on a coroutine disarms the late probes (the old main thread may be gone).
@@ -513,7 +652,7 @@ static int chunk_run(lua_State* L) {                 // upvalues: 1 chunk, 2 sou
     } else if (g != g_mainG) {
         g_mainL = nullptr; g_mainG = g;
     }
-    if (ported || probed) logf_ln("lua_native: %s: %d port(s), %d probe(s)", fd.path, ported, probed);
+    if (ported || probed || timed) logf_ln("lua_native: %s: %d port(s), %d probe(s), %d timer wrapper(s)", fd.path, ported, probed, timed);
     return nres;
 }
 
@@ -552,21 +691,62 @@ static void on_update() {
     logf_ln("lua_native: late probes applied after %d server updates: %d", kLateUpdates, k);
 }
 
-// probe: ln_probe; modes: ln_<port> (index = PortId)
-static void install(HMODULE eng, HMODULE lua, int probe, const int* modes) {
+// probe: ln_probe; modes: ln_<port> (index = PortId); timers: ln_timers
+static void install(HMODULE eng, HMODULE lua, int probe, const int* modes, int timers) {
     g_probe = probe ? 1 : 0;
-    bool any = g_probe != 0;
+    g_timers = timers ? 1 : 0;
+    bool any = g_probe != 0 || g_timers != 0;
     for (int i = 0; i < P_COUNT; i++) { g_mode[i] = modes[i] < 0 ? 0 : (modes[i] > 2 ? 2 : modes[i]); any = any || g_mode[i]; }
     if (!any) return;
     LARGE_INTEGER fq; QueryPerformanceFrequency(&fq); g_tickMs = 1000.0 / (double)fq.QuadPart;
-    if (!A.get(lua)) { logf_ln("lua_native: a lua-5.1.5.dll export is missing: OFF"); g_probe = 0; memset(g_mode, 0, sizeof(g_mode)); return; }
+    if (!A.get(lua)) { logf_ln("lua_native: a lua-5.1.5.dll export is missing: OFF"); g_probe = g_timers = 0; memset(g_mode, 0, sizeof(g_mode)); return; }
     if (!patch_iat(eng, "lua-5.1.5.dll", "lua_load", (void*)hk_load, (void**)&g_loadOrig) || !g_loadOrig) {
-        logf_ln("lua_native: engine import lua_load not found: OFF"); g_probe = 0; memset(g_mode, 0, sizeof(g_mode)); return;
+        logf_ln("lua_native: engine import lua_load not found: OFF"); g_probe = g_timers = 0; memset(g_mode, 0, sizeof(g_mode)); return;
     }
-    logf_ln("lua_native: lua_load hooked (probe %s, scp %d)", g_probe ? "on" : "off", g_mode[P_SCP]);
+    logf_ln("lua_native: lua_load hooked (probe %s, scp %d, timers %s)", g_probe ? "on" : "off", g_mode[P_SCP], g_timers ? "on" : "off");
 }
 
-static void summary(FILE* f) {
+// lua_native_timers.tsv + summary lines; the per-tick figures count from the first snapshot with game ticks
+static void timers_summary(FILE* f, uint64_t gameTicks) {
+    static int order[kMaxTimerRows];
+    int n = 0;
+    const int used = g_nTr < kMaxTimerRows - 1 ? g_nTr : kMaxTimerRows - 1;
+    for (int i = 0; i < used; i++) order[n++] = i;
+    const TimerStat& ov = g_tr[kMaxTimerRows - 1];   // the overflow row, when callbacks did not fit
+    if (ov.npMade || ov.pMade || ov.fires) order[n++] = kMaxTimerRows - 1;
+    if (!g_trBaseSet && gameTicks > 0) {
+        g_trBaseSet = true; g_trBaseTicks = gameTicks;
+        for (int i = 0; i < kMaxTimerRows; i++) { g_tr[i].baseFires = g_tr[i].fires; g_tr[i].baseTicks = g_tr[i].ticks; }
+    }
+    const uint64_t ticks = g_trBaseSet ? gameTicks - g_trBaseTicks : 0;
+    const double div = ticks ? (double)ticks : 1.0;
+    int64_t fires = 0, tk = 0;
+    for (int k = 0; k < n; k++) { const TimerStat& s = g_tr[order[k]]; fires += s.fires - s.baseFires; tk += s.ticks - s.baseTicks; }
+    fprintf(f, "ln_timers\t%d\nln_timers_rows\t%d\nln_timers_ticks\t%llu\nln_timers_wrapped\t%lld\nln_timers_persistent_made\t%lld\n"
+               "ln_timers_fires\t%lld\nln_timers_fire_ms\t%.1f\nln_timers_ms_per_tick\t%.3f\n",
+            g_timers, n, (unsigned long long)ticks, (long long)g_trWrapped, (long long)g_trBound, (long long)fires,
+            tk * g_tickMs, tk * g_tickMs / div);
+    FILE* p = open_run_file(L"lua_native_timers.tsv", L"w");
+    if (!p) return;
+    for (int i = 1; i < n; i++) {                    // by time since the base, descending
+        const int x = order[i]; int j = i - 1;
+        const int64_t tx = g_tr[x].ticks - g_tr[x].baseTicks;
+        while (j >= 0 && g_tr[order[j]].ticks - g_tr[order[j]].baseTicks < tx) { order[j + 1] = order[j]; j--; }
+        order[j + 1] = x;
+    }
+    fprintf(p, "callback\tfirst_reason\tnonpersistent_made\tpersistent_made\tfires\tfires_per_tick\tms\tms_per_tick\tus_per_fire\tmax_ms\n");
+    for (int i = 0; i < n; i++) {
+        const TimerStat& s = g_tr[order[i]];
+        const int64_t fi = s.fires - s.baseFires, t = s.ticks - s.baseTicks;
+        fprintf(p, "%s\t%s\t%lld\t%lld\t%lld\t%.3f\t%.1f\t%.4f\t%.2f\t%.3f\n", order[i] == kMaxTimerRows - 1 ? "(more callbacks)" : s.name,
+                s.reason, (long long)s.npMade, (long long)s.pMade, (long long)fi, fi / div, t * g_tickMs, t * g_tickMs / div,
+                fi ? t * g_tickMs * 1000.0 / (double)fi : 0.0, s.maxTicks * g_tickMs);
+    }
+    fclose(p);
+}
+
+static void summary(FILE* f, uint64_t gameTicks) {
+    if (g_timers) timers_summary(f, gameTicks);
     fprintf(f, "ln_probe\t%d\nln_files_seen\t%ld\nln_files_server\t%ld\n", g_probe, g_chunksSeen, g_chunksServer);
     for (int i = 0; i < P_COUNT; i++) {
         const PortStat& s = g_ps[i];

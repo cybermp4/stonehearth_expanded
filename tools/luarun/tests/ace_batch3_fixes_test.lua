@@ -1,19 +1,17 @@
--- Offline test for stonehearth_expanded_ace PATCH 65-68 (AOC batch 3, server side) on the real Workshop ACE 0.9.6.21b
+-- Offline test for stonehearth_expanded_ace PATCH 65, 67 and 68 (AOC batch 3, server side) on the real Workshop ACE 0.9.6.21b
 -- files, loaded under their real names so the span checks see ACE's code. Each case runs ACE's code (switch 0) and the
--- patched code (switch on) on the same mocks (all four on by default since 2026-11-22):
+-- patched code (switch on) on the same mocks (all three on by default since 2026-11-22):
 --  65 place_on_structure_recheck (on by default)  a support torn down / an item destroyed during the placement animation:
 --             ACE raises after remove_carrying (the item has left the world); patched: the same abort as ACE's early
 --             check (ghost destroyed) / an abort that keeps the ghost, nothing removed. A normal placement: the same
 --             calls in both. Switch 0 turns it off; a changed ACE file stands it down.
---  66 storage_owner_change   an access node changes owner A -> B -> A: ACE leaves it registered with the old owner;
---             patched: it is only with the current owner, one live owner trace
 --  67 storage_dead_entries   post_activate destroys a storage without access nodes: ACE keeps its save entries;
 --             patched: removed, the kept storage untouched; destroy releases the pre_destroy listeners
 --  68 swimming_target_skip   an archer (hunter role) near a fish in the water: ACE takes the fish as its target; patched:
 --             no target (a fish on land and a wolf are scored as ACE does); also chained on PATCH 23's wrapper
 -- Usage: luarun.exe <lua dll> ace_batch3_fixes_test.lua <stock stonehearth dir> <ACE stonehearth_ace dir>
 --        <stonehearth_expanded_ace_server.lua> [mutation]
---   mutation = support | item | owner | dead | fish   (each removes one part of a fix): must FAIL
+--   mutation = support | item | dead | fish   (each removes one part of a fix): must FAIL
 --   mutation = destroyspan   PATCH 67 reads US.destroy again (ACE's class library's wrapper): must FAIL
 -- PATCH 67 also runs with UniversalStorage built by ACE's own class library (<ACE dir>/radiant/lib/unclasslib.lua, which
 -- ACE puts in place of radiant's, so in game every class() class is built by it): there a class's own destroy sits at
@@ -28,23 +26,14 @@ local function mutate(from, to)
 end
 if MUTATION == 'support' then mutate('      if not (forms and forms:must_parent_to_terrain()) and not structure_there(options) then\n         n.structure_gone', '      if false then\n         n.structure_gone')
 elseif MUTATION == 'item' then mutate('      if not (carrying:is_valid() and root_entity:is_valid() and radiant.entities.get_carrying(entity) == carrying) then', '      if false then')
-elseif MUTATION == 'owner' then mutate('local old_storage = self._sv.player_storages[old_player_id]', 'local old_storage = self._sv.player_storages[entity:get_player_id()]')
 elseif MUTATION == 'dead' then mutate('            sv.storages[id] = nil\n            for _, category', '            for _, category')
 elseif MUTATION == 'fish' then mutate('      if target and target:is_valid() and swimming(target) then', '      if false then')
 elseif MUTATION == 'destroyspan' then mutate("rawget(US, '__user_destroy') or US.destroy", 'US.destroy')
-elseif MUTATION == 'nostanddown' then mutate("   if v and (compare_versions(v, '0.9.6.22') or -1) >= 0 then\n", "   if false then\n")
-elseif MUTATION == 'alwaysstanddown' then mutate("   if v and (compare_versions(v, '0.9.6.22') or -1) >= 0 then\n", "   if v then\n")
 elseif MUTATION then error('unknown mutation') end
 debug.getupvalue, debug.setupvalue, debug.sethook, debug.getregistry, debug.setlocal = nil, nil, nil, nil, nil
 
 local fails = 0
 local function expect(c, m) if not c then fails = fails + 1; print('FAIL: ' .. m) end end
--- ACE's own version (the extract's stonehearth_ace/version.json), served by radiant.resources.load_json: the double fix
--- 66 stands down on 0.9.6.22 (ACE fixed it itself); NO_VERSION = true serves none (unreadable: ours applies)
-local ACE_VERSION = read(A .. '/version.json'):match('"version"%s*:%s*"([^"]+)"')
-assert(ACE_VERSION, 'no version in ' .. A .. '/version.json')
-local ACE22 = ACE_VERSION ~= nil and ACE_VERSION:match('^0%.9%.6%.22%a*$') ~= nil   -- 0.9.6.22 and its hotfixes (0.9.6.22b), as the mod's compare_versions
-local NO_VERSION = false
 -- ACE's class library, loaded once from the Workshop file under its real name; the globals it sets are put back
 local function ace_class_lib(ace_dir)
    local names = { 'class', 'typeof', 'classof', 'implements', 'is_a', 'shared' }
@@ -147,7 +136,7 @@ local function world(config)
       },
       terrain = { get_entities_in_region = function() return {} end },
       mods = { require = function(p) return W.modules[p] end, load_script = function(p) return W.modules[p] end },
-      resources = { load_json = function(p) if p == 'stonehearth_ace/version.json' and not NO_VERSION then return { version = ACE_VERSION } end end },
+      resources = { load_json = function() return nil end },
       create_controller = function() error('create_controller not expected') end,
    }
    _G.stonehearth = { constants = CONSTANTS, town = { get_town = function() return nil end }, ai = { reconsider_entity = function() end } }
@@ -226,69 +215,6 @@ radiant._root_entity = nil
 local changed = read(A .. '/monkey_patches/ace_place_carrying_on_structure_adjacent_action.lua'):gsub('local AcePlaceItemOnStructureAdjacent = radiant.class%(%)\n', '%0\n', 1)
 local sd = place_case({}, nil, changed)
 expect(sd.status and sd.status:find('is not the ACE 0.9.6.21b one', 1, true), '65: a changed ACE file stands it down: ' .. tostring(sd.status))
-
--- 66 ----------------------------------------------------------------------------------------------------------------------
-local USS_FILE = 'stonehearth_ace/services/server/universal_storage/universal_storage_service.lua'
-local function owner_case(on)   -- on: true = 1, false = 0, nil = unset (on by default since 2026-11-22)
-   world(on == nil and {} or { ['mods.stonehearth.stonehearth_expanded_storage_owner_change'] = on and 1 or 0 })
-   local USS = load(A .. '/services/server/universal_storage/universal_storage_service.lua', USS_FILE)
-   W.modules['stonehearth_ace.services.server.universal_storage.universal_storage_service'] = USS
-   local status = load_mod().storage_owner_change()
-   local function controller(p)
-      local c = { player = p, nodes = {} }
-      function c:register_storage(e) self.nodes[e:get_id()] = true; return 'storage_' .. p end
-      function c:unregister_storage(e) self.nodes[e:get_id()] = nil end
-      return c
-   end
-   local svc = setmetatable({ _sv = { player_storages = { A = controller('A'), B = controller('B') }, new_group_id = 1 }, _player_traces = {} }, { __index = USS })
-   local traces = {}
-   local group = 3
-   local node = ent('node', { _player = 'A' })
-   node._comps = { ['stonehearth_ace:universal_storage'] = { get_category = function() return nil end, get_group_id = function() return group end,
-                                                            set_group_id = function(_, g) group = g end } }
-   node.trace_player_id = function()
-      local t = { alive = true }
-      function t:on_changed(fn) self.fn = fn; return self end
-      function t:destroy() self.alive = false end
-      traces[#traces + 1] = t
-      return t
-   end
-   svc:register_storage(node)
-   local function live() local n, last = 0, nil; for _, t in ipairs(traces) do if t.alive then n = n + 1; last = t end end; return n, last end
-   local function where() local r = {}; for _, p in ipairs({ 'A', 'B' }) do if svc._sv.player_storages[p].nodes[node:get_id()] then r[#r + 1] = p end end; return table.concat(r, ',') end
-   local r = { status = status, start = where(), log = logs() }
-   node._player = 'B'; select(2, live()).fn('B')
-   r.to_b, r.traces_b = where(), live()
-   node._player = 'A'; select(2, live()).fn('A')
-   r.to_a, r.traces_a = where(), live()
-   r.group = group
-   return r
-end
-local ace_o, fix_o, def_o = owner_case(false), owner_case(true), owner_case(nil)
-NO_VERSION = true
-local nov_o = owner_case(true)   -- ACE's version not readable: ours applies on every version (on 0.9.6.22 a double fix)
-NO_VERSION = false
-local STOOD = 'stands down: ACE 0.9.6.22 fixed it (ACE version ' .. ACE_VERSION .. ')'
-expect(ace_o.status and ace_o.status:find('off', 1, true), '66: switch 0 turns it off: ' .. tostring(ace_o.status))
-local function fixed_result(o, what)
-   expect(o.start == 'A' and o.to_b == 'B' and o.to_a == 'A' and o.traces_b == 1 and o.traces_a == 1 and o.group == nil,
-          '66: ' .. what .. ': only with the current owner, one owner trace (' .. o.to_b .. ' / ' .. o.to_a .. ' / ' .. o.traces_b .. ' ' .. o.traces_a .. ')')
-end
-if ace_o.to_b == 'B' then   -- ACE 0.9.6.22 unregisters under the old owner itself: ours stands down there
-   expect(ACE22, '66: ACE moves the node to the new owner itself only in 0.9.6.22 (extract ' .. ACE_VERSION .. ')')
-   expect(ace_o.start == 'A', '66: ACE 0.9.6.22 moves the node to the new owner itself (' .. ace_o.to_b .. ')')
-   expect(fix_o.status == STOOD and def_o.status == STOOD, '66: ACE 0.9.6.22: ours stands down (on and by default): ' .. tostring(fix_o.status) .. ' / ' .. tostring(def_o.status))
-   fixed_result(fix_o, 'ACE 0.9.6.22 alone')
-   expect(nov_o.status == nil and nov_o.log:find('storage_owner_change: on', 1, true), '66: ACE 0.9.6.22, version unreadable: ours applies: ' .. tostring(nov_o.status))
-   fixed_result(nov_o, 'ACE 0.9.6.22 + ours (version unreadable)')
-else
-   expect(not ACE22, '66: ACE 0.9.6.22 moves the node itself')
-   expect(fix_o.status == nil and def_o.status == nil and def_o.log:find('storage_owner_change: on', 1, true), '66: on, and on by default: ' .. tostring(fix_o.status) .. ' / ' .. tostring(def_o.status))
-   expect(ace_o.start == 'A' and ace_o.to_b == 'A,B', '66: ACE: after A -> B the node is with both owners (' .. ace_o.to_b .. ')')
-   fixed_result(fix_o, 'fixed')
-   fixed_result(nov_o, 'fixed (version unreadable)')
-end
-expect(ace_o.traces_b == 1 and ace_o.group == nil, '66: ACE: the group cleared and one trace')
 
 -- 67 ----------------------------------------------------------------------------------------------------------------------
 local US_FILE = 'stonehearth_ace/services/server/universal_storage/universal_storage.lua'

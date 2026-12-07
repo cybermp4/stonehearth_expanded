@@ -18,6 +18,9 @@
 //   sensor_incr=1|2       exact under the notification conditions (docs 6.6): sensors that did not move re-test only the
 //                         entities named in their tiles' change notifications, liveness for the rest. Needs
 //                         sensor_nochange. 2 = every "no change" answer checked by the full re-scan.
+//   sensor_mt=1|2         exact (docs 6.8): the scans of one physics tick's contents updates run on worker threads
+//                         (phase A, read only), the Map changes on the server thread in list order with the engine's
+//                         own steps (phase B). Needs sensor_nochange. 2 = the original applies, phase A's result compared.
 //   phase_prof=1         with native_prof>=2: collapsed native stacks per phase (physics, lua_traces, timers) ->
 //                         phase_stacks.tsv; name them with tools\phase_stacks_report.ps1.
 //   phase_diag=1          counters: sensor updates (0x683C50) per tick and their time, trace flushes (0x4CBEE0) per tracer
@@ -29,6 +32,7 @@
 #include "sensor_dedup_core.h"
 #include "lua_cb_core.h"
 #include "sensor_nochange_core.h"
+#include "sensor_mt_core.h"
 
 // ------------------------------------------------------------------------------------------------------------------
 // shared bits
@@ -43,6 +47,12 @@ static void sph_release(uint64_t c) {                      // == the engine's in
     }
 }
 static inline bool sp_on_server() { return GetCurrentThreadId() == g_serverTid; }
+// sensor_mt's world epoch: bumped on the server thread by everything that can change a contents scan's result (tile
+// notifications, sensor tile walks, nav tile constructors, SensorTracker destructors, contents Map loads / clears, and
+// any luabind pcall while the physics loop runs: a synchronous trace). Phase B uses phase A's results only while it
+// has not moved.
+static volatile LONG g_mtWorld;
+static bool g_mtActive;                                   // inside the 0x662030 loop with phase A results (server thread)
 
 // ------------------------------------------------------------------------------------------------------------------
 // sensor_dedup: the inner loop at 0x684060 (inside 0x683C50)
@@ -124,7 +134,7 @@ static uint64_t g_stCalls, g_stSkips, g_stFull, g_stCubeChanged, g_stNoRec, g_st
                 g_stVerified, g_stMismatch, g_stErases, g_stInserts, g_stRecResets;
 static int64_t g_stFullTicks, g_stSkipTicks;
 static thread_local uint32_t t_stErase, t_stInsert;
-static uint64_t hk_grid_tile_ctor(uint64_t a, uint64_t b, uint64_t c, uint64_t d) { InterlockedIncrement(&g_navTileCtors); return g_gridTileCtorOrig(a, b, c, d); }
+static uint64_t hk_grid_tile_ctor(uint64_t a, uint64_t b, uint64_t c, uint64_t d) { InterlockedIncrement(&g_navTileCtors); if (sp_on_server()) g_mtWorld++; return g_gridTileCtorOrig(a, b, c, d); }
 static uint64_t hk_st_erase(uint64_t a, uint64_t b, uint64_t c, uint64_t d) { t_stErase++; return g_stEraseThunk(a, b, c, d); }
 static uint64_t hk_st_insert(uint64_t a, uint64_t b, uint64_t c, uint64_t d) { t_stInsert++; return g_stInsertThunk(a, b, c, d); }
 static inline void st_tilecube(const int* c, int* out) {
@@ -149,6 +159,7 @@ static void (*g_qcForgetFn)(uint64_t s);                 // sensor_nochange: dro
 static volatile LONG g_qcDropAll;                         // sensor_nochange: drop every tile cache (bumped off the server thread)
 static void hk_sensor_tiles(uint64_t s) {
     if (!sp_on_server()) { g_stOffThread++; InterlockedIncrement(&g_qcDropAll); g_stOrig(s); return; }
+    g_mtWorld++;                                         // sensor_mt: the tile walk may change the tracker map
     g_stCalls++;
     LARGE_INTEGER q0; QueryPerformanceCounter(&q0);
     const LONG epoch = g_navTileCtors;
@@ -268,14 +279,26 @@ static uint64_t g_scNotifSum, g_scNotifMax, g_scIdSum, g_scIdMax, g_scIdFull, g_
 static uint64_t g_scCensusN, g_scCensusBad, g_scTracked, g_scTrackedMax, g_scNonEmpty, g_scNonEmptyMax, g_scEntries;
 static uint64_t g_scUpdateSeq;
 static thread_local uint32_t t_scAdds, t_scRems;          // Map adds / removes made by 0x683C50 on this thread (census + verify)
-static uint64_t hk_sc_add(uint64_t a, uint64_t b, uint64_t c, uint64_t d) { t_scAdds++; return g_scAddThunk(a, b, c, d); }
-static uint64_t hk_sc_rem(uint64_t a, uint64_t b, uint64_t c, uint64_t d) { t_scRems++; return g_scRemThunk(a, b, c, d); }
+struct MtCall { uint64_t map; int key; uint64_t p, c; };  // sensor_mt verify: the original's Map calls, in order
+struct MtCalls { std::vector<MtCall> adds, rems; };
+static thread_local MtCalls* t_mtRec;
+static uint64_t hk_sc_add(uint64_t a, uint64_t b, uint64_t c, uint64_t d) {   // (Map, &key, &weak_ptr)
+    t_scAdds++;
+    if (t_mtRec) t_mtRec->adds.push_back({ a, *(const int*)b, *(const uint64_t*)c, *(const uint64_t*)(c + 8) });
+    return g_scAddThunk(a, b, c, d);
+}
+static uint64_t hk_sc_rem(uint64_t a, uint64_t b, uint64_t c, uint64_t d) {   // (Map, key)
+    t_scRems++;
+    if (t_mtRec) t_mtRec->rems.push_back({ a, (int)(uint32_t)b, 0, 0 });
+    return g_scRemThunk(a, b, c, d);
+}
 static void (*g_icNotifyFn)(uint64_t sensor, uint64_t tile, int id);   // sensor_incr: record a change for the sensor's next update
 static volatile LONG g_icDropAll;                         // sensor_incr: a notification off the server thread -> no record can be trusted
 static uint64_t g_qcInScan;                               // sensor_nochange: the sensor being re-scanned (server thread)
 static bool g_qcInScanHit; static uint64_t g_qcInScanNotes;   // a notification for it during the re-scan (expected never)
 static uint64_t hk_tile_notify(uint64_t a, uint64_t b, uint64_t c, uint64_t d) {
     if (!sp_on_server()) { InterlockedIncrement64(&g_scNotifsOff); InterlockedIncrement(&g_icDropAll); return g_scNotifyOrig(a, b, c, d); }
+    g_mtWorld++;                                         // sensor_mt: a tile list or a tracker region changed
     const uint64_t stt = *(uint64_t*)(a + 8);
     const uint64_t sensor = stt ? *(uint64_t*)(stt + 8) : 0;
     if (g_qcInScan && sensor == g_qcInScan) { g_qcInScanHit = true; g_qcInScanNotes++; }
@@ -484,16 +507,16 @@ static uint64_t g_qcScanned;                              // the sensor whose up
 static uint64_t g_icMultiSum, g_icMultiMax;
 static void qc_forget(uint64_t s) { if (g_qcRecs && g_qcRecs->erase(s)) g_qcDrops++; }
 static uint64_t hk_sensor_tracker_dtor(uint64_t a, uint64_t b, uint64_t c, uint64_t d) {
-    if (sp_on_server()) qc_forget(a);
+    if (sp_on_server()) { qc_forget(a); g_mtWorld++; }
     else InterlockedIncrement(&g_qcDropAll);              // can't touch the records here: drop them all on the server thread
     return g_qcDtorOrig(a, b, c, d);
 }
 static uint64_t hk_ic_map_load(uint64_t a, uint64_t b, uint64_t c, uint64_t d) {
-    if (sp_on_server()) { InterlockedIncrement(&g_icMapEpoch); g_icMapWrites++; }
+    if (sp_on_server()) { InterlockedIncrement(&g_icMapEpoch); g_icMapWrites++; g_mtWorld++; }
     return g_icMapLoadOrig(a, b, c, d);
 }
 static uint64_t hk_ic_map_clear(uint64_t a, uint64_t b, uint64_t c, uint64_t d) {
-    if (sp_on_server()) { InterlockedIncrement(&g_icMapEpoch); g_icMapWrites++; }
+    if (sp_on_server()) { InterlockedIncrement(&g_icMapEpoch); g_icMapWrites++; g_mtWorld++; }
     return g_icMapClearOrig(a, b, c, d);
 }
 static void ic_notify(uint64_t sensor, uint64_t tile, int id) {   // server thread (hk_tile_notify)
@@ -508,15 +531,16 @@ static void ic_notify(uint64_t sensor, uint64_t tile, int id) {   // server thre
     for (const int x : r.ids) if (x == id) { have = true; break; }
     if (!have) { if (r.ids.size() < IC_MAX) r.ids.push_back(id); else r.overflow = true; }
 }
+static uint64_t g_qcClearSeq;                             // sensor_mt: record pointers / validity taken before it moved are stale
 static QcRec* qc_rec(uint64_t s) {
-    if (g_qcDropAll != g_qcDropAllSeen) { g_qcDropAllSeen = g_qcDropAll; g_qcDrops += g_qcRecs->size(); g_qcRecs->clear(); }
-    if (g_icDropAll != g_icDropAllSeen) { g_icDropAllSeen = g_icDropAll; for (auto& kv : *g_qcRecs) kv.second.valid = false; }
+    if (g_qcDropAll != g_qcDropAllSeen) { g_qcDropAllSeen = g_qcDropAll; g_qcDrops += g_qcRecs->size(); g_qcRecs->clear(); g_qcClearSeq++; }
+    if (g_icDropAll != g_icDropAllSeen) { g_icDropAllSeen = g_icDropAll; for (auto& kv : *g_qcRecs) kv.second.valid = false; g_qcClearSeq++; }
     const uint64_t groups = *(uint64_t*)(s + 0xD0), end = *(uint64_t*)(s + 0xD8);
     const uint32_t n = qc_map_size(s);
     if (n == 0xFFFFFFFFu) return nullptr;
     auto it = g_qcRecs->find(s);
     if (it != g_qcRecs->end() && it->second.groups == groups && it->second.end == end && it->second.n == n) return &it->second;
-    if (g_qcRecs->size() > 100000) { g_qcDrops += g_qcRecs->size(); g_qcRecs->clear(); }
+    if (g_qcRecs->size() > 100000) { g_qcDrops += g_qcRecs->size(); g_qcRecs->clear(); g_qcClearSeq++; }
     QcRec& r = (*g_qcRecs)[s];
     r.valid = false; r.overflow = false; r.ids.clear(); r.multi.clear(); r.multiKnown = false;
     r.tiles.resize(n);
@@ -728,6 +752,319 @@ static void qc_log(double qms) {
              (unsigned long long)g_icMultiMax, (unsigned long long)g_icRecHist[0], (unsigned long long)g_icRecHist[1], (unsigned long long)g_icRecHist[2],
              (unsigned long long)g_icRecHist[3], (unsigned long long)g_icRecHist[4], (unsigned long long)g_icRecHist[5], (unsigned long long)g_icRecHist[6]);
 }
+
+// ------------------------------------------------------------------------------------------------------------------
+// sensor_mt=1|2 (docs\server_phases.md 6.8; needs sensor_nochange): the physics loop 0x662030 (the only caller of
+// 0x683C50; its only caller is PhysicsUpkeep 0x77C820) moves the NavGrid's dirty set (unordered_set<shared_ptr<
+// SensorTracker>> at grid+0x420: list head pointer at +0x428, size at +0x430, nodes {next, prev, shared_ptr {ptr, ctrl}})
+// into a local one (0x63F3C0 keeps the list order) and calls 0x683C50 on each sensor in list order. Hook 0x662030:
+//   prep (server thread): read the list, sort out the serial sensors, take the sensor_nochange tile caches and the
+//     sensor_incr eligibility (qc_update's rule) from the records;
+//   phase A (fork-join, workers + the server thread): sensor_mt_core.h mt_compute per sensor - sensor_incr's check or
+//     the full scan, the decision, the passing entities in the engine's local-map order. Read only: tile lists,
+//     weak_ptr locks (atomic), the filter 0x654C90 -> 0x64FA00 (record finds + a cube test in a native lambda), the
+//     record count 0x66D760 (a find), Map finds 0x467FA0;
+//   phase B: the original loop runs; hk_sensor_update takes each sensor's result in list order (mt_update):
+//     no change -> what 0x683C50 does when nothing changes (+0xF8 cleared under the perfmon state), as sensor_nochange;
+//     changed   -> mt_apply: the engine's own diff steps (Sensor lock 0x687E30, node copies, find + dm_map_adding per
+//                  passing entity in the local map's order, the Map walked with the engine's iterator thunks after the
+//                  adds, dm_map_removing in that order, releases) - the same calls, arguments and order;
+//     serial    -> the existing path (sensor_nochange / sensor_incr / the original).
+// Serial per sensor: Sensor gone, a second tracker of the same Sensor (its diff depends on the first one's), tile
+// cache unreadable, a phase A fault, too many passing ids for the local map's load factor. Serial per tick: log level
+// >= 5 (the engine logs per entry), fewer than 16 sensors, list unreadable, records dropped during prep. The rest of
+// the tick is serial from the first sensor whose turn comes after the world epoch moved (g_mtWorld; or an off-thread
+// drop of the records) or whose list position does not match. Records are left as the serial path leaves them
+// (notifications taken, validated, this update's multi list).
+// 2 = verify: phase A runs, the original applies (its Map calls recorded at the census call sites) and is compared:
+// no change -> no calls; changed -> the adds (key, weak value, order) equal the prediction, removes = the Map's
+// count minus the kept ids, distinct, none passing; afterwards the Map holds exactly the passing ids.
+// ------------------------------------------------------------------------------------------------------------------
+static const Site kSiteSensorLoop = { 0x662030, {0x40,0x57,0x48,0x83,0xEC,0x70,0x48,0xC7,0x44,0x24,0x20,0xFE,0xFF,0xFF,0xFF,0x48}, 6, "NavGrid sensor contents loop" };
+static const uint32_t kRvaMtSensorLock = 0x687E30, kRvaMtPrimes = 0x1B8F070;
+struct MtThunk { uint32_t thunk, target; const char* name; };
+static const MtThunk kMtThunks[7] = { { 0x3F1D9, 0x44B110, "dm_map_adding" }, { 0x18525, 0x4869E0, "dm_map_removing" },
+    { 0x58602, 0x4AE0E0, "Map begin" }, { 0x237C7, 0x4B1B10, "Map end" }, { 0x7E541, 0x4D2BC0, "iterator !=" },
+    { 0x7B29C, 0x4D7070, "iterator *" }, { 0x4CF5F, 0x4DB550, "iterator ++" } };
+enum { MTT_MT, MTT_LOG, MTT_SMALL, MTT_LIST, MTT_RECS, MTT_OFF, MTT_N };
+static const char* kMttNames[MTT_N] = { "threaded", "log level", "under 16 sensors", "list unreadable", "records dropped in prep", "off after a fault" };
+enum { MTS_NONE, MTS_DEAD, MTS_DUPOBJ, MTS_MAP, MTS_FAULT, MTS_TOOBIG, MTS_GONE, MTS_EPOCH, MTS_ORDER, MTS_N };
+static const char* kMtsNames[MTS_N] = { "-", "Sensor gone", "same Sensor twice", "tile cache unreadable", "phase A fault", "too many ids",
+                                        "Sensor gone in phase B", "world moved (rest of tick)", "list order (rest of tick)" };
+static int g_mtMode; static bool g_mtOn;
+static gen4_t g_slOrig;
+static QcEngine g_mtE;                                    // g_qcE with the raw record count (workers: no shared histogram)
+static MtApplyEngine g_mtA;
+static uint32_t g_mtB; static int g_mtWorkers;
+static std::vector<MtItem>* g_mtItems; static std::vector<uint64_t>* g_mtList; static std::vector<uint32_t>* g_mtTodo;
+static std::vector<std::pair<uint64_t, uint32_t>>* g_mtObjs;
+static MtArena g_mtArenas[4];                             // per worker; the server thread's is [g_mtWorkers]
+static HANDLE g_mtStart[3], g_mtDone;
+static volatile LONG g_mtBusy, g_mtNext, g_mtNTodo, g_mtFault;
+static uint32_t g_mtN, g_mtPos; static bool g_mtSticky; static int g_mtStickyWhy;
+static LONG g_mtWorld0, g_mtQcDrop0, g_mtIcDrop0;
+static QcSet g_mtPassSet, g_mtRemSet; static std::vector<int> g_mtRem;
+static MtCalls g_mtCalls; static std::vector<uint32_t> g_mtPred;
+static uint64_t g_mtTicks[MTT_N], g_mtSerial[MTS_N], g_mtItemsMt, g_mtByWorkers, g_mtNoChange, g_mtViaIncr, g_mtChanged, g_mtAdds, g_mtRems,
+                g_mtPassSum, g_mtScans, g_mtIncrScanSame, g_mtPostBad, g_mtNoSensor, g_mtNoRec, g_mtShort, g_mtParTicks,
+                g_mtVerified, g_mtMisNo, g_mtMisAdd, g_mtMisRem, g_mtMisPost, g_mtMisLogged, g_mtIncrEligible, g_mtRetested, g_mtIncrNot[5];
+static int64_t g_mtPrepT, g_mtAT, g_mtAMax, g_mtBT, g_mtLoopT;
+static void mt_weak_add(uint64_t c) { InterlockedIncrement((volatile LONG*)(c + 0xC)); }
+static void mt_weak_release(uint64_t c) {                  // == the engine's inlined weak_ptr release
+    if (InterlockedDecrement((volatile LONG*)(c + 0xC)) == 0) (*(void (**)(uint64_t))(*(uint64_t*)c + 8))(c);   // _Delete_this
+}
+static inline bool mt_world_same() { return g_mtWorld == g_mtWorld0 && g_qcDropAll == g_mtQcDrop0 && g_icDropAll == g_mtIcDrop0; }
+static int64_t mt_read_list(uint64_t grid, uint64_t* out, uint64_t cap) {   // no C++ objects here (__try)
+    uint64_t n = 0;
+    __try {
+        const uint64_t head = *(uint64_t*)(grid + 0x428);
+        if (!head) return -1;
+        for (uint64_t node = *(uint64_t*)head; node != head; node = *(uint64_t*)node) {
+            if (!node || n >= cap) return -1;
+            const uint64_t s = *(uint64_t*)(node + 0x10);
+            if (!s) return -1;
+            out[n++] = s;
+        }
+    } __except (EXCEPTION_EXECUTE_HANDLER) { return -1; }
+    return (int64_t)n;
+}
+static bool mt_compute_seh(MtItem* it, MtArena* a) {      // no C++ objects here (__try)
+    __try { mt_compute(g_mtE, g_mtB, *it, *a); return true; }
+    __except (EXCEPTION_EXECUTE_HANDLER) { return false; }
+}
+static void mt_run_items(int w) {                          // phase A: claim sensors until none are left
+    MtArena* a = &g_mtArenas[w];
+    for (;;) {
+        const LONG k = InterlockedIncrement(&g_mtNext) - 1;
+        if (k >= g_mtNTodo) return;
+        MtItem& it = (*g_mtItems)[(*g_mtTodo)[k]];
+        it.worker = (uint8_t)w;
+        if (!mt_compute_seh(&it, a)) { it.res = MT_FAILED; InterlockedIncrement(&g_mtFault); }
+    }
+}
+static DWORD WINAPI mt_worker(LPVOID p) {
+    const int w = (int)(intptr_t)p;
+    for (;;) {
+        WaitForSingleObject(g_mtStart[w], INFINITE);
+        mt_run_items(w);
+        if (InterlockedDecrement(&g_mtBusy) == 0) SetEvent(g_mtDone);
+    }
+}
+// prep + phase A; MTT_MT = the loop may take the results, else the reason this tick runs serially.
+static int mt_prepare(uint64_t grid) {
+    if (g_mtFault) return MTT_OFF;                         // a fault in phase A: something here is not as expected
+    if (*(volatile uint32_t*)(g_engBase + kRvaLogSensor) >= 5) return MTT_LOG;
+    const uint64_t n = *(volatile uint64_t*)(grid + 0x430);
+    if (n < 16) return MTT_SMALL;
+    if (n > 200000) return MTT_LIST;
+    std::vector<uint64_t>& L = *g_mtList;
+    L.resize((size_t)n + 1);
+    if (mt_read_list(grid, L.data(), n + 1) != (int64_t)n) return MTT_LIST;
+    std::vector<MtItem>& items = *g_mtItems;
+    items.resize((size_t)n);
+    auto& objs = *g_mtObjs; objs.clear();
+    for (uint32_t i = 0; i < (uint32_t)n; i++) {
+        MtItem& it = items[i]; it = MtItem{};
+        const uint64_t s = L[i]; it.s = s;
+        const uint64_t obj = *(uint64_t*)(s + 0x68), ctl = *(uint64_t*)(s + 0x70);
+        if (!obj || !ctl || *(volatile LONG*)(ctl + 8) == 0) { it.serial = MTS_DEAD; continue; }
+        it.obj = obj;
+        objs.push_back({ obj, i });
+    }
+    std::sort(objs.begin(), objs.end());                  // a Sensor's first tracker in list order may run threaded
+    for (size_t k = 1; k < objs.size(); k++) if (objs[k].first == objs[k - 1].first) items[objs[k].second].serial = MTS_DUPOBJ;
+    for (uint32_t i = 0; i < (uint32_t)n; i++) if (!items[i].serial) qc_rec(items[i].s);   // builds; may drop every record once
+    const uint64_t clear0 = g_qcClearSeq;
+    auto& todo = *g_mtTodo; todo.clear();
+    for (uint32_t i = 0; i < (uint32_t)n; i++) {           // the records, now stable until phase B
+        MtItem& it = items[i];
+        if (it.serial) continue;
+        QcRec* r = qc_rec(it.s);
+        if (!r) { it.serial = MTS_MAP; continue; }
+        it.tiles = r->tiles.data(); it.ntiles = (uint32_t)r->tiles.size();
+        it.wantMulti = g_icOn ? 1 : 0;
+        if (g_icOn) {                                      // qc_update's sensor_incr rule
+            const uint64_t s = it.s;
+            if (!r->valid || !r->multiKnown) it.why = 1;
+            else if (r->overflow) it.why = 2;
+            else if (r->mapEpoch != g_icMapEpoch) it.why = 3;
+            else if (r->grid != *(uint64_t*)(s + 0x18) || r->obj != it.obj || memcmp(r->bounds, (const void*)(s + 0x3C), sizeof(r->bounds)) != 0) it.why = 4;
+            else {
+                it.incr = 1;
+                it.pend = r->ids.data(); it.npend = (uint32_t)r->ids.size();
+                it.wasMulti = r->multi.data(); it.nWasMulti = (uint32_t)r->multi.size();
+            }
+        }
+        todo.push_back(i);
+    }
+    if (g_qcClearSeq != clear0) return MTT_RECS;
+    g_mtN = (uint32_t)n;
+    for (int w = 0; w <= g_mtWorkers; w++) g_mtArenas[w].clear();
+    g_mtNTodo = (LONG)todo.size(); g_mtNext = 0;
+    LARGE_INTEGER a0, a1; QueryPerformanceCounter(&a0);
+    if (g_mtWorkers > 0 && todo.size() >= 8) {
+        g_mtBusy = g_mtWorkers;
+        for (int w = 0; w < g_mtWorkers; w++) SetEvent(g_mtStart[w]);
+        mt_run_items(g_mtWorkers);
+        WaitForSingleObject(g_mtDone, INFINITE);
+        g_mtParTicks++;
+    } else mt_run_items(g_mtWorkers);
+    QueryPerformanceCounter(&a1);
+    const int64_t dt = a1.QuadPart - a0.QuadPart;
+    g_mtAT += dt; if (dt > g_mtAMax) g_mtAMax = dt;
+    return MTT_MT;
+}
+// verify (sensor_mt=2): the original applies; its Map calls are compared with phase A's result.
+static void mt_verify(const MtItem& it, const MtArena& a, uint64_t s, uint64_t b, uint64_t c, uint64_t d) {
+    const uint64_t map = it.obj + 0x50;
+    const MtEntry* v = a.ent.data() + it.entBegin;
+    g_mtPred.clear();
+    uint64_t predRem = 0;
+    if (it.res == MT_CHANGED) {
+        uint32_t present = 0;
+        for (uint32_t i = 0; i < it.entN; i++) { if (g_qcE.contains(map, &v[i].id)) present++; else g_mtPred.push_back(i); }
+        predRem = (*(uint64_t*)(it.obj + 0xB8) & 0xFFFFFFFFull) - present;
+    }
+    g_mtCalls.adds.clear(); g_mtCalls.rems.clear();
+    t_mtRec = &g_mtCalls;
+    g_suOrig(s, b, c, d);
+    t_mtRec = nullptr;
+    g_mtVerified++;
+    bool bad = false;
+    if (it.res == MT_NOCHANGE) {
+        if (!g_mtCalls.adds.empty() || !g_mtCalls.rems.empty()) { g_mtMisNo++; bad = true; }
+    } else {
+        bool addOk = g_mtCalls.adds.size() == g_mtPred.size();
+        for (size_t k = 0; addOk && k < g_mtPred.size(); k++) {
+            const MtCall& x = g_mtCalls.adds[k]; const MtEntry& e = v[g_mtPred[k]];
+            addOk = x.map == map && x.key == e.id && x.p == e.p && x.c == e.c;
+        }
+        if (!addOk) { g_mtMisAdd++; bad = true; }
+        g_mtPassSet.reset();
+        for (uint32_t i = 0; i < it.entN; i++) g_mtPassSet.insert(v[i].id);
+        g_mtRemSet.reset();
+        bool remOk = (uint64_t)g_mtCalls.rems.size() == predRem;
+        for (const MtCall& x : g_mtCalls.rems) if (x.map != map || g_mtPassSet.contains(x.key) || !g_mtRemSet.insert(x.key)) remOk = false;
+        if (!remOk) { g_mtMisRem++; bad = true; }
+        if (!mt_same_as_map(g_qcE, it.obj, v, it.entN)) { g_mtMisPost++; bad = true; }
+        g_mtAdds += g_mtCalls.adds.size(); g_mtRems += g_mtCalls.rems.size();
+    }
+    if (bad && g_mtMisLogged < 20) {
+        g_mtMisLogged++;
+        logf("sensor mt verify MISMATCH: sensor %p, phase A said %s (%u passing, %zu adds / %llu removes predicted); the original made %zu adds / %zu removes",
+             (void*)s, it.res == MT_NOCHANGE ? (it.viaIncr ? "no change (sensor_incr)" : "no change (scan)") : "changed", it.entN, g_mtPred.size(),
+             (unsigned long long)predRem, g_mtCalls.adds.size(), g_mtCalls.rems.size());
+    }
+}
+// phase B for one sensor (hk_sensor_update, server thread). true = handled here; false = the serial path runs.
+static bool mt_update(uint64_t s, uint64_t b, uint64_t c, uint64_t d) {
+    if (g_mtSticky) { g_mtSerial[g_mtStickyWhy]++; return false; }
+    if (g_mtPos >= g_mtN || (*g_mtItems)[g_mtPos].s != s) { g_mtSticky = true; g_mtStickyWhy = MTS_ORDER; g_mtSerial[MTS_ORDER]++; return false; }
+    MtItem& it = (*g_mtItems)[g_mtPos++];
+    if (it.serial) { g_mtSerial[it.serial]++; return false; }
+    if (!mt_world_same()) { g_mtSticky = true; g_mtStickyWhy = MTS_EPOCH; g_mtSerial[MTS_EPOCH]++; return false; }
+    if (it.res == MT_TOOBIG) { g_mtSerial[MTS_TOOBIG]++; return false; }
+    if (it.res != MT_NOCHANGE && it.res != MT_CHANGED) { g_mtSerial[MTS_FAULT]++; return false; }
+    const uint64_t ctl = *(uint64_t*)(s + 0x70);
+    if (*(uint64_t*)(s + 0x68) != it.obj || !ctl || *(volatile LONG*)(ctl + 8) == 0) { g_mtSerial[MTS_GONE]++; return false; }
+    LARGE_INTEGER q0; QueryPerformanceCounter(&q0);
+    g_mtItemsMt++;
+    if (it.worker != (uint8_t)g_mtWorkers) g_mtByWorkers++;
+    if (!it.viaIncr) { g_mtScans++; g_mtPassSum += it.pass; }
+    if (it.incrChanged && it.res == MT_NOCHANGE) g_mtIncrScanSame++;
+    if (it.incr) { g_mtIncrEligible++; g_mtRetested += it.retested; }   // (the sensor nochange / incr lines count serial updates only)
+    if (it.why) g_mtIncrNot[it.why < 5 ? it.why : 0]++;
+    QcRec* r = nullptr;                                   // re-found: a serial sensor's qc_rec may have dropped records
+    { auto f = g_qcRecs->find(s); if (f != g_qcRecs->end()) r = &f->second; }
+    if (r) { r->ids.clear(); r->overflow = false; }       // notifications taken (new ones count for the next update)
+    const MtArena& a = g_mtArenas[it.worker];
+    if (g_mtMode >= 2) mt_verify(it, a, s, b, c, d);
+    else {
+        const uint64_t perf = g_qcSimPerf(g_qcSimGet());
+        const LONG prev = InterlockedExchange((volatile LONG*)(perf + 0x50), 2);   // as the engine's prologue
+        *(volatile uint8_t*)(s + 0xF8) = 0;
+        if (it.res == MT_CHANGED) {
+            const MtEntry* v = a.ent.data() + it.entBegin;
+            uint32_t ad = 0, rm = 0;
+            if (!mt_apply(g_mtA, s, v, it.entN, g_mtPassSet, g_mtRem, &ad, &rm)) g_mtNoSensor++;
+            else if (!mt_same_as_map(g_qcE, it.obj, v, it.entN)) g_mtPostBad++;   // self-check: Map == the passing ids
+            t_scAdds += ad; t_scRems += rm; g_mtAdds += ad; g_mtRems += rm;
+        }
+        InterlockedExchange((volatile LONG*)(perf + 0x50), prev);
+    }
+    if (it.res == MT_NOCHANGE) { g_mtNoChange++; if (it.viaIncr) g_mtViaIncr++; }
+    else g_mtChanged++;
+    if (r) {
+        qc_validate(*r, s);
+        r->multi.assign(a.multi.begin() + it.multiBegin, a.multi.begin() + it.multiBegin + it.multiN);
+        r->multiKnown = g_icOn;
+    } else g_mtNoRec++;
+    LARGE_INTEGER q1; QueryPerformanceCounter(&q1); g_mtBT += q1.QuadPart - q0.QuadPart;
+    return true;
+}
+struct MtActiveGuard { ~MtActiveGuard() { g_mtActive = false; } };   // also when an exception leaves the loop
+static uint64_t hk_sensor_loop(uint64_t a, uint64_t b, uint64_t c, uint64_t d) {
+    if (!g_mtOn || g_mtActive || !sp_on_server()) return g_slOrig(a, b, c, d);
+    g_mtWorld0 = g_mtWorld; g_mtQcDrop0 = g_qcDropAll; g_mtIcDrop0 = g_icDropAll;   // before prep: off-thread drops during it count
+    LARGE_INTEGER q0, q1, q2; QueryPerformanceCounter(&q0);
+    const int why = mt_prepare(a);
+    QueryPerformanceCounter(&q1);
+    g_mtTicks[why]++;
+    if (why != MTT_MT) return g_slOrig(a, b, c, d);
+    g_mtPrepT += q1.QuadPart - q0.QuadPart;
+    g_mtPos = 0; g_mtSticky = false;
+    uint64_t r;
+    {
+        MtActiveGuard guard;
+        g_mtActive = true;
+        r = g_slOrig(a, b, c, d);
+    }
+    QueryPerformanceCounter(&q2);
+    g_mtLoopT += q2.QuadPart - q1.QuadPart;
+    if (g_mtPos != g_mtN) g_mtShort++;
+    return r;
+}
+static void mt_log(double qms) {
+    if (!g_mtOn) return;
+    const uint64_t tt = g_mtTicks[MTT_MT] ? g_mtTicks[MTT_MT] : 1;
+    char tk[512]; size_t k = 0; tk[0] = 0;
+    for (int i = 1; i < MTT_N; i++) k += (size_t)sprintf_s(tk + k, sizeof(tk) - k, "%s%s %llu", i > 1 ? ", " : "", kMttNames[i], (unsigned long long)g_mtTicks[i]);
+    char si[768]; size_t m = 0; si[0] = 0;
+    for (int i = 1; i < MTS_N; i++) m += (size_t)sprintf_s(si + m, sizeof(si) - m, "%s%s %llu", i > 1 ? ", " : "", kMtsNames[i], (unsigned long long)g_mtSerial[i]);
+    logf("sensor mt%s: %d workers, %u buckets; ticks threaded %llu (workers woken %llu), serial: %s; threaded updates %llu (%.1f per tick, %llu done by workers): "
+         "no change %llu (%llu by sensor_incr), changed %llu (%llu adds, %llu removes), %.1f passing ids avg per full scan; "
+         "sensor_incr eligible %llu (%.1f entries re-tested avg), not: not valid %llu, overflow %llu, Map epoch %llu, moved %llu; serial updates: %s; "
+         "per threaded tick: prep + phase A %.3f ms (phase A %.3f, max %.2f), phase B %.3f ms, loop %.3f ms; "
+         "post-apply bad %llu, no Sensor at apply %llu, records missing %llu, loop shorter than the list %llu, sensor_incr changed but scan same %llu, phase A faults %ld; "
+         "verify %llu compared, %llu mismatches (%llu no-change with calls, %llu adds, %llu removes, %llu end state)",
+         g_mtMode >= 2 ? " (verify)" : "", g_mtWorkers, g_mtB, (unsigned long long)g_mtTicks[MTT_MT], (unsigned long long)g_mtParTicks, tk,
+         (unsigned long long)g_mtItemsMt, (double)g_mtItemsMt / tt, (unsigned long long)g_mtByWorkers,
+         (unsigned long long)g_mtNoChange, (unsigned long long)g_mtViaIncr, (unsigned long long)g_mtChanged, (unsigned long long)g_mtAdds,
+         (unsigned long long)g_mtRems, g_mtScans ? (double)g_mtPassSum / (double)g_mtScans : 0.0,
+         (unsigned long long)g_mtIncrEligible, g_mtIncrEligible ? (double)g_mtRetested / (double)g_mtIncrEligible : 0.0,
+         (unsigned long long)g_mtIncrNot[1], (unsigned long long)g_mtIncrNot[2], (unsigned long long)g_mtIncrNot[3], (unsigned long long)g_mtIncrNot[4], si,
+         g_mtPrepT * qms / tt, g_mtAT * qms / tt, g_mtAMax * qms, g_mtBT * qms / tt, g_mtLoopT * qms / tt,
+         (unsigned long long)g_mtPostBad, (unsigned long long)g_mtNoSensor, (unsigned long long)g_mtNoRec, (unsigned long long)g_mtShort,
+         (unsigned long long)g_mtIncrScanSame, (long)g_mtFault, (unsigned long long)g_mtVerified,
+         (unsigned long long)(g_mtMisNo + g_mtMisAdd + g_mtMisRem + g_mtMisPost), (unsigned long long)g_mtMisNo, (unsigned long long)g_mtMisAdd,
+         (unsigned long long)g_mtMisRem, (unsigned long long)g_mtMisPost);
+}
+static void smt_summary(FILE* f, uint64_t gameTicks) {   // summary.txt rows (whole run; written by the snapshot thread)
+    if (!g_feat.sensorMt) return;
+    const double qms = 1000.0 / (double)g_qpf.QuadPart;
+    const double gt = gameTicks ? (double)gameTicks : 1.0;
+    uint64_t serialTicks = 0, serialItems = 0;
+    for (int i = 1; i < MTT_N; i++) serialTicks += g_mtTicks[i];
+    for (int i = 1; i < MTS_N; i++) serialItems += g_mtSerial[i];
+    fprintf(f, "sensor_mt\t%d\nsensor_mt_workers\t%d\nsensor_mt_ticks_threaded\t%llu\nsensor_mt_ticks_serial\t%llu\nsensor_mt_updates_threaded\t%llu\n"
+               "sensor_mt_updates_serial\t%llu\nsensor_mt_updates_by_workers\t%llu\nsensor_mt_changed\t%llu\nsensor_mt_world_fallbacks\t%llu\n"
+               "sensor_mt_prep_phase_a_ms_per_tick\t%.3f\nsensor_mt_phase_b_ms_per_tick\t%.3f\nsensor_mt_loop_ms_per_tick\t%.3f\n"
+               "sensor_mt_post_apply_bad\t%llu\nsensor_mt_verify_compared\t%llu\nsensor_mt_verify_mismatches\t%llu\nsensor_mt_phase_a_faults\t%ld\n",
+            g_mtOn ? g_mtMode : 0, g_mtWorkers, (unsigned long long)g_mtTicks[MTT_MT], (unsigned long long)serialTicks, (unsigned long long)g_mtItemsMt,
+            (unsigned long long)serialItems, (unsigned long long)g_mtByWorkers, (unsigned long long)g_mtChanged, (unsigned long long)g_mtSerial[MTS_EPOCH],
+            g_mtPrepT * qms / gt, g_mtBT * qms / gt, g_mtLoopT * qms / gt, (unsigned long long)g_mtPostBad, (unsigned long long)g_mtVerified,
+            (unsigned long long)(g_mtMisNo + g_mtMisAdd + g_mtMisRem + g_mtMisPost), (long)g_mtFault);
+}
 enum { TT_PHYS, TT_LUA, TT_OTHER, TT_N };
 static const char* kTtNames[TT_N] = { "physics", "lua", "other" };
 struct TfAgg { uint64_t flushes = 0, rounds = 0, maxRounds = 0, modified = 0, destroyed = 0, maxObjs = 0; int64_t ticks = 0, maxTicks = 0, roundTicks = 0; };
@@ -745,7 +1082,8 @@ static uint64_t hk_sensor_update(uint64_t a, uint64_t b, uint64_t c, uint64_t d)
     const int cls = g_scOn ? sc_before(a) : -1;
     LARGE_INTEGER q0; QueryPerformanceCounter(&q0);
     uint64_t r = 0;
-    if (!(g_qcOn && qc_update(a, b, c, d))) {             // 0x683C50 returns void; r is unused by the caller
+    if (g_mtActive && mt_update(a, b, c, d)) {}           // sensor_mt phase B: this sensor's phase A result applied
+    else if (!(g_qcOn && qc_update(a, b, c, d))) {        // 0x683C50 returns void; r is unused by the caller
         r = g_suOrig(a, b, c, d);
         if (g_qcOn) qc_after_original(a);                 // the Map now holds the engine's result
     }
@@ -1036,6 +1374,7 @@ static uint64_t jl_pcall(uint64_t a, uint64_t b, uint64_t c, uint64_t d) {
     return r;
 }
 static uint64_t hk_lcb_pcall(uint64_t a, uint64_t b, uint64_t c, uint64_t d) {
+    if (g_mtActive && sp_on_server()) g_mtWorld++;        // sensor_mt: Lua inside the physics loop (a synchronous trace)
     if (g_jlOn && t_jobNow >= 0 && g_phaseNow == PH_JOBS && sp_on_server()) return jl_pcall(a, b, c, d);
     if (!g_lcbCensus || !sp_on_server()) return pcall_inner(a, b, c, d);
     g_lcbAllCalls++;
@@ -1125,7 +1464,7 @@ static void pcall_install(uint8_t* eng) {
     HMODULE lua = GetModuleHandleW(L"lua-5.1.5.dll");
     g_lcApiOk = g_lcApi.load(lua);
     if (!g_lcApiOk) { logf("REFUSED pcall hook / lua_noarg: lua-5.1.5.dll exports missing"); return; }
-    if (g_feat.phaseDiag || g_feat.pcallReuse || g_feat.jobLuaDiag)
+    if (g_feat.phaseDiag || g_feat.pcallReuse || g_feat.jobLuaDiag || g_feat.sensorMt)   // sensor_mt: its world epoch
         install_hook(eng + kSiteLuaPcall.rva, kSiteLuaPcall.expect, kSiteLuaPcall.stolen, (void*)hk_lcb_pcall, kSiteLuaPcall.name, (void**)&g_lcbPcallOrig);
     if (g_feat.pcallReuse) {
         const bool handlerOk = *(uint64_t*)(eng + kRvaPcallHandler) == 0 || *(uint64_t*)(eng + kRvaPcallHandler) == (uint64_t)(eng + 0xC6A8E0);
@@ -1181,10 +1520,7 @@ static uint64_t jl_gc_ticks() {                            // server-thread Lua 
     if (!s) return 0;
     uint64_t sum = 0;
     for (int i = 0; i < 16; i++) {                         // g / tid / closed / n / ticks lead every slot version
-        const SrcGcSlot* z = s->version >= 4 ? &s->slot[i]
-                           : s->version == 3 ? (const SrcGcSlot*)((const uint8_t*)s + sizeof(SrcGcStatsV1) + i * sizeof(SrcGcSlotV3))
-                           : s->version == 2 ? (const SrcGcSlot*)((const uint8_t*)s + sizeof(SrcGcStatsV1) + i * sizeof(SrcGcSlotV2))
-                                             : (const SrcGcSlot*)((const uint8_t*)s + sizeof(SrcGcStatsV1) + i * sizeof(SrcGcSlotV1));
+        const SrcGcSlot* z = src_gc_slot(s, i);            // (stonehearth_expanded.cpp: the slot layout of the dll's version)
         if (z->g && !z->closed && z->tid == g_serverTid) sum += z->ticks;
     }
     return sum;
@@ -1242,6 +1578,63 @@ static void jl_dump() {
 // ------------------------------------------------------------------------------------------------------------------
 // install + per-minute log
 // ------------------------------------------------------------------------------------------------------------------
+// sensor_mt install (after pcall_install: the luabind pcall hook moves its world epoch)
+static bool mt_install(uint8_t* eng) {
+    g_mtMode = g_feat.sensorMt;
+    if (!g_qcOn) { logf("REFUSED sensor_mt: needs sensor_nochange (its tile caches and records)"); return false; }
+    if (!g_lcbPcallOrig) { logf("REFUSED sensor_mt: no luabind pcall hook (0x10D6240): a synchronous Lua trace in phase B would go unseen"); return false; }
+    for (const MtThunk& t : kMtThunks) {
+        const uint8_t* p = eng + t.thunk;
+        if (p[0] != 0xE9 || p + 5 + *(const int32_t*)(p + 1) != eng + t.target) { logf("REFUSED sensor_mt: %X is not a jump to %s (%X)", t.thunk, t.name, t.target); return false; }
+    }
+    g_mtB = mt_bucket_count((const uint32_t*)(eng + kRvaMtPrimes));
+    if (g_mtB < 1 || g_mtB > 100000) { logf("REFUSED sensor_mt: unexpected prime table (bucket count %u)", g_mtB); return false; }
+    if (!g_icMapLoadOrig)                                  // contents Map loads / clears move the world epoch (sensor_incr installs them too)
+        install_hook(eng + kSiteMapLoad.rva, kSiteMapLoad.expect, kSiteMapLoad.stolen, (void*)hk_ic_map_load, kSiteMapLoad.name, (void**)&g_icMapLoadOrig);
+    if (!g_icMapClearOrig)
+        install_hook(eng + kSiteMapClear.rva, kSiteMapClear.expect, kSiteMapClear.stolen, (void*)hk_ic_map_clear, kSiteMapClear.name, (void**)&g_icMapClearOrig);
+    if (!g_icMapLoadOrig || !g_icMapClearOrig) { logf("REFUSED sensor_mt: the Map load / clear hooks failed"); return false; }
+    if (g_mtMode >= 2) { su_changes_install(eng); if (!g_scChangesOn) { logf("REFUSED sensor_mt verify: Map call sites differ"); return false; } }
+    const int phys = physical_cores_allowed(nullptr);
+    int w = phys - 2;
+    if (w > 3) w = 3;
+    if (w < 1) { logf("REFUSED sensor_mt: %d physical cores allowed (needs 3: two stay with the render and UI threads)", phys); return false; }
+    g_mtE = g_qcE;
+    g_mtE.recCount = g_icOn ? ic_record_count_raw : nullptr;
+    g_mtA.sensorLock = (void* (*)(void*, QcSp*))(eng + kRvaMtSensorLock);
+    g_mtA.release = sph_release;
+    g_mtA.contains = g_qcE.contains;
+    g_mtA.mapAdd = (void (*)(uint64_t, const int*, const void*))(eng + kMtThunks[0].thunk);
+    g_mtA.mapRemove = (void (*)(uint64_t, uint64_t))(eng + kMtThunks[1].thunk);
+    g_mtA.itBegin = (void (*)(uint64_t, void*))(eng + kMtThunks[2].thunk);
+    g_mtA.itEnd = (void (*)(uint64_t, void*))(eng + kMtThunks[3].thunk);
+    g_mtA.itNeq = (bool (*)(const void*, const void*))(eng + kMtThunks[4].thunk);
+    g_mtA.itDeref = (void (*)(const void*, void*))(eng + kMtThunks[5].thunk);
+    g_mtA.itNext = (void (*)(void*))(eng + kMtThunks[6].thunk);
+    g_mtA.weakAdd = mt_weak_add;
+    g_mtA.weakRelease = mt_weak_release;
+    g_mtItems = new (std::nothrow) std::vector<MtItem>();
+    g_mtList = new (std::nothrow) std::vector<uint64_t>();
+    g_mtTodo = new (std::nothrow) std::vector<uint32_t>();
+    g_mtObjs = new (std::nothrow) std::vector<std::pair<uint64_t, uint32_t>>();
+    if (!g_mtItems || !g_mtList || !g_mtTodo || !g_mtObjs) return false;
+    g_mtItems->reserve(2048); g_mtList->reserve(2048); g_mtTodo->reserve(2048); g_mtObjs->reserve(2048);
+    g_mtDone = CreateEventW(nullptr, FALSE, FALSE, nullptr);
+    if (!g_mtDone) return false;
+    for (int i = 0; i < w; i++) {
+        g_mtStart[i] = CreateEventW(nullptr, FALSE, FALSE, nullptr);
+        HANDLE h = g_mtStart[i] ? CreateThread(nullptr, 256 * 1024, mt_worker, (LPVOID)(intptr_t)i, 0, nullptr) : nullptr;
+        if (!h) { w = i; break; }
+        SetThreadPriority(h, THREAD_PRIORITY_ABOVE_NORMAL);   // the server thread waits for them
+        CloseHandle(h);
+    }
+    if (w < 1) { logf("REFUSED sensor_mt: no worker thread"); return false; }
+    g_mtWorkers = w;
+    install_hook(eng + kSiteSensorLoop.rva, kSiteSensorLoop.expect, kSiteSensorLoop.stolen, (void*)hk_sensor_loop, kSiteSensorLoop.name, (void**)&g_slOrig);
+    g_mtOn = g_slOrig != nullptr;
+    logf("sensor_mt: physical cores allowed %d -> %d worker thread(s), local map buckets %u", phys, w, g_mtB);
+    return g_mtOn;
+}
 static void sp_install(uint8_t* eng) {
     g_sdMode = g_feat.sensorDedup; g_stMode = g_feat.sensorTileSkip;
     if (g_feat.sensorDedup) {
@@ -1264,7 +1657,13 @@ static void sp_install(uint8_t* eng) {
             logf("sensor contents incremental check (re-test only notified tiles / entities of sensors that did not move): %s%s", g_icOn ? "ON" : "OFF",
                  g_icOn && g_icMode >= 2 ? " + verify (every no-change answer checked by the full re-scan)" : "");
     }
-    if (g_feat.phaseDiag || g_feat.pcallReuse || g_feat.luaNoarg || g_feat.jobLuaDiag) pcall_install(eng);   // before lcb_install (shared pcall hook)
+    if (g_feat.phaseDiag || g_feat.pcallReuse || g_feat.luaNoarg || g_feat.jobLuaDiag || g_feat.sensorMt) pcall_install(eng);   // before lcb_install (shared pcall hook)
+    if (g_feat.sensorMt) {
+        const bool mtOk = mt_install(eng);
+        logf("sensor contents threaded scans (0x662030: scans + decisions on %d worker thread(s), Map changes in list order on the server thread): %s%s",
+             g_mtWorkers, mtOk ? "ON" : "OFF", mtOk && g_mtMode >= 2 ? " + verify (the original applies, compared)" : "");
+    }
+    g_iterGcRead = jl_gc_ticks;                            // item 17: atomic() per loop iteration (0 with the original dll)
     if (g_feat.jobLuaDiag) jl_install();
     if (g_feat.phaseDiag) {
         diag_install(eng);
@@ -1309,6 +1708,7 @@ static void sp_log() {
              (unsigned long long)g_stOffThread, (unsigned long long)g_stRecResets, g_stRecs ? g_stRecs->size() : (size_t)0, (long)g_navTileCtors,
              (unsigned long long)g_stVerified, (unsigned long long)g_stMismatch, (unsigned long long)g_stErases, (unsigned long long)g_stInserts);
     qc_log(qms);
+    mt_log(qms);
     if (g_spDiagOn) {
         logf("sensor contents updates: %llu (%.1f per tick), %.1f us avg, max %.2f ms, %.2f ms per tick",
              (unsigned long long)g_suCalls, (double)g_suCalls / ticks, g_suCalls ? g_suTicks * qms * 1000.0 / g_suCalls : 0.0, g_suMax * qms, g_suTicks * qms / ticks);

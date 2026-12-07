@@ -50,6 +50,9 @@ local function world(mode, ace_src)
                   -- PATCH 36 building_leftovers (on by default since 2026-11-22) wraps Building:_on_plan_complete; off
                   -- here so the "untouched" checks see PATCH 6 alone (building_leftovers_test covers the two together)
                   if k == 'mods.stonehearth.stonehearth_expanded_building_leftovers' then return 0 end
+                  -- PATCH 195 material_release_costs_changed (aoc0992-fixes, on by default) wraps unregister_material_to_be_banked
+                  -- (it accepts PATCH 6's wrapper); off here for the same reason (ace_aoc0992_fixes_test covers the two together)
+                  if k == 'mods.stonehearth.stonehearth_expanded_material_release_costs_changed' then return 0 end
                   return d
                end,
                is_number = function(v) return type(v) == 'number' end },

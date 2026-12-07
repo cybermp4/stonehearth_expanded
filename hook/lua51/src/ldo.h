@@ -53,5 +53,55 @@ LUAI_FUNC int luaD_rawrunprotected (lua_State *L, Pfunc f, void *ud);
 
 LUAI_FUNC void luaD_seterrorobj (lua_State *L, int errcode, StkId oldtop);
 
+
+#if defined(RADIANT_LUA_FASTPATHS)
+#include "lradiant_fast.h"
+#include "lgc.h"  /* isdead: setobjs2s's checkliveness in lua_assert (checker) builds */
+
+/*
+** [perf] LUAI_FP_CCALL: a C-function call without the luaD_precall / luaD_poscall round trips (OP_CALL, luaD_call and
+** luaD_precall's C branch). Taken only where luaD_precall's C branch does exactly these statements: no call hook (so
+** no luaD_callhook), a free CallInfo (inc_ci does not grow the array) and more than LUA_MINSTACK free slots
+** (luaD_checkstack does not grow the stack) - nothing can move the stack before the call. The function may move the
+** stack, the CallInfo array and set hooks: everything after the call is re-read from L, and with a return hook set by
+** then the stock luaD_poscall moves the results. Same values in the same places, same errors, same yields.
+*/
+#define luaD_ccallok(L) \
+  (!((L)->hookmask & LUA_MASKCALL) && (L)->ci != (L)->end_ci && \
+   (char *)(L)->stack_last - (char *)(L)->top > LUA_MINSTACK*(int)sizeof(TValue))
+
+static __forceinline int luaD_ccallfast (lua_State *L, StkId func, int nresults) {
+  CallInfo *ci;
+  StkId res, firstResult;
+  int n;
+  L->ci->savedpc = L->savedpc;
+  ci = ++L->ci;  /* = inc_ci: ci != end_ci */
+  ci->func = func;
+  L->base = ci->base = func + 1;
+  ci->top = L->top + LUA_MINSTACK;
+  ci->nresults = nresults;
+  luai_fpcount(L, ccall_fast);
+  n = (*clvalue(func)->c.f)(L);  /* do the actual call */
+  if (n < 0)  /* yielding? */
+    return PCRYIELD;
+  firstResult = L->top - n;
+  if (L->hookmask & LUA_MASKRET) {
+    luaD_poscall(L, firstResult);
+    return PCRC;
+  }
+  ci = L->ci--;  /* luaD_poscall without the hook */
+  res = ci->func;
+  n = ci->nresults;
+  L->base = (ci - 1)->base;
+  L->savedpc = (ci - 1)->savedpc;
+  for (; n != 0 && firstResult < L->top; n--)
+    setobjs2s(L, res++, firstResult++);
+  while (n-- > 0)
+    setnilvalue(res++);
+  L->top = res;
+  return PCRC;
+}
+#endif
+
 #endif
 

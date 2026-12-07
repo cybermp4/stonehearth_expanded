@@ -1,0 +1,438 @@
+-- Offline test for stonehearth_expanded_bugfix chase_continue_path (V-584) and chase_far_route (V-868 / V-925), both on by
+-- default (gameplay; docs\aoc_gameplay_fixes_stock.md, branch aoc-gp-stock), written from the stock file only. Loads the
+-- REAL stock chase_entity_action.lua (stonehearth.smod 1.1.0.949) with the fake world of chase_repath_test.lua (points,
+-- paths, direct / A* path finders, follow_path movers, target traces, an AI thread in a coroutine), plus ground speed
+-- (radiant.terrain.get_movement_speed_modifier) and hostility.
+--  A. chase_continue_path: a walker at the end of a partial path whose next part is found: stock builds the next mover on
+--     the OLD path (it arrives at once); fixed: on the found path; a found path that ends where the walker stands: the
+--     chase ends (stock: the old path again); switch off: stock
+--  B. chase_far_route: a far (> 16 blocks) hostile chase starts ONE background A* when the run starts; a route through
+--     firm ground that is >= 15 % faster than the straight line through mud is taken (old mover stopped, walker resumed,
+--     new mover on the route); a target move near the route's end keeps the route; a move far from it: stock's re-aim
+--  C. at most one route search per 4 s; a pending search is not doubled; exhausted: dropped; given up after 10 s
+--  D. no faster route (no mud): the straight line is kept; near targets and non-hostile chases: no search; a solve outside
+--     the leash: ignored; stop during a search stops it and a late solve changes nothing; the callbacks hold no path finder
+--  E. switches off, a changed stock file, AOC with ACE (AOC's chase family runs: both stand down), AOC without ACE (applied)
+-- Usage: luarun.exe <lua dll> chase_route_test.lua <stock chase_entity_action.lua> <stonehearth_expanded_bugfix_server.lua> [mutation]
+--   mutation = continue_assign | continue_here | route_gain | route_keep | route_hostile | route_speed | route_destroy |
+--              route_interval | ace_row  (each must FAIL)
+local ACT_PATH, MOD_PATH, MUTATION = arg[1], arg[2], arg[3]
+local function read(p) local f = assert(io.open(p, 'rb')); local s = f:read('*a'); f:close(); return (s:gsub('\r', '')) end
+local ACT_SRC, MOD_SRC = read(ACT_PATH), read(MOD_PATH)
+local function mutate(from, to)
+   local s, e = MOD_SRC:find(from, 1, true)
+   assert(s, 'mutation did not apply: ' .. from)
+   assert(not MOD_SRC:find(from, e + 1, true), 'mutation is not unique: ' .. from)
+   MOD_SRC = MOD_SRC:sub(1, s - 1) .. to .. MOD_SRC:sub(e + 1)
+end
+local MUTATIONS = {
+   continue_assign = { 'self._path = path                               -- [stonehearth_expanded] stock: the next mover gets the old path', '' },
+   continue_here = { 'return nil                                   -- [stonehearth_expanded] nothing left to walk', '' },
+   route_gain = { 'if not t_route or (t_straight and t_route > ROUTE_GAIN * t_straight) then', 'if true then' },
+   route_keep = { 'return nil                                -- [stonehearth_expanded] keep walking the faster route', 'return path' },
+   route_hostile = { 'return stonehearth.player:are_entities_hostile(entity, target) == true', 'return true' },
+   route_speed = { 's = tonumber(s) or 1\n', 's = 1\n' },
+   route_destroy = { '         pcall(pf.stop, pf)\n      end\n      self._stonehearth_expanded_route_path = nil', '      end\n      self._stonehearth_expanded_route_path = nil' },
+   route_interval = { 'if since and now - since < ROUTE_INTERVAL_MS then', 'if false then' },
+   ace_row = { "chase_far_route = R('ace', 'V-868 / V-925'", "chase_far_route = R('pair', 'V-868 / V-925'" },
+}
+if MUTATION then
+   local m = assert(MUTATIONS[MUTATION], 'unknown mutation ' .. tostring(MUTATION))
+   mutate(m[1], m[2])
+end
+local real_getupvalue = debug.getupvalue   -- the test's own check (D); the code under test runs without it, as in the game
+debug.getupvalue, debug.setupvalue, debug.sethook, debug.getregistry, debug.setlocal = nil, nil, nil, nil, nil
+local ACT_NAME = '@stonehearth/ai/actions/chase_entity_action.lua'
+
+-- points and paths
+local P3 = {}
+P3.__index = P3
+local function P(x, y, z) return setmetatable({ x = x, y = y, z = z }, P3) end
+P3.__eq = function(a, b) return a.x == b.x and a.y == b.y and a.z == b.z end
+function P3.distance_to_squared(a, b) return (a.x - b.x) ^ 2 + (a.y - b.y) ^ 2 + (a.z - b.z) ^ 2 end
+function P3.distance_to(a, b) return math.sqrt(P3.distance_to_squared(a, b)) end
+function P3.to_closest_int(a) return P(math.floor(a.x + 0.5), math.floor(a.y + 0.5), math.floor(a.z + 0.5)) end
+local function path(tag, ...)
+   local pts = { ... }
+   local s, f = pts[1], pts[#pts]
+   local len = 0
+   for i = 2, #pts do len = len + pts[i - 1]:distance_to(pts[i]) end
+   return { tag = tag, get_start_point = function() return s end, get_finish_point = function() return f end,
+            get_distance = function() return s:distance_to(f) end, get_path_length = function() return len end,
+            get_points = function() return pts end }
+end
+
+local W = {}
+local function reset()
+   W.log, W.now, W.astars, W.movers, W.traces, W.direct, W.resumed, W.ready, W.leash_out = {}, 0, {}, {}, {}, nil, 0, 0, nil
+   W.astar_fail, W.speed, W.hostile = nil, nil, true
+end
+reset()
+local ROOT = { root = true }
+local function entity(id, loc)
+   local e = { id = id, loc = loc, valid = true }
+   function e:is_valid() return self.valid end
+   function e:get_id() return self.id end
+   function e:add_component(n)
+      if n == 'mob' then return { get_world_location = function() return e.loc end } end
+      return { set_current_path = function() end }
+   end
+   function e:get_component() return nil end
+   return e
+end
+local nolog = setmetatable({}, { __index = function() return function() end end })
+local function class() local c = {}; c.__index = c; return c end
+_G._radiant = {
+   csg = { Point3 = P },
+   om = { Entity = {} },
+   sim = {
+      Path = {},
+      create_direct_path_finder = function(ent)
+         local d = { ent = ent }
+         function d:set_reversible_path() return self end
+         function d:set_destination_entity(t) self.dest = t; return self end
+         function d:set_end_location(l) self.dest = l; return self end
+         function d:set_start_location() return self end
+         function d:get_path() return W.direct and W.direct(self.ent, self.dest) or nil end
+         return d
+      end,
+      create_astar_path_finder = function(ent, name)
+         local a = { ent = ent, name = name, dests = {} }
+         function a:set_solved_cb(fn) self.cb = fn end
+         function a:set_search_exhausted_cb(fn) self.ecb = fn end
+         function a:add_destination(d)
+            if W.astar_fail then W.astar_fail = nil; error('add_destination failed (test)', 0) end
+            self.dests[#self.dests + 1] = d
+         end
+         function a:set_source(s) self.source = s end
+         function a:start() self.started = true end
+         function a:stop() self.stopped = true end
+         W.astars[#W.astars + 1] = a
+         return a
+      end,
+   },
+}
+local function routes(name)   -- the A* searches of one name
+   local r = {}
+   for _, a in ipairs(W.astars) do if a.name == name then r[#r + 1] = a end end
+   return r
+end
+local function mover(ent, speed, p)
+   local m = { path = p }
+   for _, k in ipairs({ 'set_stop_distance', 'set_move_on_current_gameloop', 'set_arrived_cb', 'set_aborted_cb', 'set_unstick_cb', 'set_pursuing_changed_cb' }) do
+      m[k] = function(self, v) self[k] = v; return self end
+   end
+   function m:start() self.started = true end
+   function m:stop() self.stopped = true end
+   W.movers[#W.movers + 1] = m
+   return m
+end
+package.preload['ai.lib.follow_path'] = function() return mover end
+_G.radiant = {
+   class = class,
+   size = function(t) local n = 0 for _ in pairs(t) do n = n + 1 end return n end,
+   log = { create_logger = function() return nolog end, write_ = function(_, _, m) W.log[#W.log + 1] = m end },
+   gamestate = { now = function() return W.now end },
+   util = { get_global_config = function(k, d)
+               local v = W.cfg and W.cfg[(k:gsub('^mods%.stonehearth_expanded_bugfix%.', ''))]
+               if v == nil then return d end
+               return v
+            end },
+   events = { listen = function(obj, ev, a, b)
+                 if obj == radiant and ev == 'radiant:required_loaded' then W.required_loaded = function() b(a) end end
+                 return { destroy = function() end }
+              end },
+   check = { is_entity = function() end },
+   effects = { run_effect = function() return { set_cleanup_on_finish = function(s) return s end, stop = function() end } end },
+   terrain = { get_movement_speed_modifier = function(p) return W.speed and W.speed(p) or 1 end },
+   entities = {
+      get_parent = function() return ROOT end,
+      get_root_entity = function() return ROOT end,
+      exists_in_world = function(e) return e.valid end,
+      exists = function(e) return e and e.valid end,
+      get_world_grid_location = function(e) return e.loc end,
+      get_world_speed = function() return 1 end,
+      distance_between = function(a, b)
+         local pa = rawget(a, 'loc') or a
+         local pb = rawget(b, 'loc') or b
+         return pa:distance_to(pb)
+      end,
+      trace_grid_location = function(e)
+         local t = {}
+         function t:on_changed(fn) self.fn = fn; return self end
+         function t:on_destroyed(fn) self.dfn = fn; return self end
+         function t:push_object_state() return self end
+         function t:destroy() self.dead = true end
+         W.traces[#W.traces + 1] = { e = e, t = t }
+         return t
+      end,
+   },
+}
+_G.stonehearth = {
+   ai = { NIL = {} },
+   combat = { is_point_outside_leash = function(_, ent, p) return W.leash_out ~= nil and W.leash_out(p) or false end },
+   physics = { unstick_entity = function() end },
+   player = { are_entities_hostile = function() return W.hostile end },
+}
+
+local function load_action(src) return assert(loadstring(src or ACT_SRC, ACT_NAME))() end
+local function apply(cls, opts)
+   opts = opts or {}
+   W.log, W.cfg = {}, opts.cfg or {}
+   _G.aoc = opts.aoc and {} or nil
+   _G.stonehearth_ace = opts.ace and {} or nil
+   _G.stonehearth_expanded_bugfix = nil
+   radiant.mods = { load_script = function(p) if p:find('chase_entity_action', 1, true) then return cls end error('not stubbed ' .. p) end,
+                    require = function(p) if p:find('chase_entity_action', 1, true) then return cls end return nil end }
+   assert(loadstring(MOD_SRC, '@stonehearth/stonehearth_expanded/bugfix_server.lua'))()
+   W.required_loaded()
+   _G.aoc, _G.stonehearth_ace = nil, nil
+   W.cfg = {}
+end
+local function has(s) for _, l in ipairs(W.log) do if l:find(s, 1, true) then return true end end return false end
+local fails, passes = 0, 0
+local function expect(c, m) if c then passes = passes + 1 else fails = fails + 1; print('FAIL: ' .. m) end end
+local function st() return stonehearth_expanded_bugfix._aoc_gameplay.route end
+
+-- a chase: the walker at `from`, the target at `to`; W.direct decides the first path (a direct one, else the stock A*,
+-- which the test solves with `first`)
+local function start_chase(cls, from, to, first)
+   local walker = entity(1, from)
+   local target = entity(2, to)
+   local ai = { CURRENT = { location = from } }
+   function ai:set_think_output() W.ready = W.ready + 1 end
+   function ai:set_debug_progress() end
+   function ai:set_status_text_key() end
+   function ai:reject(r) W.rejected = r end
+   function ai:abort(r) error('abort: ' .. tostring(r), 0) end
+   function ai:suspend() coroutine.yield('suspended') end
+   function ai:resume() W.resumed = W.resumed + 1 end
+   local act = setmetatable({}, cls)
+   local args = { target = target, stop_distance = 1 }
+   act:start_thinking(ai, walker, args)
+   local think = routes('chase entity')[1]
+   if think then think.cb(first) end
+   assert(W.ready == 1, 'setup: ready')
+   act:start(ai, walker, args)
+   act:stop_thinking(ai, walker, args)
+   local co = coroutine.create(function() act:run(ai, walker, args) end)
+   local okc, why = coroutine.resume(co)
+   assert(okc and why == 'suspended', 'setup: running ' .. tostring(why))
+   local trace
+   for _, tr in ipairs(W.traces) do if tr.e == target then trace = tr.t end end
+   local c = { walker = walker, target = target, ai = ai, act = act, co = co, args = args }
+   function c.move(loc) target.loc = loc; trace.fn() end
+   function c.resume() local ok2, w = coroutine.resume(co); assert(ok2, w); return w end
+   function c.mover() return W.movers[#W.movers] end
+   return c
+end
+
+-- A. chase_continue_path (V-584) ------------------------------------------------------------------------------------------
+-- no direct path to the target itself (a wall in the way); direct paths to its older spots exist
+local function partial_case(cls)
+   reset()
+   W.direct = function(ent, dest) if rawget(dest, 'loc') then return nil end return path('to' .. dest.x .. ',' .. dest.z, ent.loc, dest) end
+   local c = start_chase(cls, P(0, 0, 0), P(10, 0, 0), path('P1', P(0, 0, 0), P(9, 0, 0)))
+   local r = {}
+   c.walker.loc = P(3, 0, 0)
+   c.move(P(10, 0, 4))                     -- re-aim: a direct path to that spot (pathA), history cleared
+   r.a = c.act._path and c.act._path.tag
+   c.move(P(10, 0, 5))                     -- 1 block: no re-aim, the spot goes into the history (the next run is partial)
+   c.resume()                              -- the mover on pathA, partial
+   r.mover_a = c.mover().path.tag
+   c.walker.loc = P(10, 0, 4)              -- arrived at pathA's end
+   c.mover().set_arrived_cb()              -- the arrival asks for the next part: a direct path to (10, 0, 5)
+   local w = c.resume()
+   r.next = c.mover().path.tag
+   r.movers = #W.movers
+   r.alive = w == 'suspended'
+   return r, c
+end
+do
+   local Stock = load_action()
+   local s = partial_case(Stock)
+   expect(s.a == 'to10,4' and s.mover_a == 'to10,4' and s.next == 'to10,4' and s.alive,
+          'A stock: the arrival finds the next part, but the next mover walks the OLD path (' .. tostring(s.next) .. ')')
+   local Act = load_action()
+   apply(Act, {})
+   expect(has('chase_continue_path: on (') and has('chase_continue_path: applied'), 'A: applied by default, load line')
+   local f = partial_case(Act)
+   expect(f.a == 'to10,4' and f.mover_a == 'to10,4' and f.next == 'to10,5' and f.alive,
+          'A fixed: the next mover walks the found next part (' .. tostring(f.next) .. ')')
+   expect(has('chase_continue_path: patched code is running'), 'A fixed: logged')
+   -- the found next part ends where the walker stands: nothing to walk
+   local function here_case(cls)
+      reset()
+      W.direct = function(ent, dest) if rawget(dest, 'loc') then return nil end return path('to' .. dest.x .. ',' .. dest.z, ent.loc, dest) end
+      local c = start_chase(cls, P(0, 0, 0), P(10, 0, 0), path('P1', P(0, 0, 0), P(9, 0, 0)))
+      c.walker.loc = P(3, 0, 0)
+      c.move(P(10, 0, 4))
+      c.move(P(10, 0, 5))
+      c.resume()
+      c.walker.loc = P(10, 0, 5)           -- the walker stands on the target's older spot already
+      local movers = #W.movers
+      c.mover().set_arrived_cb()
+      local w = c.resume()
+      return { dead = coroutine.status(c.co) == 'dead', new = #W.movers - movers, w = w }
+   end
+   local hs, hf = here_case(load_action()), here_case(Act)
+   expect(not hs.dead and hs.new == 1, 'A stock: a next part that ends where the walker stands: one more mover on the old path')
+   expect(hf.dead and hf.new == 0, 'A fixed: a next part that ends where the walker stands: the chase ends (the AI thinks again)')
+   local Off = load_action()
+   apply(Off, { cfg = { chase_continue_path = false } })
+   expect(has('chase_continue_path: NOT applied (off (mods.stonehearth_expanded_bugfix.chase_continue_path = false'), 'A: switch off')
+   local o = partial_case(Off)
+   expect(o.next == 'to10,4', 'A off: stock behaviour (' .. tostring(o.next) .. ')')
+end
+print('A done')
+
+-- B. chase_far_route (V-868) ------------------------------------------------------------------------------------------------
+-- mud on the straight line (x 5..35, |z| <= 2: speed 0.5); the route over (20, 0, 10) is firm ground (speed 1)
+local function mud(p) if p.x >= 5 and p.x <= 35 and math.abs(p.z) <= 2 then return 0.5 end return 1 end
+local function straight(ent, dest) local to = rawget(dest, 'loc') or dest; return path('S', ent.loc, to) end
+local ROUTE = function() return path('R', P(0, 0, 0), P(20, 0, 10), P(40, 0, 0)) end
+local function far_chase(cls, opts)
+   opts = opts or {}
+   reset()
+   W.speed = opts.speed or mud
+   W.direct = straight
+   if opts.hostile == false then W.hostile = false end
+   W.astar_fail = opts.fail
+   return start_chase(cls, P(0, 0, 0), opts.to or P(40, 0, 0))
+end
+local Act = load_action()
+apply(Act, {})
+expect(has('chase_far_route: on (a hostile chase more than 16 blocks away') and has('chase_far_route: applied'), 'B: applied by default, load line')
+do
+   local GP = stonehearth_expanded_bugfix._aoc_gameplay
+   local tr, ts = GP.route_time(ROUTE()), GP.route_time(path('S', P(0, 0, 0), P(40, 0, 0)))
+   W.speed = mud
+   tr, ts = GP.route_time(ROUTE()), GP.route_time(path('S', P(0, 0, 0), P(40, 0, 0)))
+   expect(math.abs(tr - 2 * math.sqrt(500)) < 0.5 and math.abs(ts - 70) < 1.5, string.format('B: route times %.1f (route) / %.1f (straight through 30 blocks of mud)', tr, ts))
+   W.speed = nil
+end
+local c = far_chase(Act)
+local R = routes('chase entity route')
+expect(#R == 1 and R[1].started and R[1].dests[1] == c.target and c.mover().path.tag == 'S', 'B: the run starts one background route search; the walker walks the straight line meanwhile')
+expect(has('chase_far_route: 1 route searches started'), 'B: log line')
+W.now = 300
+expect(R[1].cb(ROUTE()) == true, 'B: solved cb returns true')
+expect(R[1].stopped and W.movers[1].stopped and W.resumed == 1 and c.act._path.tag == 'R' and st().taken == 1, 'B: the faster route is taken: old mover stopped, walker resumed')
+expect(c.act._mover_stop_time == 300 and next(c.act._target_location_history) == nil, 'B: stock\'s restart state')
+expect(has('chase_far_route: patched code is running'), 'B: logged')
+c.resume()
+expect(c.mover().path.tag == 'R' and c.mover().started, 'B: a new mover on the route')
+c.walker.loc = P(5, 0, 3)
+c.move(P(42, 0, 1))                                   -- near the route's end: keep it
+expect(c.act._path.tag == 'R' and W.resumed == 1 and st().kept_route == 1, 'B: a target move near the route\'s end keeps the route')
+W.now = 5000
+c.move(P(40, 0, 15))                                  -- 15 blocks from the route's end: stock's re-aim (straight)
+expect(c.act._path.tag == 'S' and W.resumed == 2 and st().kept_route == 1, 'B: a move far from the route\'s end: stock\'s re-aim')
+c.resume()
+R = routes('chase entity route')
+expect(#R == 2 and R[2].started, 'B: and a new route search (4 s after the last)')
+print('B done')
+
+-- C. timing ------------------------------------------------------------------------------------------------------------------
+W.now = 6000
+c.move(P(40, 0, 20))
+c.resume()
+expect(#routes('chase entity route') == 2, 'C: a pending search is not doubled')
+R[2].ecb()
+expect(R[2].stopped and rawget(c.act, '_stonehearth_expanded_route') == nil, 'C: exhausted: stopped and dropped')
+W.now = 7000
+c.move(P(40, 0, 25))
+c.resume()
+expect(#routes('chase entity route') == 2, 'C: not again within 4 s of the last start')
+W.now = 9100
+c.move(P(40, 0, 30))
+c.resume()
+R = routes('chase entity route')
+expect(#R == 3 and R[3].started, 'C: again 4 s after the last start')
+W.now = 19000
+c.move(P(40, 0, 35))
+c.resume()
+expect(#routes('chase entity route') == 3 and not R[3].stopped, 'C: still pending at 9.9 s')
+W.now = 19100
+c.move(P(40, 0, 40))
+c.resume()
+R = routes('chase entity route')
+expect(R[3].stopped and #R == 4 and rawget(c.act, '_stonehearth_expanded_route') == R[4], 'C: given up after 10 s, the next one starts')
+R[3].cb(ROUTE())
+expect(c.act._path.tag == 'S' and rawget(c.act, '_stonehearth_expanded_route') == R[4], 'C: a late solve of the given-up search changes nothing')
+print('C done')
+
+-- D. when it does nothing ------------------------------------------------------------------------------------------------------
+do
+   local d = far_chase(Act, { speed = function() return 1 end })
+   local DR = routes('chase entity route')
+   DR[1].cb(ROUTE())
+   expect(W.resumed == 0 and d.act._path.tag == 'S' and not W.movers[1].stopped and st().kept_straight >= 1, 'D: no mud: the straight line is kept (the route is not 15 % faster)')
+   far_chase(Act, { to = P(15, 0, 5) })
+   expect(#routes('chase entity route') == 0, 'D: a target within 16 blocks: no route search')
+   far_chase(Act, { hostile = false })
+   expect(#routes('chase entity route') == 0, 'D: a non-hostile chase (a pet, a follower): no route search')
+   d = far_chase(Act)
+   W.leash_out = function(p) return p.x >= 40 end
+   routes('chase entity route')[1].cb(ROUTE())
+   expect(W.resumed == 0 and d.act._path.tag == 'S', 'D: a route outside the leash: ignored')
+   W.leash_out = nil
+   d = far_chase(Act)
+   local pf = routes('chase entity route')[1]
+   d.act:stop(d.ai, d.walker, {})
+   expect(pf.stopped, 'D: stop during a search stops it')
+   local movers = #W.movers
+   pf.cb(ROUTE())
+   expect(#W.movers == movers and W.resumed == 0, 'D: a late solve changes nothing')
+   local function holds(fn, target, depth, seen)
+      seen = seen or {}
+      if seen[fn] then return false end
+      seen[fn] = true
+      for i = 1, 255 do
+         local name, v = real_getupvalue(fn, i)
+         if name == nil then break end
+         if rawequal(v, target) then return true end
+         if type(v) == 'function' and depth > 0 and holds(v, target, depth - 1, seen) then return true end
+      end
+      return false
+   end
+   far_chase(Act)
+   pf = routes('chase entity route')[1]
+   expect(pf.cb and pf.ecb and not holds(pf.cb, pf, 4) and not holds(pf.ecb, pf, 4), 'D: the search\'s callbacks hold no path finder')
+   far_chase(Act, { fail = true })
+   expect(has('chase_far_route: a route search failed to start: add_destination failed (test)'), 'D: a failed start is logged, the chase goes on')
+end
+print('D done')
+
+-- E. switches, stock check, AOC ------------------------------------------------------------------------------------------------
+do
+   local Off = load_action()
+   apply(Off, { cfg = { chase_far_route = false } })
+   expect(has('chase_far_route: NOT applied (off (mods.stonehearth_expanded_bugfix.chase_far_route = false'), 'E: switch off')
+   far_chase(Off)
+   expect(#routes('chase entity route') == 0, 'E off: no route search (stock)')
+   local moved = load_action('\n' .. ACT_SRC)
+   local fns = { moved._try_recalculate_path, moved._should_start, moved._destroy_path_finder }
+   apply(moved, {})
+   expect(has('chase_far_route: NOT applied (ChaseEntity is not the stock one') and has('chase_continue_path: NOT applied (')
+          and moved._should_start == fns[2] and moved._destroy_path_finder == fns[3], 'E: a changed chase_entity_action.lua: both stand down')
+   local A2 = load_action()
+   local f2 = { A2._try_recalculate_path, A2._should_start, A2._destroy_path_finder }
+   apply(A2, { aoc = true, ace = true })
+   expect(has('chase_far_route: NOT applied (AOC is installed') and has('chase_continue_path: NOT applied (AOC is installed')
+          and A2._should_start == f2[2] and A2._destroy_path_finder == f2[3],
+          'E: AOC with ACE (AOC\'s V-584 / V-868 / V-1495 / V-1016 / V-869 family runs): both stand down, slots untouched')
+   local A3 = load_action()
+   local f3 = A3._should_start
+   apply(A3, { aoc = true })
+   expect(has('chase_far_route: applied') and has('chase_continue_path: applied') and A3._should_start ~= f3, 'E: AOC without ACE (no AOC twin): both applied')
+   local A4 = load_action()
+   apply(A4, { cfg = { chase_repath = false } })
+   expect(has('chase_far_route: applied') and has('chase_continue_path: applied'), 'E: chase_repath off: both applied over stock\'s _try_recalculate_path')
+   local s4 = partial_case(A4)
+   expect(s4.next == 'to10,5', 'E: chase_repath off: the continue fix works alone')
+end
+print('E done')
+
+print(string.format('%d passed, %d failed', passes, fails))
+if fails > 0 then print('FAILED') os.exit(1) else print('PASS') end

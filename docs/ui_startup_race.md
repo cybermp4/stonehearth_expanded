@@ -62,6 +62,21 @@ Rerun with the Workshop ACE (C:\Dev\ace_workshop_0.9.6.21b, now the runner's def
 | fixed | `crafter` | **crafter PASS**: asked again when the window opened ("item counts and workbenches not available (crafter window opened) - asking again"); its failed count trace restarted 1.1 s later and delivered; the silent workbench trace restarted after 15 s and delivered |
 | fixed | `calls` (regression) | UI started after 15.3 s as before; no `stonehearth_expanded: crafter` lines |
 
+**Crafter window opens empty: "undefined Crafting Orders" (1.1 item 28, user 2026-12-01, Modern, ACE).** The window
+itself (`App.StonehearthTeamCrafterView`, created by `createWorkshop` with the job's `job_info_object`) traces that
+object; its title, recipe list and orders all come from that one trace. When the trace fails (a child expansion
+rejected, trace.js above) or never delivers, the view keeps no model and shows "undefined" until it is destroyed;
+closing and reopening it does that (the user's workaround). **Fix (`app.js` `_shexpWorkshopViews`, branch
+ui-fixes-1-1 f22c1b4):** `m.workshops` becomes a Proxy, so every crafter view put there is watched: a failed data
+trace is started again 1 s later (`view._updatedUri()`), a trace without data after 15 s too, and a window shown
+(`pauseOrResumeTrackingItems`) without data is traced again at once if its trace is older than 3 s; at most 10 times
+per view. Console: `crafter window <uri>: <why> - tracing its data again`. A first harness run caught a break before
+it shipped: called as `self._shexpWorkshopViews(m)` inside the setter, `self` was `window.self`, the throw stopped
+ACE's `show_team_workshop.js` before `App.StonehearthTeamCrafterView` existed; now `this.` plus a try/catch.
+Harness: `-Mode crafter` also checks this (`crafter view PASS`: the racetest job's first trace rejects, the second
+delivers; the real ACE view class, title "Racetester"), with ACE 0.9.6.22b the report runs at 32 s (ACE asks for the
+workbench tracker only when a window opens).
+
 The first harness run of the fix found a real bug before it shipped: `_loadModules` runs while the application object
 is created, before the global `App` exists, so the setter must be installed on `this` (an `App.` reference there left
 the whole UI blank, 46 DOM nodes).

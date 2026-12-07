@@ -12,6 +12,7 @@
 #include "lobject.h"
 #include "ltm.h"
 #include "lzio.h"
+#include "lradiant_gcphase.h"  /* [perf] LuaiGCStepAcc (plain C types) */
 #ifndef COCO_DISABLE
 #include "lcoco.h"
 #endif
@@ -98,6 +99,9 @@ typedef struct global_State {
   TString *tmname[TM_N];  /* array with tag-method names */
   void *gcpf;  /* [perf] GC prefetch hint arrays (lgc.c), malloc'd outside Lua's accounting; NULL until first use */
   void *gclife;  /* [perf] lifetime probe slot (RADIANT_LUA_GCLIFE builds only; lradiant_stats.c) */
+  struct RadiantFastSlot *fpstat;  /* [perf] fast-path counters (lradiant_fast.c); set by lua_newstate, never NULL */
+  struct Table *nextt;  /* [perf] luaH_next's last key (ltable.c, LUAI_FP_NEXT): the table and the hash node it */
+  int nexti;            /* returned last - a hint only, checked against the node's key before use */
   /* [perf] generational mode (lgc.c; docs\lua_generational_gc.md). gckind KGC_INC = the original collector. */
   lu_byte gckind;     /* KGC_INC / KGC_GENMINOR / KGC_GENMAJOR */
   lu_byte gcwantgen;  /* RADIANT_LUA_GCMODE=gen at creation: switch to gen mode once the heap is big enough */
@@ -129,6 +133,31 @@ typedef struct global_State {
   lu_byte genudage;
   GCObject *ucohort[GEN_UMAXK - 2];  /* K > 2: start of the segment-B region that survived 2 .. K-1 young collections */
   void *old1vec;       /* minor mode: objects that became old1 since the last young collection (lgc.c Old1Vec), malloc'd */
+  /* [perf] runtime switch (the player's choice, lgc.c luaC_genapply): the hook's gate epoch when this state was made
+  ** (lgc.h luai_gcgen_epoch), and the test knob RADIANT_LUA_GCFLIP_KB (wanted mode flipped every N KB the heap moves) */
+  unsigned int gcgenepoch;
+  lu_byte gcflipwant;
+  lu_mem gcflipbase;
+  /* [perf] item 21, "separate in the sweep" (RADIANT_LUA_GCSEPSWEEP, lgc.c; features.ini lua_gc_sepsweep) */
+  lu_byte gcsepsweep;  /* this cycle's atomic() left the dead finalizable userdata to the sweep (cleared at its end) */
+  lu_byte gcpinmode;   /* atomic(): marking after 5.1's separation point (pins, leftovers): see reallymarkobject */
+  void *gcsep;         /* pin sets, verify shadow, counters (lgc.c GCSep), malloc'd; NULL until the switch is seen on */
+  /* [perf] GC step probe (lua_gc_stepprobe, statistics only; lradiant_gcphase.h) */
+  lu_byte gcstepprobe;  /* RADIANT_LUA_GCSTEPPROBE > 0 (read at every atomic()) */
+  lu_byte gcstepidle;   /* inside lua_gc(LUA_GCSTEP), the engine's idle-time loop (else: an allocation-driven step) */
+  lu_byte gcstepin;     /* a probed luaC_step is running: freeobj counts and samples */
+  LuaiGCStepAcc gcstepacc;
+  /* [perf] GC 2a weak-table cards (features.ini lua_gc_weakcards -> RADIANT_LUA_GCWEAKCARDS, read at every markroot;
+  ** lgc.c "weak-table cards"). Incremental cycles only; from markroot to the end of atomic(). */
+  lu_byte gcwkon;       /* this mark keeps weak tables black after their traversal (0 = 5.1: gray, all re-traversed) */
+  lu_byte gcwkverify;   /* =2: atomic() also re-traverses every clean weak table and counts what that marks (0 expected) */
+  lu_byte gcwkall;      /* the dirty array could not grow: atomic() re-traverses every weak table (5.1's work) */
+  struct Table **gcwkdirty;  /* weak tables written (white value / metatable) after their traversal; malloc'd, outside
+                             ** Lua's accounting like regcards */
+  int gcwkn, gcwkcap;
+  /* [perf] GC 2c finalizer prefetch (features.ini lua_gc_finprefetch -> RADIANT_LUA_GCFINPF, read at every markroot;
+  ** lgc.c GCTM): hints only, no decision depends on it */
+  lu_byte gcfinpf;
 } global_State;
 
 

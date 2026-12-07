@@ -7,6 +7,7 @@
 
 #include <stddef.h>
 #include <stdlib.h>  /* [perf] free() of the gen-mode registry cards */
+#include <string.h>  /* [perf] memset of the GC step probe counters */
 
 #define lstate_c
 #define LUA_CORE
@@ -19,6 +20,7 @@
 #include "lgc.h"
 #include "llex.h"
 #include "lmem.h"
+#include "lradiant_fast.h"  /* [perf] */
 #include "lstate.h"
 #include "lstring.h"
 #include "ltable.h"
@@ -117,10 +119,16 @@ static void close_state (lua_State *L) {
   lua_assert(g->strt.nuse == 0);
   luaM_freearray(L, G(L)->strt.hash, G(L)->strt.size, TString *);
   luaZ_freebuffer(L, &g->buff);
+#if defined(RADIANT_LUA_FASTPATHS)
+  luai_fpclose(g);  /* [perf] the counter slot stays readable, marked closed */
+#endif
   luaC_pffree(g);  /* [perf] */
   free(g->regcards);  /* [perf] gen-mode registry cards (malloc'd outside Lua's accounting) */
   g->regcards = NULL;
   luaC_genfree(g);  /* [perf] gen-mode side arrays (finalizer batch) */
+  luaC_sepfree(g);  /* [perf] item 21: pin sets */
+  free(g->gcwkdirty);  /* [perf] GC 2a dirty array (malloc'd outside Lua's accounting) */
+  g->gcwkdirty = NULL;
   luai_gcstat_close(g);  /* [perf] */
   freestack(L, L);
   luaC_lifeclose(g);  /* [perf] last: every free through luaM_realloc_ is counted */
@@ -174,6 +182,13 @@ LUA_API lua_State *lua_newstate (lua_Alloc f, void *ud) {
   g->gcgate = 0;  /* [Radiant] gate open */
   g->gcpf = NULL;  /* [perf] */
   g->gclife = NULL;  /* [perf] */
+#if defined(RADIANT_LUA_FASTPATHS)
+  g->fpstat = luai_fpopen(g);  /* [perf] fast-path counters; also reads RADIANT_LUA_FASTPATHS */
+#else
+  g->fpstat = NULL;
+#endif
+  g->nextt = NULL;
+  g->nexti = 0;
   g->gckind = KGC_INC;  /* [perf] generational mode: off until asked for */
   g->gcwantgen = cast_byte(luai_gcmode_wanted());
   g->gcstrkeep = 0;
@@ -192,9 +207,23 @@ LUA_API lua_State *lua_newstate (lua_Alloc f, void *ud) {
   g->tmubatch = NULL;
   g->gcsnap = NULL;
   g->regresizes = 0;
-  g->genudage = 2;  /* [perf] set from RADIANT_LUA_GCUDATAAGE when gen mode is entered (lgc.c entergen) */
+  g->genudage = 2;  /* [perf] set from RADIANT_LUA_GCUDATAAGE when minor mode is entered (lgc.c gen_setpartsB) */
   { int k; for (k = 0; k < GEN_UMAXK - 2; k++) g->ucohort[k] = NULL; }
   g->old1vec = NULL;
+  g->gcgenepoch = luai_gcgen_epoch();  /* [perf] gen mode only after the hook's next setmode(1) (lgc.c gen_mayenter) */
+  g->gcflipwant = g->gcwantgen;
+  g->gcflipbase = 0;
+  g->gcsepsweep = 0;  /* [perf] item 21 */
+  g->gcpinmode = 0;
+  g->gcsep = NULL;
+  g->gcstepprobe = 0;  /* [perf] GC step probe */
+  g->gcstepidle = 0;
+  g->gcstepin = 0;
+  memset(&g->gcstepacc, 0, sizeof(g->gcstepacc));
+  g->gcwkon = g->gcwkverify = g->gcwkall = 0;  /* [perf] GC 2a */
+  g->gcwkdirty = NULL;
+  g->gcwkn = g->gcwkcap = 0;
+  g->gcfinpf = 0;  /* [perf] GC 2c */
   g->mainthread = L;
   g->uvhead.u.l.prev = &g->uvhead;
   g->uvhead.u.l.next = &g->uvhead;

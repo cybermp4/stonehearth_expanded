@@ -6,7 +6,7 @@
 -- plain class() and with ACE's own class library + ACE's real ace_presence_renderer.lua mixed in (what an ACE client
 -- has). A fake client answers the two server calls (is_camp_placed_command, get_player_banners_command) when the test
 -- flushes them, gives a banner a render entity only once the test "streams" it, and fires real-time timers on tick.
---  A. on by default (applied), off with the switch, stand-down on a moved file / AOC / no class
+--  A. on by default (applied), off with the switch, stand-down on a moved file / no class (AOC: applied)
 --  B. banners of two other players, one not rendered yet: stock raises the user's error in the answer's callback; fixed:
 --     no error, the rendered one's beacon at once, the other's after it is streamed and the timer fired, each once
 --  C. the camp is placed while waiting: the timer is cancelled (none alive), stock's stop ends the started beacon, and no
@@ -183,7 +183,7 @@ for _, ace in ipairs({ false, true }) do
    F = new_world({ fixed = true, ace = ace, src = '\n' .. PR_SRC })
    expect(has(F, 'presence_beacon_wait: NOT applied (PresenceRenderer is not the stock one'), 'A: moved file' .. tag, F)
    F = new_world({ fixed = true, ace = ace, aoc = true })
-   expect(has(F, 'presence_beacon_wait: NOT applied (AOC is installed)'), 'A: AOC' .. tag, F)
+   expect(has(F, 'presence_beacon_wait: applied'), 'A: AOC: applied (AOC has no fix of this bug)' .. tag, F)
    F = new_world({ fixed = true, ace = ace, no_class = true })
    expect(has(F, 'presence_beacon_wait: NOT applied (PresenceRenderer not found)'), 'A: no class' .. tag, F)
 end

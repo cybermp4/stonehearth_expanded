@@ -101,6 +101,7 @@ public static class SegHeap {
         // dev builds only: SHEXP_TEST_SAC=<state> stands in for the registry value (offline_test.ps1's SAC tests)
         int t; if (int.TryParse(Environment.GetEnvironmentVariable("SHEXP_TEST_SAC"), out t)) return t;
 #endif
+        if (Platform.IsWine) return -1;   // a Windows 11 feature: not under Wine / Proton (an unreadable key there must not count as on)
         try { using (var k = Registry.LocalMachine.OpenSubKey(@"SYSTEM\CurrentControlSet\Control\CI\Policy")) { var v = k?.GetValue("VerifiedAndReputablePolicyState"); return v == null ? -1 : Convert.ToInt32(v); } }
         catch (Exception e) { Log.W("Smart App Control state unreadable (" + e.Message + "): treated as on"); return -2; }
     }
@@ -110,9 +111,11 @@ public static class SegHeap {
     // LD7 + the user's decision 5 (2026-11-22): on by default when Windows >= 19041 and Smart App Control is off OR in
     // evaluation mode; off while it enforces (it blocks the edited exe). Windows can switch evaluation to enforcing by
     // itself, so this is read again at every start (Manager.Want); PrepareStart then puts the stock exe back and says why.
+    // Never under Wine / Proton (Platform.cs): Wine has no segment heap, the copy would be an edited exe for nothing.
     public static string Availability() {
-        if (WindowsBuild() < 19041) return "needs Windows 10 version 2004 or later";
-        if (SacEnforcing()) return "off while Windows Smart App Control is on (it blocks the lower-memory copy of Stonehearth.exe)";
+        if (Platform.IsWine) return L.T("set.lowmem_wine", "not available under Wine / Proton (Linux, Steam Deck)");
+        if (WindowsBuild() < 19041) return L.T("set.lowmem_old_windows", "needs Windows 10 version 2004 or later");
+        if (SacEnforcing()) return L.T("set.lowmem_sac", "off while Windows Smart App Control is on (it blocks the lower-memory copy of Stonehearth.exe)");
         return null;
     }
 }

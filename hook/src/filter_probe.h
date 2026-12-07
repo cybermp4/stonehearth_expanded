@@ -16,6 +16,7 @@
 // Output: a hook.log line per minute from the first call (load included), filter_probe.tsv (per filter function x
 // context) with every snapshot, summary.txt rows.
 #pragma once
+#include "filter_req.h"   // filter_req_comp (exact, default on): shares the spatial cache filter invoker hook below
 
 static const Site kSiteFpFrcInvoke = { 0xB87630, {0x48,0x89,0x4C,0x24,0x08,0x53,0x56,0x57,0x41,0x54,0x41,0x55,0x41,0x56,0x41,0x57}, 5, "FRC filter invoker" };
 static const Site kSiteFpScInvoke  = { 0xE90A90, {0x48,0x8B,0xC4,0x48,0x89,0x50,0x10,0x48,0x89,0x48,0x08,0x53,0x56,0x57,0x41,0x54}, 7, "spatial cache filter invoker" };
@@ -118,6 +119,20 @@ template <int INV>
 static uint64_t hk_fp_invoke(uint64_t a, uint64_t b, uint64_t c, uint64_t d) {
     gen4_t orig = INV == 0 ? g_fpFrcOrig : g_fpScOrig;
     if (GetCurrentThreadId() != g_serverTid) return orig(a, b, c, d);
+    if (INV == 1 && g_frqMode && frq_try(a, b)) {          // filter_req_comp (filter_req.h): the listed filter's answer is false
+        if (g_frqMode == 2) {                              // verify: Lua decides, count disagreements
+            const uint64_t r = orig(a, b, c, d);
+            g_frqVerifyN++;
+            if ((uint8_t)(r & 0xFF) && ++g_frqVerifyBad <= 20)
+                logf("filter_req_comp VERIFY: the Lua filter answered true for an entity without the component (%llu)", (unsigned long long)g_frqVerifyBad);
+            if ((g_frqVerifyN & 0xFFFF) == 1) frq_tick_log((int64_t)ms_since_start());
+            return r;
+        }
+        g_frqAnswered++;
+        if ((g_frqAnswered & 0xFFFF) == 1) frq_tick_log((int64_t)ms_since_start());   // the first, then every 65,536th
+        return 0;
+    }
+    if (!g_feat.filterProbe) return orig(a, b, c, d);
     const int job = t_jobNow;
     const int ctx = job >= 0 && job < JB_COUNT ? job : (g_phaseNow == PH_LUAUPD ? FP_LUA : FP_OTHER);
     LARGE_INTEGER q0; QueryPerformanceCounter(&q0);
@@ -180,20 +195,31 @@ static uint64_t hk_fp_push(uint64_t a, uint64_t b, uint64_t c, uint64_t d) {
 
 template <class InstTo>
 static void fp_install(InstTo&& instTo) {
-    if (!g_feat.filterProbe) return;
+    const bool probe = g_feat.filterProbe;
+    if (!probe && g_feat.filterReqComp <= 0) return;
     HMODULE lua = GetModuleHandleW(L"lua-5.1.5.dll");
-    g_fpRawgeti = lua ? (fp_lua_rawgeti_t)GetProcAddress(lua, "lua_rawgeti") : nullptr;
-    g_fpSettop = lua ? (fp_lua_settop_t)GetProcAddress(lua, "lua_settop") : nullptr;
-    g_fpCheckstack = lua ? (fp_lua_checkstack_t)GetProcAddress(lua, "lua_checkstack") : nullptr;
-    if (!g_lcbType && lua) g_lcbType = (sp_lua_type_t)GetProcAddress(lua, "lua_type");
-    g_fpFns = new std::unordered_map<uint64_t, FpFn*>();
-    g_fpLast = new std::unordered_map<uint64_t, uint8_t>();
-    g_fpFrcOrig = (gen4_t)instTo(kSiteFpFrcInvoke, (void*)hk_fp_invoke<0>, (void**)&g_fpFrcOrig);
-    g_fpScOrig = (gen4_t)instTo(kSiteFpScInvoke, (void*)hk_fp_invoke<1>, (void**)&g_fpScOrig);
-    g_fpPushOrig = (gen4_t)instTo(kSiteFpReconsider, (void*)hk_fp_push, (void**)&g_fpPushOrig);
-    logf("filter_probe (observe only): FRC filter invoker %s, spatial cache filter invoker %s, reconsider push %s; names %s",
-         g_fpFrcOrig ? "ON" : "OFF (hook failed)", g_fpScOrig ? "ON" : "OFF (hook failed)", g_fpPushOrig ? "ON" : "OFF (hook failed)",
-         g_fpRawgeti && g_fpSettop && g_lcbType && p_lua_getinfo ? "from the Lua functions" : "unavailable (addresses only)");
+    if (g_feat.filterReqComp > 0 && frq_init(lua, g_engBase)) g_frqMode = g_feat.filterReqComp >= 2 ? 2 : 1;
+    if (probe) {
+        g_fpRawgeti = lua ? (fp_lua_rawgeti_t)GetProcAddress(lua, "lua_rawgeti") : nullptr;
+        g_fpSettop = lua ? (fp_lua_settop_t)GetProcAddress(lua, "lua_settop") : nullptr;
+        g_fpCheckstack = lua ? (fp_lua_checkstack_t)GetProcAddress(lua, "lua_checkstack") : nullptr;
+        if (!g_lcbType && lua) g_lcbType = (sp_lua_type_t)GetProcAddress(lua, "lua_type");
+        g_fpFns = new std::unordered_map<uint64_t, FpFn*>();
+        g_fpLast = new std::unordered_map<uint64_t, uint8_t>();
+        g_fpFrcOrig = (gen4_t)instTo(kSiteFpFrcInvoke, (void*)hk_fp_invoke<0>, (void**)&g_fpFrcOrig);
+    }
+    if (probe || g_frqMode) g_fpScOrig = (gen4_t)instTo(kSiteFpScInvoke, (void*)hk_fp_invoke<1>, (void**)&g_fpScOrig);
+    if (!g_fpScOrig) g_frqMode = 0;
+    if (probe) {
+        g_fpPushOrig = (gen4_t)instTo(kSiteFpReconsider, (void*)hk_fp_push, (void**)&g_fpPushOrig);
+        logf("filter_probe (observe only): FRC filter invoker %s, spatial cache filter invoker %s, reconsider push %s; names %s",
+             g_fpFrcOrig ? "ON" : "OFF (hook failed)", g_fpScOrig ? "ON" : "OFF (hook failed)", g_fpPushOrig ? "ON" : "OFF (hook failed)",
+             g_fpRawgeti && g_fpSettop && g_lcbType && p_lua_getinfo ? "from the Lua functions" : "unavailable (addresses only)");
+    }
+    if (g_feat.filterReqComp > 0)
+        logf("filter_req_comp: %s", g_frqMode == 2 ? "VERIFY (listed filters run in Lua and are compared)" : g_frqMode == 1
+             ? "ON (listed filters answered here for entities without their component; stonehearth_expanded_ace PATCH 76 lists them)"
+             : g_frqHints ? "OFF (spatial cache filter invoker hook failed)" : "OFF (see above)");
 }
 
 static void fp_dump() {                                    // filter_probe.tsv, written with every snapshot
@@ -216,6 +242,7 @@ static void fp_dump() {                                    // filter_probe.tsv, 
     fclose(f);
 }
 static void fp_summary(FILE* f) {
+    frq_summary(f);
     if (!g_fpFns) return;
     AcquireSRWLockShared(&g_fpLock);
     uint64_t calls = 0; int64_t ticks = 0;

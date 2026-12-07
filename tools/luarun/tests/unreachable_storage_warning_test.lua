@@ -19,7 +19,7 @@
 --  E. picked up (out of the world), out of the inventory list: the field removed; destroyed: dropped without errors
 --  F. a load: a storage saved with the field and still unreachable keeps it (no off / on flicker); reachable -> removed
 --  G. nobody in the world: an island storage -> no verdict, nothing changes; a walled-in one -> warned (it needs nobody)
---  H. switched off: not applied, the fields of earlier sessions removed at the first game loop; AOC: not applied
+--  H. switched off: not applied, the fields of earlier sessions removed at the first game loop; AOC: applied (V-844 is a different fix)
 --  I. no bulletin, no effect, no sound: the fix never calls them
 --  J. the default (switch unset) is what defaults.json says: OFF (opt-in, user 2026-11-28)
 --  K. a town that recolours (every citizen's colour queued): a walled-in storage is still warned after two checks, with
@@ -33,7 +33,9 @@
 --   mutations (each must FAIL): no_confirm, no_clear, no_budget, ignore_saved, default_ignored (defaults.json not read), no_live_off (off leaves the fields),
 --   off_waits_unpause (off does nothing while paused), nonstrict_yes (non-strict
 --   "connected" taken as reachable), unknown_is_no (no answer counted as no), no_self_check (citizens not standing in a
---   subspace asked), no_blocked_fast (no region / region test: citizens asked about a walled-in storage)
+--   subspace asked), no_blocked_fast (no region / region test: citizens asked about a walled-in storage), no_lane (a
+--   storage just placed waits for the round), no_step_guard (two verdicts in one step: the lane and the round),
+--   no_public_filter (a private storage checked and warned), lane_one_check (the confirming check left to the round)
 local MOD_PATH, MUT = arg[1], arg[2]
 local function read(p) local f = assert(io.open(p, 'rb')); local s = f:read('*a'); f:close(); return (s:gsub('\r', '')) end
 local MOD_SRC = read(MOD_PATH)
@@ -51,8 +53,8 @@ end
 if MUT == 'no_confirm' then
    MOD_SRC = mutate(MOD_SRC, 'CONFIRM = 2', 'CONFIRM = 1')
 elseif MUT == 'no_clear' then
-   MOD_SRC = mutate(MOD_SRC, "               s.scan, s.R, s.last_ok, s.bad = nil, nil, c, 0\n               if s.warned then clear(s) end",
-                             "               s.scan, s.R, s.last_ok, s.bad = nil, nil, c, 0")
+   MOD_SRC = mutate(MOD_SRC, "               s.scan, s.R, s.last_ok, s.bad, s.step = nil, nil, c, 0, st.steps\n               if s.warned then clear(s) end",
+                             "               s.scan, s.R, s.last_ok, s.bad, s.step = nil, nil, c, 0, st.steps")
 elseif MUT == 'no_budget' then
    MOD_SRC = mutate(MOD_SRC, "         if budget < USW.PER_CITIZEN then\n            return false, budget\n         end", '')
 elseif MUT == 'ignore_saved' then
@@ -72,6 +74,14 @@ elseif MUT == 'no_self_check' then
    MOD_SRC = mutate(MOD_SRC, 'if not are_connected(p, Region3(Cube3(p, p + ONE)), 0) then', 'if false then')
 elseif MUT == 'no_blocked_fast' then
    MOD_SRC = mutate(MOD_SRC, 'if not are_connected(R, R, 0) then', 'if false then')
+elseif MUT == 'no_lane' then
+   MOD_SRC = mutate(MOD_SRC, 'local budget = urgent_step(USW.CALLS_PER_STEP)', 'local budget = USW.CALLS_PER_STEP')
+elseif MUT == 'no_step_guard' then
+   MOD_SRC = mutate(MOD_SRC, 'if not s.scan and s.step == st.steps then', 'if false then')
+elseif MUT == 'no_public_filter' then
+   MOD_SRC = mutate(MOD_SRC, 'return not (list and list[u.id] == e)', 'return false')
+elseif MUT == 'lane_one_check' then
+   MOD_SRC = mutate(MOD_SRC, 'if s.bad > 0 and not s.warned then\n                        u.due', 'if false then\n                        u.due')
 elseif MUT then
    error('unknown mutation ' .. MUT)
 end
@@ -189,7 +199,8 @@ local function cells_around(x, y, z) return { Point3(x - 1, y, z), Point3(x + 1,
 local function reset()
    -- (the switch ON for the cases that test the checks; H / J / Q / R set or clear it themselves - the default is OFF)
    W = { log = {}, cfg = { ['mods.stonehearth_expanded_bugfix.unreachable_storage_warning'] = true }, rt = 1000, speed = 1, calls = 0, entity_calls = 0, col = {}, storages = {}, citizens = {},
-         loop_once = {}, forbidden = 0, defaults = { unreachable_storage_warning = FILE_DEFAULT } }
+         loop_once = {}, forbidden = 0, defaults = { unreachable_storage_warning = FILE_DEFAULT }, listeners = {} }
+   W.inv = { get_all_public_storage = function() return W.storages end }   -- one inventory object (events are listened on it)
 end
 reset()
 
@@ -202,7 +213,8 @@ local function setup_globals()
       log = { create_logger = function() return setmetatable({}, { __index = function() return function() end end }) end,
               write_ = function(_, _, f, ...) W.log[#W.log + 1] = string.format(f, ...) end },
       util = { get_global_config = function(k, d) if W.cfg[k] ~= nil then return W.cfg[k] end return d end },
-      events = { listen = function() return { destroy = function() end } end, listen_once = function() return { destroy = function() end } end,
+      events = { listen = function(obj, ev, fn) W.listeners[#W.listeners + 1] = { obj = obj, ev = ev, fn = fn }; return { destroy = function() end } end,
+                 listen_once = function() return { destroy = function() end } end,
                  trigger = function() end, trigger_async = function() end },
       mods = { require = function() error('not here') end },
       resources = { load_json = function(path, a, b)
@@ -231,7 +243,7 @@ local function setup_globals()
          end },
       inventory = { get_inventory = function(_, pid)
             if pid ~= 'player_1' then return nil end
-            return { get_all_public_storage = function() return W.storages end }
+            return W.inv
          end },
       game_speed = { get_game_speed = function() return W.speed end },
       bulletin_board = { post_bulletin = forbidden, remove_bulletin = forbidden },
@@ -420,7 +432,7 @@ mod = load_mod()
 _G.aoc = {}
 why = apply(mod)
 _G.aoc = nil
-ok(why == 'AOC is installed', 'H: AOC -> not applied (got ' .. tostring(why) .. ')')
+ok(why == nil, 'H: AOC -> applied (AOC has no fix of this bug; got ' .. tostring(why) .. ')')
 
 -- J ---------------------------------------------------------------------------------------------------------------------
 -- unset: the package default from defaults.json (the real file next to the mod: OFF from Beta 4, opt-in)
@@ -558,6 +570,98 @@ ok(field(n2) == nil and W.adjacent_flags == 'ALL', 'N: a collision shape -> its 
 W.col[key(Point3(3, 1, 1))] = 1
 for _ = 1, 2 do step(mod) end
 ok(field(n1) == nil, 'N: one of the four cells standable -> removed')
+
+-- S (1.1) -----------------------------------------------------------------------------------------------------------------
+-- 40 reachable storages (3 calls each: a round takes 8 steps), then a walled-in one is placed after the first step
+local function reachable_row(n, x0)
+   local list = {}
+   for i = 1, n do
+      local a = cells_around(x0 + 3 * i, 1, 1)
+      set_cells(a, 1)
+      list[i] = storage('crate' .. i, Point3(x0 + 3 * i, 1, 1), a)
+      W.storages[list[i].id] = list[i]
+   end
+   return list
+end
+local function place(e, public)
+   if public ~= false then W.storages[e.id] = e end
+   local n = 0
+   for _, l in ipairs(W.listeners) do
+      if l.obj == W.inv and l.ev == 'stonehearth:inventory:storage_added' then l.fn({ storage = e }); n = n + 1 end
+   end
+   return n
+end
+reset()
+W.citizens = citizens(5, 1)
+reachable_row(40, 10)
+mod = load_mod()
+apply(mod)
+step(mod)                                          -- step 1: the round starts, the inventory listener is made
+local n_inv = 0                                    -- other fixes in the mod listen too (at load): count only ours
+for _, l in ipairs(W.listeners) do
+   if l.obj == W.inv and l.ev == 'stonehearth:inventory:storage_added' then n_inv = n_inv + 1 end
+end
+ok(n_inv == 1, 'S: one storage_added listener on the player\'s inventory (got ' .. n_inv .. ')')
+local s_new = storage('new_barrel', Point3(300, 1, 1), cells_around(300, 1, 1))   -- no cell next to it has a subspace
+ok(place(s_new) == 1, 'S: the storage_added event reached the listener')
+local calls0 = W.calls
+step(mod)                                          -- step 2: not yet (NEW_DELAY_STEPS)
+ok(field(s_new) == nil, 'S: not checked in the step right after it was placed')
+step(mod)                                          -- step 3: one "unreachable" check ahead of the round
+ok(field(s_new) == nil, 'S: one check -> no warning yet')
+local before4 = W.calls
+step(mod)                                          -- step 4: the confirming check -> the warning
+ok(field(s_new) == true, 'S: warned two steps after its first check (the round would reach it only after 8+ steps)')
+ok(W.calls - before4 <= 16, 'S: the step stays within 16 engine calls (got ' .. (W.calls - before4) .. ')')
+ok(W.calls - calls0 >= 3 * 15, 'S: the round went on meanwhile (calls in steps 2-4: ' .. (W.calls - calls0) .. ')')
+-- T: the player opens a way to it -> the warning goes at the next WARNED_EVERY step, not a round later
+set_cells(cells_around(300, 1, 1), 1)
+local t_steps = 0
+while field(s_new) == true and t_steps < 10 do step(mod); t_steps = t_steps + 1 end
+ok(field(s_new) == nil and t_steps <= 5, 'T: a warned storage made reachable -> cleared within 5 steps (took ' .. t_steps .. ')')
+
+-- U: one verdict per step (the lane and the round check the same storage in the same step) ------------------------------
+reset()
+W.citizens = citizens(2, 1)
+reachable_row(12, 10)                              -- 12 reachable (lower ids): steps 1-3 of the round
+local u_w = storage('walled_chest', Point3(200, 1, 1), cells_around(200, 1, 1))
+W.storages[u_w.id] = u_w                           -- in the round, 13th: reached in step 3, after the lane
+mod = load_mod()
+apply(mod)
+step(mod)                                          -- step 1 (listener made)
+place(u_w)                                         -- (an event for it too: due at step 3)
+step(mod)                                          -- step 2
+step(mod)                                          -- step 3: the lane checks it, then the round reaches it
+ok(field(u_w) == nil, 'U: the lane and the round in the same step -> one verdict, no warning yet')
+step(mod)                                          -- step 4: the confirming check
+ok(field(u_w) == true, 'U: warned at the next step')
+
+-- V: a private storage (not in the public list) placed -> never checked, never warned ------------------------------------
+reset()
+W.citizens = citizens(2, 1)
+reachable_row(40, 10)                              -- a long round: it does not drop the private storage between checks
+mod = load_mod()
+apply(mod)
+step(mod)
+local v_p = storage('private_chest', Point3(400, 1, 1), cells_around(400, 1, 1))
+place(v_p, false)
+for _ = 1, 6 do step(mod) end
+ok(field(v_p) == nil and marks(v_p) == 0, 'V: a private storage\'s event -> not checked, no warning')
+
+-- W: switched off -> the lane is emptied, nothing is checked; the event while off adds nothing -----------------------------
+reset()
+W.citizens = citizens(2, 1)
+mod = load_mod()
+apply(mod)
+step(mod)
+local w_s = storage('late_barrel', Point3(500, 1, 1), cells_around(500, 1, 1))
+place(w_s)
+W.cfg['mods.stonehearth_expanded_bugfix.unreachable_storage_warning'] = false
+step(mod)
+local wcalls = W.calls
+place(storage('later_barrel', Point3(510, 1, 1), cells_around(510, 1, 1)))
+for _ = 1, 4 do step(mod) end
+ok(W.calls == wcalls and field(w_s) == nil, 'W: off -> no checks from the lane (calls ' .. (W.calls - wcalls) .. ')')
 
 -- O / I -----------------------------------------------------------------------------------------------------------------
 ok(TOT.entity == 0, 'O: the entity / entity form was never used (got ' .. TOT.entity .. ')')

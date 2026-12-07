@@ -51,13 +51,28 @@ typedef LUAI_USER_ALIGNMENT_T L_Umaxalign;
 typedef LUAI_UACNUMBER l_uacNumber;
 
 
-/* [perf] gen-mode debug builds (RADIANT_LUA_GENCHECK): Lua's internal assertions on, failures reported then abort */
+/* [perf] checker builds (RADIANT_LUA_GCCHECK, build_lua.cmd sepcheck; restored from archive/gen-gc's RADIANT_LUA_GENCHECK):
+** Lua's internal assertions on, failures reported then abort. The gen-mode checks (RADIANT_LUA_GENCHECK, build_lua.cmd
+** gendebug) come on top of this checker. */
+#if defined(RADIANT_LUA_GENCHECK) && !defined(RADIANT_LUA_GCCHECK)
+#define RADIANT_LUA_GCCHECK
+#endif
+#if defined(RADIANT_LUA_GCCHECK) && !defined(lua_assert)
+void luai_assertfail (const char *cond, const char *file, int line);  /* lradiant_stats.c */
+#define lua_assert(c)	((c) ? (void)0 : luai_assertfail(#c, __FILE__, __LINE__))
+#endif
 
 /* internal assertions for in-house debugging */
 #ifdef lua_assert
 
 #define check_exp(c,e)		(lua_assert(c), (e))
+#if defined(RADIANT_LUA_GCCHECK)
+/* [perf] checker builds check Lua's internals, not API use: the game's C++ side pushes without lua_checkstack (in game:
+** lapi.c api_incr_top, 2026-11-17), which its release Lua never checks. Same as the release build here. */
+#define api_check		luai_apicheck
+#else
 #define api_check(l,e)		lua_assert(e)
+#endif
 
 #else
 

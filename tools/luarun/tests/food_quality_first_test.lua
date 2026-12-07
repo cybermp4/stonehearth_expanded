@@ -19,8 +19,8 @@
 --     a rating below 1 stays below 1, and different ACE ratings are further apart than the largest lift (so the order of
 --     different foods cannot change)
 --  S. stonehearth_expanded_bugfix's stock twin on the REAL stock eating_lib (no ACE): the same order / tie / 1.0 checks for stock's
---     rater (quality 1-6, preference match or not); stands down with ACE loaded, with the switch false, with AOC, and
---     for a moved stock function
+--     rater (quality 1-6, preference match or not); stands down with ACE loaded, with the switch false, and
+--     for a moved stock function (AOC: applied)
 -- Usage: luarun.exe <lua dll> food_quality_first_test.lua <stock eating_lib.lua> <ACE ace_eating_lib.lua>
 --        <stonehearth_expanded_ace_server.lua> <stonehearth_expanded_bugfix_server.lua>
 local STOCK_PATH, ACE_PATH, MOD_PATH, BF_PATH = arg[1], arg[2], arg[3], arg[4]
@@ -333,7 +333,7 @@ expect(has('BF food_quality_first: NOT applied (off (mods.stonehearth_expanded_b
 local SC = load_stock()
 local sc_fn = SC.make_food_rater
 apply_bf(SC, nil, false, true)
-expect(has('BF food_quality_first: NOT applied (AOC is installed)') and SC.make_food_rater == sc_fn, 'S: AOC')
+expect(has('BF food_quality_first: applied') and SC.make_food_rater ~= sc_fn, 'S: AOC: applied (AOC has no fix of this bug)')
 local SM = load_stock('\n' .. STOCK_SRC)
 local sm_fn = SM.make_food_rater
 apply_bf(SM, nil, false, false)

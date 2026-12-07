@@ -46,6 +46,9 @@ static void (*g_namesCmd)(const char* path, size_t n, char* reply, size_t replyC
 // fixed support links in the default browser. Gets only <name> (the bytes after the prefix); reply "ok" / "dry" / "busy" /
 // "refused" / "fail".
 static void (*g_openUrlCmd)(const char* name, size_t n, char* reply, size_t replyCap);
+// set by stonehearth_expanded.cpp (lua_gc_mode.h): GET /stonehearth/ui/stonehearth_expanded_hook/luagc[/0|/1] -> the Settings page's
+// "Lua garbage collector" row: "g<avail><src><choice>"; /0 / /1 = the player's new choice. Gets only the bytes after the prefix.
+static void (*g_luaGcCmd)(const char* tail, size_t n, char* reply, size_t replyCap);
 
 // Answer a UI request with a short text body ourselves (docs\ui_host_engine_side.md section 5): build an engine
 // rpc::HttpResponse with its own ctor 0x1E2750(out, status, const string& body, const string& mime) and resolve the
@@ -82,17 +85,20 @@ static const char kHashSame[] = "/stonehearth/ui/stonehearth_expanded_hook/hashs
 static const char kNetComp[] = "/stonehearth/ui/stonehearth_expanded_hook/netcomp"; // net_zlib.h (Settings "Multiplayer compression")
 static const char kNames[] = "/stonehearth/ui/stonehearth_expanded_hook/names";       // names_file.h (+ "/<gen>/<part>/<parts>/<chunk>")
 static const char kOpenUrl[] = "/stonehearth/ui/stonehearth_expanded_hook/open_url/"; // open_url.h (+ "<name>")
+static const char kLuaGc[] = "/stonehearth/ui/stonehearth_expanded_hook/luagc";       // lua_gc_mode.h (+ "/0" or "/1")
 static const char kReal[]  = "/stonehearth/ui/root/empty.html";
 static_assert(sizeof(kReal) <= sizeof(kMagic) && sizeof(kReal) <= sizeof(kGfx) && sizeof(kReal) <= sizeof(kUi) &&
               sizeof(kReal) <= sizeof(kVer) && sizeof(kReal) <= sizeof(kReady) && sizeof(kReal) <= sizeof(kPresence) &&
               sizeof(kReal) <= sizeof(kHashSame) && sizeof(kReal) <= sizeof(kUiRetry) &&
-              sizeof(kReal) <= sizeof(kNames) && sizeof(kReal) <= sizeof(kNetComp) && sizeof(kReal) <= sizeof(kOpenUrl),
+              sizeof(kReal) <= sizeof(kNames) && sizeof(kReal) <= sizeof(kNetComp) && sizeof(kReal) <= sizeof(kOpenUrl) &&
+              sizeof(kReal) <= sizeof(kLuaGc),
               "the replacement must fit in the original buffer");
 static_assert(sizeof(kReal) <= sizeof(kOldRoute), "the replacement must fit in an old-route request too");
 static_assert(sizeof(kOldRoute) < sizeof(kGfx), "the pre-check lets the old route's shortest requests in");
 static_assert(sizeof(kUi) >= sizeof(kGfx) && sizeof(kVer) >= sizeof(kGfx) && sizeof(kReady) >= sizeof(kGfx) &&
               sizeof(kPresence) >= sizeof(kGfx) && sizeof(kHashSame) >= sizeof(kGfx) && sizeof(kUiRetry) >= sizeof(kGfx) &&
-              sizeof(kNames) >= sizeof(kGfx) && sizeof(kNetComp) >= sizeof(kGfx) && sizeof(kOpenUrl) >= sizeof(kGfx),
+              sizeof(kNames) >= sizeof(kGfx) && sizeof(kNetComp) >= sizeof(kGfx) && sizeof(kOpenUrl) >= sizeof(kGfx) &&
+              sizeof(kLuaGc) >= sizeof(kGfx),
               "hk_dispatch's length pre-check uses kGfx as the shortest path");
 static_assert(sizeof(kNames) - 1 + 1 + 9 + 1 + 2 + 1 + 2 + 1 + 1800 < kPresenceMax, "a names part must fit under kPresenceMax");
 static_assert(sizeof(SHEXP_HOOK_VERSION) <= 16, "the version reply must fit the 15-character small-string buffer");
@@ -158,6 +164,12 @@ static uint64_t hk_dispatch(void* client, uint8_t* req, void* deferred) {
         } else if (g_uiRetry && size == sizeof(kUiRetry) - 1 && memcmp(p, kUiRetry, size) == 0) {
             char reply[16] = {};
             g_uiRetry(reply, sizeof(reply));
+            if (reply[0]) resolve_text(deferred, reply);
+            answer(req, raw);
+        } else if (g_luaGcCmd && memcmp(p, kLuaGc, sizeof(kLuaGc) - 1) == 0 &&
+                   (size == sizeof(kLuaGc) - 1 || p[sizeof(kLuaGc) - 1] == '/')) {
+            char reply[16] = {};
+            g_luaGcCmd(p + sizeof(kLuaGc) - 1, size - (sizeof(kLuaGc) - 1), reply, sizeof(reply));
             if (reply[0]) resolve_text(deferred, reply);
             answer(req, raw);
         } else if (g_netComp && size == sizeof(kNetComp) - 1 && memcmp(p, kNetComp, size) == 0) {

@@ -437,9 +437,11 @@ blocked page process) left the game with a 3D view and no menus at every start, 
 - Windows version (`w0` / `w1`, answered always, also with ui_host off): before Windows 10 the Settings page shows
   Modern greyed out ("Modern needs Windows 10 or 11"), Classic selected, Interface rendering greyed; a saved Modern
   choice counts as Classic there. That case is not a fallback, so no warning box.
-- Linux (Proton / Wine): untested. Proton reports Windows 10, so Modern is tried; if ShUiHost does not start within
-  10 s the game uses Classic and the warning says so. Possible later: detect Wine (`ntdll!wine_get_version`), label
-  the option "untested on Linux", add the Chromium switches Wine usually needs.
+- Linux (Proton / Wine): untested. The hook detects Wine at start (`ntdll!wine_get_version`, hook\src\platform.h)
+  and, with `wine_safe=1` (default), does not try Modern: Classic at once, no 10 s wait, no warning box (status
+  reason `9` plus a trailing `l1`, e.g. `uc9r0g-0w1l1`); Settings shows Modern greyed out ("untested on Linux /
+  Proton"). `wine_safe=0` in features.user.ini tries Modern as on Windows (then the 10 s fallback applies). Dev test
+  on Windows: `SHEXP_FAKE_WINE=1` (ignored in player installs). Possible later: the Chromium switches Wine needs.
 - Harness check (status file mocked through a scratch mod's override): `uc4r0g-0` banner; same code after a reload
   not repeated; `um0r2gs2` two lines; `um0r0g-0` nothing; Settings line for `uc1r0g-0`. Not yet checked in game
   (`-GpuFailAfter`, `-KillHostAt`, and `SHEXP_UIHOST` pointing at a missing exe produce the real codes).

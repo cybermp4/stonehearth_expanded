@@ -137,7 +137,7 @@ Logs: `<game>\stonehearth_expanded\logs\` (the last 5 sessions). Kill switch: a 
 | `discord*.h` | Discord Rich Presence and Join |
 | `launcher_status.h`, `session.h`, `names_*.h` | what the launcher needs: start-up handshake, "did the last game crash", names for bug reports |
 | `brand.h`, `window_icon.h`, `open_url.h`, `base_hash.h`, `net_zlib.h`, `sound_cache.h` | smaller player-facing items |
-| `*_probe.h`, `load_prof.h`, `save_prof.h`, `engine_survey*.h` | measurement only; off for players |
+| `*_probe.h`, `load_prof.h`, `save_prof.h`, `engine_survey*.h`, `lb_census.h` | measurement only; off for players |
 
 Files named `*_core.h` hold logic with no engine dependency, so `hook/test/` can test it offline.
 

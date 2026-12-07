@@ -23,6 +23,14 @@
 --  F. a window layout under all 6 spawn orders (used by D: where WHEN a volume-shaped chunk is updated matters)
 --  G. one stage the size of the 100 save's 92 + 90 one: equal, and the update count
 --  H. an error inside NewChunkNode:start: the same error, its traceback logged, the state still equal, the batch ended
+--  I. stacked with band_catch_up (it replaces Chunk:_update_allowed_mask, which chunk_batch checks), both on, in the
+--     mod's order (band_catch_up first) and the other (ORDER swapped in the source): both log "applied" in that order;
+--     the slot holds band_catch_up's function, recorded on the class over stock's; band_catch_up still catches up (a
+--     tall-piece case where 7 rows are built at once: stock's band waits one band up, band_catch_up's starts at the
+--     lowest block left; the band_catch_up-alone run differs from stock's there); chunk_batch still batches exactly
+--     (every snapshot equal to the band_catch_up-alone run, on that case and 20 random ones, with fewer chunk updates in
+--     start). A foreign _update_allowed_mask over stock's or over band_catch_up's, a record not ours, a record of a
+--     foreign stock function: chunk_batch stands down. Five mutations of the mod's stacking code must be caught.
 -- Usage: luarun.exe <lua dll> chunk_batch_test.lua <stock building2 dir> <stonehearth_expanded_buildfix_server.lua> [cases]
 local DIR, MOD_PATH = arg[1], arg[2]
 local CASES = tonumber(arg[3] or '40')
@@ -528,13 +536,18 @@ local function load_world(opts)
    W.mods['stonehearth.components.building2.plan.chunk'] = loaded.chunk
    W.stock_start = loaded.ncn.start
    W.stock_update = loaded.sc._update_clip_mask
+   W.stock_mask = loaded.chunk._update_allowed_mask
    CONFIG = opts.config or {}
    if opts.mod_src then
       _G.stonehearth_expanded_buildfix = nil
       assert(loadstring(opts.mod_src, '@stonehearth_expanded_buildfix_server.lua'))()
       local ls = W.listeners[radiant] and W.listeners[radiant]['radiant:required_loaded']
       assert(ls and ls[1], 'stonehearth_expanded_buildfix did not listen for required_loaded')
+      if opts.before_apply then opts.before_apply(loaded) end           -- (I: another mod's change before ours apply)
       ls[1].fn(ls[1].self_)
+   end
+   if opts.no_count then                                                -- (I: a fix applied later must see stock's spans)
+      return loaded
    end
    -- count chunk updates made inside NewChunkNode:start (installed after the fix, so its span guards see stock)
    local stock_osu = loaded.chunk._on_structure_updated
@@ -806,22 +819,27 @@ local function first_diff(a, b)
    end
 end
 
--- compare stock with one patched variant over all cases; returns mismatches, update counts, chunk / scaffolding counts
-local function compare(mod_src, cases, quiet, gen)
+-- compare stock with one patched variant over all cases; returns mismatches, update counts, chunk / scaffolding counts.
+-- worlds (I): { ref = fn() -> world in place of stock, test = fn(mod_src) -> world in place of chunk_batch alone,
+-- after_ref / after_test = fn() run after each case's run in that world }
+local function compare(mod_src, cases, quiet, gen, worlds)
    local bad, up_s, up_b, ev_s, ev_b, nchunks, nscaff, volume_cases = 0, 0, 0, 0, 0, 0, 0, 0
    local tot = { starts = 0, noted = 0, at_once = 0, flushed = 0, skipped = 0 }
    for seed = 1, cases do
       local c = (gen or gen_case)(seed)
-      local L1 = load_world({})
+      local L1 = worlds and worlds.ref() or load_world({})
       local s1 = run_case(c, L1)
-      local L2 = load_world({ mod_src = mod_src, config = { ['mods.stonehearth_expanded_buildfix.chunk_batch'] = true, ['mods.stonehearth_expanded_buildfix.builder_cap'] = false } })
+      if worlds and worlds.after_ref then worlds.after_ref() end
+      local L2 = worlds and worlds.test(mod_src)
+            or load_world({ mod_src = mod_src, config = { ['mods.stonehearth_expanded_buildfix.chunk_batch'] = true, ['mods.stonehearth_expanded_buildfix.builder_cap'] = false } })
       if seed == 1 and not quiet then
          check(applied_line():find('chunk_batch: applied', 1, true) ~= nil, 'A: chunk_batch not applied: ' .. applied_line())
          check(L2.ncn.start ~= W.stock_start and L2.sc._update_clip_mask ~= W.stock_update, 'A: functions not replaced')
       end
       local s2 = run_case(c, L2)
-      local stats = stonehearth_expanded_buildfix._chunk_batch_stats
-      for k in pairs(tot) do tot[k] = tot[k] + stats[k] end
+      if worlds and worlds.after_test then worlds.after_test() end
+      local stats = stonehearth_expanded_buildfix and stonehearth_expanded_buildfix._chunk_batch_stats   -- (nil: not applied, I)
+      for k in pairs(tot) do tot[k] = tot[k] + (stats and stats[k] or 0) end
       for i = 1, #s1 do
          for _, ph in ipairs({ 'a', 'b' }) do
             local x, y = s1[i][ph], s2[i][ph]
@@ -855,7 +873,7 @@ local function compare(mod_src, cases, quiet, gen)
                stats.starts, stats.noted, stats.at_once, stats.flushed, stats.skipped))
       end
    end
-   return bad, up_s, up_b, ev_s, ev_b, nchunks, nscaff, volume_cases
+   return bad, up_s, up_b, ev_s, ev_b, nchunks, nscaff, volume_cases, tot
 end
 
 -- A. switched off / on by default ---------------------------------------------------------------------------------------
@@ -1007,6 +1025,163 @@ do
    check(L.ncn.start == W.stock_start, 'E: replaced although the span moved')
    check(applied_line():find('new_chunk_node.lua:start span differs', 1, true) ~= nil, 'E: line: ' .. applied_line())
    print('E moved span: ' .. applied_line())
+end
+
+-- I. stacked with band_catch_up -------------------------------------------------------------------------------------------
+-- band_catch_up (GAMEPLAY, off by default) replaces Chunk:_update_allowed_mask, which chunk_batch checks; until 2026-12-05
+-- band_catch_up on (it applies first) made chunk_batch stand down ("chunk.lua spans differ", night test item 8).
+local STACK_SHARED = '_stonehearth_expanded_update_allowed_mask'
+local STACK_CASES = math.min(CASES, 20)
+local function stack_cfg(batch, band)
+   return { ['mods.stonehearth_expanded_buildfix.chunk_batch'] = batch, ['mods.stonehearth_expanded_buildfix.band_catch_up'] = band,
+            ['mods.stonehearth_expanded_buildfix.builder_cap'] = false }
+end
+local function fix_line(name)
+   for i, l in ipairs(W.log) do
+      if l:find(name .. ': applied', 1, true) or l:find(name .. ': NOT applied', 1, true) then return l, i end
+   end
+   return '(no ' .. name .. ' line)', nil
+end
+local function plain_sub(src, from, to)
+   local s, n = src:gsub(from:gsub('%p', '%%%0'), (to:gsub('%%', '%%%%')), 1)
+   assert(n == 1, 'pattern not found: ' .. from)
+   return s
+end
+-- One structure (z = 4, outward -z), flat ground, band 3 (tier 1); every piece 2 wide with a 1-deep scaffolding slab in
+-- the same scaffolding structure. Stage 1 spawns A and C (10 high); then 7 rows of each are built at once and each gets
+-- one structure update: stock moves the band from y 0-3 to 3-6, which holds no block left (7-9 are), and the piece
+-- waits for good; band_catch_up starts the band at 7. Stage 2 spawns B (10 high) and its scaffolding, which re-updates A's
+-- and C's scaffolding chunks (batched), then B is caught up the same way; stage 3 spawns D (4 high).
+local function tall_case()
+   local c = { ground = {}, pieces = {}, stages = { { 1, 2 }, { 3 }, { 4 } }, structures = { { origin = P3(4, 0, 4) } },
+               progress = { { rows = 7, scaff = 2, finish = 0, pick = 3 }, { rows = 7, scaff = 1, finish = 0, pick = 5 },
+                            { rows = 0, scaff = 0, finish = 0, pick = 7 } } }
+   for tx = 0, 12 do c.ground[tx] = {}; for tz = 0, 12 do c.ground[tx][tz] = 0 end end
+   local function piece(x, h, id)
+      local p = { structure = 1, w = 2, h = h, along = 'x', n = P3(0, 0, -1), tags = {}, origin = P3(x, 0, 4), id = id, scaffolding = {} }
+      for i = 1, 2 * h do p.tags[i] = 4 + i % 2 end
+      for i = 0, 1 do p.scaffolding[#p.scaffolding + 1] = { x = x + i, z = 3, y0 = 0, y1 = math.max(h - 2, 1) } end
+      return p
+   end
+   c.pieces[1] = piece(4, 10, 1011)                       -- A
+   c.pieces[2] = piece(8, 10, 1004)                       -- C
+   c.pieces[3] = piece(6, 10, 1018)                       -- B
+   c.pieces[4] = piece(10, 4, 1025)                       -- D
+   return c
+end
+
+-- every check of I on one version of the mod; returns the problems found (none = all good). quick: no random cases.
+local function stack_check(src, quick)
+   local problems = {}
+   local function want(ok, msg) if not ok then problems[#problems + 1] = msg end; return ok end
+   local orders = { { label = 'band_catch_up first (the mod\'s order)', src = src },
+                    { label = 'chunk_batch first', src = plain_sub(src, "'band_catch_up', 'chunk_batch'", "'chunk_batch', 'band_catch_up'") } }
+   local info = {}
+   -- 1. both on: both applied (in the order given), band_catch_up's function in the slot, recorded as ours over stock's
+   for oi, o in ipairs(orders) do
+      local L = load_world({ mod_src = o.src, config = stack_cfg(true, true) })
+      local lb, ib = fix_line('band_catch_up')
+      local lc, ic = fix_line('chunk_batch')
+      want(lb:find('band_catch_up: applied', 1, true) ~= nil, o.label .. ': ' .. lb)
+      want(lc:find('chunk_batch: applied', 1, true) ~= nil, o.label .. ': ' .. lc)
+      want(ib and ic and ((oi == 1) == (ib < ic)), o.label .. ': the two applied in the other order')
+      local rec = rawget(L.chunk, STACK_SHARED)
+      want(L.chunk._update_allowed_mask ~= W.stock_mask and type(rec) == 'table' and rec.stock == W.stock_mask
+            and type(rec.ours) == 'table' and rec.ours[L.chunk._update_allowed_mask] == 'band_catch_up',
+            o.label .. ': the slot does not hold band_catch_up\'s function recorded over stock\'s')
+      want(L.ncn.start ~= W.stock_start and L.sc._update_clip_mask ~= W.stock_update, o.label .. ': chunk_batch\'s functions are not in place')
+      info[#info + 1] = o.label .. ': ' .. lb:match('band_catch_up: .*') .. ', ' .. lc:match('chunk_batch: .*')
+   end
+   -- 2. each keeps its behaviour: band_catch_up catches the tall pieces up (its run differs from stock's there); with
+   --    chunk_batch on too every snapshot equals the run with band_catch_up alone, with fewer chunk updates in start
+   local caught = { ref = 0, test = 0 }
+   local function counter(key)
+      return function()
+         local n = stonehearth_expanded_buildfix and stonehearth_expanded_buildfix._band_catch_up
+         caught[key] = caught[key] + (n and n.caught_up or 0)
+      end
+   end
+   local function band_alone() return load_world({ mod_src = src, config = stack_cfg(false, true) }) end
+   local bad_sb = compare(src, 1, true, tall_case, { ref = function() return load_world({}) end, test = band_alone })
+   want(bad_sb > 0, 'tall case: band_catch_up alone ends as stock (no catch-up in the case?)')
+   for _, o in ipairs(orders) do
+      local worlds = { ref = band_alone, test = function(s) return load_world({ mod_src = s, config = stack_cfg(true, true) }) end,
+                       after_ref = counter('ref'), after_test = counter('test') }
+      local r0, t0 = caught.ref, caught.test
+      local bad, up_a, up_b, _, _, _, _, _, tot = compare(o.src, 1, true, tall_case, worlds)
+      want(bad == 0, string.format('%s, tall case: %d snapshots differ from band_catch_up alone', o.label, bad))
+      want(up_b < up_a and tot.flushed > 0, string.format('%s, tall case: %d chunk updates in start (band_catch_up alone %d), %d updated at the end',
+            o.label, up_b, up_a, tot.flushed))
+      want(caught.test - t0 > 0 and caught.test - t0 == caught.ref - r0, string.format('%s, tall case: band_catch_up caught up %d times, alone %d',
+            o.label, caught.test - t0, caught.ref - r0))
+      info[#info + 1] = string.format('%s, tall case: equal to band_catch_up alone (%d catch-ups in both), chunk updates in start %d -> %d',
+            o.label, caught.test - t0, up_a, up_b)
+      if not quick then
+         r0, t0 = caught.ref, caught.test
+         local bad_r, ur_a, ur_b = compare(o.src, STACK_CASES, true, nil, worlds)
+         want(bad_r == 0, string.format('%s, %d random cases: %d snapshots differ from band_catch_up alone', o.label, STACK_CASES, bad_r))
+         want(ur_b < ur_a, string.format('%s, random cases: %d chunk updates in start, band_catch_up alone %d', o.label, ur_b, ur_a))
+         want(caught.test - t0 == caught.ref - r0, string.format('%s, random cases: band_catch_up caught up %d times, alone %d',
+               o.label, caught.test - t0, caught.ref - r0))
+         info[#info + 1] = string.format('%s, %d random cases: equal to band_catch_up alone (%d catch-ups in both), chunk updates in start %d -> %d',
+               o.label, STACK_CASES, caught.test - t0, ur_a, ur_b)
+      end
+   end
+   -- 3. foreign changes: chunk_batch stands down, NewChunkNode:start stays stock's
+   local foreign, foreign2 = function() end, function() end
+   local function stood_down(L, label, reason)
+      local r = L.ncn.start == W.stock_start and L.sc._update_clip_mask == W.stock_update
+      want(r and type(reason) == 'string', label .. ': chunk_batch applied (' .. tostring(reason) .. ')')
+      return reason
+   end
+   -- a. a foreign _update_allowed_mask over stock's (band_catch_up off)
+   local L = load_world({ mod_src = src, config = stack_cfg(true, false), before_apply = function(l) l.chunk._update_allowed_mask = foreign end })
+   local la = fix_line('chunk_batch')
+   stood_down(L, 'foreign over stock\'s', la:match('NOT applied %((.*)%)$'))
+   want(la:find('_update_allowed_mask span differs', 1, true) ~= nil, 'foreign over stock\'s: ' .. la)
+   -- b. band_catch_up applied, then a foreign one over it, then chunk_batch applies
+   L = load_world({ mod_src = src, config = stack_cfg(false, true), no_count = true })
+   L.chunk._update_allowed_mask = foreign
+   CONFIG['mods.stonehearth_expanded_buildfix.chunk_batch'] = true
+   local rb = stonehearth_expanded_buildfix._fixes.chunk_batch()
+   stood_down(L, 'foreign over band_catch_up\'s', rb)
+   want(type(rb) == 'string' and rb:find('something other than band_catch_up', 1, true) ~= nil, 'foreign over band_catch_up\'s: ' .. tostring(rb))
+   -- c. a record that is not ours (no ours list), stock's in the slot
+   L = load_world({ mod_src = src, config = stack_cfg(true, false), before_apply = function(l) l.chunk[STACK_SHARED] = { stock = l.chunk._update_allowed_mask } end })
+   local lcr = fix_line('chunk_batch')
+   stood_down(L, 'a record not ours', lcr:match('NOT applied %((.*)%)$'))
+   want(lcr:find('is not our record', 1, true) ~= nil, 'a record not ours: ' .. lcr)
+   -- d. a record whose "stock" is foreign, naming the foreign function in the slot as its own
+   L = load_world({ mod_src = src, config = stack_cfg(true, false), before_apply = function(l)
+         l.chunk._update_allowed_mask = foreign2
+         l.chunk[STACK_SHARED] = { stock = foreign, ours = { [foreign2] = 'band_catch_up' } }
+      end })
+   local ld = fix_line('chunk_batch')
+   stood_down(L, 'a record of a foreign stock', ld:match('NOT applied %((.*)%)$'))
+   want(ld:find('_update_allowed_mask span differs', 1, true) ~= nil, 'a record of a foreign stock: ' .. ld)
+   info[#info + 1] = 'foreign _update_allowed_mask over stock\'s / over band_catch_up\'s, a record not ours, a record of a foreign stock: chunk_batch stands down'
+   return problems, info
+end
+do
+   local t0 = os.clock()
+   local problems, info = stack_check(MOD_SRC, false)
+   for _, p in ipairs(problems) do check(false, 'I: ' .. p) end
+   for _, l in ipairs(info) do print('I ' .. l) end
+   print(string.format('I stacked with band_catch_up: %s  (%.1f s)', #problems == 0 and 'all checks pass' or (#problems .. ' problems'), os.clock() - t0))
+   -- mutations of the mod: each must be caught by the checks above
+   local MUT = {
+      { 'chunk_batch accepts any _update_allowed_mask', '   if mask_shared and slot_mask ~= mask_shared.stock and mask_shared.ours[slot_mask] == nil then', '   if false then' },
+      { 'band_catch_up records nothing', '   Chunk[ALLOWED_MASK_SHARED] = shared\n', '\n' },
+      { 'chunk_batch wants stock\'s in the slot (the old check)', 'same_span(mask_shared and mask_shared.stock or slot_mask, CHUNK_FILE, 203, 215)', 'same_span(slot_mask, CHUNK_FILE, 203, 215)' },
+      { 'chunk_batch takes any record', "   if mask_shared ~= nil and (type(mask_shared) ~= 'table' or type(mask_shared.ours) ~= 'table') then", '   if false then' },
+      { 'band_catch_up records itself as stock', '   shared = shared or { stock = stock_mask, ours = {} }', '   shared = shared or { stock = Chunk._update_allowed_mask, ours = {} }' },
+   }
+   for _, m in ipairs(MUT) do
+      local ok, p = pcall(stack_check, plain_sub(MOD_SRC, m[2], m[3]), true)
+      local caught = not ok or #p > 0
+      check(caught, 'I: mutation not caught: ' .. m[1])
+      print(string.format('I mutation %-56s %s', m[1], caught and ('caught (' .. (ok and (#p .. ' problems; first: ' .. p[1]:sub(1, 90)) or ('error: ' .. tostring(p):sub(1, 90))) .. ')') or 'NOT CAUGHT'))
+   end
 end
 
 print(failures == 0 and 'ALL OK' or ('FAILED: ' .. failures))

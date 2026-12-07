@@ -3,7 +3,8 @@
 // CEF 3.2840 (Chrome 54). The one call of the browser factory (Client::AllocateBrowser, call site 0x180215f16)
 // is redirected: we return a RemoteBrowser with radiant::chromium::IBrowser's 11-slot vtable, which forwards to
 // ShUiHost through UiHostLink (pipe + shared-memory frames). Old CEF is then never initialised.
-// Automatic fallback to the original factory (Chrome 54): Windows < 10, ShUiHost.exe missing, an earlier session's
+// Automatic fallback to the original factory (Chrome 54): Windows < 10, Wine with wine_safe=1 (Linux / Steam Deck
+// through Proton, platform.h), ShUiHost.exe missing, an earlier session's
 // failure remembered (ui_host_failed.txt, see RememberFailure), or the host does not get Chromium up with its first page
 // loaded in time (RemoteBrowser::Create waits for that before the game commits to it).
 // Host exe: env SHEXP_UIHOST, else <folder of stonehearth_expanded.dll>\uihost\ShUiHost.exe.
@@ -20,6 +21,12 @@
 
 #pragma comment(lib, "user32.lib")  // cursor, capture, focus (build.cmd links advapi32 only)
 #pragma comment(lib, "gdi32.lib")   // custom cursor images (CreateDIBSection / CreateBitmap)
+#pragma comment(lib, "ole32.lib")   // COM for the engine's shell calls (open folder, GitHub #3)
+#pragma comment(lib, "comdlg32.lib")  // RunFileDialog (GitHub #3)
+#include <commdlg.h>
+#include <objbase.h>
+#include <initializer_list>
+#include <thread>
 
 namespace uiremote {
 
@@ -35,6 +42,12 @@ constexpr uintptr_t kDeferredDtor = 0x28e6c0;     // HttpDeferred dtor body (no 
 constexpr uintptr_t kQueryToJson = 0x2926f0;      // (JSONNode* out, const string& query)
 constexpr uintptr_t kJsonNodeDtor = 0x1b3030;     // JSONNode dtor
 constexpr size_t kHttpDeferredSize = 0x188;
+// RunFileDialog's answer (GitHub #3), as the engine's own OnFileDialogDismissed 0x180296550 gives it:
+constexpr uintptr_t kVecStrCopy = 0x1e15e0;       // std::vector<std::string> copy ctor (this, const vector&), engine heap
+constexpr uintptr_t kVecStrFnCall = 0x28f190;     // std::function<void(vector<string>)>::operator()(this, vector* by value);
+                                                  //   destroys the argument afterwards
+constexpr uintptr_t kStrRangeDestroy = 0x1c5b00;  // _Destroy_range<string>(first, last, allocator&)
+constexpr uintptr_t kVecStrFree = 0x25b020;       // allocator<string>::deallocate(allocator&, ptr, count)
 
 template <class T> static T Eng(uintptr_t rva) { return reinterpret_cast<T>(g_engBase + rva); }
 
@@ -55,11 +68,16 @@ template <class T> static T Eng(uintptr_t rva) { return reinterpret_cast<T>(g_en
 //   "w" + '1' Windows 10 or later / '0' older: the Modern engine (Chromium 156) cannot run there, so the Settings
 //        page greys it out. Always answered (also with ui_host off), e.g. "u-0r0g-0w0".
 //   "f" + reason (only with reason 6): the remembered failure, e.g. "uc6r0g-0w1f7".
+//   reason 9 (engine 'c'): Linux / Steam Deck through Proton (Wine) with wine_safe=1 (platform.h): Modern is untested
+//        there, so Classic at once. Like reason 1 not a fallback: no warning box.
+//   "l1" at the very end: wine_safe holds Modern off (also when Classic was chosen), so the Settings page greys Modern
+//        out ("untested on Linux / Proton"), e.g. "uc9r0g-0w1l1" / "u-0r0g-0w1l1". Never with "f" (Install stops first).
 struct UiStatus {
   char engine = '-', reason = '0', gpu = '-', gpu_reason = '0', win10 = '1', failed_before = '0';
   int restarts = 0;
 };
 static UiStatus g_status;  // written on the client thread / at start, read by the UI request dispatcher (client thread)
+static bool g_wineSafe;    // platform.h: Wine detected and wine_safe=1 (set by init_thread before ApplyUserSettings)
 
 static void StatusCode(char* reply, size_t cap) {
   snprintf(reply, cap, "u%c%cr%dg%c%cw%c", g_status.engine, g_status.reason, g_status.restarts < 9 ? g_status.restarts : 9,
@@ -67,6 +85,10 @@ static void StatusCode(char* reply, size_t cap) {
   if (g_status.failed_before != '0') {
     const size_t n = strlen(reply);
     if (n + 2 < cap) snprintf(reply + n, cap - n, "f%c", g_status.failed_before);
+  }
+  if (g_wineSafe) {
+    const size_t n = strlen(reply);
+    if (n + 2 < cap) snprintf(reply + n, cap - n, "l1");
   }
 }
 
@@ -231,6 +253,233 @@ static void WINAPI HkTexSubImage2D(GLenum target, GLint level, GLint x, GLint y,
   g_origTexSubImage2D(target, level, x, y, w, h, fmt, type, px);
 }
 
+// --- Mods menu, Modern interface (GitHub #3) ------------------------------------------------------------------------
+// "Open folder" (radiant:client:open_mod_folder -> SHParseDisplayName + SHOpenFolderAndSelectItems, 0x1810f1d50) and
+// the engine's ShellExecuteA calls need COM on the calling thread. The engine never sets COM up itself (no ole32
+// import): with Chrome 54 these calls ran on threads CEF had set it up on, with ShUiHost they may not, and the shell
+// call then fails without a word. Each call now sets COM up for itself (STA, as the shell wants) and undoes it
+// afterwards, so the thread is left as it was; on a thread that already has COM this only counts it up and down.
+struct ComForCall {
+  HRESULT hr;
+  ComForCall() : hr(CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE)) {}
+  ~ComForCall() { if (SUCCEEDED(hr)) CoUninitialize(); }
+  ComForCall(const ComForCall&) = delete;
+  ComForCall& operator=(const ComForCall&) = delete;
+  const char* note() const {
+    return hr == S_OK ? "COM set up for the call" : hr == S_FALSE ? "COM was set up" :
+           hr == RPC_E_CHANGED_MODE ? "COM was set up (MTA)" : "COM could not be set up";
+  }
+};
+typedef HRESULT(WINAPI* ShParseFn)(const wchar_t*, void*, void**, ULONG, ULONG*);
+typedef HRESULT(WINAPI* ShOpenFolderFn)(const void*, UINT, const void* const*, DWORD);
+typedef HINSTANCE(WINAPI* ShExecAFn)(HWND, const char*, const char*, const char*, const char*, INT);
+static ShParseFn g_origShParse = nullptr;
+static ShOpenFolderFn g_origShOpenFolder = nullptr;
+static ShExecAFn g_origShExecA = nullptr;
+static std::string WToUtf8(const wchar_t* w);
+// The shell takes only full paths with backslashes. The engine's path for a mod folder can be relative to the game
+// folder or use '/' (RC2 home test 2026-12-06: "path lookup FAILED (0x80070057)" for a local folder mod, COM set up):
+// on a failure, the same path made full (against the working folder, the game's own base for mods\) with backslashes.
+static std::wstring ShellFullPath(const wchar_t* name) {
+  std::wstring p(name);
+  for (wchar_t& ch : p)
+    if (ch == L'/') ch = L'\\';
+  wchar_t full[MAX_PATH * 4];
+  const DWORD n = GetFullPathNameW(p.c_str(), static_cast<DWORD>(sizeof full / sizeof full[0]), full, nullptr);
+  if (n > 0 && n < sizeof full / sizeof full[0]) p.assign(full, n);
+  return p;
+}
+// RC3 home test 2026-12-06: the engine's path arrives with its FIRST characters garbled and the rest intact
+// ("<garbage>:\g<garbage>ing\steamapps\common\Stonehearth\mods" for a library folder named Gaming): it reads a buffer that was already
+// freed and reused (the base game's allocator happened to leave it readable). The path is rebuilt from its intact end:
+// the longest tail (from a backslash) that, put behind one of the game program's own parent folders, names a folder or
+// file that exists. Empty when none does.
+// (repair begin: hook\test\shell_path_test.cpp compiles this part on its own)
+static std::wstring ShellRepairedPathFrom(const std::wstring& exePath, const wchar_t* name) {
+  std::wstring parents[16];
+  int np = 0;
+  for (size_t cut = exePath.find_last_of(L'\\'); cut != std::wstring::npos && cut >= 2 && np < 16;
+       cut = cut == 0 ? std::wstring::npos : exePath.find_last_of(L'\\', cut - 1))
+    parents[np++] = exePath.substr(0, cut);
+  std::wstring s(name);
+  for (wchar_t& ch : s)
+    if (ch == L'/') ch = L'\\';
+  for (size_t p = s.find(L'\\', 1); p != std::wstring::npos; p = s.find(L'\\', p + 1)) {
+    const std::wstring tail = s.substr(p);
+    if (tail.size() < 2) break;
+    for (int i = 0; i < np; ++i) {
+      const std::wstring cand = parents[i] + tail;
+      if (GetFileAttributesW(cand.c_str()) != INVALID_FILE_ATTRIBUTES) return cand;
+    }
+  }
+  return {};
+}
+// (repair end)
+static std::wstring ShellRepairedPath(const wchar_t* name) {
+  wchar_t exe[MAX_PATH * 4];
+  const DWORD en = GetModuleFileNameW(nullptr, exe, static_cast<DWORD>(sizeof exe / sizeof exe[0]));
+  if (en == 0 || en >= sizeof exe / sizeof exe[0]) return {};
+  return ShellRepairedPathFrom(std::wstring(exe, en), name);
+}
+static HRESULT WINAPI HkShParse(const wchar_t* name, void* bc, void** pidl, ULONG in, ULONG* out) {
+  ComForCall com;
+  HRESULT r = g_origShParse(name, bc, pidl, in, out);
+  const char* how = "";
+  std::wstring used;
+  if (FAILED(r) && name && *name) {
+    std::wstring alt = ShellFullPath(name);
+    if (alt == name || GetFileAttributesW(alt.c_str()) == INVALID_FILE_ATTRIBUTES) alt = ShellRepairedPath(name);
+    if (!alt.empty() && alt != name) {
+      const HRESULT r2 = g_origShParse(alt.c_str(), bc, pidl, in, out);
+      how = SUCCEEDED(r2) ? ", ok as " : ", also failed as ";
+      used = alt;
+      if (SUCCEEDED(r2)) r = r2;
+    } else {
+      how = ", no existing path found for it";
+    }
+  }
+  logf("ui_host: open folder: path lookup %s (0x%08lx, thread %lu, %s%s%s): %s", SUCCEEDED(r) ? "ok" : "FAILED",
+       static_cast<unsigned long>(r), GetCurrentThreadId(), com.note(), how, used.empty() ? "" : WToUtf8(used.c_str()).c_str(),
+       name ? WToUtf8(name).c_str() : "(none)");
+  return r;
+}
+static HRESULT WINAPI HkShOpenFolder(const void* pidl, UINT n, const void* const* items, DWORD flags) {
+  ComForCall com;
+  const HRESULT r = g_origShOpenFolder(pidl, n, items, flags);
+  logf("ui_host: open folder: Explorer %s (0x%08lx, %s)", SUCCEEDED(r) ? "opened" : "FAILED", static_cast<unsigned long>(r),
+       com.note());
+  return r;
+}
+static HINSTANCE WINAPI HkShExecA(HWND w, const char* op, const char* file, const char* params, const char* dir, INT show) {
+  ComForCall com;
+  HINSTANCE r = g_origShExecA(w, op, file, params, dir, show);
+  const INT_PTR code = reinterpret_cast<INT_PTR>(r);
+  if (code <= 32) logf("ui_host: ShellExecuteA FAILED (%lld, %s)", static_cast<long long>(code), com.note());
+  return r;
+}
+static void HookShellCalls() {
+  HMODULE eng = reinterpret_cast<HMODULE>(g_engBase);
+  const bool a = patch_iat(eng, "SHELL32.dll", "SHParseDisplayName", reinterpret_cast<void*>(&HkShParse),
+                           reinterpret_cast<void**>(&g_origShParse));
+  const bool b = patch_iat(eng, "SHELL32.dll", "SHOpenFolderAndSelectItems", reinterpret_cast<void*>(&HkShOpenFolder),
+                           reinterpret_cast<void**>(&g_origShOpenFolder));
+  const bool c = patch_iat(eng, "SHELL32.dll", "ShellExecuteA", reinterpret_cast<void*>(&HkShExecA),
+                           reinterpret_cast<void**>(&g_origShExecA));
+  if (!a || !b || !c)
+    logf("ui_host: WARNING: shell call import(s) not found (%d%d%d): the Mods menu's open folder may do nothing", a, b, c);
+}
+
+// --- RunFileDialog (slot 10; GitHub #3 "Choose image"): the engine's radiant:client:run_file_dialog (0x180205900)
+// used to get CEF's open-file dialog. Ours shows the Windows one on its own thread (the game keeps drawing; the dialog
+// is owned by the game window) and answers on the client thread, from UpdateDisplay, as OnFileDialogDismissed did.
+static bool EngBytes(uintptr_t rva, std::initializer_list<uint8_t> want) {
+  const uint8_t* p = reinterpret_cast<const uint8_t*>(g_engBase + rva);
+  for (uint8_t b : want)
+    if (*p++ != b) return false;
+  return true;
+}
+static bool FileDialogCallsOk() {  // the engine functions the answer needs are the ones this code was written for
+  static const bool ok = EngBytes(kVecStrCopy, {0x48, 0x89, 0x4C, 0x24, 0x08, 0x57, 0x48, 0x83, 0xEC, 0x40}) &&
+                         EngBytes(kVecStrFnCall, {0x48, 0x89, 0x54, 0x24, 0x10, 0x53, 0x48, 0x83, 0xEC, 0x30}) &&
+                         EngBytes(kStrRangeDestroy, {0x48, 0x3B, 0xCA, 0x0F, 0x84, 0x8F, 0x00, 0x00, 0x00, 0x57}) &&
+                         EngBytes(kVecStrFree, {0x48, 0x83, 0xEC, 0x28, 0x48, 0xB8, 0xFF, 0xFF, 0xFF, 0xFF});
+  return ok;
+}
+static void FreeEngVecStr(EVecStr* v) {  // ~vector<string> of an engine-made vector
+  if (!v->begin) return;
+  Eng<void (*)(void*, void*, void*, uint8_t)>(kStrRangeDestroy)(v->begin, v->end, v, 0);
+  Eng<void (*)(void*, void*, size_t)>(kVecStrFree)(
+      v, v->begin, static_cast<size_t>(static_cast<uint8_t*>(v->cap) - static_cast<uint8_t*>(v->begin)) / sizeof(EStr));
+  v->begin = v->end = v->cap = nullptr;
+}
+static std::wstring Utf8ToW(const std::string& s) {
+  if (s.empty()) return {};
+  const int n = MultiByteToWideChar(CP_UTF8, 0, s.data(), static_cast<int>(s.size()), nullptr, 0);
+  if (n <= 0) return {};
+  std::wstring w(static_cast<size_t>(n), L'\0');
+  MultiByteToWideChar(CP_UTF8, 0, s.data(), static_cast<int>(s.size()), &w[0], n);
+  return w;
+}
+static std::string WToUtf8(const wchar_t* w) {
+  const int n = WideCharToMultiByte(CP_UTF8, 0, w, -1, nullptr, 0, nullptr, nullptr);
+  if (n <= 1) return {};
+  std::string s(static_cast<size_t>(n - 1), '\0');
+  WideCharToMultiByte(CP_UTF8, 0, w, -1, &s[0], n, nullptr, nullptr);
+  return s;
+}
+// CEF accept filters ("image/*", "image/png", ".png") -> "*.png;*.jpg" (empty: any file)
+static std::wstring DialogPatterns(const std::vector<std::string>& accept) {
+  std::wstring out;
+  auto add = [&](const std::wstring& p) {
+    if ((L";" + out + L";").find(L";" + p + L";") != std::wstring::npos) return;
+    if (!out.empty()) out += L';';
+    out += p;
+  };
+  for (std::string a : accept) {
+    for (char& c : a) c = static_cast<char>(tolower(static_cast<unsigned char>(c)));
+    if (a == "image/*") {
+      for (const wchar_t* p : {L"*.png", L"*.jpg", L"*.jpeg", L"*.gif", L"*.bmp", L"*.webp"}) add(p);
+    } else if (a == "image/png") {
+      add(L"*.png");
+    } else if (a == "image/jpeg") {
+      add(L"*.jpg");
+      add(L"*.jpeg");
+    } else if (a == "image/gif") {
+      add(L"*.gif");
+    } else if (a == "image/bmp") {
+      add(L"*.bmp");
+    } else if (a.size() > 1 && a[0] == '.' && a.find_first_of("*?;/\\") == std::string::npos) {
+      add(L"*" + Utf8ToW(a));
+    }
+  }
+  return out;
+}
+struct FileDialogJob {  // shared by the dialog thread and the browser (either may go first)
+  std::mutex mu;
+  bool finished = false;
+  std::vector<std::string> picked;  // UTF-8 paths, as CEF gave them to the engine
+};
+static void FileDialogThread(std::shared_ptr<FileDialogJob> job, HWND owner, std::wstring title, std::wstring dir,
+                             std::wstring patterns) {
+  const HRESULT com = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE);
+  std::wstring filter;  // "label\0patterns\0...\0" + the final \0 of c_str()
+  if (!patterns.empty()) {
+    filter += L"Supported files (" + patterns + L")";
+    filter += L'\0';
+    filter += patterns;
+    filter += L'\0';
+  }
+  filter += L"All files (*.*)";
+  filter += L'\0';
+  filter += L"*.*";
+  filter += L'\0';
+  std::vector<wchar_t> file(32768, L'\0');
+  OPENFILENAMEW ofn = {};
+  ofn.lStructSize = sizeof(ofn);
+  ofn.hwndOwner = IsWindow(owner) ? owner : nullptr;
+  ofn.lpstrFilter = filter.c_str();
+  ofn.nFilterIndex = 1;
+  ofn.lpstrFile = file.data();
+  ofn.nMaxFile = static_cast<DWORD>(file.size());
+  ofn.lpstrTitle = title.empty() ? nullptr : title.c_str();
+  ofn.lpstrInitialDir = dir.empty() ? nullptr : dir.c_str();
+  ofn.Flags = OFN_EXPLORER | OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST | OFN_NOCHANGEDIR | OFN_HIDEREADONLY |
+              OFN_DONTADDTORECENT;
+  std::vector<std::string> picked;
+  if (GetOpenFileNameW(&ofn)) {
+    picked.push_back(WToUtf8(file.data()));
+    logf("ui_host: file dialog: a file was chosen");
+  } else if (const DWORD err = CommDlgExtendedError()) {
+    logf("ui_host: file dialog FAILED (error 0x%lx): answered with no file", static_cast<unsigned long>(err));
+  } else {
+    logf("ui_host: file dialog: nothing chosen");
+  }
+  if (SUCCEEDED(com)) CoUninitialize();
+  std::lock_guard<std::mutex> l(job->mu);
+  job->picked = std::move(picked);
+  job->finished = true;
+}
+
 class RemoteBrowser;
 
 // --- per-request context shared by our Done/Fail callbacks and our shared_ptr control block.
@@ -315,6 +564,7 @@ class RemoteBrowser {
     if (link_) link_->Shutdown();
     for (auto& kv : cursors_) DestroyCursor(kv.second);  // the engine keeps its own copies (CopyIcon)
     FnDestroy(&cursor_fn_);
+    FnDestroy(&dialog_fn_);  // a dialog still open: its answer is dropped (the job outlives us, see FileDialogJob)
     std::lock_guard<std::mutex> l(req_mu_);
     FnDestroy(&request_fn_);
   }
@@ -326,6 +576,7 @@ class RemoteBrowser {
   }
   virtual bool HasContentAt(int x, int y) { return link_->HasContentAt(x, y); }  // 2
   virtual void UpdateDisplay(EFn* paint) {                            // 3 (client thread, once per frame)
+    if (dialog_job_) DeliverFileDialog();
     if (switch_to_software_) RestartHost(false, "GPU mode failed -> software frames");
     if (gave_up_.exchange(false)) HostGaveUp();
     if (lost_) MaybeRestart();
@@ -436,15 +687,39 @@ class RemoteBrowser {
     link_->ZoomToFit(enable);
   }
   virtual void Invalidate() { link_->Invalidate(); }                 // 9
-  virtual void RunFileDialog(const EStr* title, const EStr*, EVecStr* filters, EFn* done) {  // 10
-    // Unused by the shipped UI and ACE: answer "nothing selected".
-    logf("ui_host: RunFileDialog('%s') -> no selection%s", FromE(title).c_str(),
-         filters && filters->begin != filters->end ? " (filter vector leaked)" : "");
-    if (done->impl) {
-      EVecStr empty{};
-      reinterpret_cast<void (*)(void*, EVecStr*)>(Vt(done->impl)[kFnDoCall])(done->impl, &empty);
+  // 10 (client thread: radiant:client:run_file_dialog). |filters| and |done| are by-value temporaries this call
+  // destroys (the engine's Browser::RunFileDialog 0x18029ae80 did too).
+  virtual void RunFileDialog(const EStr* title, const EStr* default_path, EVecStr* filters, EFn* done) {
+    const bool calls_ok = FileDialogCallsOk();
+    std::vector<std::string> accept;
+    if (filters && filters->begin)
+      for (const EStr* s = static_cast<const EStr*>(filters->begin); s != static_cast<const EStr*>(filters->end); ++s)
+        accept.push_back(FromE(s));
+    if (filters && calls_ok) FreeEngVecStr(filters);
+    if (!calls_ok || dialog_job_) {  // unexpected engine build, or a dialog is open already: "nothing selected"
+      logf("ui_host: RunFileDialog -> no selection (%s)", !calls_ok ? "engine functions not as expected" : "a dialog is open");
+      if (done->impl) {
+        EVecStr empty{};
+        reinterpret_cast<void (*)(void*, EVecStr*)>(Vt(done->impl)[kFnDoCall])(done->impl, &empty);
+      }
+      FnDestroy(done);
+      return;
     }
-    FnDestroy(done);
+    FnTake(&dialog_fn_, done);
+    dialog_job_ = std::make_shared<FileDialogJob>();
+    std::wstring dir = default_path ? Utf8ToW(FromE(default_path)) : std::wstring();
+    for (wchar_t& c : dir)
+      if (c == L'/') c = L'\\';
+    if (!dir.empty() && GetFileAttributesW(dir.c_str()) == INVALID_FILE_ATTRIBUTES) dir.clear();
+    const std::wstring patterns = DialogPatterns(accept);
+    logf("ui_host: RunFileDialog: showing the Windows file dialog (%zu filter(s))", accept.size());
+    try {
+      std::thread(FileDialogThread, dialog_job_, hwnd_, title ? Utf8ToW(FromE(title)) : std::wstring(), dir, patterns).detach();
+    } catch (...) {
+      logf("ui_host: RunFileDialog: could not start the dialog thread -> no selection");
+      std::lock_guard<std::mutex> l(dialog_job_->mu);
+      dialog_job_->finished = true;  // answered empty in the next UpdateDisplay
+    }
   }
 
   // Null = use the original factory (Chrome 54) this session; *why = the status reason ('4' timeout, '7' the host
@@ -501,7 +776,41 @@ class RemoteBrowser {
   }
 
  private:
-  RemoteBrowser() { memset(&cursor_fn_, 0, sizeof(cursor_fn_)); memset(&request_fn_, 0, sizeof(request_fn_)); }
+  RemoteBrowser() {
+    memset(&cursor_fn_, 0, sizeof(cursor_fn_));
+    memset(&request_fn_, 0, sizeof(request_fn_));
+    memset(&dialog_fn_, 0, sizeof(dialog_fn_));
+  }
+
+  // Client thread (UpdateDisplay): the file dialog closed -> its answer, the way OnFileDialogDismissed 0x180296550
+  // gave it: a vector<string> made on the engine's heap (copy ctor), passed by value to the std::function, whose
+  // operator() destroys it.
+  void DeliverFileDialog() {
+    std::vector<std::string> picked;
+    {
+      std::lock_guard<std::mutex> l(dialog_job_->mu);
+      if (!dialog_job_->finished) return;
+      picked.swap(dialog_job_->picked);
+    }
+    dialog_job_.reset();
+    if (!dialog_fn_.impl) return;
+    std::vector<std::unique_ptr<TmpEStr>> strs;
+    std::vector<EStr> flat;
+    for (const std::string& p : picked) {
+      strs.emplace_back(new TmpEStr(p));
+      flat.push_back(strs.back()->s);
+    }
+    EVecStr src{};
+    if (!flat.empty()) {
+      src.begin = flat.data();
+      src.end = flat.data() + flat.size();
+      src.cap = src.end;
+    }
+    EVecStr arg{};
+    Eng<void* (*)(EVecStr*, const EVecStr*)>(kVecStrCopy)(&arg, &src);
+    Eng<void (*)(EFn*, EVecStr*)>(kVecStrFnCall)(&dialog_fn_, &arg);
+    FnDestroy(&dialog_fn_);
+  }
 
   // Link reader thread: what Browser::GetResourceHandler (0x180292eb0) did for each CEF request. |from| = the link
   // that delivered it (the answer goes back there, see ReqCtx).
@@ -737,6 +1046,8 @@ class RemoteBrowser {
   bool lock_kill_sent_ = false;           // client thread: TerminateHost sent for the current link
   EFn cursor_fn_;
   EFn request_fn_;
+  EFn dialog_fn_;                            // client thread: RunFileDialog's |done| until the dialog closes
+  std::shared_ptr<FileDialogJob> dialog_job_;  // client thread; the dialog thread holds its own reference
   std::mutex req_mu_;
   std::atomic<uint64_t> pending_cursor_{0};
   std::atomic<HCURSOR> custom_cursor_{nullptr};
@@ -839,6 +1150,15 @@ static bool Install(bool gpu, bool devtools) {
   g_status.engine = 'c';  // until the browser factory has started ShUiHost (FactoryDetour)
   if (gpu) g_status.gpu = 'g';
   g_devtools = devtools;
+  // Linux / Steam Deck through Proton (Wine) with wine_safe=1 (platform.h): ShUiHost is untested there -> Chrome 54 at
+  // once (no start-up wait, no warning box; the Settings page greys Modern out). wine_safe=0 tries Modern as on Windows.
+  if (g_wineSafe) {
+    logf("ui_host: Linux / Proton (Wine, wine_safe=1): the Modern interface is untested there -> keeping Chrome 54 "
+         "(Classic) at once; wine_safe=0 in features.user.ini tries Modern");
+    g_status.reason = '9';
+    g_status.gpu = '-';
+    return false;
+  }
   // Windows 10+ only (Chromium 156); older systems keep Chrome 54.
   DWORD major = 0, minor = 0;
   if (!IsWindows10OrLater(&major, &minor)) {
@@ -881,6 +1201,7 @@ static bool Install(bool gpu, bool devtools) {
     return false;
   }
   g_factoryPatched = true;
+  HookShellCalls();  // Mods menu "Open folder" (GitHub #3); harmless if Classic is used after all
   if (gpu) {  // GPU raster / shared-texture frames (falls back to software frames by itself if anything fails)
     g_gpu = patch_iat(reinterpret_cast<HMODULE>(g_engBase), "OPENGL32.dll", "glTexSubImage2D",
                       reinterpret_cast<void*>(&HkTexSubImage2D), reinterpret_cast<void**>(&g_origTexSubImage2D));

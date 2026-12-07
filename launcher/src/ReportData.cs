@@ -93,7 +93,11 @@ public static class ErrorDigest {
 }
 
 public static class NameScrub {
-    public class Result { public List<string> Names = new List<string>(); public List<string> Notes = new List<string>(); public int Towns, Hearthlings, Steam; }
+    public class Result {
+        public List<string> Names = new List<string>(); public List<string> Notes = new List<string>(); public int Towns, Hearthlings, Steam;
+        public List<string> NotesEn = new List<string>();   // the same notes in English (summary.txt; Notes: the player's language, the window)
+        public void Note(Func<string> text) { Notes.Add(text()); using (L.English()) NotesEn.Add(text()); }
+    }
     // words of a town or hearthling name that are common words stay (a town "Small Goblin Clan" must not blank every
     // "Goblin" in the logs); the whole name always goes
     static readonly HashSet<string> Common = new HashSet<string>(StringComparer.OrdinalIgnoreCase) {
@@ -124,13 +128,13 @@ public static class NameScrub {
                     if (j.TryGetValue("town_name", out v)) { add(v as string, true); r.Towns++; }
                     if (j.TryGetValue("name", out v)) add(v as string, true);
                 }
-        } catch (Exception e) { r.Notes.Add("Town names could not be read from your saves (" + e.Message + "), so they are NOT removed."); }
+        } catch (Exception e) { r.Note(() => L.F("report.note_towns", "Town names could not be read from your saves ({0}), so they are NOT removed.", e.Message)); }
         // hearthling names: the game side's list, when it writes one (one name per line)
         string nf = Path.Combine(game, "stonehearth_expanded", "names.txt");
         try {
             if (File.Exists(nf)) foreach (var l in File.ReadAllLines(nf)) { add(l, true); r.Hearthlings++; }
-            else r.Notes.Add("Hearthling names: the game has not written a name list yet, so they are NOT removed. Look through the zip before you attach it.");
-        } catch (Exception e) { r.Notes.Add("Hearthling names could not be read (" + e.Message + "), so they are NOT removed."); }
+            else r.Note(() => L.T("report.note_no_names", "Hearthling names: the game has not written a name list yet, so they are NOT removed. Look through the zip before you attach it."));
+        } catch (Exception e) { r.Note(() => L.F("report.note_names", "Hearthling names could not be read ({0}), so they are NOT removed.", e.Message)); }
         // Steam: the display and account names of this PC's Steam users, and their Steam ids
         try {
             string steam = Steam.SteamDir(), lu = steam == null ? null : Path.Combine(steam, "config", "loginusers.vdf");
@@ -143,8 +147,8 @@ public static class NameScrub {
                     if (kv.Key.Length >= 10) set.Add(kv.Key);
                     r.Steam++;
                 }
-            } else r.Notes.Add("Steam names: Steam's user list was not found, so your Steam name is NOT removed.");
-        } catch (Exception e) { r.Notes.Add("Steam names could not be read (" + e.Message + "), so your Steam name is NOT removed."); }
+            } else r.Note(() => L.T("report.note_no_steam", "Steam names: Steam's user list was not found, so your Steam name is NOT removed."));
+        } catch (Exception e) { r.Note(() => L.F("report.note_steam", "Steam names could not be read ({0}), so your Steam name is NOT removed.", e.Message)); }
         r.Names = set.Where(n => n.Length >= 3).OrderByDescending(n => n.Length).ToList();
         return r;
     }
@@ -159,42 +163,68 @@ public static class NameScrub {
 public static class EnvSummary {
     public static string GameVersion(string gameLog) { var m = Regex.Match(gameLog ?? "", @"Stonehearth Version ([\d.]+ \(x\d+\))"); return m.Success ? m.Groups[1].Value : "?"; }
     public static string HookVersion(string hookLog) { var m = Regex.Match(hookLog ?? "", @"\] version (\S+)"); return m.Success ? m.Groups[1].Value : "?"; }
-    // the enabled mods (user_settings.json "mods" -> "steam_workshop" / "local" -> name -> enabled) with their Workshop
-    // ids (the folder <library>\steamapps\workshop\content\253250\<id> that holds <name>.smod or <name>\)
-    public static List<string> Mods(string game, out int disabled) {
-        disabled = 0;
-        var ids = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-        try {
-            var libs = new List<string>();
-            int i = game.IndexOf(@"\steamapps\", StringComparison.OrdinalIgnoreCase);
-            if (i > 0) libs.Add(game.Substring(0, i));
-            libs.AddRange(Steam.Libraries(Steam.SteamDir()));
-            foreach (var lib in libs.Distinct(StringComparer.OrdinalIgnoreCase)) {
-                string ws = Path.Combine(lib, "steamapps", "workshop", "content", Product.AppId.ToString());
-                if (!Directory.Exists(ws)) continue;
-                foreach (var d in Directory.GetDirectories(ws))
-                    foreach (var e in Directory.GetFileSystemEntries(d))
-                        ids[Path.GetFileNameWithoutExtension(e)] = Path.GetFileName(d);
-            }
-        } catch { }
+    // the game's own mods (in <game>\mods of every install) and ours (stonehearth_expanded_*): not listed as "mods"
+    static readonly string[] StockMods = { "autotest_framework", "debugtools", "microworld", "northern_alliance", "radiant", "rayyas_children",
+                                           "stonehearth", "stonehearth_autotest", "stonehearth_tests" };
+    static bool Listed(string name) {
+        return !StockMods.Contains(name, StringComparer.OrdinalIgnoreCase) && !name.StartsWith("stonehearth_expanded", StringComparison.OrdinalIgnoreCase);
+    }
+    // the mods in a folder: <name>.smod files and <name>\ folders with a manifest.json
+    static IEnumerable<string> ModsIn(string dir) {
         var r = new List<string>();
         try {
-            string us = Path.Combine(game, "user_settings.json");
-            var j = new JavaScriptSerializer { MaxJsonLength = int.MaxValue }.DeserializeObject(File.ReadAllText(us)) as Dictionary<string, object>;
-            var mods = j != null && j.ContainsKey("mods") ? j["mods"] as Dictionary<string, object> : null;
-            if (mods != null)
-                foreach (var src in new[] { "steam_workshop", "local" }) {
-                    var list = mods.ContainsKey(src) ? mods[src] as Dictionary<string, object> : null;
-                    if (list == null) continue;
-                    foreach (var kv in list) {
-                        var o = kv.Value as Dictionary<string, object>;
-                        bool on = o == null || !o.ContainsKey("enabled") || !(o["enabled"] is bool) || (bool)o["enabled"];
-                        if (!on) { disabled++; continue; }
-                        string id; r.Add(kv.Key + (ids.TryGetValue(kv.Key, out id) ? " (" + id + ")" : src == "local" ? " (local)" : ""));
-                    }
-                }
+            if (!Directory.Exists(dir)) return r;
+            foreach (var f in Directory.GetFiles(dir, "*.smod")) r.Add(Path.GetFileNameWithoutExtension(f));
+            foreach (var d in Directory.GetDirectories(dir)) if (File.Exists(Path.Combine(d, "manifest.json"))) r.Add(Path.GetFileName(d));
         } catch { }
         return r;
+    }
+    // the mods the game loads, "name (Workshop id)" or "name (local)", sorted by name. The game loads every mod in a
+    // Workshop item folder (Manager.WorkshopDirs: <library>\steamapps\workshop\content\253250\<id>\) and in <game>\mods
+    // unless it is switched off in user_settings.json (mods -> steam_workshop / zip / directory -> name -> enabled: false). A mod
+    // with no entry there is ON: only mods the player switched in the game's mod manager have one, so reading the entries
+    // alone missed every subscribed mod never switched (GitHub issue 8: "0 mods, ACE off" for a game with ACE and 58
+    // other Workshop mods). The same rule as Manager.Ace. disabled = the installed mods switched off.
+    public static List<string> Mods(string game, out int disabled) {
+        int off = 0;
+        Dictionary<string, object> settings = null;
+        try {
+            string us = Path.Combine(game, "user_settings.json");
+            if (File.Exists(us)) {
+                var j = new JavaScriptSerializer { MaxJsonLength = int.MaxValue }.DeserializeObject(File.ReadAllText(us)) as Dictionary<string, object>;
+                settings = j != null && j.ContainsKey("mods") ? j["mods"] as Dictionary<string, object> : null;
+            }
+        } catch { }
+        Func<string, string, bool> on = (src, name) => {
+            var list = settings != null && settings.ContainsKey(src) ? settings[src] as Dictionary<string, object> : null;
+            var o = list != null && list.ContainsKey(name) ? list[name] as Dictionary<string, object> : null;   // exact name, as Manager.Ace
+            return o == null || !o.ContainsKey("enabled") || !(o["enabled"] is bool) || (bool)o["enabled"];
+        };
+        var found = new List<KeyValuePair<string, string>>();   // name, "name (where)"
+        Action<string, string, string> add = (src, name, where) => {
+            if (!Listed(name)) return;
+            if (!on(src, name)) { off++; return; }
+            found.Add(new KeyValuePair<string, string>(name, name + " (" + where + ")"));
+        };
+        // (the game's own source keys, as Manager.Ace: "zip" for a mods\ .smod, "directory" for a mods\ folder; "local" is
+        // not one, so before 1.0 a local mod switched off was listed as on)
+        string localMods = Path.Combine(game, "mods");
+        foreach (var name in ModsIn(localMods)) add(File.Exists(Path.Combine(localMods, name + ".smod")) ? "zip" : "directory", name, "local");
+        foreach (var ws in Manager.WorkshopDirs(game)) {
+            try {
+                if (!Directory.Exists(ws)) continue;
+                foreach (var d in Directory.GetDirectories(ws))
+                    foreach (var name in ModsIn(d)) add("steam_workshop", name, Path.GetFileName(d));
+            } catch { }
+        }
+        disabled = off;
+        return found.OrderBy(kv => kv.Key, StringComparer.OrdinalIgnoreCase).ThenBy(kv => kv.Value, StringComparer.OrdinalIgnoreCase).Select(kv => kv.Value).Distinct().ToList();
+    }
+    // the last n lines of a (redacted) log, each cut to 300 characters
+    public static string Tail(string log, int n) {
+        var lines = (log ?? "").Replace("\r", "").TrimEnd('\n').Split('\n');
+        if (lines.Length == 1 && lines[0].Length == 0) return "(empty or not found)\n";
+        return string.Join("\n", lines.Skip(Math.Max(0, lines.Length - n)).Select(l => l.Length > 300 ? l.Substring(0, 299) + "…" : l)) + "\n";
     }
     // our switches the player changed: features.user.ini (the recommended set is features.ini)
     public static List<string> ChangedSwitches(string game) {
@@ -229,7 +259,21 @@ public static class LastRun {
         try { Fs.WriteAllText(RecPath(game), new JavaScriptSerializer().Serialize(new LastRunRec { Pid = pid, Start = DateTimeOffset.UtcNow.ToUnixTimeSeconds(), Mode = mode })); }
         catch (Exception e) { Log.W("last run record: " + e.Message); }
     }
-    public class Verdict { public string Text, Code, Module, Phase; public double Minutes; public string Source; }
+    public class Verdict {
+        public string Text, Code, Module, Phase; public double Minutes; public string Source;
+        public string TextEn;   // Text in English (the bug report; Text: the player's language, the window)
+        // where it crashed (GitHub issue 8): the hook's crash record (session.h: module + offset, what the access touched,
+        // the thread, our version, the unwound stack), else Windows' crash record (module + fault offset). Module = Where.
+        public string Where, Access, Addr, Thread, HookVersion;
+        public List<string> Stack = new List<string>();
+    }
+    // a crash record's text: module names, offsets, versions only (the hook writes nothing else; anything else is "?")
+    static string CleanText(string x) {
+        if (string.IsNullOrWhiteSpace(x)) return null;
+        x = Regex.Replace(x.Trim(), @"[^A-Za-z0-9._+\- ]", "?");
+        return x.Length > 80 ? x.Substring(0, 80) : x;
+    }
+    static string Field(Dictionary<string, object> s, string key) { return s.ContainsKey(key) ? CleanText(s[key] as string) : null; }
     // what is known about the last session's end; null = nothing to say (a normal exit, unknown, still running, said)
     public static Verdict Check(string game, bool markHandled) {
         LastRunRec rec;
@@ -257,31 +301,43 @@ public static class LastRun {
                     if (sc != null && Regex.IsMatch(sc.Trim(), @"^(0x)?0*$", RegexOptions.IgnoreCase)) sc = null;
                     v = new Verdict { Source = "the game's session marker", Phase = s.ContainsKey("phase") ? s["phase"] as string : null, Code = string.IsNullOrWhiteSpace(sc) ? null : sc.Trim() };
                     if (s.ContainsKey("heartbeat")) v.Minutes = (Convert.ToInt64(s["heartbeat"]) - rec.Start) / 60.0;
+                    if (state == "crashed") {
+                        v.Where = Field(s, "where"); v.Access = Field(s, "access"); v.Addr = Field(s, "addr"); v.Thread = Field(s, "thread"); v.HookVersion = Field(s, "hook");
+                        var frames = s.ContainsKey("stack") ? s["stack"] as object[] : null;
+                        if (frames != null) v.Stack = frames.Select(x => CleanText(x as string)).Where(x => x != null).Take(32).ToList();
+                    }
                 }
             }
         } catch (Exception e) { Log.W("session marker: " + e.Message); }
         // 2. Windows' own record of a crash of that process (Application log, "Application Error" 1000)
-        string code, module; DateTime at;
-        if (WerCrash(rec.Pid, start.UtcDateTime, out code, out module, out at)) {
+        string code, module, offset; DateTime at;
+        if (WerCrash(rec.Pid, start.UtcDateTime, out code, out module, out offset, out at)) {
             v = v ?? new Verdict { Source = "Windows' crash record" };
-            v.Code = v.Code ?? code; v.Module = module;
+            v.Code = v.Code ?? code;
+            if (v.Where == null && !string.IsNullOrEmpty(module)) v.Where = CleanText(module + (offset != null ? "+" + offset : ""));
             if (v.Minutes <= 0) v.Minutes = (at.ToUniversalTime() - start.UtcDateTime).TotalMinutes;
         }
         Done(game, rec, markHandled);
         if (v == null) return null;
-        v.Text = "The last game session (" + (rec.Mode == "stock" ? "without Stonehearth Expanded" : "Stonehearth Expanded") + ", started " + start.ToLocalTime().ToString("yyyy-MM-dd HH:mm") + ") ended unexpectedly" +
-                 (v.Minutes > 0 ? " after about " + Math.Max(1, (int)Math.Round(v.Minutes)) + " min" : "") +
-                 (v.Phase != null ? " (" + (v.Phase == "world" ? "in a game" : "in the menu") + ")" : "") +
-                 (v.Code != null ? ": exception " + v.Code + (v.Module != null ? " in " + v.Module : "") : "") + ".";
-        Log.W("last run: " + v.Text + " (" + v.Source + ")");
+        v.Module = v.Where;
+        Func<string> describe = () =>
+            L.F("lastrun.ended", "The last game session ({0}, started {1}) ended unexpectedly",
+                rec.Mode == "stock" ? L.T("lastrun.mode_stock", "without Stonehearth Expanded") : L.T("lastrun.mode_expanded", "Stonehearth Expanded"), start.ToLocalTime().ToString("yyyy-MM-dd HH:mm")) +
+            (v.Minutes > 0 ? " " + L.F("lastrun.after", "after about {0} min", Math.Max(1, (int)Math.Round(v.Minutes))) : "") +
+            (v.Phase != null ? " " + (v.Phase == "world" ? L.T("lastrun.in_game", "(in a game)") : L.T("lastrun.in_menu", "(in the menu)")) : "") +
+            (v.Code != null ? ": " + (v.Module != null ? L.F("lastrun.exception_in", "exception {0} in {1}", v.Code, v.Module) : L.F("lastrun.exception", "exception {0}", v.Code)) : "") + ".";
+        v.Text = describe();
+        using (L.English()) v.TextEn = describe();
+        Log.W("last run: " + v.TextEn + " (" + v.Source + ")");
         return v;
     }
     static void Done(string game, LastRunRec rec, bool markHandled) {
         if (!markHandled) return;
         try { rec.Handled = true; Fs.WriteAllText(RecPath(game), new JavaScriptSerializer().Serialize(rec)); } catch { }
     }
-    static bool WerCrash(int pid, DateTime sinceUtc, out string code, out string module, out DateTime at) {
-        code = module = null; at = DateTime.MinValue;
+    // offset: the fault offset in that module ("0xB8F090"), null when the record has none
+    static bool WerCrash(int pid, DateTime sinceUtc, out string code, out string module, out string offset, out DateTime at) {
+        code = module = offset = null; at = DateTime.MinValue;
         try {
             string q = "*[System[Provider[@Name='Application Error'] and (EventID=1000) and TimeCreated[@SystemTime>='" + sinceUtc.ToString("yyyy-MM-ddTHH:mm:ss.fffZ") + "']]]";
             using (var rd = new EventLogReader(new EventLogQuery("Application", PathType.LogName, q)))
@@ -293,10 +349,33 @@ public static class LastRun {
                         int ep; string h = p[8].StartsWith("0x", StringComparison.OrdinalIgnoreCase) ? p[8].Substring(2) : p[8];
                         if (!int.TryParse(h, System.Globalization.NumberStyles.HexNumber, null, out ep) || ep != pid) continue;
                         code = "0x" + p[6].Replace("0x", "").ToUpperInvariant(); module = p[3]; at = e.TimeCreated ?? DateTime.Now;
+                        offset = FaultOffset(p.Count > 7 ? p[7] : null);
                         return true;
                     }
         } catch (Exception ex) { Log.W("crash record lookup: " + ex.Message); }
         return false;
+    }
+    // Windows' "fault offset" ("0x0000000000b8f090") as "0xB8F090"; null when it is not hex
+    public static string FaultOffset(string raw) {
+        if (string.IsNullOrWhiteSpace(raw)) return null;
+        string h = raw.Trim(); if (h.StartsWith("0x", StringComparison.OrdinalIgnoreCase)) h = h.Substring(2);
+        if (h.Length == 0 || h.Length > 16 || !Regex.IsMatch(h, "^[0-9A-Fa-f]+$")) return null;
+        h = h.TrimStart('0').ToUpperInvariant();
+        return "0x" + (h.Length > 0 ? h : "0");
+    }
+    // who owns a crash frame's module, for the reader of a report ("stonehearthd.dll+0x..." -> "the game's engine")
+    public static string Owner(string where) {
+        string m = (where ?? "").Split('+')[0].Trim().ToLowerInvariant();
+        if (m.StartsWith("no module")) return "no module: freed or generated code";
+        if (m == "stonehearthd.dll") return "the game's engine";
+        if (m == "stonehearth.exe" || m == "stonehearth_expanded.exe") return "the game's exe";
+        if (m.StartsWith("stonehearth_expanded")) return "Stonehearth Expanded's hook";
+        if (m == "lua-5.1.5.dll") return "Lua (ours in Expanded mode)";
+        if (m == "libcef.dll") return "the game's UI browser (CEF)";
+        if (new[] { "ntdll.dll", "kernelbase.dll", "kernel32.dll", "ucrtbase.dll", "user32.dll", "win32u.dll", "gdi32.dll", "d3d11.dll", "dxgi.dll", "opengl32.dll" }.Contains(m) ||
+            m.StartsWith("msvcp") || m.StartsWith("vcruntime")) return "Windows";
+        if (new[] { "nvoglv", "nvwgf", "nvd3d", "atio6axx", "atig6", "amdxx", "aticfx", "amdvlk", "ig9icd", "igxelpicd", "igd" }.Any(p => m.StartsWith(p))) return "the GPU driver";
+        return "another program's module (driver, overlay or antivirus?)";
     }
 }
 

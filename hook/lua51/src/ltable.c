@@ -19,6 +19,7 @@
 */
 
 #include <math.h>
+#include <stdlib.h>  /* [perf] abort() (RADIANT_LUA_FASTVERIFY) */
 #include <string.h>
 
 #define ltable_c
@@ -31,6 +32,7 @@
 #include "lgc.h"
 #include "lmem.h"
 #include "lobject.h"
+#include "lradiant_fast.h"  /* [perf] */
 #include "lstate.h"
 #include "ltable.h"
 
@@ -129,38 +131,86 @@ static int arrayindex (const TValue *key) {
 }
 
 
+#if defined(RADIANT_LUA_FASTPATHS)
+/*
+** [perf] LUAI_FP_NEXT: the hash node luaH_next returned last (g->nextt / g->nexti) answers findindex when that node
+** still holds `key' as a LIVE key (not LUA_TDEADKEY), and then it is the very node the chain walk below would return:
+** a table never holds two live nodes with the same key, and in the chain from the key's main position a live node
+** comes before every dead node with the same key object (newkey puts a new key at its main position or right after
+** it, moving a node keeps its place in the walk order, the collector only turns a live key dead in place, and a
+** rehash drops dead keys). A hint that fails the check (other table, resized, key gone or dead) costs one compare and
+** falls back to the chain walk; nothing is ever read outside the node array.
+** RADIANT_LUA_FASTVERIFY (test builds): every hit is checked against the chain walk; a difference aborts.
+*/
+static int keyequal (const TValue *k, const TValue *key) {  /* = luaO_rawequalObj, inline */
+  if (ttype(k) != ttype(key)) return 0;  /* also a dead key (LUA_TDEADKEY is no value type) */
+  switch (ttype(key)) {
+    case LUA_TNIL: return 1;
+    case LUA_TNUMBER: return luai_numeq(nvalue(k), nvalue(key));
+    case LUA_TBOOLEAN: return bvalue(k) == bvalue(key);
+    case LUA_TLIGHTUSERDATA: return pvalue(k) == pvalue(key);
+    default: return gcvalue(k) == gcvalue(key);
+  }
+}
+#endif
+
+
 /*
 ** returns the index of a `key' for table traversals. First goes all
 ** elements in the array part, then elements in the hash part. The
 ** beginning of a traversal is signalled by -1.
+** [perf] `raise' = 0 (luaH_nextfast): a key that is not in the table returns -2 instead of raising the error.
 */
-static int findindex (lua_State *L, Table *t, StkId key) {
+static LUAI_FPINLINE int findindex (lua_State *L, Table *t, StkId key, int raise) {
   int i;
   if (ttisnil(key)) return -1;  /* first iteration */
   i = arrayindex(key);
   if (0 < i && i <= t->sizearray)  /* is `key' inside array part? */
     return i-1;  /* yes; that's the index (corrected to C) */
   else {
-    Node *n = mainposition(t, key);
+    Node *n;
+#if defined(RADIANT_LUA_FASTPATHS)
+    int hint = -1;
+    if (luai_fpon(LUAI_FP_NEXT)) {
+      global_State *g = G(L);
+      if (g->nextt == t && g->nexti < sizenode(t) && keyequal(key2tval(gnode(t, g->nexti)), key)) {
+        luai_fpcount(L, next_hit);
+#if !defined(RADIANT_LUA_FASTVERIFY)
+        return g->nexti + t->sizearray;
+#else
+        hint = g->nexti;
+#endif
+      }
+      else luai_fpcount(L, next_miss);
+    }
+#endif
+    n = mainposition(t, key);
     do {  /* check whether `key' is somewhere in the chain */
       /* key may be dead already, but it is ok to use it in `next' */
       if (luaO_rawequalObj(key2tval(n), key) ||
             (ttype(gkey(n)) == LUA_TDEADKEY && iscollectable(key) &&
              gcvalue(gkey(n)) == gcvalue(key))) {
         i = cast_int(n - gnode(t, 0));  /* key index in hash table */
+#if defined(RADIANT_LUA_FASTPATHS)
+        if (hint >= 0 && hint != i) abort();  /* RADIANT_LUA_FASTVERIFY: the hint disagreed with the chain walk */
+#endif
         /* hash elements are numbered after array ones */
         return i + t->sizearray;
       }
       else n = gnext(n);
     } while (n);
+#if defined(RADIANT_LUA_FASTPATHS)
+    if (hint >= 0) abort();  /* RADIANT_LUA_FASTVERIFY: a hint for a key the walk does not find */
+    if (!raise) return -2;
+#endif
     luaG_runerror(L, "invalid key to " LUA_QL("next"));  /* key not found */
     return 0;  /* to avoid warnings */
   }
 }
 
 
-int luaH_next (lua_State *L, Table *t, StkId key) {
-  int i = findindex(L, t, key);  /* find original element */
+/* the traversal from index i (findindex's result) on: writes the next key and value to key / key+1 */
+static LUAI_FPINLINE int nextfrom (lua_State *L, Table *t, StkId key, int i) {
   for (i++; i < t->sizearray; i++) {  /* try first array part */
     if (!ttisnil(&t->array[i])) {  /* a non-nil value? */
       setnvalue(key, cast_num(i+1));
@@ -172,11 +222,33 @@ int luaH_next (lua_State *L, Table *t, StkId key) {
     if (!ttisnil(gval(gnode(t, i)))) {  /* a non-nil value? */
       setobj2s(L, key, key2tval(gnode(t, i)));
       setobj2s(L, key+1, gval(gnode(t, i)));
+#if defined(RADIANT_LUA_FASTPATHS)
+      if (luai_fpon(LUAI_FP_NEXT)) {  /* [perf] the last-key hint for the next call */
+        G(L)->nextt = t;
+        G(L)->nexti = i;
+      }
+#endif
       return 1;
     }
   }
   return 0;  /* no more elements */
 }
+
+
+int luaH_next (lua_State *L, Table *t, StkId key) {
+  int i = findindex(L, t, key, 1);  /* find original element */
+  return nextfrom(L, t, key, i);
+}
+
+
+#if defined(RADIANT_LUA_FASTPATHS)
+/* [perf] luaH_next for OP_TFORLOOP's inline next: -1 (nothing written) if `key' is not in the table */
+int luaH_nextfast (lua_State *L, Table *t, StkId key) {
+  int i = findindex(L, t, key, 0);
+  if (i == -2) return -1;
+  return nextfrom(L, t, key, i);
+}
+#endif
 
 
 /*
@@ -321,7 +393,7 @@ static void resize (lua_State *L, Table *t, int nasize, int nhsize) {
   }
   if (nold != dummynode)
     luaM_freearray(L, nold, twoto(oldhsize), Node);  /* free old array */
-#if defined(RADIANT_LUA_REGCARDS)
+#if defined(RADIANT_LUA_GENGC) || defined(RADIANT_LUA_REGCARDS)
   luaC_regresized(L, t, oldasize);  /* [perf] values moved between the registry's parts: move their young marks along */
 #endif
 }
@@ -363,6 +435,7 @@ Table *luaH_new (lua_State *L, int narray, int nhash) {
   luaC_link(L, obj2gco(t), LUA_TTABLE);
   t->metatable = NULL;
   t->flags = cast_byte(~0);
+  t->gcwk = 0;  /* [perf] GC 2a */
   /* temporary values (kept only if some malloc fails) */
   t->array = NULL;
   t->sizearray = 0;

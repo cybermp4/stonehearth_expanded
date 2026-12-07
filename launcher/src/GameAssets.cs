@@ -135,8 +135,9 @@ public sealed class GameAssets {
             return new System.Windows.Forms.Cursor(hc);
         } catch (Exception ex) { Log.W("cursor " + name + ": " + ex.Message); return null; }
     }
-    public FontFamily Control { get { return Grobold ?? FontFamily.GenericSansSerif; } }
-    public FontFamily Body { get { return Autour ?? FontFamily.GenericSansSerif; } }
+    // a language whose letters the game's fonts lack names its own (Lang.cs: lang.font_control / lang.font_body)
+    public FontFamily Control { get { return L.ControlFont ?? Grobold ?? FontFamily.GenericSansSerif; } }
+    public FontFamily Body { get { return L.BodyFont ?? Autour ?? FontFamily.GenericSansSerif; } }
 }
 
 // Drawing helpers in the game's style
@@ -166,6 +167,7 @@ public static class Draw {
     // the game's ".outlined" text: fill with an outline around it; align: 0 left, 1 centre, 2 right; returns the height used
     public static float Text(Graphics g, string s, FontFamily fam, float size, Color fill, Color outline, RectangleF r, int align = 0, bool vcenter = false, float outlineWidth = 3f, bool single = false) {
         if (string.IsNullOrEmpty(s)) return 0;
+        if (L.Fit) { float k = FitScale(s, fam, size, r, single, vcenter); if (k < 1f) { size *= k; outlineWidth *= Math.Max(0.7f, k); } }
         using (var fmt = new StringFormat(StringFormat.GenericTypographic) { Alignment = align == 0 ? StringAlignment.Near : align == 1 ? StringAlignment.Center : StringAlignment.Far, Trimming = !single ? StringTrimming.Word : s.IndexOf('\\') >= 0 ? StringTrimming.EllipsisPath : StringTrimming.EllipsisCharacter })
         using (var path = new GraphicsPath()) {
             if (single) fmt.FormatFlags |= StringFormatFlags.NoWrap; else fmt.FormatFlags &= ~StringFormatFlags.NoWrap;
@@ -177,6 +179,48 @@ public static class Draw {
             using (var br = new SolidBrush(fill)) g.FillPath(br, path);
             g.SmoothingMode = sm;
             return b.Height <= 0 ? 0 : b.Bottom - r.Y;
+        }
+    }
+
+    // A translation (L.Fit) is often longer than the English the layout was made for: its text is drawn smaller until it
+    // fits its place (down to 55 %). One line (single, or a button's centred text without a line break): the width; else
+    // the height of the wrapped lines. English is never resized. Cached per text and place (the window repaints often).
+    static readonly Dictionary<string, float> fitCache = new Dictionary<string, float>();
+    static float FitScale(string s, FontFamily fam, float size, RectangleF r, bool single, bool vcenter) {
+        if (r.Width <= 0 || size <= 0) return 1f;
+        string key = fam.Name + "|" + size.ToString("0.##") + "|" + r.Width.ToString("0") + "|" + r.Height.ToString("0") + "|" + (single ? 1 : 0) + (vcenter ? 1 : 0) + "|" + s;
+        float k;
+        lock (fitCache) if (fitCache.TryGetValue(key, out k)) return k;
+        k = 1f;
+        bool oneLine = single || (vcenter && s.IndexOf('\n') < 0);
+        if (oneLine) {
+            float w = Measure(s, fam, size, 100000f, true).Width;
+            if (w > r.Width) k = Math.Max(0.55f, r.Width / w * 0.97f);
+            // a button text that would get very small: two lines at a larger size, if they fit the height
+            if (!single && k < 0.75f) {
+                float k2 = 1f;
+                while (k2 > 0.55f && Measure(s, fam, size * k2, r.Width, false).Height > r.Height) k2 -= 0.05f;
+                if (k2 > k && Measure(s, fam, size * k2, r.Width, false).Height <= r.Height) k = k2;
+            }
+        } else if (r.Height > 0 && r.Height < 5000) {
+            while (k > 0.55f && Measure(s, fam, size * k, r.Width, false).Height > r.Height) k -= 0.05f;
+        }
+        lock (fitCache) { if (fitCache.Count > 2000) fitCache.Clear(); fitCache[key] = k; }
+        return k;
+    }
+    // how much of its place a text needs at this size (1 = exactly its place; over 1 = it does not fit unshrunk): the
+    // width for one line, the height of the wrapped lines otherwise. The Mods page logs it (gui_test: "texts fit")
+    public static float Need(string s, FontFamily fam, float size, RectangleF r, bool single) {
+        if (string.IsNullOrEmpty(s) || r.Width <= 0 || r.Height <= 0) return 0f;
+        return single ? Measure(s, fam, size, 100000f, true).Width / r.Width : Measure(s, fam, size, r.Width, false).Height / r.Height;
+    }
+    static SizeF Measure(string s, FontFamily fam, float size, float width, bool noWrap) {
+        using (var fmt = new StringFormat(StringFormat.GenericTypographic))
+        using (var path = new GraphicsPath()) {
+            if (noWrap) fmt.FormatFlags |= StringFormatFlags.NoWrap;
+            path.AddString(s, fam, 0, size, new RectangleF(0, 0, width, 100000f), fmt);
+            var b = path.GetBounds();
+            return b.Height <= 0 ? SizeF.Empty : new SizeF(b.Right, b.Bottom);
         }
     }
 

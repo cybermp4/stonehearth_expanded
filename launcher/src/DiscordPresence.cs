@@ -69,6 +69,8 @@ public static class Presence {
             }
             if (Off != null) { Log.W("discord: off (" + Off + ")"); return; }
         }
+        // Wine / Proton with wine_safe on (default; Platform.cs): no Discord connection, as the hook's (linux_safe.md)
+        if (Platform.IsWine && Platform.WineSafe(game)) { Off = "wine_safe (Wine / Proton)"; Log.W("discord: off (" + Off + ")"); return; }
 #if !SHEXP_RELEASE
         // dev builds only: SHEXP_TEST_DISCORD_PIPE=<prefix> talks to a fake Discord on \\.\pipe\<prefix>0..9 (offline tests)
         string tp = Environment.GetEnvironmentVariable("SHEXP_TEST_DISCORD_PIPE");

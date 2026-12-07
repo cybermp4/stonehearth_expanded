@@ -9,6 +9,26 @@
 #   powershell -File bench_run.ps1 -Name c4     -Set "astar_parallel=0" -AffinityMask 0xFF   # 8 logical CPUs = 4 cores w/ SMT
 #   powershell -File bench_run.ps1 -Name pt4x   -Playtest -SegmentHeap -SaveId 1794936607895 -Speed 4 -MeasureSeconds 900
 #   powershell -File bench_run.ps1 -Name check  -Playtest -SegmentHeap -SaveId 1794936607895 -DryRun   # prints, changes nothing
+#   powershell -File bench_run.ps1 -Name vcheck -Vanilla -DryRun [-ReportDir runs\<run>]   # the -Vanilla feature set (+ that run's hook.log check)
+#
+# -Vanilla (the base-game column; since 2026-12-05): features.ini gets EVERY key the hook knows (the set_feature names in
+#   hook\src\stonehearth_expanded.cpp + packaging\features.player.ini), each 0, except
+#     kept for measuring ($VanillaKeepValues): sampler update phases sleep jobs mem_breakdown lua_gc_time = 1 (the stopwatch
+#       the results row is built from; our runs have the same, so the columns compare like with like) and ui_devtools=1
+#       (the engine's own Chrome 54 DevTools port, as in the stock game: bench_run unpauses through it);
+#     tuning parameters of features that are off ($VanillaParamKeys): written at the hook's compiled default;
+#     frame_clock / client_phases / msgs_probe: only when asked (-FrameClock, -Set), measurement only.
+#   Before, -Vanilla zeroed a hand list, and keys missing from it ran at the hook's COMPILED default. These are on there
+#   and stayed on in every -Vanilla run (dates = first -Vanilla run whose hook.log shows them): save_keep_old + discord
+#   (from 2026-11-22), window_icon (2026-11-26), pool_chunk_release (memory: frees luabind holder-pool chunks) +
+#   geo_cache_evict (counter hooks on GetSharedGeometry; the eviction itself refused without gfx) + trace_client_prune
+#   (refused without trace_registry) (from 2026-11-28 15:18, so the Beta 4 base-game column carried them), also
+#   report_names / session_file / discord_join(_flash) / wine_safe / dobj_drop_last (no effect in a dev base-game run).
+#   Not switchable (no key, inert for the stock UI): the UI request dispatcher hook with its uistatus / open_url routes.
+#   Guard: the run's hook.log is checked against the base-game set (Get-VanillaHookFindings: every hooked / patched site,
+#   ON line and REFUSED line must be measurement plumbing). Anything else: WARNING lines at UI-ready and at the end,
+#   VANILLA_NOT_STOCK(...) in the note, the list as bench.txt vanilla_check; -VanillaStrict stops the run before the
+#   measure window instead. A -Set that switches a fix on in a -Vanilla run: VANILLA_SET(...) in the note.
 param(
     [Parameter(Mandatory)] [string] $Name,
     [string] $Set = '',                       # "key=value,key=value" overrides for features.ini
@@ -20,12 +40,16 @@ param(
     [switch] $ReportOnly, [string] $ReportDir = '', [double] $From = -1, [int] $Asserts = 0,  # -ReportOnly: recompute a finished run
     [string] $SaveId = '',                    # auto-load this saved_games id for this run (restored afterwards)
     [switch] $Vanilla,                        # BASE GAME: original lua dll, mods\stonehearth_expanded_uifix parked, every fix off (hook = stopwatch)
+                                              # (every hook key written, 0 unless measurement plumbing: see the header)
+    [switch] $VanillaStrict,                  # with -Vanilla: a hook.log that shows anything but the base-game set stops the run
+                                              # before the measure window (default: WARNING + VANILLA_NOT_STOCK in the note)
     [string] $LuaDll = '',                    # use this lua-5.1.5.dll for the run (e.g. hook\lua51\build_gen\...), restored after
     [switch] $NoAceFix,                       # park mods\stonehearth_expanded_ace (runtime ACE fixes) for this run (also implied by -Vanilla)
     [switch] $NoAiFix,                        # park mods\stonehearth_expanded_aifix (runtime AI fixes) for this run (also implied by -Vanilla)
     [string] $ResultsFile = '',               # append the row here instead of runs\bench_results.tsv (load-time runs)
     [string] $StonehearthMods = '',           # "key=value,..." in user_settings mods.stonehearth for this run (e.g. stonehearth_expanded_fast_material=1; values: numbers or true / false)
     [string] $AiFixMods = '',                 # same for mods.stonehearth_expanded_aifix (e.g. path_tostring_cut=true)
+    [string] $BugfixMods = '',                # same for mods.stonehearth_expanded_bugfix (e.g. kite_finish=true; with -Playtest only keys it leaves unset)
     [switch] $KeepSpeedCap,                   # with -Speed above 1: keep stonehearth_expanded_bugfix speed_cap on (on by default since 2026-11-22; it caps
                                               # the 100 / 200 saves at 2x / 1x). Without it a run above 1x turns the cap off for the run,
                                               # so the speed asked for is the speed measured.
@@ -35,7 +59,8 @@ param(
                                               # (-AiFixMods keys, and -StonehearthMods keys the play test does not set itself, are
                                               # added on top of the play-test user_settings; a key it sets is refused).
                                               # Without it, keys missing from the list below (calloc_fast, gc_floor_ms, ...) run at the
-                                              # hook's compiled default (0), not at features.ini's value.
+                                              # hook's compiled default (mostly 0; some are 1, e.g. pool_chunk_release, save_keep_old,
+                                              # discord, window_icon, geo_cache_evict), not at features.ini's value.
                                               # It does NOT change the exe: the real play test runs the segment heap, so add -SegmentHeap.
     [switch] $SegmentHeap,                    # run on the segment-heap exe: tools\segheap.ps1 -Apply before the launch (if the dev exe is
                                               # stock), -Restore after the run (finally, also after a failure / Ctrl+C; a hard-killed run is
@@ -43,7 +68,13 @@ param(
                                               # Every run records the exe it ran (segheap.ps1 -Kind, read from the file) in bench.txt and
                                               # in bench_results.tsv's last column "exe", and the heap the process got (mem_heaps.tsv) as
                                               # bench.txt "heap_seen"; a disagreement is put in the note.
-    [switch] $DryRun                          # print the features, the exe now and what -SegmentHeap would do; write nothing, no launch
+    [switch] $FrameClock,                     # render FPS (1.1 item 24): frame_clock=1, the hook's SwapBuffers stopwatch alone (no other
+                                              # render hook, so also with -Vanilla: the base game's FPS). Also with -Set client_phases=1:
+                                              # render_probe.req asks the hook for a window of -MeasureSeconds at the measure start;
+                                              # its fc_win_* / cp_win_* keys (render_probe_window.txt) go into bench.txt (not the results
+                                              # columns). Changes nothing else: the -Vanilla swaps and restores are the same.
+    [switch] $DryRun                         # print the features, the exe now and what -SegmentHeap would do; write nothing, no launch
+                                             # (with -Vanilla: the key breakdown; + -ReportDir <run folder>: that run's hook.log check)
     # (NB: PowerShell names are case-insensitive - never add a parameter that collides with $runDir/$asserts/$note below)
 )
 $ErrorActionPreference = 'Stop'
@@ -145,6 +176,133 @@ function Close-Game {
     Get-GameProcs | ForEach-Object { Stop-Process -Id $_.Id -Force -ErrorAction SilentlyContinue }
     # Stop-Process returns before the process is gone: wait for its end, and for the exe + Lua DLL that Restore-Parked copies over
     Wait-GameFilesFree 'after closing the game'
+}
+
+# ---- -Vanilla: the base-game feature set, from the hook's own key list (header). The hook runs a key that features.ini
+#      leaves out at its compiled default, so every key it knows is written; 0 = off for every switch the hook has.
+$HookSource      = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..\hook\src\stonehearth_expanded.cpp'))
+$PlayerFeatures  = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..\packaging\features.player.ini'))   # not rewritten by runs
+$VanillaKeepValues = [ordered]@{   # measurement plumbing the base-game column relies on (written with these values)
+    sampler       = 1   # Lua sampler (count hook + lua_tolstring IAT): lua_funcs / lua_stacks tables
+    update        = 1   # Simulation::CallLuaUpdate stopwatch: lua_update_ms/t
+    phases        = 1   # server frame phase stopwatches: every *_ms/t column, the frame histogram, summary.txt
+    sleep         = 1   # Sleep IAT stopwatch: idle / sleep columns
+    jobs          = 1   # job Work stopwatches: jobs_ms/t, astar_direct / itemfinder / spatialcache / topology
+    mem_breakdown = 1   # mem_timeline.tsv: process / Lua / engine-allocator MB (gated observe-only allocator hooks)
+    lua_gc_time   = 1   # GC atomic() stopwatch on the original Lua dll: the gc_atomic figures
+    ui_devtools   = 1   # the engine's Chrome 54 keeps its DevTools port, as in the stock game (bench_run unpauses through it)
+}
+# tuning values of features that are off: written at the hook's compiled default (0 can mean something else there, e.g.
+# astar_workers=0 = inline, gfx_fps=0 = a forced value); they do nothing while their feature is off
+$VanillaParamKeys = @('astar_workers', 'astar_spin_us', 'astar_cores', 'lua_alloc_keep_mb', 'json_cache_evict_min', 'sound_cache_idle_min',
+                      'net_probe_capture_s', 'anim_skip_level', 'anim_skip_margin', 'anim_shadow_range',
+                      'gfx_scale', 'gfx_fps', 'gfx_vsync', 'gfx_particles', 'gfx_ao')
+$VanillaMeasureKeys = @('frame_clock', 'client_phases', 'msgs_probe')   # render_probe.h, measurement only: allowed when asked
+# hook.log install lines a base-game run may show (hooked / IAT hooked / patched ... <name> [at ...]): the stopwatch hooks of
+# the keep-list, and the UI request dispatcher (always installed, no key: it answers only the hook's own uistatus /
+# open_url routes, which the stock UI never asks for)
+$VanillaHookSites = @('Client UI request dispatcher (ui_brand / gfx)', 'lua_tolstring', 'Sleep',
+    'Simulation::CallLuaUpdate', 'Simulation::ProcessMessages', 'Simulation::GameTick', 'TimeTracker::Advance', 'Simulation::PhysicsUpkeep',
+    'Simulation::ProcessJobs', 'Simulation::FireLuaTraces', 'Simulation::SendClientUpdates', 'ScriptHost::GcWithDeadline',
+    'Simulation::IdleUntilDeadline', 'Simulation::LoopIteration',
+    'AStarPathFinder::Work', 'BfsPathFinder::Work', 'ItemPathFinder::Work', 'ItemFinder::Work', 'ItemFilterFinder::Work', 'LuaJob::Work',
+    'SpatialCacheFiller::Work', 'TopologyService::Work', 'AdjacencyService::Work', 'Tasklet::Work(base)',
+    'CachingAllocator::Allocate', 'CachingAllocator::Deallocate', 'lua atomic()')
+$VanillaOnLines = @('^open_url \(', '^ui status for the UI \(uistatus\): ON', '^mem breakdown: allocator observe ON')   # "ON" lines allowed
+$VanillaMeasureOn = @()   # -Vanilla run: the $VanillaMeasureKeys switched on (-FrameClock / -Set)
+$VanillaSetOn     = @()   # -Vanilla run: "key=value" a -Set switched on beyond the base-game set (VANILLA_SET in the note)
+
+# key -> compiled default (int; $null = no plain initializer found), in source order: the set_feature names of the hook source
+# (each mapped to its Features member's initializer), plus any packaging\features.player.ini key the source parse missed
+function Get-HookFeatureTable {
+    if (-not (Test-Path $HookSource)) { throw "-Vanilla: $HookSource is missing (the hook's key list comes from it)" }
+    $hookSrcText = [IO.File]::ReadAllText($HookSource)
+    $structMatch = [regex]::Match($hookSrcText, '(?s)struct Features \{(.*?)\r?\nstatic Features g_feat;')
+    if (-not $structMatch.Success) { throw "-Vanilla: struct Features not found in $HookSource" }
+    $memberDefaults = New-Object 'System.Collections.Generic.Dictionary[string,int]' ([StringComparer]::Ordinal)
+    $structBody = [regex]::Replace($structMatch.Groups[1].Value, '//[^\r\n]*', '')
+    foreach ($defMatch in [regex]::Matches($structBody, '\b([A-Za-z_]\w*)\s*=\s*(true|false|-?\d+)\b')) {
+        $defText = $defMatch.Groups[2].Value
+        $memberDefaults[$defMatch.Groups[1].Value] = $(if ($defText -eq 'true') { 1 } elseif ($defText -eq 'false') { 0 } else { [int]$defText })
+    }
+    $keyMembers = @{}
+    foreach ($mapMatch in [regex]::Matches($hookSrcText, 'strcmp\(name, "([a-z_]+)"\)\)\s*g_feat\.(\w+)\s*=')) {
+        if (-not $keyMembers.ContainsKey($mapMatch.Groups[1].Value)) { $keyMembers[$mapMatch.Groups[1].Value] = $mapMatch.Groups[2].Value }
+    }
+    $hookKeyTable = [ordered]@{}
+    foreach ($nameMatch in [regex]::Matches($hookSrcText, 'strcmp\(name, "([a-z_]+)"\)')) {
+        $hookKeyName = $nameMatch.Groups[1].Value
+        if ($hookKeyTable.Contains($hookKeyName)) { continue }
+        $memberName = $keyMembers[$hookKeyName]
+        $hookKeyTable[$hookKeyName] = $(if ($null -ne $memberName -and $memberDefaults.ContainsKey($memberName)) { $memberDefaults[$memberName] } else { $null })
+    }
+    if ($hookKeyTable.Count -lt 100) { throw "-Vanilla: only $($hookKeyTable.Count) feature keys read from $HookSource (set_feature changed? fix Get-HookFeatureTable)" }
+    if (Test-Path $PlayerFeatures) {
+        foreach ($iniLine in [IO.File]::ReadAllLines($PlayerFeatures)) {
+            if ($iniLine -match '^\s*([a-z_]+)\s*=' -and -not $hookKeyTable.Contains($Matches[1])) { $hookKeyTable[$Matches[1]] = $null }
+        }
+    }
+    return $hookKeyTable
+}
+# the -Vanilla features.ini: every hook key, 0 unless kept for measuring or a tuning value (compiled default)
+function Get-VanillaFeatures($hookKeyTable) {
+    $vanillaSet = [ordered]@{}
+    foreach ($hookKeyName in $hookKeyTable.Keys) {
+        if ($VanillaKeepValues.Contains($hookKeyName)) { $vanillaSet[$hookKeyName] = $VanillaKeepValues[$hookKeyName] }
+        elseif ($VanillaParamKeys -contains $hookKeyName) {
+            if ($null -ne $hookKeyTable[$hookKeyName]) { $vanillaSet[$hookKeyName] = $hookKeyTable[$hookKeyName] }   # unknown: left out = the compiled default
+        }
+        else { $vanillaSet[$hookKeyName] = 0 }
+    }
+    foreach ($keepKeyName in $VanillaKeepValues.Keys) {
+        if (-not $vanillaSet.Contains($keepKeyName)) { throw "-Vanilla: kept key '$keepKeyName' is no hook key any more - update `$VanillaKeepValues in bench_run.ps1" }
+    }
+    return $vanillaSet
+}
+# What in a run's hook.log is NOT the base game: install lines (hooked / IAT hooked / patched [call|jump] <name>) outside
+# $VanillaHookSites, "ON" lines outside $VanillaOnLines, REFUSED lines (a switch was on). $measureKeysOn: render_probe keys
+# switched on for this run (their own install lines "(<key>)" and "<key>:" / "render_probe:" lines are allowed then).
+# Returns the findings (empty = the base game); a missing hook.log is one finding.
+function Get-VanillaHookFindings([string]$hookLogPath, [string[]]$measureKeysOn = @()) {
+    if (-not $hookLogPath -or -not (Test-Path $hookLogPath)) { return @("no hook.log ($hookLogPath)") }
+    $logFs = [IO.File]::Open($hookLogPath, 'Open', 'Read', 'ReadWrite')
+    try { $logReader = New-Object IO.StreamReader($logFs); $hookLogText = $logReader.ReadToEnd(); $logReader.Close() } finally { $logFs.Close() }
+    $vanillaFindings = New-Object System.Collections.Generic.List[string]
+    foreach ($hookLogLine in ($hookLogText -split "`r?`n")) {
+        $msgMatch = [regex]::Match($hookLogLine, '^\d\d:\d\d:\d\d\.\d+ \[\s*\d+\] (.*)$')
+        if (-not $msgMatch.Success) { continue }
+        $hookMsg = $msgMatch.Groups[1].Value.Trim()
+        $siteMatch = [regex]::Match($hookMsg, '^(?:IAT hooked|hooked|patched call|patched jump|patched) (.+?)(?:\s+at [0-9A-Fa-f]{8,}\b.*|\s+\(orig [0-9A-Fa-f]+\))?$')
+        if ($siteMatch.Success) {
+            $siteName = $siteMatch.Groups[1].Value.Trim()
+            $siteOk = $VanillaHookSites -contains $siteName
+            foreach ($measureKey in $measureKeysOn) { if ($siteName.EndsWith("($measureKey)")) { $siteOk = $true } }
+            if (-not $siteOk) { $vanillaFindings.Add("install: $siteName") }
+            continue
+        }
+        if ($hookMsg -cmatch '^REFUSED\b') { $vanillaFindings.Add($hookMsg); continue }
+        if ($hookMsg -cmatch '\bON\b') {
+            $onOk = $false
+            foreach ($onPattern in $VanillaOnLines) { if ($hookMsg -match $onPattern) { $onOk = $true } }
+            foreach ($measureKey in $measureKeysOn) { if ($hookMsg.StartsWith("${measureKey}:") -or $hookMsg.StartsWith('render_probe:')) { $onOk = $true } }
+            if (-not $onOk) { $vanillaFindings.Add($hookMsg) }
+        }
+    }
+    return $vanillaFindings.ToArray()   # (callers wrap the call in @())
+}
+function Format-VanillaFindings([string[]]$findingList, [int]$maxShown = 8) {   # short form for the note: "<n>:a,b,c" (unique names)
+    $shortNames = New-Object System.Collections.Generic.List[string]
+    foreach ($findingText in $findingList) {
+        if ($findingText -match '^install: (.*)$') {
+            $installName = $Matches[1]
+            $shortName = $(if ($installName -match '\(([a-z_]+)\)\s*$') { $Matches[1] } elseif ($installName -match '^([^:(]+):') { $Matches[1] } else { $installName -replace '\s*\(.*$', '' })
+        } elseif ($findingText -match '^REFUSED ([^:\s]+)') { $shortName = "refused_$($Matches[1])" }
+        else { $shortName = ($findingText -replace '\s*[:(].*$', '') }
+        $shortName = ($shortName.Trim() -replace '[\s,;:()]+', '_')
+        if (-not $shortNames.Contains($shortName)) { $shortNames.Add($shortName) }
+    }
+    $shownNames = @($shortNames | Select-Object -First $maxShown)
+    return "$($findingList.Count):$($shownNames -join ',')$(if ($shortNames.Count -gt $maxShown) { ',...' })"
 }
 
 # ---- DevTools (CEF 54: no close handshake, so closing is best effort)
@@ -300,6 +458,17 @@ function Write-Result([string]$RunDir, [double]$From, [int]$Asserts, [string]$No
     if ($exeType -and $heapSeen -and $heapSeen -ne 'unknown' -and (($exeType -eq 'segment') -ne ($heapSeen -eq 'segment'))) {
         $Note = ("$Note EXE_HEAP_MISMATCH(exe=$exeType,heap=$heapSeen)").Trim()   # e.g. Windows older than 2004 ignores the manifest
     }
+    $vanillaCheck = $null
+    if ($Vanilla -and $RunDir) {   # the base-game guard on the whole hook.log (header)
+        $endFindings = @(Get-VanillaHookFindings (Join-Path $RunDir 'hook.log') $script:VanillaMeasureOn)
+        if ($endFindings.Count) {
+            $Note = ("$Note VANILLA_NOT_STOCK($(Format-VanillaFindings $endFindings))").Trim()
+            Log "WARNING: -Vanilla run is NOT the base game, hook.log shows $($endFindings.Count) thing(s) outside the base-game set:"
+            foreach ($endFinding in $endFindings) { Log "  $endFinding" }
+            $vanillaCheck = $endFindings -join ' | '
+        } else { $vanillaCheck = 'ok (hook.log: measurement plumbing only)' }
+    }
+    if ($Vanilla -and $script:VanillaSetOn.Count) { $Note = ("$Note VANILLA_SET($($script:VanillaSetOn -join ','))").Trim() }
     $row = [ordered]@{ time = (Get-Date -Format 'yyyy-MM-dd HH:mm'); name = $Name; features = $featText
                        affinity = $(if ($AffinityMask) { '0x{0:X}' -f $AffinityMask } else { 'all' }) }
     if ($RunDir -and $From -ge 0) {
@@ -308,6 +477,11 @@ function Write-Result([string]$RunDir, [double]$From, [int]$Asserts, [string]$No
     }
     $row.asserts = $Asserts; $row.note = $Note; $row.run = $(if ($RunDir) { Split-Path $RunDir -Leaf } else { '' })
     $row.exe = $exeType; $row.heap_seen = $heapSeen
+    if ($null -ne $vanillaCheck) { $row.vanilla_check = $vanillaCheck }   # bench.txt only (not a results column)
+    $rpWin = if ($RunDir) { Join-Path $RunDir 'render_probe_window.txt' } else { '' }
+    if ($rpWin -and (Test-Path $rpWin)) {   # frame_clock / client_phases window (render_probe.h): bench.txt only, not the results columns
+        foreach ($l in [IO.File]::ReadAllLines($rpWin)) { $f = $l -split "`t"; if ($f.Count -ge 2 -and $f[0]) { $row[$f[0]] = ($f[1..($f.Count - 1)] -join ' ') } }
+    } elseif ($featText -match '(^| )(frame_clock|client_phases)=1( |$)') { $Note = ("$Note RENDER_WINDOW_MISSING").Trim(); $row.note = $Note }
     if ($RunDir -and $From -ge 0 -and $featText -match 'ab_seconds=([1-9]\d*)') {   # in-run A/B: per-mode + paired result
         try {
             $ab = & (Join-Path $PSScriptRoot 'ab_report.ps1') -RunDir $RunDir -From $From -Seconds $MeasureSeconds
@@ -333,13 +507,15 @@ function Write-Result([string]$RunDir, [double]$From, [int]$Asserts, [string]$No
 }
 
 # ---------------------------------------------------------------------------------------------------------------
-if ($ReportOnly) {   # recompute a finished run (no launch): -ReportOnly -ReportDir <dir> -From <elapsed s>
+if ($ReportOnly) {   # recompute a finished run (no launch): -ReportOnly -ReportDir <dir> -From <elapsed s> (+ -Vanilla: the hook.log guard)
+    if ($Vanilla) { $VanillaMeasureOn = @($VanillaMeasureKeys | Where-Object { $Set -match "(^|[ ,;])$_=[1-9]" }) }
     $featText = $Set; Write-Result -RunDir $ReportDir -From $From -Asserts $Asserts -Note 'recomputed'; return
 }
-if (Get-GameProcs) { throw 'the dev game is already running - close it first' }
+if (-not $DryRun -and (Get-GameProcs)) { throw 'the dev game is already running - close it first' }   # (-DryRun only reads)
 if (Test-Path 'C:\Dev\Stonehearth\compiled_resources') { throw 'C:\Dev\Stonehearth\compiled_resources exists (crash risk, see memory) - move it away first' }
 if (Test-Path 'C:\Dev\StonehearthPerf\hook\DISABLE') { throw 'kill switch hook\DISABLE is present - the hook would not load' }
 if ($SegmentHeap -and $Vanilla) { throw '-SegmentHeap cannot be combined with -Vanilla (the base game runs the stock exe)' }
+if ($VanillaStrict -and -not $Vanilla) { throw '-VanillaStrict needs -Vanilla' }
 
 $feat = [ordered]@{ alias = 0; sampler = 1; update = 1; phases = 1; sleep = 1; jobs = 1; astar_parallel = 0; astar_workers = 1; astar_probe = 0; astar_spin_us = 100; astar_main_helps = 0; door_frc = 1
            ab_seconds = 0; ab_parallel = 0; ab_door = 0; json_fix = 1; trace_registry = 2; trace_prune_after = 0; native_heap = 0   # trace fix verified 2026-11-16
@@ -382,15 +558,12 @@ $feat = [ordered]@{ alias = 0; sampler = 1; update = 1; phases = 1; sleep = 1; j
            # region point iteration in the nav filter (exact: verify_rif_200, 20261120_085442, 43.2 M steps, 0 mismatches;
            # A* callback Lua -18 % in nprof4_rif_100, 18.08 vs 17.23 t/s at 4x)
            region_iter_fix = 1 }
-if ($Vanilla) {   # base game: every fix off; the hook only measures (timings, Lua sampler, GC atomic() timer)
-    foreach ($k in @('json_fix','trace_registry','lua_alloc','lua_alloc_heap','frc_prune','calloc_big_kb','qb_unique','clone_free',
-                     'tr_fix','dobj_cache_drop','ui_event_coalesce','heap_optimize_min','topo_wake_fix','event_copy_fix','batch_vbo_fix',
-                     'astar_edge_cache','astar_skip_dup_h','astar_portal','astar_mod_memo','astar_heap','lua_gc_prefetch','nan_trip','nan_guard',
-                     'door_frc','astar_parallel','nav_ss_fix','cube_round_fix','pf_zombie_fix','dst_share','astar_shrink',
-                     'mod_hash_cache','canon_memo','ui_brand','base_hash_same','job_deadline_guard','job_budget_trim_ms','sensor_dedup',
-                     'sensor_tile_skip','sensor_nochange','sensor_incr','ai_rp','tpl_hdr','tpl_modpage','lua_noarg','pcall_reuse','ui_host','gfx','clock_wrap_fix','terrain_recolor_once',
-                     'mh_early','fast_ref','save_async','light_water_skip','region_iter_fix')) { $feat[$k] = 0 }
-    $feat['lua_gc_time'] = 1
+$vanillaHookTable = $null; $vanillaBaseSet = $null
+if ($Vanilla) {   # base game: EVERY hook key written, 0 unless measurement plumbing (header); the hook only measures
+    $vanillaHookTable = Get-HookFeatureTable
+    $vanillaBaseSet = Get-VanillaFeatures $vanillaHookTable
+    $feat = [ordered]@{}
+    foreach ($vanillaKeyName in $vanillaBaseSet.Keys) { $feat[$vanillaKeyName] = $vanillaBaseSet[$vanillaKeyName] }
 }
 $playDir = $null
 if ($Playtest) {   # every fix on: the play-test dry run (one source for the switch lists), then -Set on top
@@ -404,11 +577,12 @@ if ($Playtest) {   # every fix on: the play-test dry run (one source for the swi
     $dry = & (Join-Path $PSScriptRoot 'playtest.ps1') -DryRun $playDir -NoSpeedCap:($Speed -gt 1 -and -not $KeepSpeedCap) -NoSegHeap:(-not $SegmentHeap) 2>&1 | Out-String
     $playFeat = Join-Path $playDir 'features.out.ini'; $playSet = Join-Path $playDir 'user_settings.out.json'
     if (-not (Test-Path $playFeat) -or -not (Test-Path $playSet)) { throw "playtest.ps1 -DryRun wrote no output: $dry" }
-    if ($StonehearthMods) {   # only keys the play test leaves unset (a second copy of a key it sets would make the file ambiguous)
+    foreach ($extra in @(@('-StonehearthMods', $StonehearthMods), @('-BugfixMods', $BugfixMods))) {   # only keys the play test leaves unset (a second copy of a key it sets would make the file ambiguous)
+        if (-not $extra[1]) { continue }
         $ptText = [IO.File]::ReadAllText($playSet)
-        foreach ($kv in ($StonehearthMods -split ',')) {
+        foreach ($kv in ($extra[1] -split ',')) {
             $k = ($kv -split '=')[0].Trim()
-            if ($k -and $ptText.Contains('"' + $k + '"')) { throw "-StonehearthMods key '$k' is set by the play test itself; with -Playtest only keys it leaves unset can be added" }
+            if ($k -and $ptText.Contains('"' + $k + '"')) { throw "$($extra[0]) key '$k' is set by the play test itself; with -Playtest only keys it leaves unset can be added" }
         }
     }
     $added = @()
@@ -417,14 +591,42 @@ if ($Playtest) {   # every fix on: the play-test dry run (one source for the swi
     }
     Log "-Playtest: features from playtest.ps1 -DryRun ($($added.Count) keys beyond bench_run's list: $($added -join ' '))"
 }
+if ($FrameClock) { $feat['frame_clock'] = 1 }   # measurement only, allowed with -Vanilla (render_probe.h; -Set can still override)
 foreach ($kv in ($Set -split '[,;]')) {
     if ($kv -match '^\s*([a-z_]+)\s*=\s*(-?\d+)\s*$') { $feat[$Matches[1]] = [int]$Matches[2] }
     elseif ($kv.Trim()) { throw "bad -Set entry '$kv' (expected key=number)" }
 }
-$featText = ($feat.Keys | ForEach-Object { "$_=$($feat[$_])" }) -join ' '
+$renderProbe = ($feat.Contains('frame_clock') -and $feat['frame_clock']) -or ($feat.Contains('client_phases') -and $feat['client_phases'])
+if ($Vanilla) {   # what -FrameClock / -Set changed on top of the base-game set
+    $VanillaMeasureOn = @($VanillaMeasureKeys | Where-Object { $feat.Contains($_) -and $feat[$_] })
+    $VanillaSetOn = @($feat.Keys | Where-Object { $feat[$_] -and $VanillaMeasureKeys -notcontains $_ -and
+                                                  (-not $vanillaBaseSet.Contains($_) -or $vanillaBaseSet[$_] -ne $feat[$_]) } | ForEach-Object { "$_=$($feat[$_])" })
+    foreach ($setKeyName in @($feat.Keys | Where-Object { -not $vanillaHookTable.Contains($_) })) { Log "WARNING: -Set key '$setKeyName' is no hook key (the hook ignores it)" }
+    if ($VanillaSetOn.Count) { Log "WARNING: -Vanilla with fixes switched on by -Set (not the base game; VANILLA_SET in the note): $($VanillaSetOn -join ' ')" }
+    if ($VanillaStrict -and $VanillaSetOn.Count -and -not $DryRun) { throw "-VanillaStrict: -Set switches on $($VanillaSetOn -join ' ') - not the base game" }
+}
+$featText =($feat.Keys | ForEach-Object { "$_=$($feat[$_])" }) -join ' '
 if ($DryRun) {   # nothing below this point runs: no features.ini, no user_settings, no exe change, no launch
     $nowExe = & $SegHeap -Kind
     Log "DRY RUN features (not written): $featText"
+    if ($Vanilla) {   # the offline check of the generated base-game set (+ an earlier run's hook.log with -ReportDir)
+        $defaultOnKeys = @($vanillaHookTable.Keys | Where-Object { $vanillaHookTable[$_] -and -not $VanillaKeepValues.Contains($_) -and $VanillaParamKeys -notcontains $_ })
+        $unknownDefaultKeys = @($vanillaHookTable.Keys | Where-Object { $null -eq $vanillaHookTable[$_] })
+        Log "DRY RUN -Vanilla: $($vanillaHookTable.Count) hook keys ($HookSource set_feature + features.player.ini), $(@($feat.Keys | Where-Object { $feat[$_] -eq 0 }).Count) written 0"
+        Log "DRY RUN -Vanilla kept for measuring: $(($VanillaKeepValues.Keys | ForEach-Object { "$_=$($feat[$_])" }) -join ' ')"
+        Log "DRY RUN -Vanilla tuning values at the compiled default: $(($VanillaParamKeys | Where-Object { $feat.Contains($_) } | ForEach-Object { "$_=$($feat[$_])" }) -join ' ')"
+        Log "DRY RUN -Vanilla compiled default ON, written 0 ($($defaultOnKeys.Count)): $(($defaultOnKeys | ForEach-Object { "$_(default $($vanillaHookTable[$_]))=$($feat[$_])" }) -join ' ')"
+        if ($unknownDefaultKeys.Count) { Log "DRY RUN -Vanilla keys without a parsed compiled default (written 0 unless a tuning value): $($unknownDefaultKeys -join ' ')" }
+        if ($VanillaMeasureOn.Count) { Log "DRY RUN -Vanilla measurement keys on: $($VanillaMeasureOn -join ' ')" }
+        if ($VanillaSetOn.Count) { Log "DRY RUN -Vanilla NOT the base game, -Set switched on: $($VanillaSetOn -join ' ')" }
+        if ($ReportDir) {
+            $dryFindings = @(Get-VanillaHookFindings (Join-Path $ReportDir 'hook.log') $VanillaMeasureOn)
+            if ($dryFindings.Count) {
+                Log "DRY RUN -Vanilla hook.log check of ${ReportDir}: NOT the base game, $($dryFindings.Count) finding(s) - note would get VANILLA_NOT_STOCK($(Format-VanillaFindings $dryFindings))"
+                foreach ($dryFinding in $dryFindings) { Log "  $dryFinding" }
+            } else { Log "DRY RUN -Vanilla hook.log check of ${ReportDir}: ok (measurement plumbing only)" }
+        }
+    }
     Log "DRY RUN exe now: $nowExe; -SegmentHeap: $(if (-not $SegmentHeap) { 'no (the run would record exe=' + $nowExe + ')' } elseif ($nowExe -eq 'stock') { 'would run segheap.ps1 -Apply before the launch and -Restore after' } elseif ($nowExe -eq 'segment') { 'already the segment-heap exe: used as it is, left in place after' } else { 'would REFUSE (dev exe is ' + $nowExe + ')' })"
     if ($Playtest -and -not $SegmentHeap) { Log 'DRY RUN note: -Playtest without -SegmentHeap runs the stock exe (the real play test uses the segment heap)' }
     if (Test-Path $SegFlag) { Log "DRY RUN note: $SegFlag exists (an earlier run's exe was not restored): the next real run restores it first" }
@@ -452,6 +654,7 @@ if ($Playtest) {   # the dry run's user_settings for this run (Lua play-test swi
 $modSets = New-Object System.Collections.ArrayList   # (a plain array of one pair would be unrolled by foreach)
 if ($StonehearthMods) { [void]$modSets.Add(@('stonehearth', $StonehearthMods, '-StonehearthMods')) }
 if ($AiFixMods) { [void]$modSets.Add(@('stonehearth_expanded_aifix', $AiFixMods, '-AiFixMods')) }
+if ($BugfixMods) { [void]$modSets.Add(@('stonehearth_expanded_bugfix', $BugfixMods, '-BugfixMods')) }
 # speed_cap (stonehearth_expanded_bugfix, on by default since 2026-11-22) clamps the speed by town size: a run above 1x turns it off for
 # the run (-KeepSpeedCap keeps it; -Vanilla has no cap; -Playtest passes -NoSpeedCap to its dry run instead)
 $speedCapOff = $Speed -gt 1 -and -not $KeepSpeedCap -and -not $Vanilla
@@ -506,7 +709,7 @@ if ($Vanilla) {
         New-Item -ItemType Directory -Force $ParkDir | Out-Null
         & $SmodPatch -Restore | Out-Null; New-Item -ItemType File -Force $SmodFlag | Out-Null
     }
-    Log 'BASE GAME: original lua-5.1.5.dll + original smods, mods\stonehearth_expanded_ace (and a leftover stonehearth_expanded_uifix, if any) parked, every fix off (hook = stopwatch only)'
+    Log "BASE GAME: original lua-5.1.5.dll + original smods, mods\stonehearth_expanded_ace (and a leftover stonehearth_expanded_uifix, if any) parked, every fix off: all $($vanillaHookTable.Count) hook keys written, 0 except the stopwatch ($(($VanillaKeepValues.Keys | ForEach-Object { "$_=$($feat[$_])" }) -join ' '))"
 }
 if (($Vanilla -or $NoAceFix) -and (Test-Path $AceMod)) {
     New-Item -ItemType Directory -Force $ParkDir | Out-Null; Move-Item $AceMod (Join-Path $ParkDir 'stonehearth_expanded_ace')
@@ -609,6 +812,15 @@ try {
             try { (Get-Process -Id $_.ProcessId).ProcessorAffinity = [IntPtr]$AffinityMask } catch { } }
     }
 
+    if ($Vanilla) {   # the base-game guard, before the measure window (every install / ON line comes at the hook's start)
+        $earlyFindings = @(Get-VanillaHookFindings (Join-Path $runDir 'hook.log') $VanillaMeasureOn)
+        if ($earlyFindings.Count) {
+            Log "WARNING: -Vanilla run is NOT the base game, hook.log shows $($earlyFindings.Count) thing(s) outside the base-game set:"
+            foreach ($earlyFinding in $earlyFindings) { Log "  $earlyFinding" }
+            if ($VanillaStrict) { $note = 'VANILLA_STRICT_STOP'; throw '-VanillaStrict: not the base game - run stopped before the measure window' }
+        } else { Log '-Vanilla: hook.log shows measurement plumbing only (base game)' }
+    }
+
     # unpause
     $sPre = Read-Summary $runDir
     $r = Invoke-Eval "radiant.call('stonehearth:set_player_game_speed', $Speed); 'ok'"
@@ -618,10 +830,17 @@ try {
     $s0 = Wait-Newer $runDir (Num $sPre 'elapsed_s')
     if ((Num $s0 'game_ticks') -le (Num $sPre 'game_ticks')) { $note = 'NOT_UNPAUSED'; throw 'game ticks did not advance after the speed call' }
     Log "measuring $MeasureSeconds s (from elapsed $(Num $s0 'elapsed_s') s)"
+    if ($renderProbe) {   # frame_clock / client_phases: the hook's own window over the measure time (render_probe_window.txt)
+        Set-Content -Path (Join-Path $runDir 'render_probe.req') -Encoding ascii -Value "window=$MeasureSeconds"
+    }
     # the cumulative tables as of the window start (window-only per-function costs = end - start; docs\scaling_study.md)
     foreach ($f in @('lua_funcs_all.tsv', 'lua_stacks_all.tsv', 'summary.txt')) { if (Test-Path (Join-Path $runDir $f)) { Copy-Item (Join-Path $runDir $f) (Join-Path $runDir ($f -replace '\.(tsv|txt)$', '_at_start.$1')) -ErrorAction SilentlyContinue } }
     $end = (Get-Date).AddSeconds($MeasureSeconds)
     while ((Get-Date) -lt $end) { Start-Sleep 5; if ($proc.HasExited) { $note = 'CRASHED'; break } }
+    if ($renderProbe) {   # the hook closes its window up to ~2 s after ours (request read once a second)
+        $rpEnd = (Get-Date).AddSeconds(15)
+        while (-not (Test-Path (Join-Path $runDir 'render_probe_window.txt')) -and (Get-Date) -lt $rpEnd -and -not $proc.HasExited) { Start-Sleep 1 }
+    }
     if (-not $proc.HasExited) { $s1 = Wait-Newer $runDir ((Num $s0 'elapsed_s') + $MeasureSeconds - 5) 30 }
     else { $s1 = Read-Summary $runDir }
 } catch {

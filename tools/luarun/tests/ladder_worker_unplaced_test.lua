@@ -5,7 +5,7 @@
 --     already finished, ladder heights): run makes the same calls in the same order as stock, for both actions
 --  B. a worker not in the world: stock raises indexing the nil location; patched aborts before touching the ladder,
 --     one log line (first time and every 100th)
---  C. off / AOC: not applied; one action moved: the other one is still guarded (logged); both moved: not applied
+--  C. off: not applied (AOC installed, its fix of this bug not in the slot: applied; aoc_best_of_test); one action moved: the other one is still guarded (logged); both moved: not applied
 -- Usage: luarun.exe <lua dll> ladder_worker_unplaced_test.lua <stock build_ladder_adjacent_action.lua>
 --        <stock teardown_ladder_adjacent_action.lua> <stonehearth_expanded_bugfix_server.lua>
 local BUILD_PATH, TEAR_PATH, MOD_PATH = arg[1], arg[2], arg[3]
@@ -141,7 +141,7 @@ expect(count('a ladder while not in the world; aborted instead of a script error
 world({ config = { ['mods.stonehearth_expanded_bugfix.ladder_worker_unplaced'] = false } })
 expect(W.BLA.run == W.stock_build and has('ladder_worker_unplaced: NOT applied (off'), 'C: off')
 world({ aoc = {} })
-expect(W.BLA.run == W.stock_build and has('ladder_worker_unplaced: NOT applied (AOC'), 'C: AOC')
+expect(W.BLA.run ~= W.stock_build and has('ladder_worker_unplaced: applied'), 'C: AOC installed, its V-1120 not in the slot: ours applies (aoc_best_of_test)')
 world({ build_src = '\n' .. BUILD_SRC })
 expect(W.BLA.run == W.stock_build and W.TLA.run ~= W.stock_tear and has('ladder_worker_unplaced: only part applied (build: not the stock one') and has('ladder_worker_unplaced: applied'), 'C: build moved -> teardown still guarded')
 world({ tear_src = '\n' .. TEAR_SRC })

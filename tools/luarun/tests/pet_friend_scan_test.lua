@@ -15,13 +15,34 @@
 --  F. verify mode: a write past the writers (outside the exactness argument) is found and answered as stock; without
 --     verify the same write shows the memory's dependency (one expected stale answer)
 --  G. check_if_busy goes to stock; invalid citizens: the same error (engine raising) or the same skip
+--  I. (1.1 item 26 round 2) the citizen loop's mob_reuse and pet_dist_sq (both off by default until their in-game
+--     verify run; switched on here): B / C again with engine-shaped citizens (userdata
+--     sharing one metatable, as luabind's objects do; mob objects kept per citizen object), with "ghost" citizens of
+--     another class whose mob answers change (never kept), with pet_dist_sq off and with mob_reuse off; citizens placed
+--     at exactly the range (the > test); verify finds a changed mob and a distance_to_squared that differs
 -- Usage: luarun.exe <lua dll> pet_friend_scan_test.lua <stock pet_lib.lua> <stock radiant/modules/entities.lua>
 --        <stock buffs_component.lua> <ACE monkey_patches/ace_buffs_component.lua> <stock radiant/lib/unclasslib.lua>
---        <ACE radiant/lib/unclasslib.lua> <stonehearth_expanded_aifix_server.lua>
+--        <ACE radiant/lib/unclasslib.lua> <stonehearth_expanded_aifix_server.lua> [mutation]
+--   mutations (each must FAIL): pet_ge, pet_keep_any, pet_dist_self, pet_dist_verify_keep
 local PET_PATH, ENT_PATH, BUFFS_PATH, ACE_BUFFS_PATH, UCL_PATH, ACE_UCL_PATH, MOD_PATH = arg[1], arg[2], arg[3], arg[4], arg[5], arg[6], arg[7]
+local MUTATION = (arg[8] ~= nil and arg[8] ~= '' and arg[8] ~= '-') and arg[8] or nil
 local function read(p) local f = assert(io.open(p, 'rb')); local s = f:read('*a'); f:close(); return (s:gsub('\r', '')) end
 local PET_SRC, ENT_SRC, BUFFS_SRC, ACE_BUFFS_SRC = read(PET_PATH), read(ENT_PATH), read(BUFFS_PATH), read(ACE_BUFFS_PATH)
 local UCL_SRC, ACE_UCL_SRC, MOD_SRC = read(UCL_PATH), read(ACE_UCL_PATH), read(MOD_PATH)
+local MUTATIONS = {
+   pet_ge = { "if not (distance_squared > range_squared) then", "if distance_squared < range_squared then" },
+   pet_keep_any = { "if mob and MR.valid_entity(citizen) then", "if mob then" },
+   pet_dist_self = { "distance_squared = distance_to_squared(pet_location, citizen_location)", "distance_squared = distance_to_squared(pet_location, pet_location)" },
+   pet_dist_verify_keep = { "                           distance_squared = want\n", "" },
+}
+if MUTATION then
+   local m = MUTATIONS[MUTATION]
+   if not m then error('unknown mutation ' .. tostring(MUTATION)) end
+   local s, e = MOD_SRC:find(m[1], 1, true)
+   assert(s, 'mutation did not apply: ' .. m[1])
+   assert(not MOD_SRC:find(m[1], e + 1, true), 'mutation anchor not unique: ' .. m[1])
+   MOD_SRC = MOD_SRC:sub(1, s - 1) .. m[2] .. MOD_SRC:sub(e + 1)
+end
 debug.getupvalue, debug.setupvalue, debug.sethook, debug.getregistry, debug.setlocal = nil, nil, nil, nil, nil
 local SUSP = 'stonehearth:buffs:hidden:suspended'
 
@@ -49,11 +70,48 @@ local W = {}
 local P3 = {}
 P3.__index = P3
 local function P(x, y, z) return setmetatable({ x = x, y = y, z = z }, P3) end
+-- the engine's operations, in its order (stonehearthd.dll 0x1809b3df0 __sub, 0x1809a2dd0 length_squared, 0x1809a44c0
+-- distance_to_squared: x*x + 0.0 + y*y + z*z)
 P3.__sub = function(a, b) return P(a.x - b.x, a.y - b.y, a.z - b.z) end
-function P3:length_squared() return self.x * self.x + self.y * self.y + self.z * self.z end
+function P3:length_squared() return self.x * self.x + 0.0 + self.y * self.y + self.z * self.z end
+function P3:distance_to_squared(o)
+   return (self.x - o.x) * (self.x - o.x) + 0.0 + (self.y - o.y) * (self.y - o.y) + (self.z - o.z) * (self.z - o.z)
+end
+local STOCK_DTS = P3.distance_to_squared
 
 local ENT = {}
 ENT.__index = ENT
+-- engine-shaped entities (section I): userdata that all share one metatable (luabind 0.9's instance metatable) and find
+-- their class's members through it; fields of the backing table are read and written through the object
+local PROTO = newproxy(true)
+local LB = getmetatable(PROTO)
+local BACK = setmetatable({}, { __mode = 'k' })
+local KIND = setmetatable({}, { __mode = 'k' })
+LB.__index = function(u, k)
+   local m = KIND[u][k]
+   if m ~= nil then return m end
+   return BACK[u][k]
+end
+LB.__newindex = function(u, k, v) BACK[u][k] = v end
+LB.__tostring = function(u) return 'entity-object ' .. tostring(BACK[u].id) end
+local function as_ud(e, kind)
+   local u = newproxy(PROTO)
+   BACK[u], KIND[u] = e, kind or ENT
+   return u
+end
+-- a citizen of another class with the same member names: a new mob each time, its location by W.epoch (near / far)
+local GHOST = {}
+function GHOST:is_valid() return true end
+function GHOST:get_id() return self.id end
+function GHOST:get_component(name) return nil end
+function GHOST:add_component(name)
+   if name ~= 'mob' then return nil end
+   local ep = W.epoch or 0
+   return { get_world_location = function()
+               local pl = W.pet_loc and W.pet_loc() or P(40, 1, 40)
+               return P(pl.x + ((ep % 2 == 0) and 3 or 70), pl.y, pl.z)
+            end }
+end
 function ENT:is_valid() return self.valid end
 function ENT:get_id() return self.id end
 function ENT:get_player_id() return self.player end
@@ -66,7 +124,11 @@ function ENT:add_component(name)
    if not self.valid and W.invalid_raises then error('entity ' .. self.id .. ' is not valid', 2) end
    if name == 'mob' then
       local e = self
-      return { get_world_location = function() return e.loc end }
+      local gen = e.mob_gen                                             -- section I: a replaced mob's old object raises
+      return { get_world_location = function()
+                  if e.mob_gen ~= gen then error('component reference expired', 0) end
+                  return e.loc
+               end }
    end
    if name == 'stonehearth:buffs' and not self.comps[name] then W.add_buffs(self) end
    return self.comps[name]
@@ -84,7 +146,9 @@ local function setup(variant, cfg)
    E.has_property = function() return false end
    E.get_entity_data = function() return nil end
    local mods = {}
+   W.epoch = 0
    _G.radiant = {
+      _root_entity = as_ud(setmetatable({ id = 0, valid = true, comps = {} }, ENT)),
       entities = E,
       log = { create_logger = function() return nolog end, write_ = function(_, _, m) W.log[#W.log + 1] = m end },
       util = { get_global_config = function(k, d)
@@ -181,12 +245,24 @@ local function new_pop()
    return p
 end
 local next_id = 100
+-- an entity: a table (sections A-H), or an engine-shaped object when W.ud is set (section I)
+local function mkent(t)
+   local e = setmetatable(t, ENT)
+   if W.ud then return as_ud(e) end
+   return e
+end
 local function citizen(pop, player, loc, buffs)
    next_id = next_id + 1
-   local e = setmetatable({ id = next_id, player = player, loc = loc, valid = true, comps = {} }, ENT)
+   local e = mkent({ id = next_id, player = player, loc = loc, valid = true, comps = {} })
    if buffs ~= false then W.add_buffs(e) end
    pop:add(e)
    return e
+end
+local function ghost(pop, player)
+   next_id = next_id + 1
+   local g = as_ud({ id = next_id, player = player }, GHOST)
+   pop:add(g)
+   return g
 end
 
 local function same(r1, n1, r2, n2)
@@ -196,6 +272,7 @@ local function same(r1, n1, r2, n2)
 end
 -- one comparison: the fix's answer against stock's; returns true when equal
 local function compare(pet, range, busy)
+   W.epoch = W.epoch + 1
    local b0 = W.buff_lookups
    local ok1, r1, n1 = pcall(W.pet_lib.get_friends_nearby, pet, range, busy)
    local b1 = W.buff_lookups
@@ -210,8 +287,10 @@ end
 -- a random town run ------------------------------------------------------------------------------------------------------
 local seed = 12345
 local function rnd(n) seed = (seed * 1103515245 + 12345) % 2147483648; return 1 + math.floor(seed / 2147483648 * n) end
-local function random_run(variant, steps, label)
-   local pet_lib = setup(variant, {})
+local function random_run(variant, steps, label, opts)
+   opts = opts or {}
+   W.ud = opts.ud
+   local pet_lib = setup(variant, opts.cfg or {})
    apply()
    expect(has('pet_friend_scan: applied'), label .. ': applied')
    W.pops = { player_1 = new_pop(), player_2 = new_pop(), player_3 = new_pop() }
@@ -220,15 +299,28 @@ local function random_run(variant, steps, label)
    for i = 1, 30 do all[#all + 1] = citizen(W.pops.player_1, 'player_1', P(rnd(80), rnd(4), rnd(80))) end
    for i = 1, 10 do all[#all + 1] = citizen(W.pops.player_2, 'player_2', P(rnd(80), rnd(4), rnd(80))) end
    for i = 1, 8 do all[#all + 1] = citizen(W.pops.player_3, 'player_3', P(rnd(80), rnd(4), rnd(80))) end
-   local pet = setmetatable({ id = 1, player = 'player_1', loc = P(40, 1, 40), valid = true, comps = {} }, ENT)
+   if opts.ghosts then
+      ghost(W.pops.player_1, 'player_1')
+      ghost(W.pops.player_2, 'player_2')
+   end
+   local pet = mkent({ id = 1, player = 'player_1', loc = P(40, 1, 40), valid = true, comps = {} })
+   W.pet_loc = function() return pet.loc end
    W.jsons = { [SUSP] = {}, ['stonehearth:buffs:other'] = { category = 'cat', axis = 'buff' } }
    local bad, calls, ops = 0, 0, {}
    local function pick() return all[rnd(#all)] end
+   local MR0 = stonehearth_expanded_aifix._mob_reuse
+   local h0 = MR0 and MR0.pet_hits or 0
    for step = 1, steps do
-      local op = rnd(16)
+      local op = rnd(17)
       local e = pick()
       ops[op] = (ops[op] or 0) + 1
-      if op <= 3 then e.loc = P(rnd(80), rnd(4), rnd(80))
+      if op == 16 or op == 17 then                                      -- exactly at the range: d == range * range
+         local pl = pet.loc
+         if pl and pl.x == pl.x then
+            local d = ({ { 30, 0, 0 }, { 0, 30, 0 }, { 18, 0, 24 }, { -24, 0, -18 }, { 30, 0.000001, 0 } })[rnd(5)]
+            e.loc = P(pl.x + d[1], pl.y + d[2], pl.z + d[3])
+         end
+      elseif op <= 3 then e.loc = P(rnd(80), rnd(4), rnd(80))
       elseif op == 4 then e.loc = (rnd(2) == 1) and nil or P(0 / 0, 1, 1)
       elseif op <= 7 then if e.valid then e:add_component('stonehearth:buffs'):add_buff(SUSP) end
       elseif op <= 9 then
@@ -268,9 +360,22 @@ local function random_run(variant, steps, label)
    expect(bad == 0, label .. ': every answer equal (' .. bad .. ' of ' .. calls .. ' differ)')
    expect(has('pet_friend_scan: patched code is running'), label .. ': running log')
    expect(S.remembered > 0 and S.asked > 0 and S.dropped > 0, label .. ': memory used and dropped')
-   print(string.format('%s: %d answers equal; has_buff component lookups fix %d vs stock %d (%.0f %% fewer); remembered %d, asked %d, dropped %d',
-         label, calls, W.fix_lookups, W.stock_lookups, 100 * (1 - W.fix_lookups / W.stock_lookups), S.remembered, S.asked, S.dropped))
+   local MR = stonehearth_expanded_aifix._mob_reuse
+   local hits = MR.pet_hits - h0
+   if opts.ud and MR.cache then
+      expect(hits > 1000 and MR.pet_kept > 0, label .. ': mob objects reused (' .. hits .. ' reused, ' .. MR.pet_kept .. ' kept)')
+      if opts.ghosts then
+         local ghosts_kept = 0
+         for k in pairs(MR.cache) do if KIND[k] == GHOST then ghosts_kept = ghosts_kept + 1 end end
+         expect(ghosts_kept == 0, label .. ': no ghost (another class) kept')
+      end
+   else
+      expect(hits == 0, label .. ': no mob object reused (' .. hits .. ')')
+   end
+   print(string.format('%s: %d answers equal; has_buff component lookups fix %d vs stock %d (%.0f %% fewer); remembered %d, asked %d, dropped %d; mob objects reused %d',
+         label, calls, W.fix_lookups, W.stock_lookups, 100 * (1 - W.fix_lookups / W.stock_lookups), S.remembered, S.asked, S.dropped, hits))
    W.fix_lookups, W.stock_lookups = 0, 0
+   W.ud = nil
    return pet
 end
 
@@ -279,7 +384,8 @@ do
    setup('stock', {})
    local f = W.pet_lib.get_friends_nearby
    apply(true)
-   expect(has('pet_friend_scan: NOT applied (AOC is installed)') and W.pet_lib.get_friends_nearby == f, 'A: AOC')
+   -- aoc-best-of-2: ours runs with AOC (ours first: AOC's V-1254 then skips; AOC first: aoc_best_of2_ai_test)
+   expect(has('pet_friend_scan: applied') and W.pet_lib.get_friends_nearby ~= f, 'A: AOC installed, the stock function in the slot: applied')
    setup('stock', { pet_friend_scan = false })
    f = W.pet_lib.get_friends_nearby
    apply()
@@ -442,5 +548,41 @@ do
    expect(ok, 'H: the same id, two objects: each its own answer (' .. tostring(why) .. ')')
 end
 print('H ok')
+
+-- I: mob_reuse and pet_dist_sq in the citizen loop ---------------------------------------------------------------------------
+random_run('stock', 3000, 'I stock, engine objects', { ud = true, ghosts = true, cfg = { mob_reuse = true, pet_dist_sq = true } })
+random_run('ace', 3000, 'I ace, engine objects, pet_dist_sq off', { ud = true, ghosts = true, cfg = { mob_reuse = true, pet_dist_sq = false } })
+random_run('stock', 1500, 'I stock, engine objects, mob_reuse off', { ud = true, ghosts = true, cfg = { pet_dist_sq = true } })
+do
+   -- outside the arguments: a citizen's mob replaced (its kept object raises), a distance_to_squared that differs
+   for _, v in ipairs({ true, false }) do
+      W.ud = true
+      setup('stock', { verify = v, mob_reuse = true, pet_dist_sq = true })
+      apply()
+      W.pops = { player_1 = new_pop() }
+      W.friendly = { player_1 = { player_1 = true } }
+      local a = citizen(W.pops.player_1, 'player_1', P(1, 1, 1))
+      local b = citizen(W.pops.player_1, 'player_1', P(5, 1, 1))
+      local pet = mkent({ id = 1, player = 'player_1', loc = P(0, 1, 0), valid = true, comps = {} })
+      expect(compare(pet, 30) and compare(pet, 30), 'I: running')
+      local MR = stonehearth_expanded_aifix._mob_reuse
+      expect(MR.pet_hits >= 2, 'I: kept objects used')
+      a.mob_gen = 1                                                     -- the mob removed and a new one added
+      local ok1 = compare(pet, 30)
+      a.mob_gen = nil
+      P3.distance_to_squared = function() return 1e18 end
+      local ok2 = compare(pet, 30)
+      P3.distance_to_squared = STOCK_DTS
+      local S = stonehearth_expanded_aifix._pet_friend_scan
+      if v then
+         expect(ok1 and MR.mismatches == 1 and has('mob_reuse: VERIFY mismatch'), 'I: verify finds the replaced mob, stock answer')
+         expect(ok2 and S.dist_mismatches == 2 and has('pet_friend_scan: VERIFY distance mismatch'), 'I: verify finds the distance, stock answer')
+      else
+         expect(not ok1 and not ok2, 'I: without verify both dependencies show')
+      end
+      W.ud = nil
+   end
+end
+print('I ok')
 
 if #fails == 0 then print('PASS') else print('FAILED ' .. #fails) end

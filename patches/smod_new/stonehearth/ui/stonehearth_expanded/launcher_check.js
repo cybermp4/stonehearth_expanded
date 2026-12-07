@@ -30,8 +30,8 @@
    if (!window.App || App._shexpLauncherCheck) { return; }
    App._shexpLauncherCheck = true;
 
-   var EXPECTS = '1.0.0-beta4';                 // the stonehearth_expanded.dll version this script ships with
-   var DISPLAY = 'Beta 4';               // the name players see for EXPECTS (the launcher's Product.DisplayName; '' = the version)
+   var EXPECTS = '1.0.0';                 // the stonehearth_expanded.dll version this script ships with
+   var DISPLAY = '1.0';               // the name players see for EXPECTS (the launcher's Product.DisplayName; '' = the version)
    // The only place the download pages are written. github: the main page (menu link, "Get Stonehearth Expanded").
    // nexus: the Nexus Mods page exists but is not published yet - fill it in then; it adds a "Nexus Mods" button to
    // pop-ups A and C. Empty = no link, no button.
@@ -118,7 +118,7 @@
    // instead of "Get Stonehearth Expanded" (user, beta 2 play test L10: it is installed, there is nothing to get), and a
    // click shows pop-up B's explanation (how to start it with Expanded) instead of the download page.
    var notRunning = function(version) { return !version && baked; };
-   // (this build's version by its display name, "Beta 4"; any other version as it is: a mismatch stays visible)
+   // (this build's version by its display name, "1.0"; any other version as it is: a mismatch stays visible)
    var shownVersion = function(version) { return version === EXPECTS && DISPLAY ? DISPLAY : version; };
    var linkText = function(version) {
       return version ? T('launcher_check.link_version', 'Stonehearth Expanded __version__', { version: shownVersion(version) })
@@ -200,8 +200,8 @@
       if (kind === 'A') {
          return [T('launcher_check.a.title', 'Stonehearth Expanded needs its launcher'),
                  T('launcher_check.a.text',
-                   'WARNING: Stonehearth Expanded needs its launcher, a separate download. This Workshop item only shows this message; ' +
-                   'the speed and memory improvements and the fixes come with the launcher. Install it and start the game with it.')];
+                   'Stonehearth Expanded needs its launcher, a separate download. This Workshop item only shows this message. ' +
+                   'Install the launcher and start the game with it.')];
       }
       // (the page cannot see the launcher's status when the hook is not running, so B names the possible causes. Since
       // beta 3 (A2) Steam's own Play runs Stonehearth Expanded too, through our Lua DLL: B means the hook did not load,
@@ -209,15 +209,14 @@
       if (kind === 'B') {
          return [T('launcher_check.b.title', 'Stonehearth Expanded is not running'),
                  T('launcher_check.b.text',
-                   'Stonehearth Expanded is installed but not running this time, so the speed and memory fixes are off. Most often ' +
-                   'Steam\'s "Verify integrity of game files" put the game\'s original files back: start the "Stonehearth Expanded" ' +
-                   'launcher and press PLAY (or Settings, Repair), and Steam\'s Play button works with it again. If it keeps ' +
-                   'happening, your antivirus or Windows Smart App Control may be blocking it; the launcher says which.')];
+                   'Stonehearth Expanded is installed but not running, so its fixes are off. Usually Steam\'s "Verify integrity ' +
+                   'of game files" put the original files back: start the Stonehearth Expanded launcher and press PLAY. If it ' +
+                   'keeps happening, an antivirus or Smart App Control may be blocking it. The launcher shows which.')];
       }
       return [T('launcher_check.c.title', 'Stonehearth Expanded parts don\'t match'),
               T('launcher_check.c.text',
-                'Stonehearth Expanded parts don\'t match (launcher __launcher__, mod __mod__). Update the launcher, or the parts that ' +
-                'need each other stay off.', v)];
+                'Stonehearth Expanded parts don\'t match (launcher __launcher__, mod __mod__). Update the launcher. Until then, ' +
+                'some features stay off.', v)];
    };
    var show = function(kind) {
       var title = texts(kind)[0];

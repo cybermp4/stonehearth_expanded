@@ -199,6 +199,13 @@
 #endif
 
 
+/* [perf] exact VM fast paths (lradiant_fast.h): always built into our dll, each one switched at run time (off by
+** default; export radiant_fastpaths_set, environment RADIANT_LUA_FASTPATHS). RADIANT_LUA_NOFASTPATHS leaves them out. */
+#if defined(RADIANT_LUA) && !defined(RADIANT_LUA_NOFASTPATHS)
+#define RADIANT_LUA_FASTPATHS
+#endif
+
+
 
 /*
 @@ LUA_QL describes how error messages quote program elements.

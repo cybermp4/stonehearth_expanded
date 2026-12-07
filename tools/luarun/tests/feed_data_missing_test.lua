@@ -5,7 +5,7 @@
 --     calls in the same order as stock
 --  B. food without feed data (the seed): stock raises indexing the nil data; patched aborts via ai:abort before
 --     touching the food (no status text, no effect); stop then does nothing (stock's and ACE's); one log line per uri
---  C. off / AOC / moved: not applied
+--  C. off / moved: not applied (AOC installed, its fix of this bug not in the slot: applied; aoc_best_of_test)
 -- Usage: luarun.exe <lua dll> feed_data_missing_test.lua <stock eat_feed_adjacent_action.lua> <ACE ace_eat_feed_adjacent_action.lua>
 --        <stonehearth_expanded_bugfix_server.lua>
 local STOCK_PATH, ACE_PATH, MOD_PATH = arg[1], arg[2], arg[3]
@@ -140,7 +140,7 @@ end
 world({ config = { ['mods.stonehearth_expanded_bugfix.feed_data_missing'] = false } })
 expect(W.EFA.run == W.stock_run and has('feed_data_missing: NOT applied (off'), 'C: off')
 world({ aoc = {} })
-expect(W.EFA.run == W.stock_run and has('feed_data_missing: NOT applied (AOC'), 'C: AOC')
+expect(W.EFA.run ~= W.stock_run and has('feed_data_missing: applied'), 'C: AOC installed, its V-1121 not in the slot: ours applies (aoc_best_of_test)')
 world({ src = '\n' .. STOCK_SRC })
 expect(W.EFA.run == W.stock_run and has('feed_data_missing: NOT applied (EatFeedAdjacent is not the stock one'), 'C: moved')
 

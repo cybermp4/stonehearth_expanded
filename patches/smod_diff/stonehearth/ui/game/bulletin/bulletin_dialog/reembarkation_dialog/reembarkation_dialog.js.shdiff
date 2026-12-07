@@ -1,0 +1,28 @@
+SHEXPDIFF 1
+base 9C95C835C99457636B51805EA7DE1E87BEE57FF1D892E39B30BE53EEB8C65452 370
+result 9216137FA8C630A252A194F35EFB216D972EB643F5728C4E11A08630AC05C980 393
+@ 0 0 20
+// Stonehearth Expanded reembark_gold_copy (AOC list V-1491, our words; on by default): for the gold it lists, _updateItems
+// copies the town's first gold item (radiant.shallow_copy) and sets the copy's stack count to one bag's gold - but the
+// shallow copy shares the item's stonehearth:stacks object, so that write went into the item tracker's own data: at the
+// next update (of either tracker) the town's gold was counted with that item at one bag (1,000 gold in one item: two
+// bags, then one). The copy now gets its own stacks object. The switch mods.stonehearth.stonehearth_expanded_reembark_gold_copy
+// (the same as the fix of ACE's copy of this file) is read once at load by the rule of all our mods (off = false / 0 /
+// "0" / "false" / "off", on = true / 1 / "1" / "true" / "on", unset = on, anything else = on with a console line); the
+// fix is on until the answer says off.
+var shexpReembarkGoldCopy = { on: true, counts: {} };
+(function (key) {
+   radiant.call('radiant:get_config', key).done(function (o) {
+      var v = o ? o[key] : undefined, s = typeof v === 'string' ? v.replace(/^\s+|\s+$/g, '').toLowerCase() : v;
+      if (s === false || s === 0 || s === '0' || s === 'false' || s === 'off') { shexpReembarkGoldCopy.on = false; return; }
+      if (!(v === undefined || v === null || s === true || s === 1 || s === '1' || s === 'true' || s === 'on')) {
+         console.log('Stonehearth Expanded: setting ' + key + ' = ' + String(v) + ' is not a switch value (off: false / 0 / "0" / ' +
+               '"false" / "off"; on: true / 1 / "1" / "true" / "on"); its default (on) is used');
+      }
+   });
+})('mods.stonehearth.stonehearth_expanded_reembark_gold_copy');
+
+@ 173 0 3
+               if (shexpReembarkGoldCopy.on) {   // [stonehearth_expanded] reembark_gold_copy: the copy's own stacks (not the tracker's)
+                  srcItems[key].items[itemKey]['stonehearth:stacks'] = radiant.shallow_copy(uriEntry.items[itemKey]['stonehearth:stacks']);
+               }

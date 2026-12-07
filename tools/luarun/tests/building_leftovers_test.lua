@@ -13,6 +13,8 @@
 --  C. no delivery entity, bad data, or the spill failing part-way: ACE's function still runs; nothing dropped, and the
 --     items made before the failure are destroyed
 --  D. moved: not applied
+--  E. Building Expansion's wrapper (cy_build_expansion's edit / shell-first file) in the slot first: applied, leftovers
+--     back; another file's wrapper: not applied; the mod's wrapper over ours: leftovers back
 -- Usage: luarun.exe <lua dll> building_leftovers_test.lua <ACE ace_building.lua> <stonehearth_expanded_ace_server.lua>
 local ACE_PATH, MOD_PATH = arg[1], arg[2]
 local function read(p) local f = assert(io.open(p, 'rb')); local s = f:read('*a'); f:close(); return (s:gsub('\r', '')) end
@@ -96,6 +98,11 @@ local function world(opts)
       self._sv.resource_cost = {}
       for m, c in pairs(self._full_cost or {}) do self._sv.resource_cost[m] = c end
    end
+   -- a wrapper of _on_plan_complete defined in another mod's file, as Building Expansion's (it calls what it found)
+   W.wrap = function(file)
+      assert(loadstring('local B, rec = ...\nlocal old = B._on_plan_complete\nB._on_plan_complete = function(self) rec("cy_wrapper"); return old(self) end',
+            '@' .. file))(B, rec)
+   end
    local Ace = assert(loadstring(opts.src or ACE_SRC, '@stonehearth_ace/monkey_patches/ace_building.lua'))()
    for k, v in pairs(Ace) do if type(v) == 'function' then B[k] = v end end
    -- the parts of _on_plan_complete outside this fix (not checked by PATCH 6)
@@ -103,6 +110,9 @@ local function world(opts)
    function B:get_building_quality() return 2 end
    function B:_destroy_resource_delivery_entity() rec('destroy_delivery'); self._sv._resource_delivery_entity = nil end
    W.ace_complete = B._on_plan_complete
+   if opts.pre_wrap then                                  -- a mod's wrapper in the slot before ours applies (part E)
+      W.wrap(opts.pre_wrap)
+   end
    assert(loadstring(MOD_SRC, '@stonehearth_expanded_ace/stonehearth_expanded_ace_server.lua'))()
    for _, l in ipairs(W.listen) do if l.ev == 'stonehearth_ace:server:required_loaded' then l.fn() end end
 end
@@ -226,5 +236,33 @@ expect(#W.made > 0 and alive == 0 and table.concat(W.calls, '|'):find('stock_on_
 world({ config = ON, src = '\n' .. ACE_SRC })
 expect(has('building_leftovers: NOT applied (Building is not the ACE 0.9.6.21b one'), 'D: moved')
 expect(W.B._on_plan_complete == W.ace_complete, 'D: untouched')
+
+-- E. Building Expansion (cy_build_expansion, user 2026-12-06) wraps _on_plan_complete on the same event: its wrapper in
+-- the slot before ours (either of its two files, / or \ in the path) is accepted, and the leftovers come back with the
+-- mod's wrapper and ACE's function both run; a wrapper from another file still stands ours down; the mod's wrapper
+-- going over ours (the other load order) gives the same result
+local function wood_round(label)
+   W.calls, W.spilled = {}, {}
+   local be = building({ wood = 100 }, true)
+   expect(deliver(be, 'wood') == 120, label .. ': 2 items of 60 delivered')
+   be:spend_banked_resource('wood', 50)
+   W.B._on_plan_complete(be)
+   local calls = table.concat(W.calls, '|')
+   expect(calls:find('cy_wrapper', 1, true) and calls:find('stock_on_plan_complete', 1, true), label .. ': the mod\'s wrapper and ACE\'s function ran: ' .. calls)
+   local back = 0
+   for _, s in ipairs(W.spilled) do for _, it in ipairs(s.items) do back = back + it._stacks end end
+   expect(#W.spilled == 1 and back == 70, label .. ': the 70 stacks left come back (' .. back .. ')')
+end
+for _, file in ipairs({ 'cy_build_expansion/scripts/cy_shell_first_server.lua', 'cy_build_expansion\\scripts\\cy_building_edit_server.lua' }) do
+   world({ config = ON, pre_wrap = file })
+   expect(has('building_leftovers: applied') and has('over Building Expansion'), 'E: applied over the mod\'s wrapper (' .. file .. ')')
+   wood_round('E (' .. file .. ')')
+end
+world({ config = ON, pre_wrap = 'other_mod/scripts/cy_shell_first_server.lua' })
+expect(has('building_leftovers: NOT applied (Building is not the ACE 0.9.6.21b one'), 'E: another mod\'s wrapper: stands down')
+world({ config = ON })
+expect(has('building_leftovers: applied') and not has('over Building Expansion'), 'E: ACE\'s own function: the usual line')
+W.wrap('cy_build_expansion/scripts/cy_building_edit_server.lua')
+wood_round('E (the mod after ours)')
 
 print(string.format('PASS (%d of 500 buildings had leftovers; %d partial items)', with_leftovers, partials))

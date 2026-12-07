@@ -36,6 +36,7 @@ public class MainForm : Form {
     string msgTitle, msgText; List<W> msgButtons;
     bool keepLogs = false, withDumps;   // coordinator decision 2026-11-22: a clean uninstall leaves nothing (the bug report comes before it)
     string reportPath;
+    BugReport.Saved reportSaved;          // the saved zip (with reportPath): its size, the crash dumps in it and left out
     BugReport.Plan reportPlan;            // the preview: built, not written yet
     LastRun.Verdict lastRunVerdict;       // how the last game session ended, when it ended unexpectedly
     readonly System.Windows.Forms.Timer anim = new System.Windows.Forms.Timer { Interval = 33 };
@@ -43,8 +44,11 @@ public class MainForm : Form {
 
     class W {
         public RectangleF R; public string Text; public string Style = "grey"; public float Size = 15; public Action Click;
-        public bool Enabled = true; public int Kind; public bool Checked;   // Kind: 0 button, 1 checkbox (R = whole row), 2 close
+        public bool Enabled = true; public int Kind; public bool Checked;   // Kind: 0 button, 1 checkbox (R = whole row), 2 close, 3 UPDATE's arrow
         public bool Corner;   // the window's own close (top right): drawn as a bright red game button with a white X
+        public string Tag;    // update | arrow | menuplay: the rising PLAY menu's parts (PlayMenu); drop | langitem: Settings' language list
+        public RectangleF? Clip;   // Settings' scrolled part (pixels): drawn and clickable only inside it
+        public FontFamily Font;    // a language list item: drawn in its own language's font (null = the page's)
     }
     readonly List<W> ws = new List<W>();
     readonly List<string> rows = new List<string>();   // this paint's settings-row titles (the "window shows" log line)
@@ -60,6 +64,22 @@ public class MainForm : Form {
     static readonly bool PlayerUi = Environment.GetEnvironmentVariable("SHEXP_TEST_PLAYER_UI") == "1";
 #endif
     W hover, pressed;
+    // gui_test while someone works at the PC (dev builds only, SHEXP_TEST_INVISIBLE=1): the window is fully transparent
+    // (a layered window, alpha 0) and lets the mouse through, has no taskbar button and never takes the keyboard; it is
+    // still painted (clicks are window messages, screenshots PrintWindow). (Off the screen it would get no paints.)
+#if SHEXP_RELEASE
+    static readonly bool TestInvisible = false;
+#else
+    static readonly bool TestInvisible = Environment.GetEnvironmentVariable("SHEXP_TEST_INVISIBLE") == "1";
+#endif
+    protected override bool ShowWithoutActivation { get { return TestInvisible; } }
+    [DllImport("user32.dll")] static extern bool SetLayeredWindowAttributes(IntPtr h, uint key, byte alpha, uint flags);
+    protected override void OnHandleCreated(EventArgs e) {
+        base.OnHandleCreated(e);
+        if (TestInvisible) SetLayeredWindowAttributes(Handle, 0, 0, 2);   // LWA_ALPHA 0
+    }
+    // on top (L5) and, for a person, in front; the invisible test window only on top
+    void BringUp() { TopMost = true; if (!TestInvisible) Activate(); }
 
     readonly string startPage;
     public MainForm(AppContext_ c, string page = null) {
@@ -89,7 +109,13 @@ public class MainForm : Form {
         return s;
     }
     protected override CreateParams CreateParams {
-        get { var cp = base.CreateParams; cp.Style |= 0x20000; cp.ClassStyle |= 0x20000; return cp; }   // WS_MINIMIZEBOX (taskbar), CS_DROPSHADOW
+        get {
+            var cp = base.CreateParams; cp.Style |= 0x20000; cp.ClassStyle |= 0x20000;   // WS_MINIMIZEBOX (taskbar), CS_DROPSHADOW
+            // the invisible test window: WS_EX_TOOLWINDOW (no taskbar button), WS_EX_NOACTIVATE, WS_EX_LAYERED (alpha 0:
+            // OnHandleCreated), WS_EX_TRANSPARENT (the mouse goes to what is under it); no drop shadow
+            if (TestInvisible) { cp.ExStyle |= 0x80 | 0x08000000 | 0x80000 | 0x20; cp.ClassStyle &= ~0x20000; }
+            return cp;
+        }
     }
 
     void LoadGame() {
@@ -108,28 +134,43 @@ public class MainForm : Form {
         try {
             m = new Manager(ctx.Game);
             Log.SetFile(Path.Combine(m.Sh, "launcher.log"));
-        } catch (Exception e) { ShowMessage("Could not read the game folder", e.Message, null); return; }
+        } catch (Exception e) { ShowMessage(L.T("ui.game_folder_unreadable", "Could not read the game folder"), e.Message, null); return; }
+        if (m.S.Language != L.Setting) L.Use(m.S.Language);   // Settings -> Language (launcher.ini); Program set Automatic
         if (m.Installed) { string sc = AppContext_.RefreshShortcutIcon(m); if (sc != null) Log.W(sc); }   // a beta 1 shortcut: our icon
         page = Page.Main; logShown = true;   // the first page's buttons go into the log too (gui_test: PLAY green, INSTALL yellow)
+        // Settings -> Mods (section 39): the first-start Workshop requests (once) and the changes that waited for the game
+        // to close go into user_settings.json when the window opens (unless the game runs: then at PLAY), before the
+        // status reads ACE's switch. A refused write is shown in Settings' Mods section and tried again at PLAY
+        if (m.Installed && !m.NewerInstalled && !m.JournalDamaged && !m.UpdateNeeded) {
+            try { string mn; WorkshopMods.BeforeStart(m, out mn); if (mn != null) { modsNote = mn; modsNoteBad = true; } }
+            catch (Exception e) { modsNote = L.F("mods.not_written", "Your Mods choices could not be written into the game's settings: {0}", e.Message); modsNoteBad = true; Log.W("mods: " + e.Message); }
+        }
+        ComputeStatus();
+    }
+    // the main page's status line and hint (opening the window, and again when Settings -> Language changes)
+    void ComputeStatus() {
+        if (m == null) return;
         if (m.NewerInstalled) {
             // an install newer than this launcher (an older download started again): it changes and starts nothing, the
             // launcher that came with the install does (section 34); PLAY stays off
-            status = Product.Name + " " + m.J.Version + " is installed, newer than this launcher";
-            sub = "Start the launcher that came with it (the desktop shortcut \"" + Product.Name + "\"), or download " + m.J.Version + " or newer.";
+            status = L.F("ui.newer_installed", "{0} {1} is installed, newer than this launcher", Product.Name, m.J.Version);
+            sub = L.F("ui.newer_installed_sub", "Start the launcher that came with it (the desktop shortcut \"{0}\"), or download {1} or newer.", Product.Name, m.J.Version);
             Log.W("window status: " + status + " (this launcher: " + Product.Version + ")");
         } else if (m.JournalDamaged) {
-            status = "Stonehearth Expanded's install record (stonehearth_expanded\\install.json) is damaged";
-            sub = "Run Steam's \"Verify integrity of game files\" for Stonehearth, then Install again.";
+            status = L.T("ui.journal_damaged", "Stonehearth Expanded's install record (stonehearth_expanded\\install.json) is damaged");
+            sub = L.T("ui.journal_damaged_sub", "Run Steam's \"Verify integrity of game files\" for Stonehearth, then Install again.");
         } else if (m.Installed && m.J.Pending == "install") {
-            status = "The install was interrupted";
-            sub = "Press Install to finish it, or Play without Expanded.";
+            status = L.T("ui.install_interrupted", "The install was interrupted");
+            sub = L.T("ui.install_interrupted_sub", "Press Install to finish it, or Play without Expanded.");
         } else if (m.PayloadMissing) {
-            status = "Stonehearth Expanded's own files are missing or damaged";
-            sub = ctx.ReleasePayload() != null ? "Press Install to repair them." : "Start the downloaded StonehearthExpanded.exe and press Install, or use Bug report.";
+            status = L.T("ui.payload_missing", "Stonehearth Expanded's own files are missing or damaged");
+            sub = ctx.ReleasePayload() != null ? L.T("ui.payload_missing_repair", "Press Install to repair them.")
+                : L.T("ui.payload_missing_download", "Start the downloaded StonehearthExpanded.exe and press Install, or use Bug report.");
         } else if (m.UpdateNeeded) {
             // beta 1 or 2 (its folders still under the old names): Update renames them and puts the new files in
             status = m.UpdateNeededText;
-            sub = ctx.ReleasePayload() != null ? "Update also gives its folder the new name " + Product.ShDir + "." : "Start the downloaded StonehearthExpanded.exe (the new release folder) and press Update there.";
+            sub = ctx.ReleasePayload() != null ? L.F("ui.update_rename", "Update also gives its folder the new name {0}.", Product.ShDir)
+                : L.T("ui.update_download", "Start StonehearthExpanded.exe from the new download and press Update there.");
         } else if (m.Installed) {
             // ACE missing or switched off: PLAY leaves the ACE fixes mod out of mods\ (user 2026-11-23), and the window says so
             var ace = m.Ace();
@@ -141,28 +182,38 @@ public class MainForm : Form {
             string upd = UpdateTarget();
             if (upd != null) {   // a newer release next to this launcher: UPDATE puts it in place of the installed one (section 34)
                 // (by the display name: "Beta 3"; the machine versions go into the log)
-                status = "Update available: " + Product.Name + " " + Product.Display(upd) + " (installed: " + Product.Display(m.J.Version) + ")";
-                sub = "UPDATE puts the new version in. Your settings, your saves and their backups are kept.";
+                status = L.F("ui.update_available", "Update available: {0} {1} (installed: {2})", Product.Name, Product.Display(upd), Product.Display(m.J.Version));
+                sub = L.T("ui.update_available_sub", "UPDATE installs the new version. Your settings, saves and backups are kept.");
                 Log.W("window status: " + status + " (" + m.J.Version + " -> " + upd + ")");
+            } else if (OnlineUpdate() != null) {   // a newer release on GitHub (the update check): UPDATE, PLAY rises above it
+                var ou = OnlineUpdate();
+                if (updatePageOpened) {
+                    status = L.F("ui.update_opened", "The page of {0} {1} is open in your browser", Product.Name, Product.Display(ou.Version));
+                    sub = L.T("ui.update_opened_sub", "Download and unzip it, start its StonehearthExpanded.exe and press UPDATE there. PLAY above UPDATE starts the installed version.");
+                } else {
+                    status = L.F("ui.update_online", "Update available: {0} {1} on GitHub (installed: {2})", Product.Name, Product.Display(ou.Version), Product.Display(m.J.Version));
+                    sub = L.T("ui.update_online_sub", "UPDATE opens the download page. Point at it, click its arrow or press Up to show PLAY.");
+                }
+                Log.W("window status: " + status + " (" + m.J.Version + " -> " + ou.Version + ", " + ou.Url + ")");
             }
             if (Elevation.Elevated()) {   // (M2) said up front: PLAY would only show the message
-                status = "Running as administrator: Install, Repair and Uninstall only";
-                sub = "Close the launcher and start it normally to play.";
+                status = L.T("ui.elevated", "Running as administrator: Install, Repair and Uninstall only");
+                sub = L.T("ui.elevated_sub", "Close the launcher and start it normally to play.");
                 Log.W("window status: " + status + " " + sub);
             }
         } else if (ctx.ReleasePayload() != null) {
-            status = "Not installed in this game yet";
-            sub = "INSTALL puts it into the game's folder (about 0.7 GB, mostly a second copy of stonehearth.smod). Settings shows the folder once it is installed.";
+            status = L.T("ui.not_installed", "Not installed in this game yet");
+            sub = L.T("ui.not_installed_sub", "INSTALL adds it to the game folder (about 0.7 GB of disk space).");
         } else {
-            status = "This launcher copy has no payload folder";
-            sub = "Unzip the whole release and start StonehearthExpanded.exe from there.";
+            status = L.T("ui.no_payload", "This launcher copy has no payload folder");
+            sub = L.T("ui.no_payload_sub", "Unzip the whole release and start StonehearthExpanded.exe from there.");
         }
     }
 
     // the installed game's status line (opening the window and after INSTALL): ACE missing or off is said
     string ReadyStatus(Manager.AceInfo ace) {
-        return m.J.Mode == "stock" ? "Ready to play (set to play without Expanded; PLAY switches it back)"
-             : ace.Active ? "Ready to play" : "Ready to play (" + ace.Text + ")";
+        return m.J.Mode == "stock" ? L.T("ui.ready_stock", "Ready to play (unmodded for now; PLAY switches back to Expanded)")
+             : ace.Active ? L.T("ui.ready", "Ready to play") : L.F("ui.ready_ace", "Ready to play ({0})", ace.Text);
     }
     // the version the release payload next to this launcher would update the install to, or null (no release folder, the
     // same or an older version, an operation pending, or versions that are not release versions); the payload's version
@@ -178,19 +229,102 @@ public class MainForm : Form {
         return releasePayloadVersion != null && m.UpdateOffered(releasePayloadVersion) ? releasePayloadVersion : null;
     }
 
+    // ---- the update check (UpdateCheck.cs, section 37): one background request when the window opens on an installed game.
+    // A newer release on GitHub makes the big button a yellow UPDATE for good (it opens the release's page); PLAY, the
+    // installed version, rises above it (PlayMenu: hover, the arrow, the Up key). A newer release seen at an earlier check
+    // (launcher.ini update_seen) shows at once; the fresh answer wins. A newer release folder next to this launcher
+    // (UpdateTarget) comes first. Steam's Play with the launch option (S2Start) holds the start only for a known newer release.
+    ReleaseInfo onlineUpdate;
+    bool updatePageOpened, updateCheckStarted;
+    readonly PlayMenu playMenu = new PlayMenu();
+    void StartUpdateCheck(Action<UpdateCheck.Result> onResult = null) {
+        if (updateCheckStarted || m == null || !m.Installed || m.NewerInstalled) return;
+        updateCheckStarted = true;
+        if (!m.S.UpdateCheck) { Log.W("update check: off (launcher.ini update_check=0)"); return; }
+        string why;
+        if (UpdateCheck.Endpoint(out why) == null) { Log.W("update check: skipped (" + why + ")"); return; }   // (dev builds: no cache use either)
+        string installed = m.J.Version;
+        var cached = UpdateCheck.NewerThan(UpdateCheck.Cached(m.S), Product.Version, installed);
+        if (cached != null && onlineUpdate == null) {
+            onlineUpdate = cached;
+            Log.W("update check: a newer release seen at the last check (" + m.S.UpdateSeenAt + "): " + cached.Version + "; asking again");
+            ComputeStatusIfIdle();
+        }
+        var settings = m.S;
+        var t = new System.Threading.Thread(() => {
+            var r = UpdateCheck.Run(Product.Version, installed);
+            Log.W("update check: " + (r.Skipped ? "skipped (" + r.Note + ")" : r.Failed ? "failed (" + r.Note + ")" :
+                  r.Newer != null ? "a newer release, " + r.Newer.Version + " (" + r.Newer.Url + "); " + r.Note : "no newer release; " + r.Note) + " [" + r.Ms + " ms]");
+            // remembered for the next start (Steam's Play uses it at once), also when the window has closed meanwhile
+            if (!r.Failed && !r.Skipped) { try { settings.RememberRelease(r.Latest != null ? r.Latest.Version : null, r.Latest != null ? r.Latest.Url : null); } catch (Exception e) { Log.W("update check: not remembered: " + e.Message); } }
+            try {
+                if (IsHandleCreated && !IsDisposed) BeginInvoke((Action)(() => {
+                    if (!r.Failed && !r.Skipped) onlineUpdate = r.Newer;   // (the fresh answer wins over the cached one)
+                    if (onResult != null) onResult(r);
+                    ComputeStatusIfIdle();
+                }));
+            } catch (InvalidOperationException) { }   // the window closed meanwhile
+        }) { IsBackground = true, Name = "update check" };
+        t.Start();
+    }
+    // the status line only on the main page with nothing running (a started game, an install or S2's wait keep their own)
+    void ComputeStatusIfIdle() {
+        if (page == Page.Main && !busy && !gameStarted) { ComputeStatus(); logShown = true; }
+        if (OnlineUpdate() == null && playMenu.Open) { playMenu.Close(); Log.W("window: play menu closed (no update offered)"); }
+        Invalidate();
+    }
+    // the release to offer: newer than this launcher and the installed version (also after an install in this window)
+    ReleaseInfo OnlineUpdate() {
+        if (onlineUpdate == null || m == null || !m.Installed) return null;
+        int? vsInstalled = Versions.Compare(onlineUpdate.Version, m.J.Version);   // (null: a test payload's version, not comparable)
+        return Versions.Compare(onlineUpdate.Version, Product.Version) > 0 && (vsInstalled == null || vsInstalled > 0) ? onlineUpdate : null;
+    }
+    void DoOpenUpdate() {
+        var u = OnlineUpdate(); if (u == null) return;
+        string url = UpdateCheck.PageFor(u.Url);
+        Log.W("update: the page of " + u.Version + ": " + url);
+        if (playMenu.Open) { playMenu.Close(); Log.W("window: play menu closed (UPDATE)"); }
+        logShown = true;             // (the main page's new texts go into launcher.log: bug reports, gui_test)
+        if (Elevation.Elevated()) {   // an elevated launcher opens no browser (M2): the page is named instead
+            Log.W("elevated (run as administrator): no browser for the update page");
+            status = L.T("ui.update_elevated", "Running as administrator, so no browser was opened");
+            sub = L.F("ui.update_page_at", "The new release: {0}", url);
+            Invalidate(); return;
+        }
+        if (TestNoBrowser()) Log.W("update: TEST: browser not opened (SHEXP_TEST_NO_BROWSER): " + url);
+        else {
+            try { LetOthersUp(); Process.Start(new ProcessStartInfo(url) { UseShellExecute = true }); }
+            catch (Exception e) {
+                Log.W("update: browser: " + e.Message);
+                status = L.F("ui.update_browser_failed", "Could not open the browser ({0})", e.Message);
+                sub = L.F("ui.update_page_at", "The new release: {0}", url);
+                Invalidate(); return;
+            }
+        }
+        updatePageOpened = true;   // (the button stays UPDATE: the status says the page is open)
+        ComputeStatus(); Invalidate();
+    }
+    // the menu's PLAY: the installed version, as PLAY would (started by Steam's Play: with Steam's command, DoPlay)
+    void DoMenuPlay() {
+        if (playMenu.Open) playMenu.Close();
+        Log.W("window: play menu: PLAY");
+        DoPlay();
+    }
+    void MenuLog() { Log.W("window: play menu " + (playMenu.Open ? "open (" + playMenu.By + ")" : "closed")); }
+
     // closing while game files are being moved would stop it between two steps (the next start finishes it, but the
     // game folder is briefly incomplete): wait for the file work; the game start after it may be left any time
     protected override void OnFormClosing(FormClosingEventArgs e) {
         if (m != null && m.Busy && e.CloseReason == CloseReason.UserClosing) {
             e.Cancel = true;
-            status = "Please wait: game files are being changed. This takes a few seconds.";
+            status = L.T("ui.wait_busy", "Please wait: the game files are being changed (a few seconds).");
             Invalidate();
             return;
         }
         // a save backup is cancelled first (its partial zip removed), then the window closes
         if (backupRunning && e.CloseReason == CloseReason.UserClosing) {
             e.Cancel = true; backupCancel = true; closeAfterBackup = true;
-            status = "Cancelling the save backup…"; Invalidate();
+            status = L.T("ui.backup_cancelling", "Cancelling the save backup…"); Invalidate();
             return;
         }
         base.OnFormClosing(e);
@@ -218,7 +352,7 @@ public class MainForm : Form {
     void ComeBack(string why) {
         if (!steppedAside || IsDisposed) return;
         steppedAside = false;
-        try { WindowState = FormWindowState.Normal; TopMost = true; Activate(); } catch { }
+        try { WindowState = FormWindowState.Normal; BringUp(); } catch { }
         Log.W("window: back on top (" + why + ")");
     }
     protected override void OnActivated(EventArgs e) {
@@ -231,23 +365,26 @@ public class MainForm : Form {
         base.OnShown(e);
         // always on top while it is open (user, beta 3 L5; also brings it up when Windows opened it behind others, started
         // from a console in the background or by Steam); it steps aside for the game (StepAside)
-        try { TopMost = true; Activate(); } catch { }
-        Log.W("window: on top");
+        try { BringUp(); } catch { }
+        Log.W("window: on top" + (TestInvisible ? " (TEST: invisible, SHEXP_TEST_INVISIBLE)" : ""));
         // Discord: "In the launcher" while the window is open (its own thread: never delays the window or PLAY)
         Presence.Init(ctx.Game); windowOpened = Presence.Now(); Presence.Show(Presence.LauncherText, windowOpened);
+        // the update check (its own thread: never delays the window or PLAY)
+        StartUpdateCheck();
         if (m != null && m.Installed && startPage != null) {
             if (startPage == "settings") Go(Page.Settings); else if (startPage == "report") Go(Page.Report); else if (startPage == "uninstall") Go(Page.Uninstall);
         }
-        if (m != null && m.Installed && ctx.SteamCommand != null) {   // Steam's Play button (launch option): start right away
-            if (m.J.Mode == "stock") DoPlayStock(); else DoPlay();
-        }
+        // Steam's Play button (launch option): the window opens and waits for PLAY like any other start (user 2026-12-06,
+        // before the 1.0 release; until then the game started at once unless a newer release was known). PLAY passes
+        // Steam's arguments on (DoPlay); a newer release shows UPDATE with the rising PLAY, as in any start.
+        if (m != null && m.Installed && ctx.SteamCommand != null) Log.W("steam play: the window waits for PLAY");
         // the last game session ended unexpectedly (pre-beta idea 1: the game's session marker or Windows' crash record):
         // offer a bug report with the crash dumps preselected; asked once per session (the record is marked)
-        else if (m != null && m.Installed && startPage == null) {
+        if (m != null && m.Installed && startPage == null) {
             try { lastRunVerdict = LastRun.Check(ctx.Game, true); } catch (Exception ex) { Log.W("last run check: " + ex.Message); }
             if (lastRunVerdict != null)
-                ShowMessage("The last game ended unexpectedly", lastRunVerdict.Text + "\n\nMake a bug report? Its crash dump option is ticked, and you see everything before anything is saved.",
-                    () => Go(Page.Main), new W { Text = "Bug report", Style = "blue", Click = () => { withDumps = true; reportPlan = null; reportPath = null; Go(Page.Report); } });
+                ShowMessage(L.T("ui.last_run_title", "The last game ended unexpectedly"), lastRunVerdict.Text + "\n\n" + L.T("ui.last_run_ask", "Make a bug report? The crash dump option is ticked, and you see everything before it is saved."),
+                    () => Go(Page.Main), new W { Text = L.T("ui.btn_bug_report", "Bug report"), Style = "blue", Click = () => { withDumps = true; reportPlan = null; reportPath = null; Go(Page.Report); } });
         }
     }
 
@@ -309,18 +446,28 @@ public class MainForm : Form {
         if (A.Frame != null) Draw.WindowFrame(g, A.Frame, full, FrameScale * S);
         if (logShown) {   // what the player saw on this page (bug reports; gui_test's release-layout check)
             logShown = false;
-            // (a button that cannot be pressed now: " [off]")
-            Log.W("window shows: " + page + ": " + string.Join(" | ", rows.Concat(ws.Where(w => w.Kind != 2 && !string.IsNullOrEmpty(w.Text)).Select(w => w.Text + (w.Style == "green" ? " [green]" : w.Style == "gold" ? " [yellow]" : w.Style == "red" ? " [red]" : w.Style == "blue" ? " [blue]" : "") + (w.Kind == 0 && !w.Enabled ? " [off]" : "")))));
+            // (a button that cannot be pressed now: " [off]"; a checkbox: " [x]" ticked, " [ ]" not)
+            Log.W("window shows: " + page + ": " + string.Join(" | ", rows.Concat(ws.Where(w => w.Kind != 2 && !string.IsNullOrEmpty(w.Text)).Select(w => w.Text + (w.Style == "green" ? " [green]" : w.Style == "gold" ? " [yellow]" : w.Style == "red" ? " [red]" : w.Style == "blue" ? " [blue]" : "") + (w.Kind == 0 && !w.Enabled ? " [off]" : "") + (w.Kind == 1 ? (w.Checked ? " [x]" : " [ ]") + (!w.Enabled ? " [off]" : "") : "")))));
         }
-        // each button's centre in layout units (LW x LH; "X" = the window's close): the tests click by label, in every build
-        // (clean_install_test drives the release launcher too); logged whenever the page's buttons change (a page visit,
-        // the bug report's preview buttons, a message after a message)
-        string rects = "window rects: " + page + " (" + LW + "x" + LH + "): " + string.Join(" | ", ws.Where(w => (w.Kind == 0 || (w.Kind == 2 && w.Corner)) && !string.IsNullOrEmpty(w.Text)).Select(w =>
+        // each button's (and checkbox's: its box) centre in layout units (LW x LH; "X" = the window's close): the tests click
+        // by label, in every build (clean_install_test drives the release launcher too); logged whenever the page's buttons
+        // change (a page visit, the bug report's preview buttons, a message after a message)
+        // (Settings scrolls: only what can be clicked now, a row scrolled out of view is left out; not while the
+        // scrollbar is dragged, its end is logged)
+        string rects = "window rects: " + page + " (" + LW + "x" + LH + "): " + string.Join(" | ", ws.Where(w => (w.Kind == 0 || w.Kind == 1 || w.Kind == 3 || (w.Kind == 2 && w.Corner)) && !string.IsNullOrEmpty(w.Text) && InView(w)).Select(w => w.Kind == 1 ?
+            w.Text + "@" + ((w.R.X + X(12.5f)) / S).ToString("0.#", System.Globalization.CultureInfo.InvariantCulture) + "," +
+            ((w.R.Y + w.R.Height / 2) / S).ToString("0.#", System.Globalization.CultureInfo.InvariantCulture) :
             w.Text + "@" + ((w.R.X + w.R.Width / 2) / S).ToString("0.#", System.Globalization.CultureInfo.InvariantCulture) + "," +
             ((w.R.Y + w.R.Height / 2) / S).ToString("0.#", System.Globalization.CultureInfo.InvariantCulture)));
-        if (rects != lastRects) { lastRects = rects; Log.W(rects); }
+        if (rects != lastRects && !setDrag) { lastRects = rects; Log.W(rects); }
     }
     string lastRects;
+    // a widget's click point (a checkbox: its box) is inside its page part (Settings' scrolled part), or it has none
+    bool InView(W w) {
+        if (!w.Clip.HasValue) return true;
+        var pt = w.Kind == 1 ? new PointF(w.R.X + X(12.5f), w.R.Y + w.R.Height / 2) : new PointF(w.R.X + w.R.Width / 2, w.R.Y + w.R.Height / 2);
+        return w.Clip.Value.Contains(pt);
+    }
 
     void Panel(Graphics g, RectangleF r) { Draw.NineSlice(g, A.Panel, r, 9, 9, 13, 9, S); }
     float Window(Graphics g, string title, RectangleF r) {   // panel with the game's title bar; returns content top
@@ -331,8 +478,9 @@ public class MainForm : Form {
         Draw.Text(g, title, A.Control, X(20), Color.FromArgb(0xFF, 0xC0, 0x00), Color.Black, new RectangleF(tb.X + X(14), tb.Y + X(2), tb.Width - X(60), tb.Height - X(6)), 0, true);
         return tb.Bottom + X(10) - X(oy);   // (callers pass it to Rc, which adds the page's offset again)
     }
-    void Body(Graphics g, string s, RectangleF r, float size = 13.5f, Color? c = null, bool single = false) {
-        Draw.Text(g, (s ?? "").Replace(PathBreakMark, ""), A.Body, X(size), c ?? Color.White, Color.FromArgb(220, 0, 0, 0), r, 0, false, X(2.6f), single);
+    // returns the height the text used (pixels, from r's top)
+    float Body(Graphics g, string s, RectangleF r, float size = 13.5f, Color? c = null, bool single = false) {
+        return Draw.Text(g, (s ?? "").Replace(PathBreakMark, ""), A.Body, X(size), c ?? Color.White, Color.FromArgb(220, 0, 0, 0), r, 0, false, X(2.6f), single);
     }
     // A long path in a text, readable (user 2026-11-23: the backup's full path in the message): split after backslashes
     // into lines of at most `max` characters. Each break is PathBreak: drawn as a line break (the mark is invisible, Body
@@ -373,48 +521,70 @@ public class MainForm : Form {
             v = payloadVersion;
         }
         string shown = Product.Display(v);
-        return Product.Name + " " + shown + (detail && shown != v ? " (" + v + ")" : "") + (installed ? "" : " (not installed)");
+        string ver = Product.Name + " " + shown + (detail && shown != v ? " (" + v + ")" : "");
+        return installed ? ver : L.F("ui.version_not_installed", "{0} (not installed)", ver);
     }
     string LauncherVersionText(bool detail = false) {
         string shown = Product.Display(Product.Version);
-        return "Launcher " + shown + (detail && shown != Product.Version ? " (" + Product.Version + ")" : "");
+        return L.F("ui.version_launcher", "Launcher {0}", shown + (detail && shown != Product.Version ? " (" + Product.Version + ")" : ""));
     }
     void PaintMain(Graphics g) {
         var p = Rc(16, 248, LW - 32, 198);
         Panel(g, p);
         // "Status: Ready to play" (user, L7); status and hint wrap (L2: texts were cut off), the hint on up to two lines
-        Body(g, "Status: " + status, Rc(32, 262, LW - 64, 46), 14.5f);
-        if (!string.IsNullOrEmpty(sub)) Body(g, sub, Rc(32, 309, LW - 64, 30), 10.5f, Muted);
-        rows.Add("Status: " + status); if (!string.IsNullOrEmpty(sub)) rows.Add(sub);   // ("window shows": the texts too)
+        bool interrupted = m != null && m.Installed && m.J.Pending == "install";
+        bool update = m != null && m.UpdateNeeded && !m.PayloadMissing && !interrupted;   // a beta 1 / 2 install: UPDATE, not PLAY
+        bool installed = m != null && m.Installed && !m.PayloadMissing && !interrupted && !update;
+        bool canInstall = m != null && (!m.Installed || m.PayloadMissing || interrupted || update) && InstallSource() != null;
+        // the big button is the update check's UPDATE with the rising PLAY menu (section 37; the same order as below)
+        bool menuUpdate = !backupRunning && !(!gameStarted && UpdateTarget() != null) && !(m != null && m.NewerInstalled)
+                          && installed && !gameStarted && !busy && OnlineUpdate() != null;
+        float y = 382, h = 52;
+        string statusLine = L.F("ui.status", "Status: {0}", status);
+        float statusUsed = Body(g, statusLine, Rc(32, 262, LW - 64, 46), 14.5f) / S;
+        // the hint: at 309 on up to two lines. With the rising menu its PLAY covers y 320-372 on the right (the 2026-12-05
+        // screenshots: it cut the hint's last line), so the hint goes right under a one-line status instead; under a
+        // two-line status it keeps left of PLAY's column
+        float subTop = 309, subWidth = LW - 64;
+        if (menuUpdate) {
+            float menuTop = y - 10 - h;
+            subTop = Math.Min(309f, 262 + statusUsed + 6);
+            if (subTop + 30 > menuTop - 2) subWidth = (LW - 32 - 230) - 10 - 32;
+        }
+        if (!string.IsNullOrEmpty(sub)) Body(g, sub, Rc(32, subTop, subWidth, 30), 10.5f, Muted);
+        rows.Add(statusLine); if (!string.IsNullOrEmpty(sub)) rows.Add(sub);   // ("window shows": the texts too)
         rows.Add(ExpandedVersionText()); rows.Add(LauncherVersionText());
         // progress (indeterminate, only while something runs)
         var track = Rc(32, 340, LW - 64, 10);
         if (busy) ProgressBar(g, track);
         Body(g, ExpandedVersionText(), Rc(32, 351, 390, 15), 10f, Muted, true);
         Body(g, LauncherVersionText(), Rc(32, 365, 390, 15), 10f, Muted, true);
-        bool interrupted = m != null && m.Installed && m.J.Pending == "install";
-        bool update = m != null && m.UpdateNeeded && !m.PayloadMissing && !interrupted;   // a beta 1 / 2 install: UPDATE, not PLAY
-        bool installed = m != null && m.Installed && !m.PayloadMissing && !interrupted && !update;
-        bool canInstall = m != null && (!m.Installed || m.PayloadMissing || interrupted || update) && InstallSource() != null;
-        float y = 382, h = 52;
         // "Play without Expanded" (user 2026-11-23: "Vanilla" read as "no mods at all", but the player's other mods, ACE
         // included, still load). Dark red (user 2026-11-23): the game's own button_red.png (the dark one; button_warn.png
         // is the bright red), white outlined text like PLAY
         // (off, like Settings, while the install is newer than this launcher: section 34, this launcher changes nothing)
-        Button(Rc(32, y, 178, 40), "Play without Expanded", "red", 13, DoPlayStock, m != null && !busy && !gameStarted && !m.NewerInstalled);
+        Button(Rc(32, y, 178, 40), L.T("ui.btn_play_stock", "Play without Expanded"), "red", 13, DoPlayStock, m != null && !busy && !gameStarted && !m.NewerInstalled);
         // also after an interrupted install or with the payload missing: the messages send the player to Settings →
         // Uninstall / Repair (pre-beta review item 2); those two say themselves what they cannot do without a payload
-        Button(Rc(216, y, 92, 40), "Settings", "grey", 13, () => Go(Page.Settings), m != null && m.Installed && !busy && !m.NewerInstalled);
-        Button(Rc(314, y, 100, 40), "Bug report", "blue", 13, () => { reportPlan = null; reportPath = null; Go(Page.Report); }, m != null && !busy);
+        Button(Rc(216, y, 92, 40), L.T("ui.btn_settings", "Settings"), "grey", 13, () => Go(Page.Settings), m != null && m.Installed && !busy && !m.NewerInstalled);
+        Button(Rc(314, y, 100, 40), L.T("ui.btn_bug_report", "Bug report"), "blue", 13, () => { reportPlan = null; reportPath = null; Go(Page.Report); }, m != null && !busy);
         // user request 2026-11-22: "yellow install button then green play button" (the game's own button_gold / button_ok art)
         var big = Rc(LW - 32 - 230, y - 10, 230, h);
-        if (backupRunning) Button(big, "Cancel backup", "grey", 18, () => { backupCancel = true; }, true);
+        if (backupRunning) Button(big, L.T("ui.btn_cancel_backup", "Cancel backup"), "grey", 18, () => { backupCancel = true; }, true);
         // section 34: a newer release next to this launcher updates the install (Install in place); an install newer than
         // this launcher: PLAY off (the status says which launcher to start)
-        else if (!gameStarted && UpdateTarget() != null) Button(big, "UPDATE", "gold", 24, DoInstall, !busy && InstallSource() != null);
-        else if (m != null && m.NewerInstalled) Button(big, "PLAY", "green", 26, DoPlay, false);
-        else if (installed) Button(big, gameStarted ? "Close" : "PLAY", gameStarted ? "gold" : "green", 26, gameStarted ? (Action)Close : DoPlay, !busy || gameStarted);   // the started game's "Close" stays yellow
-        else Button(big, update ? "UPDATE" : "INSTALL", "gold", 24, DoInstall, canInstall && !busy);
+        else if (!gameStarted && UpdateTarget() != null) Button(big, L.T("ui.btn_update", "UPDATE"), "gold", 24, DoInstall, !busy && InstallSource() != null);
+        else if (m != null && m.NewerInstalled) Button(big, L.T("ui.btn_play", "PLAY"), "green", 26, DoPlay, false);
+        // the update check (section 37): a newer release on GitHub makes the big button UPDATE for good; its arrow (right
+        // end) and hover open the rising menu with PLAY directly above it (user 2026-12-05); the hint keeps clear of it (above)
+        else if (menuUpdate) {
+            ws.Add(new W { R = big, Text = L.T("ui.btn_update", "UPDATE"), Style = "gold", Size = 24, Click = DoOpenUpdate, Tag = "update" });
+            ws.Add(new W { R = PlayMenu.ArrowOf(big, X(30), S), Kind = 3, Text = "▲", Tag = "arrow", Click = () => { playMenu.Arrow(); MenuLog(); Invalidate(); } });
+            if (playMenu.Open) ws.Add(new W { R = PlayMenu.Above(big), Text = L.T("ui.btn_play", "PLAY"), Style = "green", Size = 26, Click = DoMenuPlay, Tag = "menuplay" });
+        }
+        else if (installed) Button(big, gameStarted ? L.T("ui.btn_close", "Close") : L.T("ui.btn_play", "PLAY"), gameStarted ? "gold" : "green", 26,
+                                  gameStarted ? (Action)Close : DoPlay, !busy || gameStarted);   // the started game's "Close" stays yellow
+        else Button(big, update ? L.T("ui.btn_update", "UPDATE") : L.T("ui.btn_install", "INSTALL"), "gold", 24, DoInstall, canInstall && !busy);
     }
     // the progress well: a share of the work while a save backup runs, else the moving bar (work of unknown length)
     void ProgressBar(Graphics g, RectangleF track) {
@@ -429,53 +599,110 @@ public class MainForm : Form {
         if (fill.Width > 0) using (var b = new LinearGradientBrush(new RectangleF(fill.X, fill.Y - 1, fill.Width + 1, fill.Height + 2), Color.FromArgb(0xFF, 0xE1, 0x56), Color.FromArgb(0xE8, 0x8A, 0x1E), 90f)) g.FillRectangle(b, fill);
     }
 
+    // Settings scrolls (user 2026-12-06: "a scrollbar in settings"; the Mods are a section of it, no page of their own):
+    // the versions under the header and the footer buttons stay, the rows between them scroll (mouse wheel, the
+    // scrollbar at the right, Page Up / Down, Up / Down, Home / End)
+    float setScroll, setScrollMax;                 // layout units
+    RectangleF setViewPx, setBarPx, setThumbPx;    // this paint's scrolled part, scrollbar, thumb (pixels)
+    bool setDrag; float setDragY0, setDragScroll0;  // the thumb is being dragged (from mouse y, scroll)
+    const float SetStep = 42;                      // a wheel notch / an arrow key: one settings row
     void PaintSettings(Graphics g) {
         // the launcher's size (user, beta 2 play test L8), inside the window frame (its bottom ledge: 16 units)
         var win = Rc(12, 10, LW - 24, LH - 26);
-        float y = Window(g, "Settings", win) / S, x0 = 56, x1 = LW - 56;
+        float y = Window(g, L.T("ui.settings_title", "Settings"), win) / S, x0 = 56, x1 = LW - 56;
         // (no close of its own: Back returns; the window's red X closes the launcher)
         // both versions right under the header (L8)
         // (the display name, and here also the machine version for support: "Beta 3 (1.0.0-beta3)")
         Body(g, ExpandedVersionText(true) + "      " + LauncherVersionText(true), Rc(x0, y - 4, x1 - x0, 16), 10.5f, Muted, true);
         rows.Add(ExpandedVersionText(true)); rows.Add(LauncherVersionText(true));
         y += 18;
-        Check(ref y, "Close the launcher when the game is ready", m.S.AutoClose, v => { m.S.AutoClose = v; SaveSettings(); });
-        Check(ref y, "Start Steam if it is not running", m.S.StartSteam, v => { m.S.StartSteam = v; SaveSettings(); });
+        float by = LH - 16 - 4 - 12 - 38 - 8;   // the footer buttons (the footer line below stays clear of the panel's bottom edge)
+        float viewTop = y - 4, viewBottom = by - 6;
+        setViewPx = Rc(20, viewTop, LW - 40, viewBottom - viewTop);
+        setScroll = Math.Max(0, Math.Min(setScroll, setScrollMax));
+        int firstScrolled = ws.Count;
+        var clipState = g.Save(); g.SetClip(setViewPx);
+        oy = -setScroll;   // (Rc moves everything up by the scroll)
+        SettingsRows(g, ref y, x0, x1);
+        oy = 0; g.Restore(clipState);
+        for (int i = firstScrolled; i < ws.Count; i++) ws[i].Clip = setViewPx;
+        float max = Math.Max(0, y + 4 - viewBottom);
+        if (Math.Abs(max - setScrollMax) > 0.01f) {   // (the rows' height changed, or the first paint)
+            setScrollMax = max;
+            if (setScroll > max) { setScroll = max; Invalidate(); }
+        }
+        if (setScrollMax > 0) {   // the scrollbar: right of the rows, inside the panel's rim
+            setBarPx = Rc(LW - 12 - 9 - 16, viewTop, 12, viewBottom - viewTop);
+            float viewH = viewBottom - viewTop, thumbH = Math.Max(28, viewH * viewH / (viewH + setScrollMax));
+            setThumbPx = Rc(LW - 12 - 9 - 16, viewTop + (viewH - thumbH) * setScroll / setScrollMax, 12, thumbH);
+            ws.Add(new W { Kind = 4, R = setBarPx, Tag = "scrollbar" });
+        } else setBarPx = setThumbPx = RectangleF.Empty;
+        if (logShown || logScrollBy != null) { Log.W("window settings scroll: " + ScrollText() + (logScrollBy != null ? ", by " + logScrollBy : "")); logScrollBy = null; }
+        // the buttons (user, L8): Uninstall far left, Saves & backups, Repair (yellow) where Saves & backups was, Back grey
+        Button(Rc(x0 - 26, by, 120, 38), L.T("ui.btn_uninstall", "Uninstall…"), "red", 14, () => Go(Page.Uninstall), !busy);
+        // the backups, their folder (Change… / Default), the game folder; "Saves & backups…" so the backup folder is easy to
+        // find (coordinator 2026-11-23)
+        Button(Rc(x0 + 102, by, 176, 38), L.T("ui.btn_saves", "Saves & backups…"), "grey", 14, () => Go(Page.Saves), !busy);
+        Button(Rc(x0 + 286, by, 110, 38), L.T("ui.btn_repair", "Repair"), "gold", 14, DoRepair, !busy);
+        Button(Rc(x1 + 26 - 110, by, 110, 38), L.T("ui.btn_back", "Back"), "grey", 16, () => Go(Page.Main), true);
+        Body(g, L.T("ui.not_affiliated", "Not affiliated with or endorsed by Radiant Entertainment or Riot Games."), Rc(x0 - 26, by + 40, x1 - x0 + 52, 13), 9.5f, Color.FromArgb(0xB0, 0xA8, 0x98), true);
+        LanguageList();   // (open: over everything else)
+    }
+    static readonly System.Globalization.CultureInfo Inv = System.Globalization.CultureInfo.InvariantCulture;
+    string ScrollText() {
+        return setScroll.ToString("0", Inv) + " of " + setScrollMax.ToString("0", Inv) +
+               (setScrollMax > 0 ? " (bar " + ((setBarPx.X + setBarPx.Width / 2) / S).ToString("0.#", Inv) + "," + (setBarPx.Top / S).ToString("0.#", Inv) + "-" + (setBarPx.Bottom / S).ToString("0.#", Inv) +
+                                   ", thumb " + (setThumbPx.Top / S).ToString("0.#", Inv) + "-" + (setThumbPx.Bottom / S).ToString("0.#", Inv) + ")" : " (no scrollbar)");
+    }
+    void ScrollTo(float v, string how) {
+        v = Math.Max(0, Math.Min(setScrollMax, v));
+        if (Math.Abs(v - setScroll) < 0.01f) return;
+        setScroll = v; hover = pressed = null;
+        if (!setDrag) logScrollBy = how;
+        Invalidate();
+    }
+    string logScrollBy;   // the next paint logs the new scroll (after the paint: the thumb's new place)
+    // the rows of Settings, in the scrolled part (y: unscrolled layout units)
+    void SettingsRows(Graphics g, ref float y, float x0, float x1) {
+        Check(ref y, L.T("ui.set_auto_close", "Close the launcher when the game is ready"), m.S.AutoClose, v => { m.S.AutoClose = v; SaveSettings(); });
+        Check(ref y, L.T("ui.set_start_steam", "Start Steam if it is not running"), m.S.StartSteam, v => { m.S.StartSteam = v; SaveSettings(); });
         string note; m.S.SegmentHeapWanted(out note);
         // On green, Off red, Auto as it was (user, L3)
-        Button(Rc(x1 - 104, y + 2, 104, 32), m.S.SegmentHeap == "off" ? "Off" : m.S.SegmentHeap == "on" ? "On" : "Auto",
+        Button(Rc(x1 - 104, y + 2, 104, 32), m.S.SegmentHeap == "off" ? L.T("ui.btn_off", "Off") : m.S.SegmentHeap == "on" ? L.T("ui.btn_on", "On") : L.T("ui.btn_auto", "Auto"),
                m.S.SegmentHeap == "off" ? "red" : m.S.SegmentHeap == "on" ? "green" : "grey", 13, () => {
             m.S.SegmentHeap = m.S.SegmentHeap == "auto" ? "on" : m.S.SegmentHeap == "on" ? "off" : "auto"; SaveSettings();
         }, !busy);
         // Smart App Control in evaluation mode: on (decision 5); every start re-checks and puts the stock exe back if it enforces
-        string desc = note ?? (m.S.SegmentHeap != "off" && SegHeap.SmartAppControl() == 2 ? "Smart App Control in evaluation: undone if it turns on"
-                                                                                         : "PLAY starts a lower-memory copy of Stonehearth.exe");
-        OptionRow(g, ref y, "Lower memory use", desc, 400,
+        string desc = note ?? (m.S.SegmentHeap != "off" && SegHeap.SmartAppControl() == 2 ? L.T("ui.set_lowmem_sac_eval", "Smart App Control in evaluation: undone if it turns on")
+                                                                                         : L.T("ui.set_lowmem_desc", "PLAY starts a lower-memory copy of Stonehearth.exe"));
+        OptionRow(g, ref y, L.T("ui.set_lowmem", "Lower memory use"), desc, 400,
                   note != null ? Color.FromArgb(0xFF, 0xC0, 0x80) : (Color?)null);
         // Steam's Play button (S2): "Set it for me" writes the launch option into Steam's settings (user 2026-11-23,
         // SteamConfig.cs), "Remove" puts back what it changed; "Copy" for doing it by hand
-        Button(Rc(x1 - 76, y + 2, 76, 32), "Copy", "grey", 13, () => {
+        string playButton = L.T("ui.steam_play_title", "Steam's Play button");
+        Button(Rc(x1 - 76, y + 2, 76, 32), L.T("ui.btn_copy", "Copy"), "grey", 13, () => {
             // the clipboard can be held by another program (ExternalException): said, never a crash (review item 11)
             try { Clipboard.SetText(ctx.LaunchOptionText(m)); }
-            catch (Exception e) { ShowMessage("Steam's Play button", "Could not copy to the clipboard (" + e.Message + "). Type this into Steam's launch options instead:\n\n" + ctx.LaunchOptionText(m), () => Go(Page.Settings)); return; }
-            ShowMessage("Steam's Play button", "Copied. In Steam: right-click Stonehearth → Properties → General → Launch options, paste it there.\n\n" + ctx.LaunchOptionText(m) +
-                "\n\nSteam's Play button then starts Stonehearth through this launcher. Remove the text again before you uninstall Stonehearth Expanded.", () => Go(Page.Settings));
-        }, true);
-        if (launchOptOurs) Button(Rc(x1 - 76 - 8 - 118, y + 2, 118, 32), "Remove", "grey", 13, () => DoLaunchOptionRemove(() => Go(Page.Settings)), !busy);
-        else Button(Rc(x1 - 76 - 8 - 118, y + 2, 118, 32), "Set it for me", "grey", 13, () => DoLaunchOptionSet(() => Go(Page.Settings)), !busy && m.Installed && launchOptStatus != "set");
-        string los = launchOptStatus == "set" ? "Set: starts the game through this launcher"
-                   : launchOptStatus == "set for some accounts" ? "Set for some of your Steam accounts"
-                   : launchOptStatus == "set by something else" ? "Set by another tool (left as it is)"
-                   : launchOptStatus == "no Steam account has Stonehearth" ? "Not set (Stonehearth not in Steam's settings)"
-                   : "Not set: Steam starts Expanded without this launcher";
-        OptionRow(g, ref y, "Steam's Play button", los, 250);
+            catch (Exception e) { ShowMessage(playButton, L.F("ui.copy_failed", "Could not copy to the clipboard ({0}). Type this into Steam's launch options instead:", e.Message) + "\n\n" + ctx.LaunchOptionText(m), () => Go(Page.Settings)); return; }
+            ShowMessage(playButton, L.T("ui.copied", "Copied. In Steam: right-click Stonehearth → Properties → General → Launch options, paste it there.") + "\n\n" + ctx.LaunchOptionText(m) +
+                "\n\n" + L.T("ui.copied_after", "Steam's Play button then starts Stonehearth through this launcher. Remove the text again before you uninstall Stonehearth Expanded."), () => Go(Page.Settings));
+        }, !Platform.IsWine);   // Wine / Proton: a Windows path in Linux Steam's launch options breaks its Play (Platform.cs)
+        if (launchOptOurs) Button(Rc(x1 - 76 - 8 - 118, y + 2, 118, 32), L.T("ui.btn_remove", "Remove"), "grey", 13, () => DoLaunchOptionRemove(() => Go(Page.Settings)), !busy);
+        else Button(Rc(x1 - 76 - 8 - 118, y + 2, 118, 32), L.T("ui.btn_set_for_me", "Set it for me"), "grey", 13, () => DoLaunchOptionSet(() => Go(Page.Settings)), !busy && m.Installed && launchOptStatus != "set" && !Platform.IsWine);
+        string los = Platform.IsWine && !launchOptOurs ? L.T("ui.lo_wine", "Not needed under Wine / Proton: Steam's Play starts Expanded")
+                   : launchOptStatus == "set" ? L.T("ui.lo_set", "Set: starts the game through this launcher")
+                   : launchOptStatus == "set for some accounts" ? L.T("ui.lo_some", "Set for some of your Steam accounts")
+                   : launchOptStatus == "set by something else" ? L.T("ui.lo_other", "Set by another tool (left as it is)")
+                   : launchOptStatus == "no Steam account has Stonehearth" ? L.T("ui.lo_no_account", "Not set (Stonehearth not in Steam's settings)")
+                   : L.T("ui.lo_not_set", "Not set: Steam starts Expanded without this launcher");
+        OptionRow(g, ref y, playButton, los, 250);
         // the game folder (user 2026-11-23: here, not on the main page): read only, with Open folder. The player's Settings
         // has the room (no Fixes row); dev builds show it in the footer line instead
         if (PlayerUi) {
-            Button(Rc(x1 - 130, y + 2, 130, 32), "Open folder", "grey", 13, () => OpenGameFolder(), true);
-            OptionRow(g, ref y, "Game folder", m.Game, 330);
+            Button(Rc(x1 - 130, y + 2, 130, 32), L.T("ui.btn_open_folder", "Open folder"), "grey", 13, () => OpenGameFolder(), true);
+            OptionRow(g, ref y, L.T("ui.set_game_folder", "Game folder"), m.Game, 330);
         }
-        if (!PlayerUi) {   // dev builds only (see PlayerUi)
+        if (!PlayerUi) {   // dev builds only (see PlayerUi; developer texts, English only)
         string user = Path.Combine(m.Game, "x64", "stonehearth_expanded", "features.user.ini");
         bool custom = File.Exists(user);
         Button(Rc(x1 - 230, y + 2, 110, 32), "Edit…", "grey", 13, () => {
@@ -493,73 +720,159 @@ public class MainForm : Form {
         OptionRow(g, ref y, "Fixes", custom ? "Custom: your changes in features.user.ini" : "The tested, recommended set", 260);
         }
         // the desktop shortcut (user, L6: asked at install AND here): our shortcut is there or not; Create (again) makes it
-        Button(Rc(x1 - 210, y + 2, 210, 32), haveShortcut ? "Create it again" : "Create desktop shortcut", "grey", 13, DoCreateShortcut, !busy && m.Installed);
-        OptionRow(g, ref y, "Desktop shortcut", haveShortcut ? "On your desktop: \"Stonehearth Expanded\" starts this launcher" : "Not on your desktop", 300);
+        Button(Rc(x1 - 210, y + 2, 210, 32), haveShortcut ? L.T("ui.btn_shortcut_again", "Create it again") : L.T("ui.btn_shortcut_create", "Create desktop shortcut"), "grey", 13, DoCreateShortcut, !busy && m.Installed);
+        OptionRow(g, ref y, L.T("ui.set_shortcut", "Desktop shortcut"), haveShortcut ? L.T("ui.set_shortcut_on", "On your desktop: \"Stonehearth Expanded\" starts this launcher") : L.T("ui.set_shortcut_off", "Not on your desktop"), 300);
         // one line in the 488 units next to the box (the OPENSSL_ia32cap name is in README / CREDITS)
-        Check(ref y, "Play without Expanded: use the community start-up crash fix", m.S.OpensslFixInStock, v => { m.S.OpensslFixInStock = v; SaveSettings(); });
-        // the buttons (user, L8): Uninstall far left, Saves & backups, Repair (yellow) where Saves & backups was, Back grey
-        float by = LH - 16 - 4 - 12 - 38 - 8;   // the footer line below stays clear of the panel's bottom edge
-        Button(Rc(x0 - 26, by, 120, 38), "Uninstall…", "red", 14, () => Go(Page.Uninstall), !busy);
-        // the backups, their folder (Change… / Default), the game folder; "Saves & backups…" so the backup folder is easy to
-        // find (coordinator 2026-11-23)
-        Button(Rc(x0 + 102, by, 176, 38), "Saves & backups…", "grey", 14, () => Go(Page.Saves), !busy);
-        Button(Rc(x0 + 286, by, 110, 38), "Repair", "gold", 14, DoRepair, !busy);
-        Button(Rc(x1 + 26 - 110, by, 110, 38), "Back", "grey", 16, () => Go(Page.Main), true);
-        Body(g, "Not affiliated with or endorsed by Radiant Entertainment or Riot Games.", Rc(x0 - 26, by + 40, x1 - x0 + 52, 13), 9.5f, Color.FromArgb(0xB0, 0xA8, 0x98), true);
+        Check(ref y, L.T("ui.set_openssl", "Play without Expanded: use the community start-up crash fix"), m.S.OpensslFixInStock, v => { m.S.OpensslFixInStock = v; SaveSettings(); });
+        // the launcher's language (release item 13): a dropdown (user 2026-12-06) and Request… for a new one
+        LanguageRow(g, ref y, x1);
+        // ACE and the 4 Workshop mods (user 2026-12-06: in Settings, "with the 5 below it", not their own page)
+        y += 6;
+        ModsSection(g, ref y, x0, x1);
+    }
+    // Settings -> Language (user 2026-12-06: a dropdown): Automatic (Windows' language when the launcher has it), English
+    // and each language file the exe has (L.Available: a new file shows up on its own), each by its own name in its own
+    // font; the game's texts are the game's (its own language setting). The list's last entry, Request Translation (user
+    // 2026-12-06), asks for a new one on GitHub; the setting stays as it is
+    List<string> langOrder;      // this paint's list: auto, en, the language files
+    string langCur;              // the setting the dropdown shows
+    RectangleF langDropPx;       // the dropdown (pixels): the list opens under it (or over it near the window's bottom)
+    bool langListOpen;
+    static string LangLabel(string code) { return code == L.Auto ? L.T("ui.lang_auto", "Automatic") : L.NameOf(code); }
+    void LanguageRow(Graphics g, ref float y, float x1) {
+        langOrder = new List<string> { L.Auto }; langOrder.AddRange(L.Available().Select(kv => kv.Key));
+        langCur = langOrder.Contains(L.Setting) ? L.Setting : L.Auto;
+        var drop = new W { R = Rc(x1 - 150, y + 2, 150, 32), Text = LangLabel(langCur), Style = "grey", Size = 13, Tag = "drop", Enabled = !busy };
+        drop.Click = () => { langListOpen = !langListOpen; LogLanguageList(); Invalidate(); };
+        ws.Add(drop); langDropPx = drop.R;
+        string desc = langCur == L.Auto ? L.F("ui.lang_auto_desc", "Follows Windows: {0} now (the game has its own setting)", L.NameOf(L.AutoCode()))
+                                        : L.T("ui.lang_fixed_desc", "The launcher's texts (the game has its own setting)");
+        OptionRow(g, ref y, L.T("ui.set_language", "Language"), desc, 330);
+    }
+    static string RequestLabel { get { return L.T("ui.lang_request", "Request Translation"); } }
+    void LogLanguageList() { Log.W("window: language list " + (langListOpen && langOrder != null ? "open: " + string.Join(" | ", langOrder.Select(LangLabel)) + " | " + RequestLabel : "closed")); }
+    void CloseLanguageList() { if (!langListOpen) return; langListOpen = false; LogLanguageList(); Invalidate(); }
+    // the open list: over everything else, not clipped by the scrolled part
+    void LanguageList() {
+        if (!langListOpen || langOrder == null) return;
+        if (!setViewPx.Contains(new PointF(langDropPx.X + langDropPx.Width / 2, langDropPx.Y + langDropPx.Height / 2))) { langListOpen = false; LogLanguageList(); return; }
+        // (wider than the dropdown when Request Translation needs it: it grows to the left, the right edges stay in line)
+        float ih = X(28), h = ih * (langOrder.Count + 1) + X(12), listTop = langDropPx.Bottom + X(2), pw = Math.Max(langDropPx.Width, X(190));
+        if (listTop + h > ClientSize.Height - X(20)) listTop = langDropPx.Top - X(2) - h;
+        var panel = new RectangleF(langDropPx.Right - pw, listTop, pw, h);
+        ws.Add(new W { Kind = 5, R = panel, Tag = "langlist" });   // (a click on its rim does nothing)
+        for (int i = 0; i < langOrder.Count; i++) {
+            string code = langOrder[i];
+            var it = new W { R = new RectangleF(panel.X + X(4), panel.Y + X(4) + i * ih, panel.Width - X(8), ih), Text = LangLabel(code), Style = "list", Size = 12.5f,
+                             Tag = "langitem", Checked = code == langCur, Font = L.BodyFontOf(code), Enabled = !busy };
+            it.Click = () => PickLanguage(code);
+            ws.Add(it);
+        }
+        // the last entry, under a thin line: Request Translation (the pop-up first; the language stays as it is)
+        var req = new W { R = new RectangleF(panel.X + X(4), panel.Y + X(8) + langOrder.Count * ih, panel.Width - X(8), ih), Text = RequestLabel, Style = "listreq", Size = 12f,
+                          Tag = "langitem", Enabled = !busy };
+        req.Click = AskLanguageRequest;
+        ws.Add(req);
+    }
+    void PickLanguage(string code) {
+        langListOpen = false; LogLanguageList();
+        if (code != langCur) {
+            m.S.Language = code; SaveSettings();
+            L.Use(code);
+            ComputeStatus();
+            try { modsView = WorkshopMods.Read(m); } catch (Exception e) { modsView = null; Log.W("mods: the state is unreadable: " + e.Message); }   // (its texts in the new language)
+        }
+        logShown = true;   // the page in the new language goes into the log too
+        Invalidate();
+    }
+    // Request Translation (user 2026-12-06): first the pop-up (for the launcher only; an existing request gets a
+    // reaction instead), then GitHub's new-issue page with the language request template
+    // (.github\ISSUE_TEMPLATE\language_request.md, label accessibility); Cancel (also Enter) changes nothing
+    void AskLanguageRequest() {
+        CloseLanguageList();
+        ShowAsk(L.T("ui.lang_req_title", "Request a translation"),
+                L.T("ui.lang_req_text", "Translations are for the launcher only. If your language is already requested, please react to the existing post instead.") + "\n\n" +
+                L.T("ui.lang_req_how", "Continue opens a new GitHub issue in your browser."),
+                L.T("ui.btn_cancel", "Cancel"), () => Go(Page.Settings),
+                new W { Text = L.T("ui.btn_continue", "Continue"), Style = "blue", Click = () => { Go(Page.Settings); OpenLanguageRequest(); } });
+    }
+    public static string LanguageRequestUrl() {
+        return Product.GitHubUrl + "/issues/new?template=language_request.md&title=" + Uri.EscapeDataString("Language request: ");
+    }
+    void OpenLanguageRequest() {
+        string url = LanguageRequestUrl(), title = L.T("ui.lang_req_title", "Request a translation");
+        Log.W("language request: GitHub new-issue page: " + url);
+        // an elevated launcher opens no browser (it would run as administrator, M2): the page is named instead
+        if (Elevation.Elevated()) { Log.W("elevated (run as administrator): no browser for the language request"); ShowMessage(title, L.F("ui.lang_req_elevated", "Running as administrator, so no browser was opened. Ask for it at {0}", Product.GitHubUrl + "/issues"), () => Go(Page.Settings)); return; }
+        if (TestNoBrowser()) { Log.W("language request: TEST: browser not opened (SHEXP_TEST_NO_BROWSER): " + url); return; }
+        try { LetOthersUp(); Process.Start(new ProcessStartInfo(url) { UseShellExecute = true }); }
+        catch (Exception e) { Log.W("language request: browser: " + e.Message); ShowMessage(title, L.F("ui.lang_req_failed", "Could not open the browser ({0}). Ask for it at {1}", e.Message, Product.GitHubUrl + "/issues"), () => Go(Page.Settings)); }
     }
     // Settings -> Create desktop shortcut (L6; the install's question has the same): made, or made again over ours
     void DoCreateShortcut() {
-        try { AppContext_.CreateShortcut(m); ShowMessage("Desktop shortcut", "The desktop shortcut \"Stonehearth Expanded\" is made. It starts this launcher.", () => Go(Page.Settings)); }
-        catch (Exception e) { ShowMessage("Desktop shortcut", "Could not make the desktop shortcut: " + e.Message, () => Go(Page.Settings)); }
+        string title = L.T("ui.shortcut_title", "Desktop shortcut");
+        try { AppContext_.CreateShortcut(m); ShowMessage(title, L.T("ui.shortcut_made", "The desktop shortcut \"Stonehearth Expanded\" is made. It starts this launcher."), () => Go(Page.Settings)); }
+        catch (Exception e) { ShowMessage(title, L.F("ui.shortcut_failed", "Could not make the desktop shortcut: {0}", e.Message), () => Go(Page.Settings)); }
     }
     // Settings -> Open folder: the game folder in Explorer (tests: logged, not opened)
     void OpenGameFolder() {
         if (TestNoBrowser()) { Log.W("settings: TEST: Explorer not opened (SHEXP_TEST_NO_BROWSER): " + m.Game); return; }
         try { LetOthersUp(); Process.Start(SysExe.Explorer, GameStarter.Q(m.Game)); }
-        catch (Exception e) { ShowMessage("Settings", "Could not open " + WrapPath(m.Game) + ": " + e.Message, () => Go(Page.Settings)); }
+        catch (Exception e) { ShowMessage(L.T("ui.settings_title", "Settings"), L.F("ui.open_failed", "Could not open {0}: {1}", WrapPath(m.Game), e.Message), () => Go(Page.Settings)); }
     }
 
     void PaintReport(Graphics g) {
         var win = Rc(56, 70, LW - 112, 300);
-        float y = Window(g, "Bug report", win) / S, x0 = 76, x1 = LW - 76;
+        float y = Window(g, L.T("ui.report_title", "Bug report"), win) / S, x0 = 76, x1 = LW - 76;
         AddClose(Rc(LW - 56 - 42, 75, 33, 33), () => Go(Page.Main));
         float by = 70 + 300 - 56;
         if (reportPath == null && reportPlan == null) {
-            Body(g, "Collects the launcher and game logs, your Windows, CPU and GPU and the antivirus name, with user, folder, town, hearthling and Steam names removed. You see what goes in before anything is saved; then the zip goes to your desktop and your browser opens a new bug report on GitHub. The launcher itself sends nothing.", Rc(x0, y, x1 - x0, 100), 12.5f);
+            Body(g, L.T("ui.report_intro", "Collects the launcher and game logs, your Windows, CPU, GPU and antivirus name, with user, folder, town, hearthling and Steam names removed. You see everything before it is saved. The zip goes to your desktop and your browser opens a new GitHub bug report. The launcher sends nothing itself."), Rc(x0, y, x1 - x0, 100), 12.5f);
             y += 106;
-            Check(ref y, "Include the last 2 crash dumps (they can contain game memory)", withDumps, v => withDumps = v, x0);
-            Button(Rc(x1 - 170, by, 170, 40), "Preview", "gold", 16, DoReportPreview, !busy);
+            Check(ref y, L.T("ui.report_dumps", "Include the last 2 crash dumps (they can contain game memory)"), withDumps, v => withDumps = v, x0);
+            Button(Rc(x1 - 170, by, 170, 40), L.T("ui.btn_preview", "Preview"), "gold", 16, DoReportPreview, !busy);
         } else if (reportPath == null) {
             // the preview (pre-beta idea 4): what goes in, after redaction; nothing is written yet
             var p = reportPlan; int dumps = withDumps ? BugReport.RecentDumps(2).Count() : 0;
-            string what = "What goes in, names and paths already removed:\n" + p.Texts.Count + " files, " + Math.Max(1, p.TextBytes / 1024) + " KB of logs and settings" +
-                          (withDumps ? (dumps > 0 ? ", and " + dumps + " crash dump(s)" : " (no crash dumps found)") : ", no crash dumps") + ".\n" +
-                          "Removed: " + p.Removed.Paths + " paths and user / folder names, " + p.Removed.Names + " town, hearthling and Steam names.\n" +
-                          "Script errors in the game log: " + (p.Errors.Count == 0 ? "none" : p.Errors.Count + " kind(s), " + p.Errors.Sum(e => e.Count) + " in all") + ".";
+            string what = L.T("ui.report_what", "What goes in, names and paths already removed:") + "\n" +
+                          L.N("ui.report_files", "{0} files, {1} KB of logs and settings", "{0} files, {1} KB of logs and settings", p.Texts.Count, Math.Max(1, p.TextBytes / 1024)) +
+                          (withDumps ? (dumps > 0 ? L.N("ui.report_dumps_fit", ", and {0} crash dump if it fits in GitHub's 25 MB limit", ", and up to {0} crash dumps, as many as fit in GitHub's 25 MB limit", dumps) : " " + L.T("ui.report_no_dumps_found", "(no crash dumps found)")) : L.T("ui.report_no_dumps", ", no crash dumps")) + ".\n" +
+                          L.F("ui.report_removed", "Removed: {0} paths and user / folder names, {1} town, hearthling and Steam names.", p.Removed.Paths, p.Removed.Names) + "\n" +
+                          (p.Errors.Count == 0 ? L.T("ui.report_errors_none", "Script errors in the game log: none.")
+                                               : L.N("ui.report_errors", "Script errors in the game log: {0} kind(s), {1} in all.", "Script errors in the game log: {0} kind(s), {1} in all.", p.Errors.Count, p.Errors.Sum(e => e.Count)));
             Body(g, what, Rc(x0, y, x1 - x0, 96), 12f);
             if (p.Notes.Count > 0) Body(g, string.Join("\n", p.Notes.Take(2)), Rc(x0, y + 100, x1 - x0, 80), 10.5f, Color.FromArgb(0xFF, 0xC0, 0x80));
-            Button(Rc(x0, by, 130, 40), "Look inside", "grey", 14, LookInside, !busy);
-            Button(Rc(x0 + 138, by, 100, 40), "Back", "grey", 14, () => { reportPlan = null; Go(Page.Report); }, !busy);
-            Button(Rc(x1 - 190, by, 190, 40), "Save + GitHub", "gold", 16, DoReportSave, !busy);
+            Button(Rc(x0, by, 130, 40), L.T("ui.btn_look_inside", "Look inside"), "grey", 14, LookInside, !busy);
+            Button(Rc(x0 + 138, by, 100, 40), L.T("ui.btn_back", "Back"), "grey", 14, () => { reportPlan = null; Go(Page.Report); }, !busy);
+            Button(Rc(x1 - 190, by, 190, 40), L.T("ui.btn_save_github", "Save + GitHub"), "gold", 16, DoReportSave, !busy);
         } else {
-            Body(g, "Saved: " + reportPath + "\n\nGitHub's new bug report page is open in your browser (a free GitHub account is needed). Describe what happened, then drag the zip into its text box.", Rc(x0, y, x1 - x0, 130), 12.5f);
-            Button(Rc(x0, 70 + 300 - 56, 130, 40), "Show the file", "grey", 14, () => { LetOthersUp(); Process.Start(SysExe.Explorer, "/select," + GameStarter.Q(reportPath)); }, true);
-            Button(Rc(x0 + 138, 70 + 300 - 56, 150, 40), "Open GitHub", "grey", 14, OpenIssuePage, true);
-            Button(Rc(x1 - 110, 70 + 300 - 56, 110, 40), "Back", "gold", 16, () => { reportPath = null; reportPlan = null; Go(Page.Main); }, true);
+            // (Wine / Proton: the Linux path, the one the player's file manager shows; Platform.Shown)
+            // (issue 9: GitHub takes up to 25 MB; a crash dump that did not fit is named with its folder, never in the issue)
+            var sv = reportSaved; var left = sv != null ? sv.DumpsLeft : new List<FileInfo>();
+            string leftOut = left.Count == 0 ? "" : "\n" + L.N("ui.report_dumps_left",
+                "Left out to stay under GitHub's 25 MB limit: {0} crash dump ({1}). It stays in {2}. Send it only if we ask.",
+                "Left out to stay under GitHub's 25 MB limit: {0} crash dumps ({1}). They stay in {2}. Send them only if we ask.",
+                left.Count, string.Join("; ", left.Select(d => d.Name + ", " + BugReport.Mb(d.Length))), Platform.Shown(left[0].DirectoryName));
+            Body(g, L.F("ui.report_saved", "Saved: {0}", Platform.Shown(reportPath) + (sv != null ? " (" + BugReport.Mb(sv.Bytes) + ")" : "")) + leftOut + "\n\n" +
+                    L.T("ui.report_saved_next", "A new GitHub bug report is open in your browser (needs a free GitHub account). Describe what happened, then drag the zip into its text box."),
+                 Rc(x0, y, x1 - x0, by - 8 - y), left.Count > 0 ? 11.5f : 12.5f);
+            Button(Rc(x0, 70 + 300 - 56, 130, 40), L.T("ui.btn_show_file", "Show the file"), "grey", 14, () => { LetOthersUp(); Process.Start(SysExe.Explorer, "/select," + GameStarter.Q(reportPath)); }, true);
+            Button(Rc(x0 + 138, 70 + 300 - 56, 150, 40), L.T("ui.btn_open_github", "Open GitHub"), "grey", 14, OpenIssuePage, true);
+            Button(Rc(x1 - 110, 70 + 300 - 56, 110, 40), L.T("ui.btn_back", "Back"), "gold", 16, () => { reportPath = null; reportPlan = null; Go(Page.Main); }, true);
         }
     }
 
     void PaintUninstall(Graphics g) {
         var win = Rc(56, 60, LW - 112, 320);
-        float y = Window(g, "Uninstall Stonehearth Expanded", win) / S, x0 = 76, x1 = LW - 76;
+        float y = Window(g, L.T("ui.uninstall_title", "Uninstall Stonehearth Expanded"), win) / S, x0 = 76, x1 = LW - 76;
         AddClose(Rc(LW - 56 - 42, 65, 33, 33), () => Go(Page.Settings));
-        Body(g, "Every game file goes back to its stock version, checked byte for byte. All Stonehearth Expanded files are removed, the launcher too. Your saves are not touched.", Rc(x0, y, x1 - x0, 80), 12.5f);
+        Body(g, L.T("ui.uninstall_intro", "Every game file goes back to stock (checked byte for byte). All Stonehearth Expanded files are removed, including the launcher. Your saves are not touched."), Rc(x0, y, x1 - x0, 80), 12.5f);
         y += 86;
-        Check(ref y, "Keep the logs for a bug report (stonehearth_expanded\\logs)", keepLogs, v => keepLogs = v, x0);
-        if (launchOptOurs) Body(g, "Steam's launch option that \"Set it for me\" wrote is put back too (Steam has to be closed for that).", Rc(x0, y + 2, x1 - x0, 36), 11.5f, Color.FromArgb(0xFF, 0xC0, 0x80));
-        else if (launchOptSet) Body(g,"Also remove the Stonehearth launch option in Steam afterwards, or Steam's Play will fail.", Rc(x0, y + 2, x1 - x0, 36), 11.5f, Color.FromArgb(0xFF, 0xC0, 0x80));
-        Button(Rc(x0, 60 + 320 - 58, 150, 40), "Uninstall", "red", 16, DoUninstall, !busy);
-        Button(Rc(x1 - 110, 60 + 320 - 58, 110, 40), "Cancel", "grey", 15, () => Go(Page.Settings), !busy);
+        Check(ref y, L.T("ui.uninstall_keep_logs", "Keep the logs for a bug report (stonehearth_expanded\\logs)"), keepLogs, v => keepLogs = v, x0);
+        if (launchOptOurs) Body(g, L.T("ui.uninstall_lo_ours", "The Steam launch option set by \"Set it for me\" is put back too (Steam must be closed for that)."), Rc(x0, y + 2, x1 - x0, 36), 11.5f, Color.FromArgb(0xFF, 0xC0, 0x80));
+        else if (launchOptSet) Body(g, L.T("ui.uninstall_lo_other", "Also remove the Stonehearth launch option in Steam afterwards, or Steam's Play will fail."), Rc(x0, y + 2, x1 - x0, 36), 11.5f, Color.FromArgb(0xFF, 0xC0, 0x80));
+        Button(Rc(x0, 60 + 320 - 58, 150, 40), L.T("ui.btn_uninstall_now", "Uninstall"), "red", 16, DoUninstall, !busy);
+        Button(Rc(x1 - 110, 60 + 320 - 58, 110, 40), L.T("ui.btn_cancel", "Cancel"), "grey", 15, () => Go(Page.Settings), !busy);
     }
 
     void PaintMessage(Graphics g) {
@@ -576,10 +889,11 @@ public class MainForm : Form {
 
     void PaintFind(Graphics g) {
         var win = Rc(56, 110, LW - 112, 250);
-        float y = Window(g, "Where is Stonehearth?", win) / S;
-        Body(g, "Stonehearth (Steam) was not found" + (Fs.DevGuard ? " (dev build: the live Steam library is not used)" : "") + ". Choose the game folder: the one that holds x64\\Stonehearth.exe.", Rc(76, y, LW - 152, 90), 12.5f);
-        Button(Rc(76, 110 + 250 - 58, 170, 40), "Choose folder…", "gold", 15, ChooseFolder, true);
-        Button(Rc(LW - 76 - 110, 110 + 250 - 58, 110, 40), "Close", "grey", 15, Close, true);
+        float y = Window(g, L.T("ui.find_title", "Where is Stonehearth?"), win) / S;
+        Body(g, (Fs.DevGuard ? L.T("ui.find_not_found_dev", "Stonehearth (Steam) was not found (dev build: the live Steam library is not used).") : L.T("ui.find_not_found", "Stonehearth (Steam) was not found.")) +
+                " " + L.T("ui.find_choose", "Choose the game folder: the one that holds x64\\Stonehearth.exe."), Rc(76, y, LW - 152, 90), 12.5f);
+        Button(Rc(76, 110 + 250 - 58, 170, 40), L.T("ui.btn_choose_folder", "Choose folder…"), "gold", 15, ChooseFolder, true);
+        Button(Rc(LW - 76 - 110, 110 + 250 - 58, 110, 40), L.T("ui.btn_close", "Close"), "grey", 15, Close, true);
     }
 
     // ------------------------------------------------------------------ widgets
@@ -593,7 +907,39 @@ public class MainForm : Form {
         ws.Add(w); y += 31;
     }
     void PaintWidget(Graphics g, W w) {
+        if (!w.Clip.HasValue) { PaintWidgetIn(g, w); return; }
+        if (!w.Clip.Value.IntersectsWith(w.R)) return;   // (scrolled out of view)
+        var st = g.Save(); g.SetClip(w.Clip.Value);
+        try { PaintWidgetIn(g, w); } finally { g.Restore(st); }
+    }
+    void PaintWidgetIn(Graphics g, W w) {
         bool hov = Same(w, hover) && w.Enabled, down = Same(w, pressed) && hov;
+        if (w.Kind == 4) {   // Settings' scrollbar: a dark track, the thumb in the texts' beige (lighter under the mouse / dragged)
+            using (var b = new SolidBrush(Color.FromArgb(120, 0, 0, 0))) FillRound(g, b, w.R, w.R.Width / 2);
+            var th = new RectangleF(setThumbPx.X + X(2), setThumbPx.Y + X(2), setThumbPx.Width - X(4), setThumbPx.Height - X(4));
+            using (var b = new SolidBrush(setDrag || hov ? Color.FromArgb(0xFF, 0xE1, 0x56) : Color.FromArgb(0xC8, 0xBC, 0xA4))) FillRound(g, b, th, th.Width / 2);
+            return;
+        }
+        if (w.Kind == 5) {   // the open language list's panel
+            using (var b = new SolidBrush(Color.FromArgb(245, 34, 28, 24))) g.FillRectangle(b, w.R);
+            using (var p = new Pen(Color.FromArgb(0xC8, 0xBC, 0xA4), X(1.2f))) g.DrawRectangle(p, w.R.X, w.R.Y, w.R.Width, w.R.Height);
+            return;
+        }
+        if (w.Style == "list" || w.Style == "listreq") {   // a language in the open list: its own name in its own font; the chosen one gold
+            if (w.Style == "listreq") using (var p = new Pen(Color.FromArgb(110, 0xC8, 0xBC, 0xA4), X(1))) g.DrawLine(p, w.R.X + X(4), w.R.Y - X(2), w.R.Right - X(4), w.R.Y - X(2));
+            if (hov) using (var b = new SolidBrush(Color.FromArgb(70, 255, 255, 255))) g.FillRectangle(b, w.R);
+            Draw.Text(g, w.Text, w.Font ?? A.Body, X(w.Size), !w.Enabled ? Color.FromArgb(0x8A, 0x8A, 0x8A) : w.Checked ? Color.FromArgb(0xFF, 0xC0, 0x00) : hov ? Color.FromArgb(0xFF, 0xE1, 0x56) : w.Style == "listreq" ? Muted : Color.White,
+                      Color.FromArgb(220, 0, 0, 0), new RectangleF(w.R.X + X(8), w.R.Y, w.R.Width - X(12), w.R.Height), 0, true, X(2.6f), true);
+            return;
+        }
+        if (w.Kind == 3) {   // UPDATE's arrow (the rising PLAY menu): a small upward triangle at the button's right end, a thin line left of it
+            using (var p = new Pen(Color.FromArgb(110, 0, 0, 0), X(1.2f))) g.DrawLine(p, w.R.X, w.R.Y + X(4), w.R.X, w.R.Bottom - X(4));
+            float cx = w.R.X + w.R.Width / 2, cy = w.R.Y + w.R.Height / 2, s = X(7);
+            var pts = new[] { new PointF(cx - s, cy + s * 0.55f), new PointF(cx + s, cy + s * 0.55f), new PointF(cx, cy - s * 0.75f) };
+            using (var b = new SolidBrush(hov || playMenu.Open ? Color.FromArgb(0xFF, 0xE1, 0x56) : Color.White)) g.FillPolygon(b, pts);
+            using (var p = new Pen(Color.FromArgb(230, 0, 0, 0), X(1.6f))) g.DrawPolygon(p, pts);
+            return;
+        }
         if (w.Kind == 2 && !w.Corner) {   // (the corner close is drawn below, as a button)
             if (A.Close != null) { var a = g.CompositingQuality; g.DrawImage(A.Close, w.R); if (hov) using (var b = new SolidBrush(Color.FromArgb(50, 255, 255, 255))) g.FillEllipse(b, w.R); }
             else Draw.Text(g, "✕", FontFamily.GenericSansSerif, X(18), Color.White, Color.Black, w.R, 1, true);
@@ -603,7 +949,8 @@ public class MainForm : Form {
             var box = new RectangleF(w.R.X, w.R.Y + (w.R.Height - X(25)) / 2, X(25), X(25));
             var img = w.Checked ? A.CheckOn : A.CheckOff;
             if (img != null) g.DrawImage(img, box); else { g.FillRectangle(Brushes.SlateGray, box); if (w.Checked) Draw.Text(g, "✓", FontFamily.GenericSansSerif, X(18), Color.White, Color.Transparent, box, 1, true); }
-            Draw.Text(g, w.Text, A.Body, X(12.5f), hov ? Color.FromArgb(0xFF, 0xE1, 0x56) : Color.White, Color.FromArgb(220, 0, 0, 0), new RectangleF(box.Right + X(10), w.R.Y, w.R.Width - X(40), w.R.Height), 0, true, X(2.6f));
+            if (!w.Enabled) using (var b = new SolidBrush(Color.FromArgb(150, 30, 30, 30))) g.FillRectangle(b, box);   // greyed out
+            Draw.Text(g, w.Text, A.Body, X(12.5f), !w.Enabled ? Color.FromArgb(0x8A, 0x8A, 0x8A) : hov ? Color.FromArgb(0xFF, 0xE1, 0x56) : Color.White, Color.FromArgb(220, 0, 0, 0), new RectangleF(box.Right + X(10), w.R.Y, w.R.Width - X(40), w.R.Height), 0, true, X(2.6f));
             return;
         }
         Image bg; A.Buttons.TryGetValue(hov && w.Style == "grey" ? "hover" : w.Style, out bg);
@@ -611,14 +958,29 @@ public class MainForm : Form {
         var r = down ? new RectangleF(w.R.X, w.R.Y + X(2), w.R.Width, w.R.Height - X(2)) : w.R;
         Draw.NineSlice(g, bg, r, 9, 9, 13, 9, S);   // the game's border slices for its button*.png
         if (hov && w.Style != "grey") using (var b = new SolidBrush(Color.FromArgb(40, 255, 255, 255))) g.FillRectangle(b, r.X + X(4), r.Y + X(4), r.Width - X(8), r.Height - X(12));
-        var tr = new RectangleF(r.X + X(6), r.Y + X(1), r.Width - X(12), r.Height - X(8));
+        var tr = new RectangleF(r.X + X(6), r.Y + X(1), r.Width - X(12) - (w.Tag == "drop" ? X(14) : 0), r.Height - X(8));
+        if (w.Tag == "drop") {   // the language dropdown: a small triangle at its right end (pointing up while the list is open)
+            float cx = r.Right - X(15), cy = r.Y + (r.Height - X(5)) / 2, s = X(5.5f);
+            var pts = langListOpen ? new[] { new PointF(cx - s, cy + s * 0.5f), new PointF(cx + s, cy + s * 0.5f), new PointF(cx, cy - s * 0.6f) }
+                                   : new[] { new PointF(cx - s, cy - s * 0.5f), new PointF(cx + s, cy - s * 0.5f), new PointF(cx, cy + s * 0.6f) };
+            using (var b = new SolidBrush(Color.FromArgb(40, 34, 30))) g.FillPolygon(b, pts);
+        }
         if (w.Style == "gold" || w.Style == "green" || w.Style == "red" || w.Style == "warn" || w.Style == "blue")
             Draw.Text(g, w.Text, A.Control, X(w.Size), Color.White, Color.FromArgb(230, 0, 0, 0), tr, 1, true, X(w.Size > 20 ? 5 : 3.5f));
         else
             Draw.Text(g, w.Text, A.Control, X(w.Size), Color.Black, Color.FromArgb(0x9D, 0xA8, 0xB0), tr, 1, true, X(3));
         if (!w.Enabled) using (var b = new SolidBrush(Color.FromArgb(140, 30, 30, 30))) g.FillRectangle(b, r);
     }
-    W Hit(Point p) { for (int i = ws.Count - 1; i >= 0; i--) if (ws[i].R.Contains(p)) return ws[i]; return null; }
+    static void FillRound(Graphics g, Brush b, RectangleF r, float rad) {
+        rad = Math.Max(0.5f, Math.Min(rad, Math.Min(r.Width, r.Height) / 2));
+        using (var path = new GraphicsPath()) {
+            path.AddArc(r.X, r.Y, rad * 2, rad * 2, 180, 90); path.AddArc(r.Right - rad * 2, r.Y, rad * 2, rad * 2, 270, 90);
+            path.AddArc(r.Right - rad * 2, r.Bottom - rad * 2, rad * 2, rad * 2, 0, 90); path.AddArc(r.X, r.Bottom - rad * 2, rad * 2, rad * 2, 90, 90);
+            path.CloseFigure(); g.FillPath(b, path);
+        }
+    }
+    // (a widget in Settings' scrolled part counts only inside it)
+    W Hit(Point p) { for (int i = ws.Count - 1; i >= 0; i--) if (ws[i].R.Contains(p) && (!ws[i].Clip.HasValue || ws[i].Clip.Value.Contains(p))) return ws[i]; return null; }
     // The widget list is rebuilt (new objects) on EVERY paint, and a paint runs between mouse down and up (OnMouseDown
     // invalidates). So the same button is a different object by the time of the click: compare by kind, place and text,
     // never by reference, and run the CURRENT widget's action. (Reference comparison dropped every mouse click.)
@@ -627,24 +989,65 @@ public class MainForm : Form {
     [DllImport("user32.dll")] static extern bool ReleaseCapture();
     [DllImport("user32.dll")] static extern IntPtr SendMessage(IntPtr h, int msg, IntPtr w, IntPtr l);
     protected override void OnMouseMove(MouseEventArgs e) {
+        if (setDrag) {   // the scrollbar's thumb follows the mouse
+            float travel = setBarPx.Height - setThumbPx.Height;
+            if (travel > 0) ScrollTo(setDragScroll0 + (e.Y - setDragY0) / travel * setScrollMax, "drag");
+            return;
+        }
         var h = Hit(e.Location);
         bool same = h == null ? hover == null : Same(h, hover);
         if (!same) { hover = h; Cursor = h != null && h.Enabled ? (A.Hand ?? Cursors.Hand) : (A.Arrow ?? Cursors.Default); Invalidate(); }
+        // the rising PLAY menu: open while the mouse is on UPDATE (or its arrow) or on PLAY; a hover menu closes off both
+        if (page == Page.Main && OnlineUpdate() != null && !busy &&
+            playMenu.Hover(h != null && (h.Tag == "update" || h.Tag == "arrow"), h != null && h.Tag == "menuplay")) { MenuLog(); Invalidate(); }
     }
-    protected override void OnMouseLeave(EventArgs e) { hover = null; Invalidate(); }
+    protected override void OnMouseLeave(EventArgs e) {
+        if (TestInvisible) return;   // (the real mouse is never over the invisible test window: every leave is Windows' own, not the test's)
+        hover = null; if (playMenu.Leave()) MenuLog(); Invalidate();
+    }
     protected override void OnMouseDown(MouseEventArgs e) {
         if (e.Button != MouseButtons.Left) return;
         var h = Hit(e.Location);
+        // a click outside UPDATE, its arrow and PLAY closes a menu that stays open (arrow / Up key)
+        if ((h == null || (h.Tag != "update" && h.Tag != "arrow" && h.Tag != "menuplay")) && playMenu.ClickElsewhere()) { MenuLog(); Invalidate(); }
+        // an open language list: a click outside it (and its dropdown) only closes it
+        if (langListOpen && (h == null || (h.Tag != "langitem" && h.Tag != "langlist" && h.Tag != "drop"))) { CloseLanguageList(); return; }
+        if (h != null && h.Kind == 4) {   // the scrollbar: the thumb is dragged, a click above / below it scrolls a page
+            if (setThumbPx.Contains(e.Location)) { setDrag = true; setDragY0 = e.Y; setDragScroll0 = setScroll; Capture = true; Invalidate(); }
+            else ScrollTo(setScroll + (e.Y < setThumbPx.Top ? -1 : 1) * SettingsPage(), "scrollbar");
+            return;
+        }
         if (h == null) { ReleaseCapture(); SendMessage(Handle, 0xA1, (IntPtr)2, IntPtr.Zero); return; }   // drag the window
         pressed = h; Invalidate();
     }
+    float SettingsPage() { return Math.Max(SetStep, setViewPx.Height / S - SetStep); }   // Page Up / Down: the view less one row
+    protected override void OnMouseWheel(MouseEventArgs e) {
+        base.OnMouseWheel(e);
+        if (page != Page.Settings) return;
+        if (langListOpen) { CloseLanguageList(); return; }
+        ScrollTo(setScroll - e.Delta / 120f * SetStep, "wheel");
+    }
     protected override void OnMouseUp(MouseEventArgs e) {
+        if (setDrag) { setDrag = false; Capture = false; logScrollBy = "the scrollbar dragged"; lastRects = null; Invalidate(); return; }
         var h = Hit(e.Location); var p = pressed; pressed = null; Invalidate();
         if (h != null && Same(h, p) && h.Enabled) h.Click?.Invoke();
     }
     protected override void OnKeyDown(KeyEventArgs e) {
+        // the rising PLAY menu without a mouse: Up opens it (PLAY above UPDATE), Enter then plays, Down / Esc close it
+        if (page == Page.Main && OnlineUpdate() != null && !busy) {
+            if (e.KeyCode == Keys.Enter && playMenu.Open) { DoMenuPlay(); return; }
+            bool was = playMenu.Open;
+            if (playMenu.Key(e.KeyCode)) { if (playMenu.Open != was) MenuLog(); Invalidate(); return; }   // (Esc on an open menu: the menu only)
+        }
+        if (page == Page.Settings) {
+            if (langListOpen && e.KeyCode == Keys.Escape) { CloseLanguageList(); return; }   // (Esc on an open list: the list only)
+            float to = e.KeyCode == Keys.PageDown ? setScroll + SettingsPage() : e.KeyCode == Keys.PageUp ? setScroll - SettingsPage()
+                     : e.KeyCode == Keys.Down ? setScroll + SetStep : e.KeyCode == Keys.Up ? setScroll - SetStep
+                     : e.KeyCode == Keys.Home ? 0 : e.KeyCode == Keys.End ? setScrollMax : float.NaN;
+            if (!float.IsNaN(to)) { CloseLanguageList(); ScrollTo(to, e.KeyCode.ToString()); return; }
+        }
         if (e.KeyCode == Keys.Escape) { if (page == Page.Main || page == Page.Find) Close(); else Go(Page.Main); }
-        if (e.KeyCode == Keys.Enter) { var gold = ws.LastOrDefault(w => (w.Style == "gold" || w.Style == "green") && w.Enabled && w.Kind == 0); gold?.Click?.Invoke(); }   // the page's main button (PLAY is green)
+        if (e.KeyCode == Keys.Enter) { var gold = ws.LastOrDefault(w => (w.Style == "gold" || w.Style == "green") && w.Enabled && w.Kind == 0); gold?.Click?.Invoke(); }   // the page's main button (PLAY is green; with an update UPDATE)
     }
 
     // ------------------------------------------------------------------ actions
@@ -663,6 +1066,16 @@ public class MainForm : Form {
             try { savesInfo = SaveBackup.Measure(m.Game); } catch (Exception e) { savesInfo = null; Log.W("saves: cannot read " + SaveBackup.SavesDir(m.Game) + ": " + e.Message); }
             backups = SaveBackup.Backups();
         }
+        // Settings (its Mods section): the first-start defaults (once) and whatever still waits go into user_settings.json
+        // now (the game may have been closed since), then the section reads the state. A new visit starts at the top; back
+        // from a question, Saves or Uninstall it is where it was
+        if (p == Page.Settings && m != null && p != page) {
+            if (page == Page.Main) setScroll = 0;
+            langListOpen = false; setDrag = false;
+            if (ModsAllowed) ModsWrite(() => WorkshopMods.OfferDefaults(m));
+            else { try { modsView = WorkshopMods.Read(m); } catch (Exception e) { modsView = null; Log.W("mods: the state is unreadable: " + e.Message); } }
+        }
+        if (p != Page.Settings) { langListOpen = false; setDrag = false; }
         if (p != page) { Log.W("window page: " + p); logShown = true; }   // what the player opened (bug reports; offline_test's click check)
         page = p; hover = pressed = null; Invalidate();
     }
@@ -678,21 +1091,22 @@ public class MainForm : Form {
         Log.W("window message: " + title + ": " + (text ?? "").Replace(PathBreak, "").Replace("\r", "").Replace("\n", " / "));
         msgTitle = title; msgText = text;
         msgButtons = extra.ToList();
-        msgButtons.Add(new W { Text = "OK", Style = "gold", Click = back ?? (() => Go(Page.Main)) });
+        msgButtons.Add(new W { Text = L.T("ui.btn_ok", "OK"), Style = "gold", Click = back ?? (() => Go(Page.Main)) });
         Go(Page.Message);
     }
-    W ReportButton() { return new W { Text = "Bug report", Style = "blue", Click = () => { reportPlan = null; reportPath = null; Go(Page.Report); } }; }
+    W ReportButton() { return new W { Text = L.T("ui.btn_bug_report", "Bug report"), Style = "blue", Click = () => { reportPlan = null; reportPath = null; Go(Page.Report); } }; }
+    static string StoppedTitle { get { return L.T("ui.title_stopped", "Stopped"); } }
 
     void Busy(bool on) { busy = on; if (on) anim.Start(); else anim.Stop(); Invalidate(); }
     // run work on a worker thread; StopException texts are shown to the player
     void Run(string start, Action work, Action done = null) {
         Busy(true); status = start; Invalidate();
         var t = new Thread(() => {
-            string err = null, title = "Stopped";
+            string err = null, title = StoppedTitle;
             try { work(); }
             catch (StopException e) { err = e.Message; }
-            catch (GuardException e) { err = e.Message; title = "Refused"; }
-            catch (Exception e) { err = "Something went wrong: " + e.Message + "\n\nDetails are in stonehearth_expanded\\launcher.log."; title = "Error"; Log.W("error: " + e); }
+            catch (GuardException e) { err = e.Message; title = L.T("ui.title_refused", "Refused"); }
+            catch (Exception e) { err = L.F("ui.went_wrong", "Something went wrong: {0}", e.Message) + "\n\n" + L.T("ui.details_in_log", "Details are in stonehearth_expanded\\launcher.log."); title = L.T("ui.title_error", "Error"); Log.W("error: " + e); }
             BeginInvoke((Action)(() => {
                 Busy(false);
                 if (err != null) { status = err; ShowMessage(title, err, null, ReportButton()); }
@@ -711,16 +1125,17 @@ public class MainForm : Form {
     // a repair of missing files. A failed or cancelled backup asks before installing without one; never silent.
     void DoInstall() {
         string payload = InstallSource();
-        if (m.GameRunning()) { ShowMessage("Stopped", "Stonehearth is running. Close the game first, then press Install again.", null); return; }
+        if (m.GameRunning()) { ShowMessage(StoppedTitle, L.T("ui.install_game_running", "Stonehearth is running. Close the game first, then press Install again."), null); return; }
         SaveBackup.Info si;
         try { si = SaveBackup.Measure(m.Game); }
-        catch (Exception e) { AskInstallWithoutBackup(payload, "Your saves could not be read for the backup: " + e.Message, false); return; }
-        if (si.Files == 0) { Log.W("save backup: no saves yet, nothing to back up before the install"); InstallNow(payload, null, false, "there are no saves yet in " + SaveBackup.SavesDir(m.Game) + ", so there was nothing to back up."); return; }
+        catch (Exception e) { AskInstallWithoutBackup(payload, L.F("ui.saves_unreadable", "Your saves could not be read for the backup: {0}", e.Message), false); return; }
+        if (si.Files == 0) { Log.W("save backup: no saves yet, nothing to back up before the install"); InstallNow(payload, null, false, L.F("ui.no_saves_yet", "there are no saves yet in {0}, so there was nothing to back up.", SaveBackup.SavesDir(m.Game))); return; }
         RunBackup(true, r => InstallNow(payload, r, false, null), (err, cancelled) => AskInstallWithoutBackup(payload, err, cancelled));
     }
     void AskInstallWithoutBackup(string payload, string err, bool cancelled) {
-        ShowAsk(cancelled ? "Save backup cancelled" : "Save backup failed", err + "\n\nInstall without a backup? The install does not touch your saves either way.", "Cancel",
-                () => Go(Page.Main), new W { Text = "Install without a backup", Style = "grey", Click = () => InstallNow(payload, null, true, err) });
+        ShowAsk(cancelled ? L.T("ui.backup_cancelled_title", "Save backup cancelled") : L.T("ui.backup_failed_title", "Save backup failed"),
+                err + "\n\n" + L.T("ui.install_without_backup_ask", "Install without a backup? The install does not touch your saves either way."), L.T("ui.btn_cancel", "Cancel"),
+                () => Go(Page.Main), new W { Text = L.T("ui.btn_install_without_backup", "Install without a backup"), Style = "grey", Click = () => InstallNow(payload, null, true, err) });
     }
     // The Installed message always says what became of the save backup (user 2026-11-23): the full path of the zip it
     // wrote, with "Open backups folder"; or that none was made, and why.
@@ -728,24 +1143,24 @@ public class MainForm : Form {
         Go(Page.Main);
         if (withoutBackup) Log.W("install: without a save backup (the player chose it)");
         string saved = backup != null ? BackedUpText(backup) + "\n\n"
-                     : withoutBackup ? "Installed WITHOUT a save backup (you chose it). The backup did not work: " + why + "\n\n"
-                     : why != null ? "No save backup: " + why + "\n\n" : "";
+                     : withoutBackup ? L.F("ui.installed_without_backup", "Installed WITHOUT a save backup (you chose it). The backup did not work: {0}", why) + "\n\n"
+                     : why != null ? L.F("ui.no_backup_why", "No save backup: {0}", why) + "\n\n" : "";
         var extra = new List<W>();
-        if (backup != null) extra.Add(new W { Text = "Open backups folder", Style = "grey", Click = () => OpenBackups(() => Go(Page.Main)) });
+        if (backup != null) extra.Add(new W { Text = L.T("ui.btn_open_backups", "Open backups folder"), Style = "grey", Click = () => OpenBackups(() => Go(Page.Main)) });
         // the desktop shortcut, asked at install (user, beta 2 play test L6; Settings has the same button)
-        extra.Add(new W { Text = "Create desktop shortcut", Style = "grey", Click = () => {
-            try { AppContext_.CreateShortcut(m); status = ReadyStatus(m.Ace()) + "; desktop shortcut created"; } catch (Exception e) { status = "Could not create the desktop shortcut: " + e.Message; }
+        extra.Add(new W { Text = L.T("ui.btn_shortcut_create", "Create desktop shortcut"), Style = "grey", Click = () => {
+            try { AppContext_.CreateShortcut(m); status = ReadyStatus(m.Ace()) + L.T("ui.shortcut_created_suffix", "; desktop shortcut created"); } catch (Exception e) { status = L.F("ui.shortcut_failed", "Could not make the desktop shortcut: {0}", e.Message); }
             AfterInstalled();
         } });
-        Run("Installing…", () => { m.Progress = SetStatus; m.Install(payload, ctx.ExeDir); }, () => {
+        Run(L.T("ui.installing", "Installing…"), () => { m.Progress = SetStatus; m.Install(payload, ctx.ExeDir); }, () => {
             status = ReadyStatus(m.Ace()); sub = "";   // (L12: no install path on the main page; Settings shows the game folder)
-            ShowMessage("Installed", "Stonehearth Expanded is installed in\n" + WrapPath(m.Sh) + "\n\n" + saved + (m.InstallNotice != null ? m.InstallNotice + "\n\n" : "") +
+            ShowMessage(L.T("ui.installed_title", "Installed"), L.T("ui.installed_in", "Stonehearth Expanded is installed in") + "\n" + WrapPath(m.Sh) + "\n\n" + saved + (m.InstallNotice != null ? m.InstallNotice + "\n\n" : "") +
                 (m.MoveLines.Count > 0 ? string.Join("\n", m.MoveLines) + "\n\n" : "") +
                 // a setup install keeps this folder (its uninstaller, the payload the next update reads): only the
                 // downloaded setup file may go; an unzipped release folder may go as a whole
                 (AppContext_.SetupFolder(ctx.ExeDir)
-                    ? "Create a desktop shortcut \"Stonehearth Expanded\"? It starts the launcher. You can delete the downloaded setup file afterwards."
-                    : "Create a desktop shortcut \"Stonehearth Expanded\"? It starts the launcher; you can delete the downloaded folder afterwards."),
+                    ? L.T("ui.installed_shortcut_setup", "Create a desktop shortcut \"Stonehearth Expanded\" to start the launcher? You can delete the downloaded setup file afterwards.")
+                    : L.T("ui.installed_shortcut_zip", "Create a desktop shortcut \"Stonehearth Expanded\" to start the launcher? You can delete the downloaded folder afterwards.")),
                 AfterInstalled, extra.ToArray());
         });
     }
@@ -753,45 +1168,46 @@ public class MainForm : Form {
     void AfterInstalled() {
         // (an elevated launcher does not change Steam's settings: asked at the next normal start instead, M2)
         if (Elevation.Elevated()) { Go(Page.Main); return; }
+        // (Wine / Proton: never asked, the launcher does not set it there; Platform.cs)
+        if (Platform.IsWine) { Go(Page.Main); return; }
         string st = ctx.LaunchOptionStatus(m);
         if (m.S.LaunchOptionOffered || st == "set" || st == "set by something else" || st == "no Steam account has Stonehearth") { Go(Page.Main); return; }
         m.S.LaunchOptionOffered = true; SaveSettings();
-        ShowAsk("Steam's Play button",
+        ShowAsk(L.T("ui.steam_play_title", "Steam's Play button"),
             // (beta 3 A2: Steam's own Play already runs Stonehearth Expanded, our Lua DLL loads the hook; the launch option is
             // only for players who want this launcher on every start)
-            "Open this launcher every time you press Play in Steam?\n\n" +
-            "Steam's Play button already starts the game with Stonehearth Expanded. With \"Set it for me\" it opens this launcher " +
-            "first: Lower memory use, the start-up progress, and a message if something goes wrong. \"Set it for me\" puts this " +
-            "launcher into Stonehearth's launch options in Steam. Steam has to be closed for that (the launcher can close it for " +
-            "you); a copy of Steam's settings file is kept, and Settings → Steam's Play button → Remove puts it back exactly.\n\n" +
-            "Or leave Steam as it is. You can decide later in Settings.",
-            "Not now", () => Go(Page.Main), new W { Text = "Set it for me", Style = "grey", Click = () => DoLaunchOptionSet(() => Go(Page.Main)) });
+            L.T("ui.lo_ask_q", "Open this launcher every time you press Play in Steam?") + "\n\n" +
+            L.T("ui.lo_ask_text", "Steam's Play button already starts the game with Stonehearth Expanded. \"Set it for me\" makes it open this launcher " +
+            "first, for Lower memory use, start-up progress and error messages. Steam has to be closed for that (the launcher can " +
+            "close it). Settings → Steam's Play button → Remove puts it back exactly.") + "\n\n" +
+            L.T("ui.lo_ask_later", "Or leave Steam as it is. You can decide later in Settings."),
+            L.T("ui.btn_not_now", "Not now"), () => Go(Page.Main), new W { Text = L.T("ui.btn_set_for_me", "Set it for me"), Style = "grey", Click = () => DoLaunchOptionSet(() => Go(Page.Main)) });
     }
 
     // ---- Steam's Play button: "Set it for me" / "Remove" (SteamConfig.cs; Steam must be closed)
     void DoLaunchOptionSet(Action back) {
-        if (!m.Installed) { ShowMessage("Steam's Play button", "Install Stonehearth Expanded first.", back); return; }
-        if (Elevation.Elevated()) { Log.W("elevated (run as administrator): refused Set it for me"); ShowMessage("Running as administrator", Elevation.Text, back); return; }
-        if (SteamConfig.Running()) { AskCloseSteam("is written", () => DoLaunchOptionSetNow(back), back); return; }
+        if (!m.Installed) { ShowMessage(L.T("ui.steam_play_title", "Steam's Play button"), L.T("ui.lo_install_first", "Install Stonehearth Expanded first."), back); return; }
+        if (Elevation.Elevated()) { Log.W("elevated (run as administrator): refused Set it for me"); ShowMessage(L.T("ui.elevated_title", "Running as administrator"), Elevation.Text, back); return; }
+        if (SteamConfig.Running()) { AskCloseSteam(L.T("ui.close_steam_why_set", "Steam must be closed to set Stonehearth's launch option. It keeps its settings in memory and writes them back when it closes."), () => DoLaunchOptionSetNow(back), back); return; }
         DoLaunchOptionSetNow(back);
     }
     void DoLaunchOptionSetNow(Action back) {
         List<string> lines = null; string exe = AppContext_.InstalledLauncher(m);
-        Run("Setting Steam's launch option for Stonehearth…", () => { lines = SteamConfig.Set(ctx.SteamDir, m.Sh, exe); }, () => {
+        Run(L.T("ui.lo_setting", "Setting Steam's launch option for Stonehearth…"), () => { lines = SteamConfig.Set(ctx.SteamDir, m.Sh, exe); }, () => {
             bool any = SteamConfig.Load(m.Sh).Changes.Count > 0;
-            ShowMessage("Steam's Play button",
-                (any ? "Done: Steam's Play button now starts Stonehearth through this launcher.\n\n" : "Nothing was changed.\n\n") + LaunchOptionLines(lines) +
-                (any ? "\n\nSettings → Steam's Play button → Remove puts it back exactly as it was." : "") + "\n\nYou can start Steam again.", back);
+            ShowMessage(L.T("ui.steam_play_title", "Steam's Play button"),
+                (any ? L.T("ui.lo_done", "Done: Steam's Play button now starts Stonehearth through this launcher.") : L.T("ui.lo_nothing", "Nothing was changed.")) + "\n\n" + LaunchOptionLines(lines) +
+                (any ? "\n\n" + L.T("ui.lo_remove_hint", "Settings → Steam's Play button → Remove puts it back exactly as it was.") : "") + "\n\n" + L.T("ui.lo_start_steam_again", "You can start Steam again."), back);
         });
     }
     void DoLaunchOptionRemove(Action back) {
-        if (SteamConfig.Running()) { AskCloseSteam("is put back", () => DoLaunchOptionRemoveNow(back), back); return; }
+        if (SteamConfig.Running()) { AskCloseSteam(L.T("ui.close_steam_why_remove", "Steam must be closed to put Stonehearth's launch option back. It keeps its settings in memory and writes them back when it closes."), () => DoLaunchOptionRemoveNow(back), back); return; }
         DoLaunchOptionRemoveNow(back);
     }
     void DoLaunchOptionRemoveNow(Action back) {
         List<string> lines = null;
-        Run("Putting Steam's launch option back…", () => { lines = SteamConfig.Remove(m.Sh); }, () =>
-            ShowMessage("Steam's Play button", "Steam's launch option for Stonehearth:\n\n" + LaunchOptionLines(lines) + "\n\nYou can start Steam again.", back));
+        Run(L.T("ui.lo_removing", "Putting Steam's launch option back…"), () => { lines = SteamConfig.Remove(m.Sh); }, () =>
+            ShowMessage(L.T("ui.steam_play_title", "Steam's Play button"), L.T("ui.lo_removed_head", "Steam's launch option for Stonehearth:") + "\n\n" + LaunchOptionLines(lines) + "\n\n" + L.T("ui.lo_start_steam_again", "You can start Steam again."), back));
     }
     // a path in a line ("... kept: C:\...") wrapped readably, as the backup messages do
     string LaunchOptionLines(List<string> lines) {
@@ -800,42 +1216,45 @@ public class MainForm : Form {
             return mm.Success ? l.Substring(0, mm.Index) + "\n" + WrapPath(mm.Value) : l;
         }));
     }
-    // Steam is running: offer Steam's own graceful shutdown (never killed), or the player closes it
-    void AskCloseSteam(string what, Action then, Action back) {
-        ShowAsk("Steam is running",
-            "Steam must be closed while Stonehearth's launch option " + what + ": Steam keeps its settings in memory and writes them back when it closes.\n\n" +
-            "\"Close Steam now\" asks Steam to exit (as Steam's menu → Exit does) and waits for it. Or close Steam yourself, then press the button again.",
-            "Cancel", back, new W { Text = "Close Steam now", Style = "grey", Click = () => {
+    // Steam is running: offer Steam's own graceful shutdown (never killed), or the player closes it; why: the sentence
+    // that says what Steam must be closed for
+    void AskCloseSteam(string why, Action then, Action back) {
+        ShowAsk(L.T("ui.steam_running_title", "Steam is running"),
+            why + "\n\n" +
+            L.T("ui.close_steam_how", "\"Close Steam now\" asks Steam to exit and waits for it. Or close Steam yourself, then press the button again."),
+            L.T("ui.btn_cancel", "Cancel"), back, new W { Text = L.T("ui.btn_close_steam", "Close Steam now"), Style = "grey", Click = () => {
                 bool closed = false;
-                Run("Asking Steam to close…", () => { closed = SteamConfig.CloseSteam(ctx.SteamDir, 60, SetStatus); }, () => {
+                Run(L.T("ui.closing_steam", "Asking Steam to close…"), () => { closed = SteamConfig.CloseSteam(ctx.SteamDir, 60, SetStatus); }, () => {
                     if (closed) then();
-                    else ShowMessage("Steam is still running", "Steam did not close within a minute. Close it yourself (Steam's menu → Exit), then try again.", back);
+                    else ShowMessage(L.T("ui.steam_still_running_title", "Steam is still running"), L.T("ui.steam_still_running", "Steam did not close within a minute. Close it yourself (Steam's menu → Exit), then try again."), back);
                 });
             } });
     }
     // "Your saves were backed up to:" + the zip's full path (wrapped) + what is in it
     static string BackedUpText(SaveBackup.Result r) {
-        return "Your saves were backed up to:\n" + WrapPath(r.Zip) + "\n(" + r.Files + (r.Files == 1 ? " file, " : " files, ") + SaveBackup.Mb(r.Bytes) + ", checked)";
+        return L.T("ui.backed_up_to", "Your saves were backed up to:") + "\n" + WrapPath(r.Zip) + "\n" +
+               L.N("ui.backed_up_what", "({0} file, {1}, checked)", "({0} files, {1}, checked)", r.Files, SaveBackup.Mb(r.Bytes));
     }
 
     // a save backup on its own thread: progress in the status line and the well, cancel through backupCancel
     void RunBackup(bool auto, Action<SaveBackup.Result> ok, Action<string, bool> fail) {
         backupCancel = false; backupRunning = true; progressFrac = 0; Busy(true);
-        string head = auto ? "Backing up your saves before the install… " : "Backing up your saves… ";
-        status = head; Log.W("window status: " + head.TrimEnd());
+        string head = auto ? L.T("ui.backing_up_install", "Backing up your saves before the install…") : L.T("ui.backing_up", "Backing up your saves…");
+        status = head + " "; Log.W("window status: " + head);
         string game = m.Game;
         var t = new Thread(() => {
             SaveBackup.Result r = null; string err = null; bool cancelled = false;
             try {
                 r = SaveBackup.Run(game, auto, (d, tot, phase) => {
                     float pf = tot > 0 ? (float)((double)d / tot) : 0; progressFrac = pf;
-                    status = (phase == "check" ? "Checking the backup… " : head) + (int)(pf * 100) + " %  (" + SaveBackup.Mb(d) + " of " + SaveBackup.Mb(tot) + ")";
+                    status = (phase == "check" ? L.T("ui.checking_backup", "Checking the backup…") : head) + " " +
+                             L.F("ui.backup_progress", "{0} %  ({1} of {2})", (int)(pf * 100), SaveBackup.Mb(d), SaveBackup.Mb(tot));
                 }, () => backupCancel);
             }
             catch (BackupCancelledException e) { err = e.Message; cancelled = true; }
             catch (StopException e) { err = e.Message; }
             catch (GuardException e) { err = e.Message; }
-            catch (Exception e) { err = "The save backup failed: " + e.Message; Log.W("save backup: " + e); }
+            catch (Exception e) { err = L.F("ui.backup_failed", "The save backup failed: {0}", e.Message); Log.W("save backup: " + e); }
             try {
                 BeginInvoke((Action)(() => {
                     backupRunning = false; progressFrac = -1; Busy(false);
@@ -849,22 +1268,24 @@ public class MainForm : Form {
         t.Start();
     }
     void DoBackupNow() {
-        if (m.GameRunning()) { ShowMessage("Saves", "Stonehearth is running. Close the game first: a save being written would not be a good copy.", () => Go(Page.Saves)); return; }
+        string savesTitle = L.T("ui.saves_title", "Saves");
+        if (m.GameRunning()) { ShowMessage(savesTitle, L.T("ui.backup_game_running", "Stonehearth is running. Close the game first so no save changes during the backup."), () => Go(Page.Saves)); return; }
         RunBackup(false,
             r => {
-                if (r == null) { ShowMessage("Saves backed up", "No save backup: there are no saves yet in " + WrapPath(SaveBackup.SavesDir(m.Game)) + ", so nothing was written.", () => Go(Page.Saves)); return; }
-                ShowMessage("Saves backed up", BackedUpText(r) + "\n\n" + SaveBackup.HowToRestore(m.Game),
-                            () => Go(Page.Saves), new W { Text = "Open backups folder", Style = "grey", Click = () => OpenBackups(() => Go(Page.Saves)) });
+                if (r == null) { ShowMessage(L.T("ui.backed_up_title", "Saves backed up"), L.F("ui.backup_no_saves", "No save backup: there are no saves yet in {0}, so nothing was written.", WrapPath(SaveBackup.SavesDir(m.Game))), () => Go(Page.Saves)); return; }
+                ShowMessage(L.T("ui.backed_up_title", "Saves backed up"), BackedUpText(r) + "\n\n" + SaveBackup.HowToRestore(m.Game),
+                            () => Go(Page.Saves), new W { Text = L.T("ui.btn_open_backups", "Open backups folder"), Style = "grey", Click = () => OpenBackups(() => Go(Page.Saves)) });
             },
-            (err, cancelled) => ShowMessage(cancelled ? "Save backup cancelled" : "Save backup failed",
-                                            "No save backup was made: " + err + (err.Contains("Nothing was written") ? "" : " Nothing was written; your saves are untouched."), () => Go(Page.Saves)));
+            // (the cancel message says itself that nothing was written; so does the dev build's refusal)
+            (err, cancelled) => ShowMessage(cancelled ? L.T("ui.backup_cancelled_title", "Save backup cancelled") : L.T("ui.backup_failed_title", "Save backup failed"),
+                                            L.F("ui.backup_not_made", "No save backup was made: {0}", err) + (cancelled || err.Contains("Nothing was written") ? "" : " " + L.T("ui.backup_untouched", "Nothing was written; your saves are untouched.")), () => Go(Page.Saves)));
     }
     // Explorer on the backups folder; on an error a message whose OK goes to `back` (default: the Saves page)
     void OpenBackups(Action back = null) {
         string d = SaveBackup.Dir;
         if (TestNoBrowser()) { Log.W("saves: TEST: Explorer not opened (SHEXP_TEST_NO_BROWSER): " + d); return; }
         try { d = SaveBackup.WriteDir(); Fs.CheckUserFile(Path.Combine(d, "x")); Directory.CreateDirectory(d); LetOthersUp(); Process.Start(SysExe.Explorer, GameStarter.Q(d)); }   // (a dev build without its test folder: refused)
-        catch (Exception e) { ShowMessage("Saves", "Could not open " + WrapPath(d) + ": " + e.Message, back ?? (() => Go(Page.Saves))); }
+        catch (Exception e) { ShowMessage(L.T("ui.saves_title", "Saves"), L.F("ui.open_failed", "Could not open {0}: {1}", WrapPath(d), e.Message), back ?? (() => Go(Page.Saves))); }
     }
     // Saves -> Change…: a folder picker, then the same checks as --cli backup-dir (Manager.SetBackupDir; SaveBackup.Refuse
     // says why a folder cannot be used). Dev builds: SHEXP_TEST_PICK_FOLDER is the picked folder ("cancel": cancelled)
@@ -880,7 +1301,7 @@ public class MainForm : Form {
         string t = Environment.GetEnvironmentVariable("SHEXP_TEST_PICK_FOLDER");
         if (t != null) { Log.W("saves: TEST: no folder picker shown (SHEXP_TEST_PICK_FOLDER): " + t); pick = t; return t != "cancel"; }
 #endif
-        using (var d = new FolderBrowserDialog { Description = "The folder for your save backups (not in the game folder). The backups made so far stay where they are.", ShowNewFolderButton = true }) {
+        using (var d = new FolderBrowserDialog { Description = L.T("ui.pick_backup_folder", "The folder for your save backups (not in the game folder). Existing backups stay where they are."), ShowNewFolderButton = true }) {
             try { if (Directory.Exists(SaveBackup.Dir)) d.SelectedPath = SaveBackup.Dir; } catch { }
             if (d.ShowDialog(this) != DialogResult.OK || string.IsNullOrEmpty(d.SelectedPath)) return false;
             pick = d.SelectedPath; return true;
@@ -889,49 +1310,143 @@ public class MainForm : Form {
     // Change… (a folder) / Default (null): the message says where new backups go and where the earlier ones stay
     void SetBackupDir(string dir) {
         Manager.BackupDirChange c;
+        string title = L.T("ui.save_backups_title", "Save backups");
         try { c = m.SetBackupDir(dir); }
-        catch (StopException e) { ShowMessage("Save backups", "That folder is not used for the backups: " + e.Message, () => Go(Page.Saves)); return; }
-        catch (Exception e) { ShowMessage("Save backups", "The folder could not be set: " + e.Message, () => Go(Page.Saves)); return; }
-        string text = (c.Same ? "Save backups already go to:\n" : "New save backups go to:\n") + WrapPath(c.Now, 66);
-        if (c.OldCount > 0) text += "\n\n" + (c.OldCount == 1 ? "The backup made before stays in\n" : "The " + c.OldCount + " backups made before stay in\n") + WrapPath(c.Before, 66) + "\n(they were not moved).";
-        if (!string.Equals(c.Effective, c.Now, StringComparison.OrdinalIgnoreCase)) text += "\n\nDev build: SHEXP_TEST_BACKUP_DIR wins, backups go to\n" + WrapPath(c.Effective, 66);
-        ShowMessage("Save backups", text, () => Go(Page.Saves));
+        catch (StopException e) { ShowMessage(title, L.F("ui.backup_dir_refused", "That folder is not used for the backups: {0}", e.Message), () => Go(Page.Saves)); return; }
+        catch (Exception e) { ShowMessage(title, L.F("ui.backup_dir_failed", "The folder could not be set: {0}", e.Message), () => Go(Page.Saves)); return; }
+        string text = (c.Same ? L.T("ui.backup_dir_same", "Save backups already go to:") : L.T("ui.backup_dir_new", "New save backups go to:")) + "\n" + WrapPath(c.Now, 66);
+        if (c.OldCount > 0) text += "\n\n" + (c.OldCount == 1 ? L.T("ui.backup_dir_old_one", "The backup made before stays in") : L.F("ui.backup_dir_old_many", "The {0} backups made before stay in", c.OldCount)) + "\n" +
+                                    WrapPath(c.Before, 66) + "\n" + L.T("ui.backup_dir_not_moved", "(they were not moved).");
+        if (!string.Equals(c.Effective, c.Now, StringComparison.OrdinalIgnoreCase)) text += "\n\nDev build: SHEXP_TEST_BACKUP_DIR wins, backups go to\n" + WrapPath(c.Effective, 66);   // (dev builds only)
+        ShowMessage(title, text, () => Go(Page.Saves));
     }
     // the Saves page (Settings -> Saves…): what is there, where the backups go, Back up now, how to restore by hand
     void PaintSaves(Graphics g) {
         var win = Rc(56, 30, LW - 112, 360);
-        float y = Window(g, "Saves & backups", win) / S, x0 = 76, x1 = LW - 76;
+        float y = Window(g, L.T("ui.saves_page_title", "Saves & backups"), win) / S, x0 = 76, x1 = LW - 76;
         AddClose(Rc(LW - 56 - 42, 35, 33, 33), () => { if (!backupRunning) Go(Page.Settings); });
         var si = savesInfo;
-        Body(g, si == null ? "Your saves could not be read (" + SaveBackup.SavesDir(m.Game) + ")." : si.Files == 0 ? "No saves yet in " + SaveBackup.SavesDir(m.Game) + "." :
-                "Your saves: " + si.Saves + (si.Saves == 1 ? " save, " : " saves, ") + SaveBackup.Mb(si.Bytes) + " in " + SaveBackup.SavesDir(m.Game) + ".", Rc(x0, y, x1 - x0, 36), 12.5f);
+        Body(g, si == null ? L.F("ui.saves_unreadable_page", "Your saves could not be read ({0}).", SaveBackup.SavesDir(m.Game)) : si.Files == 0 ? L.F("ui.saves_none", "No saves yet in {0}.", SaveBackup.SavesDir(m.Game)) :
+                L.N("ui.saves_count", "Your saves: {0} save, {1} in {2}.", "Your saves: {0} saves, {1} in {2}.", si.Saves, SaveBackup.Mb(si.Bytes), SaveBackup.SavesDir(m.Game)), Rc(x0, y, x1 - x0, 36), 12.5f);
         y += 40;
         // the folder's full path on lines of its own (user 2026-11-23); the keep rules go with "No backups yet" (the list
         // takes their place once there are backups; the README has them too). Change… / Default next to it (user
         // 2026-11-23: "allow users to change backup location in the launcher settings"); a long path gets a smaller font
         string bdir = SaveBackup.Dir; float tw = x1 - x0 - 196;
         if (logShown) Log.W("window saves folder: " + bdir + "; chosen: " + (SaveBackup.IsChosen ? SaveBackup.FolderFor(SaveBackup.Chosen) : "none"));   // (bug reports; gui_test)
-        Body(g, "Backups go to (kept when you uninstall):", Rc(x0, y, tw, 18), 11.5f, Muted, true);
+        Body(g, L.T("ui.backups_go_to", "Backups go to (kept when you uninstall):"), Rc(x0, y, tw, 18), 11.5f, Muted, true);
         bool longPath = WrapPath(bdir, 44).Split('\n').Length > 2;
         Body(g, WrapPath(bdir, longPath ? 54 : 44), Rc(x0, y + 18, tw, 40), longPath ? 9.5f : 11.5f, Muted);
-        Button(Rc(x1 - 188, y + 6, 100, 32), "Change…", "grey", 13, DoChangeBackupDir, !busy && !backupRunning && m.Installed);
-        Button(Rc(x1 - 80, y + 6, 80, 32), "Default", "grey", 13, () => SetBackupDir(null), !busy && !backupRunning && m.Installed && SaveBackup.IsChosen);
+        Button(Rc(x1 - 188, y + 6, 100, 32), L.T("ui.btn_change", "Change…"), "grey", 13, DoChangeBackupDir, !busy && !backupRunning && m.Installed);
+        Button(Rc(x1 - 80, y + 6, 80, 32), L.T("ui.btn_default", "Default"), "grey", 13, () => SetBackupDir(null), !busy && !backupRunning && m.Installed && SaveBackup.IsChosen);
         y += 62;
         var list = backups ?? new List<SaveBackup.Existing>();
-        Body(g, list.Count == 0 ? "No backups yet. Install makes one first; the last " + SaveBackup.KeepAuto + " automatic ones are kept, the ones you make here are never removed." : string.Join("\n", list.Take(3).Select(b => b.Time.ToString("yyyy-MM-dd HH:mm") + "    " + SaveBackup.Mb(b.Bytes) + "    " +
-                (b.Auto ? "automatic, before Install" : "made here"))) + (list.Count > 3 ? "    (" + list.Count + " in all)" : ""), Rc(x0, y, x1 - x0, 54), 11.5f);
+        Body(g, list.Count == 0 ? L.F("ui.backups_none", "No backups yet. Install makes one first. The last {0} automatic backups are kept. Backups made here are never removed.", SaveBackup.KeepAuto)
+                : string.Join("\n", list.Take(3).Select(b => b.Time.ToString("yyyy-MM-dd HH:mm") + "    " + SaveBackup.Mb(b.Bytes) + "    " +
+                (b.Auto ? L.T("ui.backup_auto", "automatic, before Install") : L.T("ui.backup_manual", "made here")))) + (list.Count > 3 ? "    " + L.F("ui.backups_in_all", "({0} in all)", list.Count) : ""), Rc(x0, y, x1 - x0, 54), 11.5f);
         y += 58;
         Body(g, SaveBackup.HowToRestore(m.Game), Rc(x0, y, x1 - x0, 32), 10.5f, Muted);
         y += 36;
         if (backupRunning) { Body(g, status, Rc(x0, y, x1 - x0, 18), 11.5f, null, true); ProgressBar(g, Rc(x0, y + 22, x1 - x0, 12)); }
         else {
-            Button(Rc(x0, y, 180, 32), "Open backups folder", "grey", 13, () => OpenBackups(), !busy);
-            Button(Rc(x0 + 188, y, 130, 32), "Game folder", "grey", 13, () => { LetOthersUp(); Process.Start(SysExe.Explorer, GameStarter.Q(m.Game)); }, !busy);
+            Button(Rc(x0, y, 180, 32), L.T("ui.btn_open_backups", "Open backups folder"), "grey", 13, () => OpenBackups(), !busy);
+            Button(Rc(x0 + 188, y, 130, 32), L.T("ui.set_game_folder", "Game folder"), "grey", 13, () => { LetOthersUp(); Process.Start(SysExe.Explorer, GameStarter.Q(m.Game)); }, !busy);
         }
         float by = 30 + 360 - 58;
-        if (backupRunning) Button(Rc(x0, by, 160, 40), "Cancel", "grey", 16, () => { backupCancel = true; }, true);
-        else Button(Rc(x0, by, 160, 40), "Back up now", "gold", 16, DoBackupNow, !busy && si != null && si.Files > 0);
-        Button(Rc(x1 - 100, by, 100, 40), "Back", "grey", 15, () => Go(Page.Settings), !busy);
+        if (backupRunning) Button(Rc(x0, by, 160, 40), L.T("ui.btn_cancel", "Cancel"), "grey", 16, () => { backupCancel = true; }, true);
+        else Button(Rc(x0, by, 160, 40), L.T("ui.btn_backup_now", "Back up now"), "gold", 16, DoBackupNow, !busy && si != null && si.Files > 0);
+        Button(Rc(x1 - 100, by, 100, 40), L.T("ui.btn_back", "Back"), "grey", 15, () => Go(Page.Settings), !busy);
+    }
+
+    // ---- Settings -> Mods (user 2026-12-06; WorkshopMods.cs, docs\launcher_design.md section 39): ACE's switch and the 4
+    // Workshop mods, one checkbox each, as a section of Settings (first its own page; user 2026-12-06 after the RC2 test:
+    // "not its own menu"). A tick or an untick is a request the game carries out at its next start (the launcher has no
+    // Steam API); it goes into user_settings.json at once, unless the game runs (then when it is closed: the window's
+    // next start, a visit of Settings, PLAY or Steam's Play)
+    WorkshopMods.View modsView;   // read when Settings opens and after each change (never per paint: it reads files)
+    bool ModsAllowed { get { return m != null && m.Installed && !m.NewerInstalled; } }   // (an install newer than this launcher: changed by nothing here)
+    string modsNote; bool modsNoteBad;   // the last write: waiting (the game runs) or refused (why); null = written, nothing waits
+    void ModsWrite(Action change) {
+        modsNote = null; modsNoteBad = false;
+        try {
+            change?.Invoke();
+            modsNote = WorkshopMods.Flush(m).Held;
+        } catch (Exception e) {
+            modsNoteBad = true;
+            modsNote = L.F("mods.not_written", "Your Mods choices could not be written into the game's settings: {0}", e.Message);
+            Log.W("mods: not written: " + e.Message);
+        }
+        try { modsView = WorkshopMods.Read(m); } catch (Exception e) { modsView = null; Log.W("mods: the state is unreadable: " + e.Message); }
+        logShown = true; Invalidate();   // (the page as it is now goes into the log: gui_test reads it)
+    }
+    // ACE was just switched off (written, or waiting for the game to close): also unsubscribe? (user 2026-12-06: "a pop up
+    // that says unsubscribe? After disable with yes or no so it can stay disabled but not have to resubscribed"). The
+    // switch is off already, so No, Esc or the window's close all leave it switched off and subscribed
+    void AskAceUnsubscribe() {
+        ShowAsk(L.T("mods.ace_unsub_title", "Unsubscribe from ACE?"),
+                L.T("mods.ace_unsub_text", "ACE is off now.") + "\n\n" +
+                L.T("mods.ace_unsub_yes", "Yes: Steam removes it after the game's next start. Turning ACE on later downloads it again (453 MB).") + "\n\n" +
+                L.T("mods.ace_unsub_no", "No: ACE stays subscribed, only turned off."),
+                L.T("ui.btn_no", "No"), () => { Log.W("mods: ACE unsubscribe? No (switched off only)"); Go(Page.Settings); },
+                new W { Text = L.T("ui.btn_yes", "Yes"), Style = "grey", Click = () => { ModsWrite(() => WorkshopMods.UnsubscribeAce(m)); Go(Page.Settings); } });
+    }
+    // the section: its heading, the intro, the 5 rows (ACE first), the note (where each mod's own On / Off is, or in
+    // yellow why a change waits or was refused). Painted in Settings' scrolled part (y: unscrolled layout units)
+    void ModsSection(Graphics g, ref float yRef, float x0, float x1) {
+        float y = yRef;   // (the rows' lambda moves it on)
+        string title = L.T("mods.title", "Mods");
+        rows.Add(title);
+        var hr = Rc(x0, y, x1 - x0, 24);
+        Draw.Text(g, title, A.Control, X(17), Color.FromArgb(0xFF, 0xC0, 0x00), Color.Black, hr, 0, true);
+        using (var pen = new Pen(Color.FromArgb(110, 0xC8, 0xBC, 0xA4), X(1))) g.DrawLine(pen, hr.Left, hr.Bottom + X(2), hr.Right, hr.Bottom + X(2));
+        y += 30;   // (heading to the note: 294 units, less than the view's 300: at the end the whole section shows)
+        var fit = new List<string>();   // texts that need more than their place (the log line below; gui_test: none)
+        Action<string, RectangleF, float, bool> need = (s, r, size, single) => {
+            float k = Draw.Need(s, A.Body, X(size), r, single);
+            if (k > 1.001f) fit.Add("'" + s + "' " + (k * 100).ToString("0") + " %");
+        };
+        string intro = L.T("mods.intro", "Ticked = subscribed in Steam's Workshop. The game subscribes or unsubscribes at its next start. A mod is used after one more restart.");
+        var ir = Rc(x0, y, x1 - x0, 44);
+        Body(g, intro, ir, 11.5f); need(intro, ir, 11.5f, false);
+        y += 44;
+        var v = modsView;
+        if (v == null) { Body(g, L.T("mods.unreadable", "The mods' state could not be read. See launcher.log."), Rc(x0, y, x1 - x0, 40), 12f, Color.FromArgb(0xFF, 0xC0, 0x80)); y += 44; }
+        else {
+            var lines = new List<string>();
+            // one row: the checkbox (its label) on the left, what it means now on the right (up to 2 lines); greyed = an
+            // ACE-only mod while ACE is off (no change; its state says "Needs ACE")
+            Action<string, bool, string, bool, Action<bool>> row = (label, on, state, greyed, set) => {
+                var w = new W { Kind = 1, R = Rc(x0, y, 262, 28), Text = label, Checked = on, Enabled = !busy && !greyed && ModsAllowed };
+                w.Click = () => set(!w.Checked);
+                ws.Add(w);
+                need(label, new RectangleF(w.R.X + X(35), w.R.Y, w.R.Width - X(40), w.R.Height), 12.5f, true);
+                var sr = Rc(x0 + 270, y + 1, x1 - x0 - 270, 30);
+                Body(g, state, sr, 10.5f, Muted); need(state, sr, 10.5f, false);
+                lines.Add(label + (on ? " [x] " : " [ ] ") + (greyed ? "[off] " : "") + state);
+                y += 34;
+            };
+            row(WorkshopMods.Ace.Shown, v.Ace.On, v.Ace.State, false, on => {
+                ModsWrite(() => WorkshopMods.SetAce(m, on));
+                if (!on && !modsNoteBad && modsView != null && modsView.Ace.Info.Installed && modsView.Ace.FromWorkshop && !modsView.Ace.On) AskAceUnsubscribe();
+            });
+            foreach (var mv in v.Mods) {
+                var mod = mv.Mod;
+                string label = mod.NeedsAce ? L.F("mods.ace_only", "{0} (ACE only)", mod.Shown) : mod.Shown;
+                row(label, mv.Checked, mv.State, mv.Greyed, on => ModsWrite(() => WorkshopMods.SetChecked(m, mod, on)));
+            }
+            y += 4;
+            string foot = L.T("mods.in_game", "Each mod's On / Off is in the game: Settings → Gameplay.");
+            string shownNote = modsNote ?? foot;
+            var nr = Rc(x0, y, x1 - x0, 44);
+            float ns = shownNote.Length > 170 ? 9.5f : 11f;   // (a refusal with a path in it: smaller, so it keeps to its 3 lines)
+            Body(g, shownNote, nr, ns, modsNote != null ? Color.FromArgb(0xFF, 0xC0, 0x80) : Muted); need(shownNote, nr, ns, false);
+            y += 46;
+            if (logShown) {   // (bug reports; gui_test reads the rows, the note and the fit)
+                Log.W("window mods: " + string.Join(" | ", lines) + " | note: " + shownNote + (modsNoteBad ? " [refused]" : ""));
+                Log.W("window mods fit: " + (fit.Count == 0 ? "every text fits (" + L.Code + ")" : string.Join("; ", fit)));
+            }
+        }
+        yRef = y;
     }
     // a question: the gold button says okText (the safe answer, also Enter), the extra buttons the other answers
     void ShowAsk(string title, string text, string okText, Action back, params W[] extra) {
@@ -941,17 +1456,17 @@ public class MainForm : Form {
 
     void DoPlay() {
         Go(Page.Main);
-        if (Elevation.Elevated()) { Log.W("elevated (run as administrator): refused PLAY"); ShowMessage("Running as administrator", Elevation.Text, () => Go(Page.Main)); return; }   // (M2)
+        if (Elevation.Elevated()) { Log.W("elevated (run as administrator): refused PLAY"); ShowMessage(L.T("ui.elevated_title", "Running as administrator"), Elevation.Text, () => Go(Page.Main)); return; }   // (M2)
         gameStarted = false; noticeShown = false;
         var args = ctx.SteamCommand?.Skip(1).ToList();
         // Discord: "Starting the game" from now; the game's hook shows the same card, then its own (the start time is
         // handed over), and ours is cleared once the game is ready
         long playStart = Presence.Now(); Presence.Show(Presence.StartingText, playStart);
-        Run("Checking the game files…", () => {
+        Run(L.T("ui.checking_files", "Checking the game files…"), () => {
             try {
                 var outcome = ctx.PlayExpanded(m, SetStatus, OnStart, args, playStart);
                 if (outcome == StartOutcome.Failed || outcome == StartOutcome.Exited || outcome == StartOutcome.Guard)
-                    throw new StopException((lastStart ?? "The game did not start.") + (m.Notice != null ? "\n\n" + m.Notice : ""));
+                    throw new StopException((lastStart ?? L.T("ui.did_not_start", "The game did not start.")) + (m.Notice != null ? "\n\n" + m.Notice : ""));
             } catch { Presence.Show(Presence.LauncherText, windowOpened); throw; }
         });
     }
@@ -966,8 +1481,8 @@ public class MainForm : Form {
             status = e.Text;
             // something from the start check the player must read (Smart App Control: the game starts unmodded): shown as
             // a message, and the window stays open instead of closing at the main menu
-            if (m.Notice != null && !noticeShown) { noticeShown = true; ShowMessage(m.StartUnmodded ? "Smart App Control is on" : "Please read", m.Notice, () => Go(Page.Main)); }
-            if (e.Outcome == StartOutcome.Running && e.Text.StartsWith("Starting the game")) { gameStarted = true; StepAside("the game is starting"); }
+            if (m.Notice != null && !noticeShown) { noticeShown = true; ShowMessage(m.StartUnmodded ? L.T("ui.sac_title", "Smart App Control is on") : L.T("ui.please_read", "Please read"), m.Notice, () => Go(Page.Main)); }
+            if (e.Outcome == StartOutcome.Running && e.GameStarting) { gameStarted = true; StepAside("the game is starting"); }
             // a failed start gives PLAY and Play without Expanded back (review item 3: PLAY read "Close" and Play Vanilla stayed off);
             // if the game kept running without Stonehearth Expanded, the next start says so itself ("already running")
             if (e.Outcome == StartOutcome.Failed || e.Outcome == StartOutcome.Exited || e.Outcome == StartOutcome.Guard) { gameStarted = false; ComeBack("the start did not work"); }
@@ -975,23 +1490,23 @@ public class MainForm : Form {
                 gameStarted = true;
                 Presence.Clear();   // the game's own card has taken over
                 if (m.S.AutoClose && m.Notice == null) { var t = new System.Windows.Forms.Timer { Interval = 1200 }; t.Tick += (s, a) => { t.Stop(); Close(); }; t.Start(); }
-                else sub = "The game is running. You can close the launcher.";
+                else sub = L.T("ui.game_running_close", "The game is running. You can close the launcher.");
             }
-            if (e.Outcome == StartOutcome.Slow) sub = "You can close the launcher; the game keeps running.";
+            if (e.Outcome == StartOutcome.Slow) sub = L.T("ui.game_slow_close", "You can close the launcher; the game keeps running.");
             Invalidate();
         }
     }
 
     void DoPlayStock() {
-        if (Elevation.Elevated()) { Log.W("elevated (run as administrator): refused Play without Expanded"); ShowMessage("Running as administrator", Elevation.Text, () => Go(Page.Main)); return; }   // (M2)
+        if (Elevation.Elevated()) { Log.W("elevated (run as administrator): refused Play without Expanded"); ShowMessage(L.T("ui.elevated_title", "Running as administrator"), Elevation.Text, () => Go(Page.Main)); return; }   // (M2)
         Presence.Clear();   // Discord: the unmodded game has no card of ours (Discord's own game detection shows it)
-        Run("Switching to the stock game…", () => {
+        Run(L.T("ui.switching_stock", "Switching to the stock game…"), () => {
             lastStart = null;
             try {
-                if (ctx.PlayStock(m, SetStatus, e => { lastStart = e.Text; SetStatus(e.Text); }) != StartOutcome.Ready) throw new StopException(lastStart ?? "The game did not start.");
+                if (ctx.PlayStock(m, SetStatus, e => { lastStart = e.Text; SetStatus(e.Text); }) != StartOutcome.Ready) throw new StopException(lastStart ?? L.T("ui.did_not_start", "The game did not start."));
             } catch { Presence.Show(Presence.LauncherText, windowOpened); throw; }
         }, () => {
-            status = "The unmodded game is starting. Play (Stonehearth Expanded) switches back next time.";
+            status = L.T("ui.stock_starting", "The unmodded game is starting. PLAY switches back to Expanded next time.");
             StepAside("the unmodded game is starting");
             var t = new System.Windows.Forms.Timer { Interval = 2500 }; t.Tick += (s, a) => { t.Stop(); if (m.S.AutoClose) Close(); }; t.Start();
         });
@@ -999,7 +1514,7 @@ public class MainForm : Form {
 
     void DoRepair() {
         string r = null;
-        Run("Repairing (checking every file)…", () => { m.Progress = SetStatus; r = m.Repair(ctx.ExeDir); }, () => { status = r; ShowMessage("Repair", r, () => Go(Page.Settings)); });
+        Run(L.T("ui.repairing", "Repairing (checking every file)…"), () => { m.Progress = SetStatus; r = m.Repair(ctx.ExeDir); }, () => { status = r; ShowMessage(L.T("ui.repair_title", "Repair"), r, () => Go(Page.Settings)); });
     }
 
     // dev builds only: gui_test keeps the zip off the real desktop and opens no browser / Explorer window
@@ -1017,7 +1532,7 @@ public class MainForm : Form {
     }
     void DoReportPreview() {
         BugReport.Plan plan = null;
-        Run("Collecting the report (names and paths are removed)…", () => { plan = BugReport.Build(m.Game, m, lastRunVerdict); }, () => {
+        Run(L.T("ui.report_collecting", "Collecting the report (names and paths are removed)…"), () => { plan = BugReport.Build(m.Game, m, lastRunVerdict); }, () => {
             reportPlan = plan; Log.W("bug report: preview: " + plan.Texts.Count + " files, " + plan.Removed.Paths + " paths / " + plan.Removed.Names + " names removed, " +
                                      plan.Errors.Count + " error kinds, " + plan.Notes.Count + " note(s)");
             Go(Page.Report);
@@ -1025,15 +1540,15 @@ public class MainForm : Form {
     }
     void LookInside() {
         string dir = null;
-        try { dir = BugReport.WritePreview(reportPlan); } catch (Exception e) { status = "Could not write the preview: " + e.Message; Invalidate(); return; }
+        try { dir = BugReport.WritePreview(reportPlan); } catch (Exception e) { status = L.F("ui.preview_failed", "Could not write the preview: {0}", e.Message); Invalidate(); return; }
         Log.W("bug report: look inside: " + reportPlan.Texts.Count + " files in the TEMP preview folder");
         if (TestNoBrowser()) { Log.W("bug report: TEST: Explorer not opened (SHEXP_TEST_NO_BROWSER)"); return; }
-        try { LetOthersUp(); Process.Start(new ProcessStartInfo(SysExe.Explorer, GameStarter.Q(dir)) { UseShellExecute = false, WorkingDirectory = Path.GetTempPath() }); } catch (Exception e) { status = "Could not open Explorer: " + e.Message; Invalidate(); }
+        try { LetOthersUp(); Process.Start(new ProcessStartInfo(SysExe.Explorer, GameStarter.Q(dir)) { UseShellExecute = false, WorkingDirectory = Path.GetTempPath() }); } catch (Exception e) { status = L.F("ui.explorer_failed", "Could not open Explorer: {0}", e.Message); Invalidate(); }
     }
     void DoReportSave() {
-        string path = null, outDir = TestReportDir(); var plan = reportPlan;
-        Run("Saving the bug report…", () => { path = BugReport.Write(plan, withDumps, outDir); },
-            () => { reportPath = path; status = "Bug report saved."; Go(Page.Report); OpenIssuePage(); });
+        BugReport.Saved saved = null; string outDir = TestReportDir(); var plan = reportPlan;
+        Run(L.T("ui.report_saving", "Saving the bug report…"), () => { saved = BugReport.Write(plan, withDumps, outDir); },
+            () => { reportSaved = saved; reportPath = saved.Zip; status = L.T("ui.report_saved_status", "Bug report saved."); Go(Page.Report); OpenIssuePage(); });
     }
     // the new-issue page in the player's browser (versions, environment, the error digest: nothing personal)
     void OpenIssuePage() {
@@ -1042,9 +1557,9 @@ public class MainForm : Form {
         Log.W("bug report: GitHub new-issue page, " + url.Length + " characters");
         if (TestNoBrowser()) { Log.W("bug report: TEST: browser not opened (SHEXP_TEST_NO_BROWSER): " + url); return; }
         // an elevated launcher opens no browser (it would run as administrator, M2): the page is named instead
-        if (Elevation.Elevated()) { Log.W("elevated (run as administrator): no browser for the issue page"); status = "Running as administrator, so no browser was opened. Report the bug at " + Product.GitHubUrl + "/issues and attach the zip."; Invalidate(); return; }
+        if (Elevation.Elevated()) { Log.W("elevated (run as administrator): no browser for the issue page"); status = L.F("ui.report_elevated", "Running as administrator, so no browser was opened. Report the bug at {0} and attach the zip.", Product.GitHubUrl + "/issues"); Invalidate(); return; }
         try { LetOthersUp(); Process.Start(new ProcessStartInfo(url) { UseShellExecute = true }); }
-        catch (Exception e) { Log.W("bug report: browser: " + e.Message); status = "Could not open the browser (" + e.Message + "). Report the bug at " + Product.GitHubUrl + "/issues"; Invalidate(); }
+        catch (Exception e) { Log.W("bug report: browser: " + e.Message); status = L.F("ui.browser_failed", "Could not open the browser ({0}). Report the bug at {1}", e.Message, Product.GitHubUrl + "/issues"); Invalidate(); }
     }
 
     // Uninstall puts back Steam's launch option that "Set it for me" wrote (its record is in stonehearth_expanded\, which goes): with
@@ -1052,8 +1567,8 @@ public class MainForm : Form {
     void DoUninstall() {
         var lo = m.Installed ? SteamConfig.Load(m.Sh) : new SteamConfig.Record();
         if (lo.Changes.Count > 0 && SteamConfig.Running()) {
-            AskCloseSteam("is put back by the uninstall", DoUninstallNow, () => Go(Page.Uninstall));
-            msgButtons.Insert(0, new W { Text = "Uninstall anyway", Style = "grey", Click = DoUninstallNow });
+            AskCloseSteam(L.T("ui.close_steam_why_uninstall", "Steam must be closed so the uninstall can put Stonehearth's launch option back. It keeps its settings in memory and writes them back when it closes."), DoUninstallNow, () => Go(Page.Uninstall));
+            msgButtons.Insert(0, new W { Text = L.T("ui.btn_uninstall_anyway", "Uninstall anyway"), Style = "grey", Click = DoUninstallNow });
             return;
         }
         DoUninstallNow();
@@ -1061,12 +1576,12 @@ public class MainForm : Form {
     void DoUninstallNow() {
         Manager.UninstallReport rep = null; bool fromSh = string.Equals(ctx.ExeDir, m.Sh, StringComparison.OrdinalIgnoreCase);
         string loText = null;
-        Run("Uninstalling…", () => {
+        Run(L.T("ui.uninstalling", "Uninstalling…"), () => {
             m.Progress = SetStatus;
             var lo = SteamConfig.Load(m.Sh);
             if (lo.Changes.Count > 0) {
-                if (SteamConfig.Running()) loText = "Steam was running, so Stonehearth's launch option in Steam was left as set. To undo it by hand (Steam: right-click Stonehearth → Properties → General → Launch options):\n" + SteamConfig.ManualUndo(lo);
-                else { try { loText = "Steam's Play button:\n" + string.Join("\n", SteamConfig.Remove(m.Sh)); } catch (StopException e) { loText = "Steam's launch option could not be put back: " + e.Message + "\n" + SteamConfig.ManualUndo(lo); } }
+                if (SteamConfig.Running()) loText = L.T("ui.un_lo_left", "Steam was running, so Stonehearth's launch option was left as it is. To undo it by hand (Steam: right-click Stonehearth → Properties → General → Launch options):") + "\n" + SteamConfig.ManualUndo(lo);
+                else { try { loText = L.T("ui.steam_play_title", "Steam's Play button") + ":\n" + string.Join("\n", SteamConfig.Remove(m.Sh)); } catch (StopException e) { loText = L.F("ui.un_lo_failed", "Steam's launch option could not be put back: {0}", e.Message) + "\n" + SteamConfig.ManualUndo(lo); } }
             }
             rep = m.Uninstall(keepLogs, fromSh);
             AppContext_.RemoveShortcut(m);
@@ -1074,29 +1589,29 @@ public class MainForm : Form {
             // the six "stock    <file>" lines as one sentence (the list stays in launcher.log and in --cli uninstall)
             var stockLines = rep.Lines.Where(l => l.StartsWith("stock ")).ToList();
             foreach (var l in rep.Lines) Log.W("uninstall: " + l);
-            string text = "Stonehearth Expanded was removed.\n\n" +
-                (stockLines.Count == Known.Files.Length ? "All " + stockLines.Count + " game files it changed are stock again (checked byte for byte).\n" : "") +
+            string text = L.T("ui.un_removed", "Stonehearth Expanded was removed.") + "\n\n" +
+                (stockLines.Count == Known.Files.Length ? L.F("ui.un_all_stock", "All {0} changed game files are stock again (checked byte for byte).", stockLines.Count) + "\n" : "") +
                 string.Join("\n", rep.Lines.Where(l => !(stockLines.Count == Known.Files.Length && l.StartsWith("stock ")))) +
                 "\n\n" + Manager.GameFilesText +
-                (rep.Leftovers.Count > 0 ? "\n\nOther files that were not there before the install (made by another program; not removed):\n" + string.Join("\n", rep.Leftovers.Take(8)) + (rep.Leftovers.Count > 8 ? "\n…" : "") : "") +
-                (keepLogs ? "\n\nThe logs stay in " + Path.Combine(m.Sh, "logs") + "." : "") +
+                (rep.Leftovers.Count > 0 ? "\n\n" + L.T("ui.un_leftovers", "Other files added since the install by another program (not removed):") + "\n" + string.Join("\n", rep.Leftovers.Take(8)) + (rep.Leftovers.Count > 8 ? "\n…" : "") : "") +
+                (keepLogs ? "\n\n" + L.F("ui.un_logs_kept", "The logs stay in {0}.", Path.Combine(m.Sh, "logs")) : "") +
                 (loText != null ? "\n\n" + loText : "");
             if (fromSh) {
                 string selfNote = null;
                 try { selfNote = AppContext_.ScheduleSelfRemoval(m.Sh, keepLogs); } catch (Exception e) { Log.W("self removal: " + e.Message); }
                 if (selfNote != null) text += "\n\n" + selfNote;   // (as administrator: the folder stays, the player deletes it)
             }
-            ShowMessage("Uninstalled", text, Close);
+            ShowMessage(L.T("ui.uninstalled_title", "Uninstalled"), text, Close);
             deleteUninstallLog = !keepLogs;   // the TEMP log goes when the window closes (after the player has seen this)
             m = new Manager(ctx.Game);
         });
     }
 
     void ChooseFolder() {
-        using (var d = new FolderBrowserDialog { Description = "Choose the Stonehearth folder (it holds x64\\Stonehearth.exe)" }) {
+        using (var d = new FolderBrowserDialog { Description = L.T("ui.choose_folder_desc", "Choose the Stonehearth folder (it holds x64\\Stonehearth.exe)") }) {
             if (d.ShowDialog(this) != DialogResult.OK) return;
-            if (!File.Exists(Path.Combine(d.SelectedPath, "x64", "Stonehearth.exe"))) { ShowMessage("Not the game folder", "That folder has no x64\\Stonehearth.exe.", () => Go(Page.Find)); return; }
-            if (Fs.Protected(d.SelectedPath)) { ShowMessage("Refused", "That folder is protected" + (Fs.DevGuard ? " (dev build: the live Steam library is never used)" : "") + ", on a network drive, or cannot be resolved.", () => Go(Page.Find)); return; }
+            if (!File.Exists(Path.Combine(d.SelectedPath, "x64", "Stonehearth.exe"))) { ShowMessage(L.T("ui.not_game_folder_title", "Not the game folder"), L.T("ui.not_game_folder", "That folder has no x64\\Stonehearth.exe."), () => Go(Page.Find)); return; }
+            if (Fs.Protected(d.SelectedPath)) { ShowMessage(L.T("ui.title_refused", "Refused"), Fs.DevGuard ? L.T("ui.folder_protected_dev", "That folder is protected (dev build: the live Steam library is never used), on a network drive, or cannot be resolved.") : L.T("ui.folder_protected", "That folder is protected, on a network drive, or cannot be resolved."), () => Go(Page.Find)); return; }
             ctx.Game = Fs.Full(d.SelectedPath);
             LoadGame(); Invalidate();
         }

@@ -1,0 +1,32 @@
+SHEXPDIFF 1
+base B9756E70D3BA2C01349F6337C5455EABD3153B28D1EEF82126C5B62C918BB554 131
+result 48942BCE7DB7F6F289C826C3B065DEBC13B5EB355E700066D3F4D495D0331107 158
+@ 0 0 21
+// Stonehearth Expanded bulletin_dialog_unbind (AOC list V-1356, our words; a leak, on by default): every bulletin dialog
+// binds its buttons' click handlers on its .bulletinDialog element (_wireButtonToCallback: OK / Next / Accept / Decline and
+// each dialog's own; the dispatch dialog binds one more there directly) and never unbinds them. Ember takes a view's
+// elements out of the page without jQuery, so jQuery's data store kept those handlers, and through them the closed dialog
+// view, for the rest of the session. They are now removed when a dialog is destroyed (willDestroyElement, which every
+// dialog reaches through _super; nothing can click its buttons after). The switch
+// mods.stonehearth.stonehearth_expanded_bulletin_dialog_unbind (the same as the fix of ACE's copy of this file) is read
+// once at load by the rule of all our mods (off = false / 0 / "0" / "false" / "off", on = true / 1 / "1" / "true" / "on",
+// unset = on, anything else = on with a console line); the fix is on until the answer says off.
+var shexpBulletinDialogUnbind = { on: true, counts: {} };
+(function (key) {
+   radiant.call('radiant:get_config', key).done(function (o) {
+      var v = o ? o[key] : undefined, s = typeof v === 'string' ? v.replace(/^\s+|\s+$/g, '').toLowerCase() : v;
+      if (s === false || s === 0 || s === '0' || s === 'false' || s === 'off') { shexpBulletinDialogUnbind.on = false; return; }
+      if (!(v === undefined || v === null || s === true || s === 1 || s === '1' || s === 'true' || s === 'on')) {
+         console.log('Stonehearth Expanded: setting ' + key + ' = ' + String(v) + ' is not a switch value (off: false / 0 / "0" / ' +
+               '"false" / "off"; on: true / 1 / "1" / "true" / "on"); its default (on) is used');
+      }
+   });
+})('mods.stonehearth.stonehearth_expanded_bulletin_dialog_unbind');
+
+@ 122 0 6
+      // [stonehearth_expanded] bulletin_dialog_unbind: the buttons' click handlers on the dialog element
+      var events = shexpBulletinDialogUnbind.on && self.dialog && self.dialog[0] ? $._data(self.dialog[0], 'events') : null;
+      if (events && events.click && events.click.length) {
+         self.dialog.off('click');
+         shexpBulletinDialogUnbind.counts['button handlers unbound'] = (shexpBulletinDialogUnbind.counts['button handlers unbound'] || 0) + 1;
+      }

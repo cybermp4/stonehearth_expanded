@@ -22,7 +22,14 @@
 //                                 loading.html pair, empty.html answered 1.3 s late like a busy game: round 1 with the
 //                                 loading.html navigation dropped in the host (--test-drop-navigate=3, as Chromium lost
 //                                 it in a player's log), round 2 with loading.html sent right after empty.html's
-//                                 answer; PASS = loading.html is the last page loaded after each round
+//                                 answer, round 3 (GitHub #2, black screen after Load Game) with the loading.html
+//                                 navigation dropped while the browser stays "loading" (busy.html opens a frame
+//                                 that is never answered): the host stops that after 3 s and loads loading.html;
+//                                 PASS = loading.html is the last page loaded after each round
+//                   [--hovertest] (1.1 item 20: ACE market tooltips stay open while scrolling) the pointer rests on a
+//                                 row of a scrollable list, the wheel scrolls the list under it: PASS = the row under
+//                                 the pointer before gets its mouseleave and the one under it after its mouseenter
+//                                 (Chrome 54 sends them with a mouse move after scrolling; tooltips close on them)
 #include <windows.h>
 #include <tlhelp32.h>
 #include <wincodec.h>
@@ -55,6 +62,11 @@ int g_link_events = 0;     // click / auxclick reports from the page's link
 int g_exit_code = 0;
 // pre-beta review cases
 bool g_killtest = false, g_popuptest = false, g_gaveuptest = false;
+// --hovertest
+bool g_hovertest = false;
+std::mutex g_hover_mu;
+std::vector<std::string> g_hover_events;  // "enter N" / "leave N" in order (link reader thread)
+size_t g_hover_wheel_at = 0;               // g_hover_events.size() when the wheel turned
 int g_readies = 0;               // kReady messages (a popup taking over the sink sent a second one)
 int g_popup_blocked = 0;         // the page's window.open returned null
 volatile bool g_disconnected = false;
@@ -69,6 +81,9 @@ std::mutex g_nav_mu;
 std::string g_last_loaded;        // main-frame load ends (link reader thread)
 int g_loading_loads = 0, g_empty_requests = 0;
 std::string g_round1_last;        // the last page loaded when round 2 starts
+std::string g_round2_last;        // ... when round 3 starts
+int g_hang_requests = 0;          // round 3: requests for the never-answered frame
+DWORD g_busy_loaded_at = 0, g_r3_loading_at = 0;  // round 3: busy.html's and then loading.html's load end
 // --gpu: frames arrive as shared textures; this test plays the engine's part with its own GL context and texture
 // and reads the texture back into the DIB (so screenshots show exactly what the GPU path delivered).
 bool g_gpu = false;
@@ -446,14 +461,65 @@ LRESULT CALLBACK WndProc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
           g_link.Navigate("http://radiant/test/empty.html");
         }
         if (wp == 73) {
+          {
+            std::lock_guard<std::mutex> l(g_nav_mu);
+            g_round2_last = g_last_loaded;
+          }
+          g_nav_round = 3;
+          Log("navtest round 3: busy.html (keeps the browser loading), then loading.html while it loads (dropped)");
+          g_link.Navigate("http://radiant/test/busy.html");
+        }
+        if (wp == 74) g_link.Navigate("http://radiant/test/loading.html");
+        if (wp == 75) {
           std::lock_guard<std::mutex> l(g_nav_mu);
           const bool r1 = g_round1_last.find("/test/loading.html") != std::string::npos;
-          const bool r2 = g_last_loaded.find("/test/loading.html") != std::string::npos;
-          const bool ok = r1 && r2 && g_loading_loads >= 2 && g_empty_requests >= 2 && g_link.connected();
-          char b[400];
-          sprintf_s(b, "navtest %s: round 1 last page %s (want loading.html), round 2 last page %s (want loading.html), "
-                       "loading.html loads %d (want >= 2), empty.html requests %d", ok ? "PASS" : "FAIL",
-                    g_round1_last.c_str(), g_last_loaded.c_str(), g_loading_loads, g_empty_requests);
+          const bool r2 = g_round2_last.find("/test/loading.html") != std::string::npos;
+          const bool r3 = g_last_loaded.find("/test/loading.html") != std::string::npos;
+          // round 3 must have gone the "still loading, no request for it" way: the frame was asked for, and
+          // loading.html came about 3 s after busy.html
+          const int r3_gap =
+              (g_busy_loaded_at && g_r3_loading_at) ? static_cast<int>(g_r3_loading_at - g_busy_loaded_at) : -1;
+          const bool stuck = g_hang_requests >= 1 && r3_gap >= 2500;
+          const bool ok = r1 && r2 && r3 && stuck && g_loading_loads >= 3 && g_empty_requests >= 2 && g_link.connected();
+          char b[700];
+          sprintf_s(b, "navtest %s: round 1 last page %s, round 2 last page %s, round 3 last page %s (want loading.html "
+                       "each), loading.html loads %d (want >= 3), empty.html requests %d, round 3: frame requests %d, "
+                       "loading.html %d ms after busy.html (want >= 2500)", ok ? "PASS" : "FAIL",
+                    g_round1_last.c_str(), g_round2_last.c_str(), g_last_loaded.c_str(), g_loading_loads,
+                    g_empty_requests, g_hang_requests, r3_gap);
+          Log(b);
+          g_exit_code = ok ? 0 : 2;
+          DestroyWindow(h);
+        }
+        // --hovertest: pointer on a row, then the wheel scrolls the list under the still pointer
+        if (wp == 80) {
+          Log("hovertest: a list of 100 rows, 40 px each");
+          g_link.Navigate("http://radiant/test/hover.html");
+        }
+        if (wp == 81) {
+          Log("hovertest: the pointer moves to 200,100 (row 2) and stays there");
+          g_link.Input(WM_MOUSEMOVE, 0, MAKELPARAM(195, 95));
+          g_link.Input(WM_MOUSEMOVE, 0, MAKELPARAM(200, 100));
+        }
+        if (wp == 82) {
+          {
+            std::lock_guard<std::mutex> l(g_hover_mu);
+            g_hover_wheel_at = g_hover_events.size();
+          }
+          Log("hovertest: the wheel turns 3 notches down at 200,100 (the pointer does not move)");
+          g_link.Input(WM_MOUSEWHEEL, MAKEWPARAM(0, static_cast<WORD>(static_cast<short>(-360))), MAKELPARAM(200, 100));
+        }
+        if (wp == 83) {
+          std::lock_guard<std::mutex> l(g_hover_mu);
+          std::string before, after;
+          for (size_t i = 0; i < g_hover_events.size(); i++) (i < g_hover_wheel_at ? before : after) += g_hover_events[i] + "; ";
+          const bool entered = before.find("enter 2;") != std::string::npos;
+          const bool left = after.find("leave 2;") != std::string::npos;
+          const bool other = after.find("enter ") != std::string::npos;
+          const bool ok = entered && left && other && g_link.connected();
+          char b[900];
+          sprintf_s(b, "hovertest %s: before the wheel [%s] (want enter 2), after [%s] (want leave 2 and another row's enter)",
+                    ok ? "PASS" : "FAIL", before.c_str(), after.c_str());
           Log(b);
           g_exit_code = ok ? 0 : 2;
           DestroyWindow(h);
@@ -543,6 +609,7 @@ int wmain() {
   g_popuptest = !Arg(L"popuptest", L"").empty();
   g_gaveuptest = !Arg(L"gaveuptest", L"").empty();
   g_navtest = !Arg(L"navtest", L"").empty();
+  g_hovertest = !Arg(L"hovertest", L"").empty();
   if (!Arg(L"readytest", L"").empty()) return ReadyTest(host, dir);
 
   WNDCLASSW wc = {};
@@ -559,8 +626,9 @@ int wmain() {
 
   g_link.log = [](const char* s) { Log(s); };
   g_link.extra_args = L" --log=\"" + dir + L"\\shuihost_bridge_test.log\"";  // never the game host's log
-  // --navtest: navigation 1 = the test page below, 2 = round 1's empty.html, 3 = its loading.html (dropped)
-  if (g_navtest) g_link.extra_args += L" --test-drop-navigate=3";
+  // --navtest: navigation 1 = the test page below, 2 = round 1's empty.html, 3 = its loading.html (dropped), 4 + 5 =
+  // round 2, 6 = round 3's busy.html, 7 = its loading.html (dropped)
+  if (g_navtest) g_link.extra_args += L" --test-drop-navigate=3,7";
   g_gpu = !Arg(L"gpu", L"").empty();
   if (g_gpu) {
     if (!GlInit()) {
@@ -593,7 +661,11 @@ int wmain() {
     if (!g_navtest) return;
     std::lock_guard<std::mutex> l(g_nav_mu);
     g_last_loaded = url;
-    if (ok && url.find("/test/loading.html") != std::string::npos) g_loading_loads++;
+    if (ok && url.find("/test/loading.html") != std::string::npos) {
+      g_loading_loads++;
+      if (g_nav_round == 3 && !g_r3_loading_at) g_r3_loading_at = GetTickCount();
+    }
+    if (ok && url.find("/test/busy.html") != std::string::npos) g_busy_loaded_at = GetTickCount();
     char b[300];
     sprintf_s(b, "navtest: load end %s (ok %d, %d)", url.c_str(), ok ? 1 : 0, code);
     Log(b);
@@ -633,6 +705,35 @@ int wmain() {
         g_link.Respond(id, 200, "text/html", {}, "<!DOCTYPE html><html><body style=\"background:transparent\"></body></html>");
         if (round == 2) g_link.Navigate("http://radiant/test/loading.html");  // right after the answer, as the game did
       }).detach();
+    } else if (q.path == "/test/busy.html") {  // --navtest round 3: answered 1.3 s late; after its load a frame that
+      const uint64_t id = q.id;                    // is never answered keeps the browser "loading"
+      std::thread([id] {
+        Sleep(1300);
+        g_link.Respond(id, 200, "text/html", {},
+                       "<!DOCTYPE html><html><body style=\"background:transparent\"><script>window.onload=function(){"
+                       "setTimeout(function(){var f=document.createElement('iframe');f.src='/test/hang.html';"
+                       "document.body.appendChild(f);},0);};</script></body></html>");
+      }).detach();
+    } else if (q.path == "/test/hover.html") {  // --hovertest: rows report mouseenter / mouseleave
+      g_link.Respond(q.id, 200, "text/html", {},
+                     "<!DOCTYPE html><html><body style=\"margin:0;background:#222;color:#fff;font:16px sans-serif\">"
+                     "<div id=\"list\" style=\"position:absolute;left:0;top:0;width:400px;height:600px;overflow-y:scroll\"></div>"
+                     "<script>var list=document.getElementById('list');"
+                     "function post(s){fetch('/test/hover_event',{method:'POST',body:s});}"
+                     "for(var i=0;i<100;i++){var r=document.createElement('div');r.textContent='row '+i;"
+                     "r.style.cssText='height:40px;border-bottom:1px solid #555;box-sizing:border-box';"
+                     "(function(n){r.addEventListener('mouseenter',function(){post('enter '+n);});"
+                     "r.addEventListener('mouseleave',function(){post('leave '+n);});})(i);list.appendChild(r);}"
+                     "</script></body></html>");
+    } else if (q.path == "/test/hover_event") {
+      {
+        std::lock_guard<std::mutex> l(g_hover_mu);
+        g_hover_events.push_back(q.body);
+      }
+      Log(("hovertest: page: " + q.body).c_str());
+      g_link.Respond(q.id, 200, "text/plain", {}, "ok");
+    } else if (q.path == "/test/hang.html") {  // never answered (the host cancels it when it stops loading)
+      g_hang_requests++;
     } else if (q.path == "/test/loading.html") {
       g_link.Respond(q.id, 200, "text/html", {},
                      "<!DOCTYPE html><html><body style=\"background:rgba(0,0,0,0.8);color:#fff;font:40px sans-serif\">"
@@ -689,6 +790,12 @@ int wmain() {
     SetTimer(g_hwnd, 50, 4000, nullptr);
     SetTimer(g_hwnd, 51, 5500, nullptr);
   }
+  if (g_hovertest) {
+    SetTimer(g_hwnd, 80, 4000, nullptr);
+    SetTimer(g_hwnd, 81, 6000, nullptr);
+    SetTimer(g_hwnd, 82, 7000, nullptr);
+    SetTimer(g_hwnd, 83, 9500, nullptr);
+  }
   if (g_gaveuptest) {
     SetTimer(g_hwnd, 60, 4000, nullptr);
     SetTimer(g_hwnd, 61, 6000, nullptr);
@@ -701,6 +808,8 @@ int wmain() {
     SetTimer(g_hwnd, 71, 4300, nullptr);   // while empty.html (answered at ~5.3 s) is still loading
     SetTimer(g_hwnd, 72, 9000, nullptr);
     SetTimer(g_hwnd, 73, 14000, nullptr);
+    SetTimer(g_hwnd, 74, 14300, nullptr);  // while busy.html (answered at ~15.3 s) is still loading
+    SetTimer(g_hwnd, 75, 22000, nullptr);
   }
   if (!g_shot.empty()) SetTimer(g_hwnd, 2, _wtoi(Arg(L"shot-after", L"6").c_str()) * 1000, nullptr);
   const std::wstring ex = Arg(L"exit-after", L"");

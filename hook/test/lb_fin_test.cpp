@@ -25,6 +25,14 @@ static void logf(const char* fmt, ...) { char b[1024]; va_list a; va_start(a, fm
 struct ThreadSet { std::vector<HANDLE> handles; };
 static bool suspend_others(ThreadSet&, uint8_t*, size_t) { return true; }
 static void resume_all(ThreadSet&) {}
+static bool write_code(uint8_t* site, const void* bytes, size_t n) {   // the hook's write_code without the codemem note
+    DWORD old = 0, tmp = 0;
+    if (!VirtualProtect(site, n, PAGE_EXECUTE_READWRITE, &old)) return false;
+    memcpy(site, bytes, n);
+    VirtualProtect(site, n, old, &tmp);
+    FlushInstructionCache(GetCurrentProcess(), site, n);
+    return true;
+}
 static uint8_t* g_hookTarget; static const uint8_t* g_hookExpect; static size_t g_hookStolen; static void* g_hookDetour;
 static int fake_engine_fin(lua_State* L);
 static void* install_hook(uint8_t* target, const uint8_t* expect, size_t stolen, void* detour, const char*, void** trampOut = nullptr) {

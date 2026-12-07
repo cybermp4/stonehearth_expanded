@@ -1,6 +1,6 @@
 SHEXPDIFF 1
 base 2BEFC5307F81083DB2A0C1660C084F3C08F867FECFF1D8DD669FAAFBACD2731E 394
-result 2C167F88AC34CB2758F99626C0746719B288E0229164AF5370F831C5EC288834 1660
+result 6418E3A9F5C50CC6DC24406C8909DF18C145D6F867BE1D6AEB70B9EDACCB6EDB 1729
 eol lf
 @ 0 0 13
 // Stonehearth Expanded: our own texts can be translated (docs\translation.md). stonehearthExpandedText(key, English,
@@ -18,7 +18,7 @@ window.stonehearthExpandedText = function(key, english, values) {
 
 @ 23 0 1
       self._shexpWatchdog();   // Stonehearth Expanded: reload once (like F5) if the UI never finishes starting
-@ 42 0 607
+@ 42 0 664
     // Stonehearth Expanded: the "black screen, music plays, never reaches the main menu, F5 fixes it" bug. The title screen and the
     // game UI both wait for App.waitForGameLoad(), i.e. for every startup call below to answer. Stock sent each one
     // once and resolved it only in .done, so one missing answer left the UI black for good:
@@ -160,10 +160,13 @@ window.stonehearthExpandedText = function(key, english, values) {
     // "Windows older than 10" is not a fallback (Modern cannot run there at all): Settings page only, no warning box.
     // Reasons 5, 7 and 8 are remembered by the hook (logs\ui_host_failed.txt): the next starts use Classic with reason 6
     // and that failure's code after "f", until the player picks Modern again on the Settings page (stonehearth_expanded_settings.js).
+    // Linux / Steam Deck through Proton (Wine) with wine_safe=1 (hook\src\platform.h): reason 9 and "l1" at the end
+    // (App.shexpLinuxSafe): Modern is untested there, Classic at once; like reason 1 not a fallback, so no warning box,
+    // and the Settings page greys Modern out.
     shexpUiStatusText: function(code, forWarningBox) {
-      var m = /^u([-mc])(\d)r(\d)g([-gs])(\d)(?:w([01]))?(?:f(\d))?$/.exec(String(code || '').trim());
+      var m = /^u([-mc])(\d)r(\d)g([-gs])(\d)(?:w([01]))?(?:f(\d))?(?:l([01]))?$/.exec(String(code || '').trim());
       if (!m) { return []; }
-      if (forWarningBox && m[1] === 'c' && m[2] === '1') { m[1] = '-'; }
+      if (forWarningBox && m[1] === 'c' && (m[2] === '1' || m[2] === '9')) { m[1] = '-'; }
       var T = window.stonehearthExpandedText || function(k, e, v) {
         return String(e).replace(/__([A-Za-z0-9_]+)__/g, function(m, x) { return v && v[x] !== undefined ? String(v[x]) : m; });
       };
@@ -179,28 +182,29 @@ window.stonehearthExpandedText = function(key, english, values) {
         '3': T('ui_status.why.not_hooked', 'the browser start-up of this game build could not be taken over'),
         '4': T('ui_status.why.timeout', 'the Modern interface did not start in time'),
         '7': T('ui_status.why.stopped_starting', 'the Modern interface stopped while starting (a file of it may be missing or blocked by an antivirus)'),
-        '8': T('ui_status.why.page_process', 'the Modern interface\'s page process kept crashing while starting')
+        '8': T('ui_status.why.page_process', 'the Modern interface\'s page process kept crashing while starting'),
+        '9': T('ui_status.why.linux', 'the Modern interface is untested on Linux / Proton')
       }[m[2]] || T('ui_status.why.unknown', 'the Modern interface could not start');
-      var retry = T('ui_status.retry', 'To try it again, choose Modern under Settings > Graphics > Interface engine.');
+      var retry = T('ui_status.retry', 'To try it again, pick Modern in Settings > Graphics > Interface engine.');
       if (m[1] === 'c' && m[2] === '6') {
         lines.push(T('ui_status.classic_failed_before',
-                     'The game is using the Classic interface (Chrome 54): the Modern interface failed in an earlier session ' +
-                     '(__what__), so it is not started any more. __retry__', { what: failed, retry: retry }));
+                     'Using the Classic interface (Chrome 54): the Modern interface failed in an earlier session ' +
+                     '(__what__). __retry__', { what: failed, retry: retry }));
       } else if (m[1] === 'c' && (m[2] === '7' || m[2] === '8')) {
         lines.push(T('ui_status.classic_remembered',
-                     'The game is using the Classic interface (Chrome 54) this session: __why__. The next starts use Classic too. __retry__',
+                     'Using the Classic interface (Chrome 54): __why__. Later starts use Classic too. __retry__',
                      { why: why, retry: retry }));
       } else if (m[1] === 'c') {
         lines.push(T('ui_status.classic_this_session',
-                     'The game is using the Classic interface (Chrome 54) this session: __why__. Your setting is unchanged; the ' +
-                     'Modern interface is tried again at the next start.', { why: why }));
+                     'Using the Classic interface (Chrome 54) this session: __why__. Modern is tried again at the next ' +
+                     'start.', { why: why }));
       }
       if (m[1] === 'm' && m[2] === '8') {
         lines.push(T('ui_status.page_process_restarted',
-                     'The Modern interface\'s page process kept crashing, so the interface was restarted. The next starts use ' +
-                     'the Classic interface (Chrome 54). __retry__', { retry: retry }));
+                     'The Modern interface kept crashing, so it was restarted. Later starts use the Classic interface ' +
+                     '(Chrome 54). __retry__', { retry: retry }));
       } else if (m[1] === 'm' && m[3] !== '0') {
-        lines.push(T('ui_status.crash_restart', 'The interface crashed and restarted by itself (__n__ of 3 restarts). The game kept running.',
+        lines.push(T('ui_status.crash_restart', 'The interface crashed and restarted itself (__n__ of 3). The game kept running.',
                      { n: m[3] }));
       }
       if (m[4] === 's') {
@@ -213,8 +217,7 @@ window.stonehearthExpandedText = function(key, english, values) {
           '6': T('ui_status.gpu.no_upload', 'this game build has no OpenGL texture upload to hook')
         }[m[5]] || T('ui_status.gpu.unknown', 'unknown reason');
         lines.push(T('ui_status.gpu_switched',
-                     'Interface rendering switched from the graphics card to the CPU: __why__. Everything keeps working; your ' +
-                     'setting is unchanged.', { why: gwhy }));
+                     'Interface rendering switched to the CPU: __why__. Everything still works.', { why: gwhy }));
       }
       return lines;
     },
@@ -222,8 +225,9 @@ window.stonehearthExpandedText = function(key, english, values) {
       $.ajax({ url: '/stonehearth/ui/stonehearth_expanded_hook/uistatus', dataType: 'text', cache: false }).done(function(code) {
         code = String(code || '').trim();
         App.shexpUiStatus = code;
-        var w = /w([01])$/.exec(code);
+        var w = /w([01])(?:f\d)?(?:l[01])?$/.exec(code);
         App.shexpWindows10 = w ? w[1] === '1' : null;
+        App.shexpLinuxSafe = /l1$/.test(code);   // wine_safe holds Modern off (Linux / Proton): the Settings page greys it out
         var lines = App.shexpUiStatusText(code, true);
         if (!lines.length) { return; }
         console.log('stonehearth_expanded: interface warning (' + code + '): ' + lines.join(' | '));
@@ -612,6 +616,59 @@ window.stonehearthExpandedText = function(key, english, values) {
         m.workbenchItemTracker = null;
         m._shexpAsk('its trace stopped');
       });
+      try { this._shexpWorkshopViews(m); }   // (this = the application: called as self._shexpWorkshopWrap(m))
+      catch (e) { console.log('stonehearth_expanded: crafter windows not watched: ' + e); }
+    },
+    // Stonehearth Expanded (1.1 item 28): a crafter window that opens empty - title "undefined Crafting Orders", no
+    // recipes, "Orders ( , )" - until it is closed and opened again (user, Beta 4, Modern, ACE, after a load). Each
+    // window (App.StonehearthTeamCrafterView, stock and ACE) traces its job's info object once, when it is made (the
+    // start menu makes every crafter's window right after the game UI starts); one child of that deep trace failing
+    // (an order's crafter or a member that went away, or the job service not answering yet) rejects the whole trace
+    // for good (radiant trace.js _expand_uri), and the window never gets its data. Each window in m.workshops is
+    // watched: its trace failing, no data within 15 s, or the window opening without data starts the trace again (the
+    // view's own _updatedUri; at most 10 times per window; on opening only if its trace is over 3 s old). Nothing is
+    // logged while it works.
+    _shexpWorkshopViews: function(m) {
+      if (!m.workshops || typeof m.workshops !== 'object' || typeof window.Proxy !== 'function') { return; }
+      var hasData = function(v) { var d = v._model; return !!(d && typeof d === 'object' && (d.alias || d.recipe_list)); };
+      var isView = function(v) { return !!(v && typeof v === 'object' && typeof v._updatedUri === 'function' && v.uri); };
+      var watchTrace, retrace = function(v, why, opened) {
+        if (!isView(v) || v.isDestroyed || v.isDestroying) { return; }
+        if (opened && v._shexpTracedAt && Date.now() - v._shexpTracedAt < 3000) { return; }   // a trace just started
+        v._shexpRetraces = (v._shexpRetraces || 0) + 1;
+        if (v._shexpRetraces > 10) {
+          if (v._shexpRetraces === 11) { console.log('stonehearth_expanded: crafter window ' + v.uri + ': ' + why + ' - traced again 10 times, not again'); }
+          return;
+        }
+        console.log('stonehearth_expanded: crafter window ' + v.uri + ': ' + why + ' - tracing its data again');
+        try { v._updatedUri(); } catch (e) { console.log('stonehearth_expanded: crafter window: tracing again failed: ' + e); }
+        watchTrace(v);
+      };
+      watchTrace = function(v) {
+        var t = v._rootTrace;
+        v._shexpTracedAt = Date.now();
+        if (!t || typeof t.fail !== 'function') { return; }
+        t.fail(function() { setTimeout(function() { if (v._rootTrace === t) { retrace(v, 'its data trace failed'); } }, 1000); });
+        setTimeout(function() { if (v._rootTrace === t && !hasData(v)) { retrace(v, 'no data within 15 s'); } }, 15000);
+      };
+      var watch = function(v) {
+        if (!isView(v) || v._shexpWatched) { return; }
+        v._shexpWatched = true;
+        watchTrace(v);
+      };
+      $.each(m.workshops, function(k, v) { watch(v); });
+      m.workshops = new Proxy(m.workshops, {   // ACE / stock: self.workshops[jobAlias] = App.gameView.addView(...)
+        set: function(target, key, value) { target[key] = value; watch(value); return true; }
+      });
+      if (typeof m.pauseOrResumeTrackingItems === 'function') {   // called when a crafter window opens or closes
+        var pause = m.pauseOrResumeTrackingItems;
+        m.pauseOrResumeTrackingItems = function() {
+          $.each(m.workshops, function(k, v) {
+            if (isView(v) && v.isVisible && !hasData(v)) { retrace(v, 'opened without its data', true); }
+          });
+          return pause.apply(this, arguments);
+        };
+      }
     },
     _shexpWorkshopCheck: function() {
       if (typeof this.waitForGameLoad !== 'function') { return; }
@@ -648,7 +705,7 @@ window.stonehearthExpandedText = function(key, english, values) {
                 self._shexpVisionResync();   // Stonehearth Expanded: the slice / x-ray buttons follow the state restored from the save
 @ 64 0 1
                 self._shexpWorkshopCheck();  // Stonehearth Expanded: crafter window counts: missing inventory trackers asked again
-@ 90 0 524
+@ 90 0 536
     // Stonehearth Expanded (user request 2026-11-18): "STONEHEARTH / EXPANDED" logo and the Max Citizens slider up to 150 (200 until 2026-11-19) - ONLY while
     // our hook DLL is loaded. The hook answers /stonehearth/ui/stonehearth_expanded_hook/ping (feature ui_brand, it serves an
     // existing tiny file for that one path); without the hook that request fails with a 404 and nothing here changes.
@@ -913,11 +970,14 @@ window.stonehearthExpandedText = function(key, english, values) {
       // the rows: a slider (label text, the slider, the chosen value under it, like the shadow quality row) or the game's
       // diamond radio buttons (label, the choices, a note under them, like the Interface section)
       // our texts in the game's language; English as written here (also when this runs alone, tools\settings_harness)
-      var T = window.stonehearthExpandedText || function(k, e) { return String(e); };
+      var T = window.stonehearthExpandedText || function(k, e, v) {
+        return String(e).replace(/__([A-Za-z0-9_]+)__/g, function(m, x) { return v && v[x] !== undefined ? String(v[x]) : m; });
+      };
       var OFF = T('graphics.off', 'Off');
+      var fps = function(n) { return T('graphics.fps_limit.value', '__n__ FPS', { n: n }); };
       var choices = {
          render_scale: [[100, T('graphics.render_scale.full', '100 % (off)')], [90, '90 %'], [85, '85 %'], [75, '75 %'], [67, '67 %'], [50, '50 %']],
-         fps_limit: [[0, OFF], [30, '30 FPS'], [60, '60 FPS'], [90, '90 FPS'], [120, '120 FPS'], [144, '144 FPS'], [165, '165 FPS'], [240, '240 FPS']],
+         fps_limit: [[0, OFF], [30, fps(30)], [60, fps(60)], [90, fps(90)], [120, fps(120)], [144, fps(144)], [165, fps(165)], [240, fps(240)]],
          particles: [[0, T('graphics.particles.full', 'Full')], [1, T('graphics.particles.reduced', 'Reduced')],
                      [2, T('graphics.particles.minimal', 'Minimal')], [3, OFF]],
          ao_quality: [[0, T('graphics.ao.game_default', 'Game default')], [aoOn, T('graphics.ao.enhanced', 'Enhanced')]],
@@ -962,7 +1022,7 @@ window.stonehearthExpandedText = function(key, english, values) {
                   return;
                }
                var ssaoBox = function() { return tab.find('#opt_enableSsao'); };   // the game's own box: hidden, set by our row
-               var box = $('<div id="shexpGfx" class="settingsBorder">').append($('<h2>').text(T('graphics.heading', 'Expanded graphics')));
+               var box = $('<div id="shexpGfx" class="settingsBorder">').append($('<h2>').text(T('graphics.heading', 'Stonehearth Expanded')));
                var rows = {};
                var shown = ['render_scale', 'fps_limit', 'particles', 'ao_quality'];
                if (animAvail) { shown.push('anim_mode'); }   // only where the hook can run it (6+ cores)
@@ -1114,9 +1174,18 @@ window.stonehearthExpandedText = function(key, english, values) {
            '/stonehearth/ui/stonehearth_expanded/stonehearth_expanded_presence.js',       // Discord Rich Presence texts for the hook (discord.h)
            '/stonehearth/ui/stonehearth_expanded/title_corner.js',          // title screen: version line, Ko-fi / Discord corner, Workshop
            '/stonehearth/ui/stonehearth_expanded/mp_host_left.js',          // multiplayer guest: "the game ended" pop-up on the title screen
-           '/stonehearth/ui/stonehearth_expanded/storage_unreachable.js'],  // storage window: "Nobody can reach this storage" (AOC C13)
+           '/stonehearth/ui/stonehearth_expanded/storage_unreachable.js',   // storage window: "Nobody can reach this storage" (AOC C13)
+           '/stonehearth/ui/stonehearth_expanded/window_bounds.js',         // draggable windows stay reachable (GitHub #6)
+           '/stonehearth/ui/stonehearth_expanded/tooltip_scroll.js',        // item pop-ups close when their list scrolls away (1.1 item 20)
+           '/stonehearth/ui/stonehearth_expanded/names_toggle.js',          // tap Left Alt: your hearthlings' names above their heads (1.1 item 7)
+           '/stonehearth/ui/stonehearth_expanded/mods_refresh.js',          // Mods screen: Refresh = the engine's module reload, then the screen again (1.1 item 10)
+           '/stonehearth/ui/stonehearth_expanded/workshop_requests.js',     // title screen: the launcher's Workshop subscribe / unsubscribe requests
+           '/stonehearth/ui/stonehearth_expanded/compact_commands.js',      // Settings > Gameplay: compact command buttons (1.1 item 16)
+           '/stonehearth/ui/stonehearth_expanded/template_layout.js'],      // Settings > Gameplay: template grid and folders (1.0 item 36)
       less: ['/stonehearth/ui/stonehearth_expanded/stonehearth_expanded_settings.less',
-             '/stonehearth/ui/stonehearth_expanded/title_corner.less']
+             '/stonehearth/ui/stonehearth_expanded/title_corner.less',
+             '/stonehearth/ui/stonehearth_expanded/compact_commands.less',
+             '/stonehearth/ui/stonehearth_expanded/template_layout.less']
     },
     // Stonehearth Expanded: our texts in the game's language (stonehearthExpandedText above). English needs no file (the
     // English is in the code). The language is i18n's (the game's own language setting, read once i18n is up); the full

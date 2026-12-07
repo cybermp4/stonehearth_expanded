@@ -12,6 +12,8 @@
 
 #define lradiant_stats_c
 
+#include "lradiant_gcphase.h"
+
 #define RGC_SLOTS 16
 
 typedef struct RadiantGCSlot {
@@ -42,10 +44,13 @@ typedef struct RadiantGCSlot {
   ** finalizers run in gen-mode slices and the QPC ticks spent there */
   unsigned long long ytmupending, ytmumax, yfinalized, yfinticks;
   unsigned long long yregresizes;  /* registry resizes seen in minor mode */
+  /* (version 5) the player's switch: the largest heap (totalbytes) seen at the start of a pause (atomic() of an
+  ** incremental / major cycle, young collection), and how often this state entered / left gen mode */
+  unsigned long long peakbytes, genenter, genleave;
 } RadiantGCSlot;
 
 typedef struct RadiantGCStats {
-  unsigned int version;          /* 4 */
+  unsigned int version;          /* 5 */
   unsigned int flags;            /* bit 0: built with RADIANT_LUA_GCPREFETCH, bit 1: RADIANT_LUA_GENGC */
   long long qpf;                 /* QueryPerformanceFrequency (0 until the first atomic()) */
   unsigned long long dropped;    /* atomic() calls not recorded (all slots taken) */
@@ -57,9 +62,13 @@ typedef struct RadiantGCStats {
 #else
 #define RGC_FLAG_PF 0u
 #endif
+#if defined(RADIANT_LUA_GENGC)
+#define RGC_FLAG_GEN 2u
+#else
 #define RGC_FLAG_GEN 0u
+#endif
 
-static RadiantGCStats s_stats = { 4u, RGC_FLAG_PF | RGC_FLAG_GEN, 0, 0, {} };
+static RadiantGCStats s_stats = { 5u, RGC_FLAG_PF | RGC_FLAG_GEN, 0, 0, {} };
 
 extern "C" const RadiantGCStats *radiant_gcstats (void) {
   return &s_stats;
@@ -75,15 +84,70 @@ int luai_gcmode_wanted (void) {
 }
 
 
-/* gen-mode entry permission: the stonehearth_expanded hook calls radiant_gc_allowgen(1) once the game is loaded and running, so the
-** switch (a full mark) happens at a cycle boundary in play, not during loading. Tests use RADIANT_LUA_GCGEN_MINKB instead. */
-static volatile LONG s_genallowed = 0;
-extern "C" void radiant_gc_allowgen (int on) {
-  InterlockedExchange(&s_genallowed, on ? 1 : 0);
+#if defined(RADIANT_LUA_GCCHECK)
+#include <stdio.h>
+#include <stdarg.h>
+/* checker builds (build_lua.cmd sepcheck; restored from archive/gen-gc): messages to stderr and, in the game (no console),
+** to the file named by RADIANT_LUA_GCCHECK_LOG */
+extern "C" void luai_genlog (const char *fmt, ...);
+void luai_genlog (const char *fmt, ...) {
+  char path[MAX_PATH];
+  va_list ap;
+  va_start(ap, fmt);
+  vfprintf(stderr, fmt, ap);
+  va_end(ap);
+  fflush(stderr);
+  if (GetEnvironmentVariableA("RADIANT_LUA_GCCHECK_LOG", path, sizeof(path)) > 0) {
+    FILE *f = NULL;
+    if (fopen_s(&f, path, "a") == 0 && f) {
+      va_start(ap, fmt);
+      vfprintf(f, fmt, ap);
+      va_end(ap);
+      fclose(f);
+    }
+  }
 }
-extern int luai_gcgen_allowed (void);
-int luai_gcgen_allowed (void) {
-  return s_genallowed != 0;
+/* failed check: exit code 3 without the error-report dialog (the test matrix runs unattended). RADIANT_LUA_GCCHECK_NOFATAL=1
+** (self-tests only): report and go on, to see whether the difftest battery alone notices a broken rule */
+extern "C" void luai_gcabort (void);
+void luai_gcabort (void) {
+  char nf[4];
+  if (GetEnvironmentVariableA("RADIANT_LUA_GCCHECK_NOFATAL", nf, sizeof(nf)) > 0 && nf[0] == '1') return;
+  fflush(stderr);
+  _set_abort_behavior(0, _WRITE_ABORT_MSG | _CALL_REPORTFAULT);
+  abort();
+}
+void luai_assertfail (const char *cond, const char *file, int line);
+void luai_assertfail (const char *cond, const char *file, int line) {
+  luai_genlog("LUA ASSERT FAILED: %s (%s:%d)\n", cond, file, line);
+  luai_gcabort();
+}
+#endif
+
+/* [perf] The player's choice "generational Lua GC" (Settings, System tab; hook lua_gc_mode.h). The stonehearth_expanded
+** hook calls radiant_gc_setmode(1) while a game is in play (and again every 10 s while it runs) and radiant_gc_setmode(0)
+** when the player turns it off. Every state applies it at its next GC step on its own thread (lgc.c luaC_genapply):
+** into gen mode on the incremental cycle in progress (no stop-the-world mark), out of it through 5.5's minor2inc (an
+** incremental sweep). setmode(1) also bumps the gate epoch: a state may enter only if the epoch moved since it was
+** made, so a state created by a later load waits until that game runs. Tests use RADIANT_LUA_GCMODE=gen +
+** RADIANT_LUA_GCGEN_MINKB instead. Returns the previous mode. */
+static volatile LONG s_genmode = 0;
+static volatile LONG s_genepoch = 0;
+extern "C" int radiant_gc_setmode (int mode) {
+  if (mode) InterlockedIncrement(&s_genepoch);  /* (before the mode: a reader that sees 1 finds the new epoch) */
+  return (int)InterlockedExchange(&s_genmode, mode ? 1 : 0);
+}
+/* the archive's entry permission (2026-11-17): now the same as setmode */
+extern "C" void radiant_gc_allowgen (int on) {
+  radiant_gc_setmode(on);
+}
+extern int luai_gcgen_mode (void);
+int luai_gcgen_mode (void) {
+  return s_genmode != 0;
+}
+extern unsigned int luai_gcgen_epoch (void);
+unsigned int luai_gcgen_epoch (void) {
+  return (unsigned int)s_genepoch;
 }
 
 /* save_gc_lazy: the stonehearth_expanded hook sets this around the full GC of Simulation::Save (lgc.c luaC_fullgc). Returns the old value. */
@@ -118,6 +182,12 @@ extern void luai_gcstat_atomic (const void *g, unsigned long long t0);
 extern void luai_gcstat_kind (const void *g, int kind, unsigned long long t0, unsigned int gckind,
                               unsigned long long totalbytes, unsigned long long genbase, unsigned long long genpromoted);
 extern void luai_gcstat_close (const void *g);
+extern void luai_gcstat_phases (const void *g, const LuaiGCPhaseRec *r);
+extern void luai_gcstat_sweepsep (const void *g, unsigned long long nsep, int verified, int mismatch,
+                                  unsigned long long unpinned, unsigned long long anomalies);
+extern void luai_gcstat_step (const void *g, int idle, const unsigned long long *st, LuaiGCStepAcc *acc);
+extern void luai_gcstat_weak (const void *g, unsigned long long listed, unsigned long long retraversed, int all,
+                              int verify, unsigned long long verified, unsigned long long missed);
 
 unsigned long long luai_gcstat_now (void) {
   LARGE_INTEGER t;
@@ -246,10 +316,268 @@ void luai_gcstat_fin (const void *g, unsigned long long pending, unsigned long l
   s->yfinticks = finticks;
 }
 
+extern void luai_gcstat_peak (const void *g, unsigned long long totalbytes);
+void luai_gcstat_peak (const void *g, unsigned long long totalbytes) {
+  RadiantGCSlot *s = slot_for(g);
+  if (s == NULL) return;
+  if (totalbytes > s->peakbytes) s->peakbytes = totalbytes;
+}
+
+extern void luai_gcstat_switch (const void *g, int togen);
+void luai_gcstat_switch (const void *g, int togen) {
+  RadiantGCSlot *s = slot_for(g);
+  if (s == NULL) return;
+  if (togen) s->genenter++; else s->genleave++;
+}
+
+/*
+** [perf] item 21: atomic() split into its phases (export radiant_gcphases; a separate export, so RadiantGCStats did not
+** grow for it - it went to version 5 for the gen switch, the hook reads every version). Per global_State, summed over every atomic(): QPC ticks per phase and
+** what each phase worked on, plus the "separate in the sweep" mode (lua_gc_sepsweep) counters. Read-only for the reader.
+*/
+#define RGC_PH_N 10
+
+typedef struct RadiantGCPhaseSlot {
+  const void *g;                 /* global_State (key); a closed state keeps its slot, marked closed */
+  unsigned long tid;             /* thread that ran the latest atomic() */
+  unsigned long closed;          /* lua_close ran for this state */
+  unsigned long long n;          /* atomic() calls recorded */
+  unsigned long long ticks;      /* QPC ticks from the start of atomic() to its end (phase clock) */
+  unsigned long long ph[RGC_PH_N];   /* ticks per phase: 0 remark (open upvalues + registry cards), 1 propagate, 2 weak
+                                 ** tables again (+ running thread, basic metatables), 3 grayagain, 4 separateudata,
+                                 ** 5 marktmu, 6 propagate after marktmu, 7 pins (sepsweep), 8 cleartable, 9 rest */
+  unsigned long long phmax[RGC_PH_N];  /* longest single phase */
+  unsigned long long udwalked;   /* userdata visited by separateudata (all of the list in a classic atomic) */
+  unsigned long long sepatomic;  /* userdata separated for finalization inside atomic() */
+  unsigned long long sepsweep;   /* ... by the sweep instead (sepsweep cycles) */
+  unsigned long long weaktables, weakslots;   /* weak tables re-traversed in atomic() and their array + hash slots */
+  unsigned long long gathreads, gatables;     /* grayagain: threads and back-barriered tables re-traversed */
+  unsigned long long cardslots;  /* registry slots re-marked through cards (+ the hash part when flagged) */
+  unsigned long long pins, pinswhite;  /* pinned metatables / envs marked at atomic(); those still white then */
+  unsigned long long sepcycles;  /* atomic() calls that left the userdata to the sweep */
+  unsigned long long fb_off, fb_lazy, fb_pins;  /* classic atomic(): switch off / save_gc_lazy full GC / pin set incomplete */
+  unsigned long long verifycycles, verifymismatch;  /* lua_gc_sepsweep=2: sweeps compared with the classic walk, mismatches */
+  unsigned long long verifyunpinned;   /* ... pending userdata whose metatable / env was not marked by the pins */
+  unsigned long long anomalies;  /* sweep decisions made without the atomic() snapshot (should stay 0) */
+} RadiantGCPhaseSlot;
+
+typedef struct RadiantGCPhases {
+  unsigned int version;          /* 1 */
+  unsigned int flags;            /* bit 0: built with RADIANT_LUA_GCSEPSWEEP */
+  long long qpf;                 /* QueryPerformanceFrequency (0 until the first atomic()) */
+  unsigned long long dropped;    /* records not stored (all slots taken) */
+  RadiantGCPhaseSlot slot[RGC_SLOTS];
+} RadiantGCPhases;
+
+#if defined(RADIANT_LUA_GCSEPSWEEP)
+#define RGC_PHFLAG_SEP 1u
+#else
+#define RGC_PHFLAG_SEP 0u
+#endif
+
+static RadiantGCPhases s_phases = { 1u, RGC_PHFLAG_SEP, 0, 0, {} };
+
+extern "C" const RadiantGCPhases *radiant_gcphases (void) {
+  return &s_phases;
+}
+
+static RadiantGCPhaseSlot *phase_slot_for (const void *g) {
+  int i;
+  for (i = 0; i < RGC_SLOTS; i++) {
+    RadiantGCPhaseSlot *s = &s_phases.slot[i];
+    if (s->g == g && !s->closed) return s;
+    if (s->g == NULL) {
+      if (InterlockedCompareExchangePointer((PVOID volatile *)&s->g, (PVOID)g, NULL) == NULL) return s;
+      if (s->g == g && !s->closed) return s;
+    }
+  }
+  return NULL;
+}
+
+void luai_gcstat_phases (const void *g, const LuaiGCPhaseRec *r) {
+  RadiantGCPhaseSlot *s;
+  int i;
+  if (s_phases.qpf == 0) {
+    LARGE_INTEGER f;
+    QueryPerformanceFrequency(&f);
+    s_phases.qpf = f.QuadPart;
+  }
+  s = phase_slot_for(g);
+  if (s == NULL) { s_phases.dropped++; return; }
+  s->tid = GetCurrentThreadId();
+  s->n++;
+  s->ticks += r->total;
+  for (i = 0; i < RGC_PH_N; i++) {
+    s->ph[i] += r->ph[i];
+    if (r->ph[i] > s->phmax[i]) s->phmax[i] = r->ph[i];
+  }
+  s->udwalked += r->udwalked;
+  s->sepatomic += r->sepatomic;
+  s->weaktables += r->weaktables;
+  s->weakslots += r->weakslots;
+  s->gathreads += r->gathreads;
+  s->gatables += r->gatables;
+  s->cardslots += r->cardslots;
+  s->pins += r->pins;
+  s->pinswhite += r->pinswhite;
+  switch (r->mode) {
+    case LUAI_GCPH_SEP: s->sepcycles++; break;
+    case LUAI_GCPH_LAZY: s->fb_lazy++; break;
+    case LUAI_GCPH_NOPINS: s->fb_pins++; break;
+    default: s->fb_off++; break;
+  }
+}
+
+void luai_gcstat_sweepsep (const void *g, unsigned long long nsep, int verified, int mismatch,
+                           unsigned long long unpinned, unsigned long long anomalies) {
+  RadiantGCPhaseSlot *s = phase_slot_for(g);
+  if (s == NULL) { s_phases.dropped++; return; }
+  s->sepsweep += nsep;
+  if (verified) s->verifycycles++;
+  if (mismatch) s->verifymismatch++;
+  s->verifyunpinned += unpinned;
+  s->anomalies += anomalies;
+}
+
+/*
+** [perf] GC step probe (lua_gc_stepprobe; export radiant_gcsteps, version 1). Per global_State, summed over every probed
+** luaC_step: the calls and QPC ticks by caller (0 an allocation-driven step inside Lua code, 1 the engine's idle-time loop,
+** lua_gc STEP) and collector state (LUAI_GCST_N; propagate without atomic(), which is counted apart), and the objects the
+** steps freed by type with a 1-in-16 timing sample of the frees (plus the timer's own cost, to subtract). Read-only for
+** the reader; written only by the state's own thread.
+*/
+typedef struct RadiantGCStepSlot {
+  const void *g;                 /* global_State (key); a closed state keeps its slot, marked closed */
+  unsigned long tid;             /* thread that ran the latest step */
+  unsigned long closed;          /* lua_close ran for this state */
+  unsigned long long calls[2];   /* probed luaC_step calls: 0 allocation-driven, 1 idle loop */
+  unsigned long long ticks[2][LUAI_GCST_N];  /* QPC ticks by caller and state */
+  unsigned long long atomicticks[2];         /* atomic() inside those steps */
+  unsigned long long freed[LUAI_GCST_TYPES]; /* objects freed inside the steps, by type (tt - LUA_TSTRING) */
+  unsigned long long sampn, sampticks;       /* frees timed and their ticks */
+  unsigned long long emptyn, emptyticks;     /* empty timer pairs and their ticks */
+} RadiantGCStepSlot;
+
+typedef struct RadiantGCSteps {
+  unsigned int version;          /* 1 */
+  unsigned int nstates;          /* LUAI_GCST_N */
+  long long qpf;                 /* QueryPerformanceFrequency (0 until the first probed step) */
+  unsigned long long dropped;    /* steps not recorded (all slots taken) */
+  RadiantGCStepSlot slot[RGC_SLOTS];
+} RadiantGCSteps;
+
+static RadiantGCSteps s_steps = { 1u, LUAI_GCST_N, 0, 0, {} };
+
+extern "C" const RadiantGCSteps *radiant_gcsteps (void) {
+  return &s_steps;
+}
+
+static RadiantGCStepSlot *step_slot_for (const void *g) {
+  int i;
+  for (i = 0; i < RGC_SLOTS; i++) {
+    RadiantGCStepSlot *s = &s_steps.slot[i];
+    if (s->g == g && !s->closed) return s;
+    if (s->g == NULL) {
+      if (InterlockedCompareExchangePointer((PVOID volatile *)&s->g, (PVOID)g, NULL) == NULL) return s;
+      if (s->g == g && !s->closed) return s;
+    }
+  }
+  return NULL;
+}
+
+void luai_gcstat_step (const void *g, int idle, const unsigned long long *st, LuaiGCStepAcc *acc) {
+  RadiantGCStepSlot *s;
+  int i, c = idle ? 1 : 0;
+  unsigned long long at = acc->atomicticks;
+  if (s_steps.qpf == 0) {
+    LARGE_INTEGER f;
+    QueryPerformanceFrequency(&f);
+    s_steps.qpf = f.QuadPart;
+  }
+  s = step_slot_for(g);
+  if (s != NULL) {
+    s->tid = GetCurrentThreadId();
+    s->calls[c]++;
+    for (i = 0; i < LUAI_GCST_N; i++) s->ticks[c][i] += st[i];
+    if (at > st[1]) at = st[1];  /* (atomic() runs inside a propagate interval) */
+    s->ticks[c][1] -= at;
+    s->atomicticks[c] += at;
+    for (i = 0; i < LUAI_GCST_TYPES; i++) s->freed[i] += acc->freed[i];
+    s->sampn += acc->sampn; s->sampticks += acc->sampticks;
+    s->emptyn += acc->emptyn; s->emptyticks += acc->emptyticks;
+  }
+  else s_steps.dropped++;
+  for (i = 0; i < LUAI_GCST_TYPES; i++) acc->freed[i] = 0;
+  acc->sampn = acc->sampticks = acc->emptyn = acc->emptyticks = 0;
+  acc->atomicticks = 0;
+}
+
+/*
+** [perf] GC 2a weak-table cards (lua_gc_weakcards; export radiant_gcweak, version 1). Per global_State, summed over every
+** atomic() of a mark that ran with the cards: weak tables linked at cleartable, those traversed again (written since
+** their first traversal), marks whose dirty array could not grow (every weak table traversed again, 5.1's work), and in
+** verify mode (=2) the weak tables checked and those where 5.1's second traversal would have marked something (missed
+** barrier: 0 expected). Read-only for the reader; written only by the state's own thread.
+*/
+typedef struct RadiantGCWeakSlot {
+  const void *g;                 /* global_State (key); a closed state keeps its slot, marked closed */
+  unsigned long tid;             /* thread that ran the latest atomic() */
+  unsigned long closed;          /* lua_close ran for this state */
+  unsigned long long cycles;     /* atomic() calls with weak-table cards */
+  unsigned long long listed;     /* weak tables in g->weak at cleartable (5.1 traverses all of them again) */
+  unsigned long long retraversed;  /* ... traversed again (filed by a barrier / lua_setmetatable) */
+  unsigned long long allcycles;  /* marks where the dirty array could not grow */
+  unsigned long long verifycycles, verified, missed;  /* verify mode */
+} RadiantGCWeakSlot;
+
+typedef struct RadiantGCWeak {
+  unsigned int version;          /* 1 */
+  unsigned int reserved;
+  unsigned long long dropped;    /* records not stored (all slots taken) */
+  RadiantGCWeakSlot slot[RGC_SLOTS];
+} RadiantGCWeak;
+
+static RadiantGCWeak s_weak = { 1u, 0u, 0, {} };
+
+extern "C" const RadiantGCWeak *radiant_gcweak (void) {
+  return &s_weak;
+}
+
+static RadiantGCWeakSlot *weak_slot_for (const void *g) {
+  int i;
+  for (i = 0; i < RGC_SLOTS; i++) {
+    RadiantGCWeakSlot *s = &s_weak.slot[i];
+    if (s->g == g && !s->closed) return s;
+    if (s->g == NULL) {
+      if (InterlockedCompareExchangePointer((PVOID volatile *)&s->g, (PVOID)g, NULL) == NULL) return s;
+      if (s->g == g && !s->closed) return s;
+    }
+  }
+  return NULL;
+}
+
+void luai_gcstat_weak (const void *g, unsigned long long listed, unsigned long long retraversed, int all,
+                       int verify, unsigned long long verified, unsigned long long missed) {
+  RadiantGCWeakSlot *s = weak_slot_for(g);
+  if (s == NULL) { s_weak.dropped++; return; }
+  s->tid = GetCurrentThreadId();
+  s->cycles++;
+  s->listed += listed;
+  s->retraversed += retraversed;
+  if (all) s->allcycles++;
+  if (verify) { s->verifycycles++; s->verified += verified; s->missed += missed; }
+}
+
 void luai_gcstat_close (const void *g) {
   int i;
   for (i = 0; i < RGC_SLOTS; i++)
     if (s_stats.slot[i].g == g && !s_stats.slot[i].closed) s_stats.slot[i].closed = 1;
+  for (i = 0; i < RGC_SLOTS; i++)
+    if (s_phases.slot[i].g == g && !s_phases.slot[i].closed) s_phases.slot[i].closed = 1;
+  for (i = 0; i < RGC_SLOTS; i++)
+    if (s_steps.slot[i].g == g && !s_steps.slot[i].closed) s_steps.slot[i].closed = 1;
+  for (i = 0; i < RGC_SLOTS; i++)
+    if (s_weak.slot[i].g == g && !s_weak.slot[i].closed) s_weak.slot[i].closed = 1;
 }
 
 

@@ -11,8 +11,16 @@
 //              get_item_tracker_command of each tracker is rejected ("could not dispatch", as while the server is still
 //              loading), the crafter window's first item-count trace fails (as when a child trace of an item that went
 //              away rejects the whole trace) and the first workbench trace never delivers. 1 s after waitForGameLoad a crafter window
-//              "opens"; at 25 s the manager's data is logged with PASS / FAIL.
+//              "opens"; at 32 s (25 s before 1.1; ACE 0.9.6.22b asks for the workbench tracker only when the window opens) the manager's data is logged with PASS / FAIL.
+//              Also (1.1 item 28, "undefined Crafting Orders"): a crafter window (ACE's App.StonehearthTeamCrafterView,
+//              not shown) is made for a fake job whose first info trace fails; at 32 s "crafter view PASS" = it has its
+//              job's data (traced again).
 //  'crafter_nofix': the same with app.js's crafter fix switched off (stock behaviour: expected FAIL).
+//  'bounds'  : window_bounds.js (GitHub #6): a test window (jQuery UI draggable, handle .title) is dragged far to the top
+//              left and to the bottom right (it must stay reachable), then inside (not moved), then left outside and
+//              checked (pulled back in): "bounds PASS". In the same run (1.1 item 20, tooltip_scroll.js): a list of
+//              items with the game's dynamic tooltips; one item's pop-up is open and the list scrolls it away without a
+//              mouse event (it must close), another stays under the pointer (it must stay): "tooltips PASS".
 //  'texts'   : our translatable texts (docs\translation.md): a test language made here from the baked
 //              stonehearth/locales/stonehearth_expanded_en.json, every text as "[!...!]", before our baked scripts run;
 //              at 3 s every Settings entry, every interface warning and the graphics labels must show it (PASS / FAIL).
@@ -30,12 +38,155 @@
 //              name (localhost) and to an address (127.0.0.1), and WebRTC with a STUN server address. The runner listens
 //              on 127.0.0.1:47811 (TCP) and 127.0.0.1:47812 (UDP) and counts what arrives: nothing may (the runner says
 //              PASS / FAIL; -AllowNetwork = the control run, where the WebSockets must arrive).
+//  'mods'    : the Mods screen's Refresh button (mods_refresh.js, 1.1 item 10) on the real Mods screen (stock markup and
+//              LESS, ACE's mods.js when ACE is in the mods). The engine is faked here: radiant:get_all_mods, the Workshop
+//              traces, is_steam_present; App.navigate goes straight to the shell's route (no client Lua);
+//              return_to_main_menu reloads the page with a second mod list (a mod copied in, a new subscription), as the
+//              engine's module reload does. Page 1: the title screen, then the Mods screen; the button's place and look
+//              next to Back (same top / height / font / background, 10 px gap, no overlap); ticks changed; Refresh clicked.
+//              Page 2: the Mods screen must open by itself with the new mods and the changed ticks ("mods PASS").
 (function () {
    var mode = '';
    try { mode = sessionStorage.getItem('racetest_mode') || ''; } catch (e) {}
    window.__racelog = [];
    var log = function (t) { window.__racelog.push(Math.round(performance.now()) + ' ' + t); console.log('racetest: ' + t); };
    log('mode=' + mode);
+   if (mode === 'mods') {
+      var mphase = 1;
+      try { mphase = sessionStorage.getItem('racetest_mods_phase') === '2' ? 2 : 1; } catch (e) {}
+      var mcalls = [];
+      var later = function (v, ms) { var d = $.Deferred(); setTimeout(function () { d.resolve(v); }, ms || 30); return d; };
+      var modList = function () {
+         var m = [
+            { name: 'stonehearth', title: 'Stonehearth', status: 4, modType: 0, steamFileId: '', userEnabled: true, flag: 0 },
+            { name: 'alpha', title: 'Alpha', status: 0, modType: 2, steamFileId: '', userEnabled: true, flag: 0 },
+            { name: 'beta', title: 'Beta', status: 0, modType: 2, steamFileId: '', userEnabled: false, flag: 0 },
+            { name: 'broken', title: 'Broken', status: 1, modType: 2, steamFileId: '', userEnabled: false, flag: 0 },
+            { name: 'wmod', title: 'Workshop W', status: 0, modType: 3, steamFileId: '1111', userEnabled: true, flag: 0 },
+            { name: 'myup', title: 'My upload', status: 0, modType: 4, steamFileId: '4444', userEnabled: true, flag: 0 }];
+         if (mphase === 2) {
+            m.push({ name: 'gamma', title: 'Gamma (copied in)', status: 0, modType: 2, steamFileId: '', userEnabled: true, flag: 0 });
+            m.push({ name: 'xmod', title: 'Workshop X', status: 0, modType: 3, steamFileId: '2222', userEnabled: true, flag: 0 });
+         }
+         return m;
+      };
+      var workshopItems = function () {
+         var w = { '1111': { id: '1111', title: 'Workshop W', namespace: 'wmod', state: 2, download_progress: 100, flag: 0 } };
+         if (mphase === 2) { w['2222'] = { id: '2222', title: 'Workshop X (new subscription)', namespace: 'xmod', state: 2, download_progress: 100, flag: 0 }; }
+         return w;
+      };
+      var mcall = radiant.call, mcallObj = radiant.call_obj;
+      radiant.call = function (fn) {
+         var args = Array.prototype.slice.call(arguments, 1);
+         if (/^radiant:(get_all_mods|is_steam_present|get_steam_|set_workshop_polling_enabled|client:return_to_main_menu)/.test(fn)) {
+            mcalls.push(fn + (args.length ? ' ' + JSON.stringify(args) : ''));
+         }
+         if (fn === 'radiant:is_steam_present') { return later({ present: true }); }
+         if (fn === 'radiant:get_all_mods') { return later(modList(), 60); }
+         if (fn === 'radiant:set_workshop_polling_enabled') { return later(true); }
+         if (fn === 'radiant:get_steam_workshop_trace') { var dw = $.Deferred(); setTimeout(function () { dw.notify(workshopItems()); }, 500); return dw; }
+         if (fn === 'radiant:get_steam_item_updates_trace' || fn === 'radiant:get_steam_item_query_complete_trace') { return $.Deferred(); }
+         if (fn === 'radiant:get_steam_workshop_item_details') { return later({ details: { title: 'My upload' } }); }
+         if (fn === 'radiant:client:return_to_main_menu') {
+            log('return_to_main_menu -> the module reload (page reload with the second mod list)');
+            try {
+               sessionStorage.setItem('racetest_mods_p1', JSON.stringify(window.__modsChecks || []));
+               sessionStorage.setItem('racetest_mods_p1calls', JSON.stringify(mcalls));
+               sessionStorage.setItem('racetest_mods_phase', '2');
+            } catch (e) {}
+            setTimeout(function () { location.reload(); }, 300);
+            return $.Deferred();
+         }
+         return mcall.apply(radiant, arguments);
+      };
+      radiant.call_obj = function (obj, fn, route, options) {
+         if (obj === 'radiant.ui' && fn === 'navigate_command') {   // the route without client Lua: straight to the shell's view
+            mcalls.push('navigate ' + route);
+            log('navigate ' + route);
+            var parts = String(route).split('/');
+            if (parts[0] === 'shell' && App.shellView) { App.shellView.handleRoute(parts[1], options || {}); }
+            return later({});
+         }
+         return mcallObj.apply(radiant, arguments);
+      };
+      var checks = window.__modsChecks = [];
+      var check = function (name, ok, info) { checks.push((ok ? 'ok ' : 'FAIL ') + name + (info !== undefined && !ok ? ' (' + info + ')' : '')); };
+      var vis = function (el) { return !!el && el.offsetParent !== null && el.offsetWidth > 0 && el.offsetHeight > 0; };
+      var hit = function (a, b) { return a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom; };
+      var finishMods = function () {
+         var p1 = [];
+         try { p1 = JSON.parse(sessionStorage.getItem('racetest_mods_p1') || '[]'); } catch (e) {}
+         var all = p1.concat(checks), bad = all.filter(function (c) { return c.indexOf('FAIL') === 0; });
+         log('mods checks: ' + all.join(' | '));
+         log('mods ' + (bad.length ? 'FAIL' : 'PASS') + ': ' + (all.length - bad.length) + ' of ' + all.length + ' checks' + (bad.length ? ' - failed: ' + bad.join(' | ') : ''));
+         try { sessionStorage.removeItem('racetest_mods_phase'); } catch (e) {}
+      };
+      window.__modsTest = function () {   // (2 s after the title menu shows)
+         var d = document;
+         if (mphase === 1) {
+            App.navigate('shell/mods');
+            setTimeout(function () {
+               var b = d.getElementById('shexpModsRefreshButton'), back = $('#modsScreen .quitButton').get(0);
+               check('page 1: Mods screen shown', vis(d.getElementById('modsScreen')));
+               check('page 1: one Refresh button, "Refresh"', $('#modsScreen #shexpModsRefreshButton').length === 1 && b && b.textContent === 'Refresh');
+               check('page 1: game tooltip on it (tooltipster)', b && $(b).hasClass('tooltipstered'));
+               if (b && back) {
+                  var rb = b.getBoundingClientRect(), rq = back.getBoundingClientRect(), cs = getComputedStyle(b), cq = getComputedStyle(back);
+                  log('Refresh at ' + [rb.left, rb.top, rb.width, rb.height].map(Math.round).join(',') + ', Back at ' + [rq.left, rq.top, rq.width, rq.height].map(Math.round).join(','));
+                  check('page 1: left of Back, 10 px apart', Math.abs(rq.left - rb.right - 10) <= 1.5, (rq.left - rb.right).toFixed(1));
+                  check('page 1: same top and height as Back', Math.abs(rb.top - rq.top) <= 1 && Math.abs(rb.height - rq.height) <= 1, [rb.top, rq.top, rb.height, rq.height].join());
+                  check('page 1: the look of Back (font, colour, background, border)', cs.fontFamily === cq.fontFamily && cs.fontSize === cq.fontSize && cs.color === cq.color &&
+                        cs.backgroundImage === cq.backgroundImage && cs.backgroundColor === cq.backgroundColor && cs.borderTopWidth === cq.borderTopWidth &&
+                        cs.borderTopStyle === cq.borderTopStyle && cs.borderTopColor === cq.borderTopColor && cs.paddingTop === cq.paddingTop && cs.paddingLeft === cq.paddingLeft,
+                        [cs.fontFamily, cs.fontSize, cs.color, cs.backgroundImage.substring(0, 60), cq.backgroundImage.substring(0, 60)].join(' / '));
+                  var sr = d.getElementById('modsScreen').getBoundingClientRect();
+                  check('page 1: inside the Mods screen', rb.left >= sr.left && rb.right <= sr.right && rb.top >= sr.top);
+                  var over = [];
+                  var textBox = function (el) { var r = d.createRange(); r.selectNodeContents(el); return r.getBoundingClientRect(); };
+                  // (texts by their drawn extent: the stock title h1 is a 100 % wide box that Back's place overlaps too)
+                  $('#modsScreen #modsTitle, #modsScreen #modsNote, #modsScreen .sectionTitle').each(function () {
+                     if (vis(this) && hit(rb, textBox(this))) { over.push(this.id || this.className); }
+                  });
+                  $('#modsScreen .modSection button, #modsScreen .modSection').each(function () {
+                     if (vis(this) && hit(rb, this.getBoundingClientRect())) { over.push(this.id || this.className); }
+                  });
+                  check('page 1: overlaps nothing of the screen', over.length === 0, over.join());
+               }
+               check('page 1: the lists are filled (Local, Subscribed, Uploads)', !!d.getElementById('opt_mod_alpha2') && !!d.getElementById('11113') && !!d.getElementById('44444'));
+               // the player changes ticks without applying them, then Refresh
+               var set = function (id, v) { var el = d.getElementById(id); if (el) { el.checked = v; } };
+               set('opt_mod_alpha2', false); set('opt_mod_beta2', true); set('11113', false);
+               mcalls.length = 0;
+               if (b) { b.click(); }
+               var c2 = mcalls.join('|');
+               check('page 1: Refresh -> polling off, then return_to_main_menu', c2 === 'radiant:set_workshop_polling_enabled [false]|radiant:client:return_to_main_menu', c2);
+               check('page 1: button disabled, "Refreshing..."', b && b.disabled && b.textContent === 'Refreshing...');
+               try { sessionStorage.setItem('racetest_mods_p1', JSON.stringify(checks)); } catch (e) {}
+            }, 2500);
+            return;
+         }
+         // page 2: the Mods screen must come by itself
+         var t0 = Date.now();
+         var look = function () {
+            if (!vis(d.getElementById('modsScreen')) && Date.now() - t0 < 10000) { setTimeout(look, 100); return; }
+            setTimeout(function () {
+               check('page 2: the Mods screen opened again by itself (navigate shell/mods)', vis(d.getElementById('modsScreen')) && mcalls.indexOf('navigate shell/mods') >= 0, mcalls.join('|'));
+               check('page 2: a mod copied in since is listed', !!d.getElementById('opt_mod_gamma2'));
+               check('page 2: a new Workshop subscription is listed', !!d.getElementById('22223'));
+               var on = function (id) { var el = d.getElementById(id); return el ? el.checked : null; };
+               check('page 2: unapplied ticks kept (Alpha off, Beta on, Workshop W off)', on('opt_mod_alpha2') === false && on('opt_mod_beta2') === true && on('11113') === false,
+                     [on('opt_mod_alpha2'), on('opt_mod_beta2'), on('11113')].join());
+               check('page 2: untouched ones as they were (upload on, new mods on)', on('44444') === true && on('opt_mod_gamma2') === true && on('22223') === true,
+                     [on('44444'), on('opt_mod_gamma2'), on('22223')].join());
+               var b2 = d.getElementById('shexpModsRefreshButton');
+               check('page 2: Refresh button there and enabled', !!b2 && !b2.disabled && b2.textContent === 'Refresh');
+               check('page 2: no second module reload', mcalls.join('|').indexOf('return_to_main_menu') < 0, mcalls.join('|'));
+               finishMods();
+            }, 2500);   // (the Workshop rows come 0.5 s after the screen, the ticks right after)
+         };
+         look();
+      };
+   }
    if (mode === 'net') {
       window.__netTest = function () {   // (2 s after the title menu shows; the page's own result 7 s later)
          var res = window.__net = {};
@@ -291,6 +442,33 @@
          log('data trace stubbed (crafter)');
       };
       stub2();
+      // item 28: the crafter window's own trace (radiant RadiantTrace.traceUri of the job's info object): the first fails
+      var jobTraces = 0, jobInfo = { alias: 'racetest:job', class_name: 'Racetester', recipe_list: {},
+                                     order_list: { orders: [], secondary_orders: [], auto_craft_orders: [] }, members: {} };
+      var stub3 = function () {
+         if (!window.RadiantTrace || !RadiantTrace.prototype.traceUri) { setTimeout(stub3, 1); return; }
+         var traceUri = RadiantTrace.prototype.traceUri;
+         RadiantTrace.prototype.traceUri = function (uri) {
+            if (uri !== 'racetest:job_info') return traceUri.apply(this, arguments);
+            var n = ++jobTraces, d = $.Deferred(), me = this;
+            this._top_deferred = d;
+            log('job info trace #' + n + (n === 1 ? ' -> fails (a child trace failed)' : ' -> delivers'));
+            setTimeout(function () {
+               if (me._destroyed) return;
+               if (n === 1) d.reject({ error: 'a child trace failed' });
+               else d.notify($.extend(true, {}, jobInfo));
+            }, 100);
+            return d;
+         };
+      };
+      stub3();
+      window.__crafterViewReport = function () {
+         var v = window.__racetestView, name = v ? v.get('model.class_name') : undefined;
+         // the real class must exist (an exception in app.js's workshopManager setter stops the file before it is defined)
+         var ok = name === 'Racetester' && jobTraces >= 2 && window.__racetestViewKind === 'App.StonehearthTeamCrafterView';
+         log('crafter view ' + (ok ? 'PASS' : 'FAIL') + ': ' + (window.__racetestViewKind || 'no view') + ', class name ' + name +
+             ' (want Racetester), job info traces ' + jobTraces + ' (want >= 2)');
+      };
       window.__crafterReport = function () {
          var m = App.workshopManager || {};
          var usable = m.usableItemTrackerData || {}, wb = m.workbenchItemTrackerData || {};
@@ -362,6 +540,7 @@
          window.__titleAt = Math.round(performance.now());
          if (window.__cornerTest) { setTimeout(window.__cornerTest, 3000); }
          if (window.__netTest) { setTimeout(window.__netTest, 2000); }
+         if (window.__modsTest) { setTimeout(window.__modsTest, 2000); }
          return;
       }
       // every 20 ms: __titleAt must not lag the page's own title watchers (launcher_check.js looks every 250 ms; with the
@@ -401,8 +580,104 @@
                window.__racetestWindowOpen = true;
                App.workshopManager.workshops.racetest = { isVisible: true };
                App.workshopManager.pauseOrResumeTrackingItems();
+               // item 28: a crafter window for the fake job, as createWorkshop makes it (not shown, not rendered)
+               try {
+                  Ember.run(function () { window.__racetestView = App.StonehearthTeamCrafterView.create({ uri: 'racetest:job_info' }); });
+                  window.__racetestViewKind = 'App.StonehearthTeamCrafterView';
+               } catch (e) {
+                  log('crafter view: App.StonehearthTeamCrafterView.create failed (' + e + '): a plain App.View instead; App has ' +
+                      Object.keys(App).filter(function (k) { return /craft|workshop/i.test(k); }).join(', '));
+                  Ember.run(function () { window.__racetestView = App.View.extend({ uriProperty: 'model' }).create({ uri: 'racetest:job_info' }); });
+                  window.__racetestViewKind = 'App.View';
+               }
+               App.workshopManager.workshops['racetest:job'] = window.__racetestView;
             }, 1000);
-            setTimeout(function () { window.__crafterReport(); }, 25000);
+            setTimeout(function () { window.__crafterReport(); window.__crafterViewReport(); }, 32000);
+         }
+         if (mode === 'bounds') {   // tooltip_scroll.js (1.1 item 20): a list scrolled under an item's open pop-up
+            var tipT0 = Date.now();
+            var tipLoaded = function (f) {
+               if (window.stonehearthExpandedTooltipScroll || Date.now() - tipT0 > 20000) { f(); } else { setTimeout(function () { tipLoaded(f); }, 100); }
+            };
+            tipLoaded(function () { setTimeout(function () {   // after the drag checks below (their mouse moves)
+               var $list = $('<div id="racetestList" style="position:absolute;left:900px;top:100px;width:300px;height:400px;' +
+                             'overflow-y:scroll;background:#333;z-index:9999"></div>').appendTo('body');
+               for (var i = 0; i < 40; i++) { $list.append('<div class="racetestRow" style="height:40px;color:#fff">item ' + i + '</div>'); }
+               var $rows = $list.children();
+               $rows.each(function (i) { App.tooltipHelper.createDynamicTooltip($(this), function () { return $('<div>pop-up of item ' + i + '</div>'); }); });
+               var hover = function ($row) {   // the pointer comes to rest on a row (what the item's own mouseover does)
+                  var r = $row[0].getBoundingClientRect(), px = r.left + 50, py = r.top + 20;
+                  document.dispatchEvent(new MouseEvent('mousemove', { bubbles: true, clientX: px, clientY: py, view: window }));
+                  $row[0].dispatchEvent(new MouseEvent('mouseover', { bubbles: true, clientX: px, clientY: py, view: window }));
+               };
+               var st = function ($row) { try { return $row.tooltipster('status'); } catch (e) { return 'none'; } };
+               hover($rows.eq(2));
+               var a = st($rows.eq(2));
+               $list[0].scrollTop = 400;   // the list scrolls 10 rows under the still pointer, no mouse event
+               setTimeout(function () {
+                  var b = st($rows.eq(2));
+                  hover($rows.eq(13));     // now on a row, and the list moves only 5 px: it stays under the pointer
+                  var c = st($rows.eq(13));
+                  $list[0].scrollTop = 405;
+                  setTimeout(function () {
+                     var d = st($rows.eq(13));
+                     var ok = (a === 'shown' || a === 'appearing') && (b === 'hidden' || b === 'disappearing') &&
+                              (c === 'shown' || c === 'appearing') && (d === 'shown' || d === 'appearing') && !!window.stonehearthExpandedTooltipScroll;
+                     log('tooltips ' + (ok ? 'PASS' : 'FAIL') + ': item 2 pop-up ' + a + ', after scrolling it away ' + b + ' (want hidden / disappearing); ' +
+                         'item 13 pop-up ' + c + ', after 5 px ' + d + ' (want still shown); tooltip_scroll.js ' + (window.stonehearthExpandedTooltipScroll ? 'loaded' : 'NOT loaded'));
+                  }, 500);
+               }, 500);
+            }, 3000); });
+         }
+         if (mode === 'bounds') {   // window_bounds.js (GitHub #6): a draggable window dragged far out, and one left outside
+            var boundsT0 = Date.now();
+            var whenLoaded = function (f) {   // baked scripts load once our texts are ready (~8 s in the harness)
+               if (window.stonehearthExpandedWindowBounds || Date.now() - boundsT0 > 20000) { f(); } else { setTimeout(function () { whenLoaded(f); }, 100); }
+            };
+            whenLoaded(function () {
+               var W = window.innerWidth, H = window.innerHeight, fails = [], n = 0;
+               var check = function (ok, what) { n++; if (!ok) { fails.push(what); } };
+               var $w = $('<div id="racetestWin" style="position:absolute;left:300px;top:200px;width:400px;height:300px;' +
+                          'background:#333;z-index:9999"><div class="title" style="height:30px;background:#666">drag me</div></div>').appendTo('body');
+               $w.draggable({ handle: '.title' });
+               var mouse = function (type, x, y) {
+                  var t = type === 'mousedown' ? $w.find('.title')[0] : document;
+                  t.dispatchEvent(new MouseEvent(type, { bubbles: true, cancelable: true, clientX: x, clientY: y, button: 0, buttons: type === 'mouseup' ? 0 : 1, view: window }));
+               };
+               var drag = function (x0, y0, x1, y1) {   // in steps, as a hand would
+                  mouse('mousedown', x0, y0);
+                  for (var i = 1; i <= 20; i++) { mouse('mousemove', x0 + (x1 - x0) * i / 20, y0 + (y1 - y0) * i / 20); }
+                  mouse('mouseup', x1, y1);
+               };
+               var r = function () { return $w[0].getBoundingClientRect(); };
+               drag(310, 210, -3000, -3000);
+               var a = r();
+               check(a.right >= 79 && a.top >= -1, 'dragged to the top left: right ' + Math.round(a.right) + ' (want >= 80), top ' + Math.round(a.top) + ' (want >= 0)');
+               drag(a.left + 10, a.top + 10, W + 3000, H + 3000);
+               var b = r();
+               check(b.left <= W - 79 && b.top <= H - 39, 'dragged to the bottom right: left ' + Math.round(b.left) + ' (want <= ' + (W - 80) + '), top ' + Math.round(b.top) + ' (want <= ' + (H - 40) + ')');
+               drag(b.left + 10, b.top + 10, 410, 310);
+               var c = r();
+               check(Math.abs(c.left - 400) <= 2 && Math.abs(c.top - 300) <= 2, 'dragged inside: at ' + Math.round(c.left) + ',' + Math.round(c.top) + ' (want 400,300: not moved by us)');
+               $w.css({ left: -2000, top: H + 500 });   // left outside (a smaller game window, or opened where it was left)
+               window.stonehearthExpandedWindowBoundsCheck && window.stonehearthExpandedWindowBoundsCheck();
+               var d = r();
+               check(d.right >= 79 && d.top <= H - 39, 'left outside, then checked: right ' + Math.round(d.right) + ', top ' + Math.round(d.top));
+               // ACE's Citizens window (game test 2026-12-03): the draggable is a full-width wrapper with no height; the
+               // panel the player sees is a child in its middle. Moved far left, the panel must come back, not the wrapper.
+               var $z = $('<div id="racetestWrap" style="position:absolute;left:0;top:0;width:' + W + 'px;height:0;z-index:9998">' +
+                          '<div class="panel" style="position:absolute;left:' + Math.round(W / 2 - 200) + 'px;top:100px;width:400px;height:300px;background:#363">' +
+                          '<div class="title" style="height:30px;background:#696">wrapped</div></div></div>').appendTo('body');
+               $z.draggable({ handle: '.title' });
+               $z.css({ left: -3000, top: 0 });
+               window.stonehearthExpandedWindowBoundsCheck && window.stonehearthExpandedWindowBoundsCheck();
+               var p = $z.find('.panel')[0].getBoundingClientRect();
+               check(p.right >= 79 && p.left <= W - 79, 'zero-height wrapper moved out, then checked: its panel at ' + Math.round(p.left) + '..' + Math.round(p.right) + ' (want right >= 80)');
+               $z.remove();
+               check(!!window.stonehearthExpandedWindowBounds, 'window_bounds.js loaded');
+               log('bounds ' + (fails.length ? 'FAIL' : 'PASS') + ': ' + (n - fails.length) + ' of ' + n + ' checks at ' + W + 'x' + H +
+                   (fails.length ? ' - failed: ' + fails.join(' | ') : ''));
+            });
          }
          if (mode === 'slice' && App.StonehearthTerrainVisionWidget) {
             var v = null;

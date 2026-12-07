@@ -1,15 +1,16 @@
 <!doctype html>
 <html><head><meta charset="utf-8"><title>object.js trace fixes test</title></head>
 <body>
-<!-- Offline test of patches/smod/radiant/js/radiant/object.js (AOC list batch 3, catalogue B2 + B3; switches
-     mods.stonehearth.stonehearth_expanded_trace_remove_pending / stonehearth_expanded_trace_replay_once) on ui_fake_engine.js. Serve /repo/ (this
+<!-- Offline test of patches/smod/radiant/js/radiant/object.js (AOC list batch 3, catalogue B2 + B3; blank storage windows
+     2026-12-06, early_events; switches mods.stonehearth.stonehearth_expanded_trace_remove_pending / stonehearth_expanded_trace_replay_once /
+     stonehearth_expanded_trace_early_events) on ui_fake_engine.js. Serve /repo/ (this
      worktree) and /src/ (the extracted stock smods: radiant/radiant/js/...) over http and open
      /repo/tools/luarun/tests/object_js_trace_test.html. Each run is a fresh iframe with jQuery, underscore,
      simple_class, the stock core.js, the fake engine and one object.js:
        stock     the stock object.js
-       off       our copy, both switches at 0: every number must equal the stock run
+       off       our copy, all switches at 0: every number must equal the stock run
        default   our copy, no switch set (on by default since 2026-11-22): the fixed checks, as on
-       on        our copy, both switches on: the fixed checks
+       on        our copy, all switches on: the fixed checks
        mutation:N our copy, switches on, with mutation N: the fixed checks must FAIL
      The scenarios (S1-S5 B2, S6-S8 B3):
        S1 a trace given up in the same turn it was made (still in the batch)
@@ -19,7 +20,24 @@
        S5 a batch whose only trace was given up: is install_traces still sent?
        S6 a second trace on a traced uri, and a real update before its replay: how often does its callback run?
        S7 a second trace, no update before the replay: the replay still comes
-       S8 a second trace whose callback is added after a real update: jQuery hands it the value; the replay repeats it -->
+       S8 a second trace whose callback is added after a real update: jQuery hands it the value; the replay repeats it
+     Headless (2026-12-06): EdgeCore msedge.exe --headless=new --virtual-time-budget=600000 --dump-dom <the page's url>, then
+     read #out from the dump.
+     The early_events scenarios (S9-S17; an "early" event = one the page handles before the answer that registers its
+     call id, sent here straight on top as the engine's events poll would):
+       S9  a trace's first value before its install answer: played after it (stock: dropped); then a live update
+           S9 off: the same with radiant._shexpTraceFix.early_events flipped off live: dropped, as stock
+       S10 done for one trace and fail for another, both before their batch's answer; later, an event after the
+           replayed done must not reach the ended call (it is kept again: its id is unknown)
+       S11 several early events of two traces of one batch: played in arrival order, also across the two ids
+       S14 a deferred call (radiant_call_deferred answer) whose progress + done, or fail, came before its answer
+       S15 the normal order (answer first, then the events), traces and a deferred call: unchanged, nothing kept
+       S16 a late event of a trace the page removed, then a deferred call answered with that same number (the two
+           counters of H4): the late event is dropped, the call gets nothing
+       S12 early_max_ms lowered to 200: an early event is forgotten by the timer before its answer (400 ms)
+       S13 early_max_ids lowered to 3: five early ids, the oldest two are dropped
+       S17 early_max_events lowered to 3: five events for one unknown id are a stream, not a first value: all dropped
+           (as stock), the live update after the answer still arrives -->
 <pre id="out">running</pre>
 <script>
 var out = document.getElementById('out');
@@ -29,7 +47,18 @@ var MUTATIONS = [
    ['delete object._enqueuedTraces[this._uri];   // not sent yet', 'void 0;   // not sent yet'],
    ["radiant.call('radiant:remove_trace', k, call_id);", 'void 0;'],
    ['return;   // Stonehearth Expanded B2: every trace of this batch', 'void 0;   // Stonehearth Expanded B2: every trace of this batch'],
-   ['trace._shexpUpdated = true;   // Stonehearth Expanded B3', 'void 0;   // Stonehearth Expanded B3']
+   ['trace._shexpUpdated = true;   // Stonehearth Expanded B3', 'void 0;   // Stonehearth Expanded B3'],
+   // early_events
+   ['f(ev[3]);', 'void 0;'],                                                                   // 4 the replay does nothing
+   ['shexpEarlyReplay(self._pendingCalls, registered);', 'void 0;'],                         // 5 no replay on the install answer
+   ['evs.sort(function (a, b) { return a[0] - b[0]; });', 'void 0;'],                         // 6 per id, not in arrival order
+   ['old = now - k.t >= shexpTraceFix.early_max_ms;', 'old = false;'],                        // 7 nothing expires
+   ['shexpEarly.ids.length <= shexpTraceFix.early_max_ids', 'true'],                          // 8 no cap
+   ['shexpEarlyReplay(self._pendingCalls, [data.call_id]);', 'void 0;'],                     // 9 no replay for deferred calls
+   ['delete pending[ev[1]];', 'void 0;'],                                                      // 10 a replayed done / fail does not end the call
+   ['shexpEarlyEnded(this._call_id);', 'void 0;'],                                             // 11 late events of a removed trace are kept
+   ['} else if (shexpTraceFix.early_events) {', '} else if (true) {'],                         // 12 kept with the switch off
+   ['k.evs.length >= shexpTraceFix.early_max_events', 'false']                                 // 13 no cap per id: streams are kept
 ];
 function loadScript(src) {
    return new Promise(function (resolve, reject) {
@@ -136,6 +165,141 @@ async function runOne(spec) {
    tA.destroy(); tB.destroy(); tC.destroy(); tD.destroy();
    await wait(20);
    d.end = { live: JSON.stringify(E.liveUris()) };
+
+   // ---- early_events (S9-S16, S12, S13)
+   var fx = radiant._shexpTraceFix;   // undefined in the stock run
+   var countOf = function (name) { return fx ? (fx.counts[name] || 0) : 0; };
+   var early = 0;   // early events sent while the switch was on: each one must be kept, and nothing else
+   var sendEarly = function (type, id, data) {
+      if (fx && fx.early_events) { early++; }
+      jQuery(top).trigger(type, { call_id: id, data: data });
+   };
+   var fxd = d.fx = fx ? { limits: fx.early_max_ms + '/' + fx.early_max_ids + '/' + fx.early_max_events, sw: fx.early_events } : null;
+   E.installDelay = 60;
+   // S9
+   var id9 = E.nextCallId, got9 = [];
+   radiant.trace('object://S9').progress(function (o) { got9.push(o.v); });
+   await wait(20);   // the batch is out; its answer comes at 60 ms
+   sendEarly('radiant_call_progress', id9, { v: 1 });
+   await wait(120);
+   E.push('object://S9', { v: 2 });
+   await wait(10);
+   d.s9 = { got: got9.join(',') };
+   // S9 off: the switch flipped off live
+   var prevSwitch = fx ? fx.early_events : undefined;
+   if (fx) { fx.early_events = false; }
+   var id9b = E.nextCallId, got9b = [];
+   radiant.trace('object://S9b').progress(function (o) { got9b.push(o.v); });
+   await wait(20);
+   sendEarly('radiant_call_progress', id9b, { v: 1 });
+   await wait(120);
+   if (fx) { fx.early_events = prevSwitch; }
+   d.s9.off = got9b.join(',');
+   // S10
+   var id10a = E.nextCallId, got10 = [];
+   radiant.trace('object://S10a').done(function (o) { got10.push('done' + o.v); }).fail(function (o) { got10.push('fail' + o.v); });
+   radiant.trace('object://S10b').done(function (o) { got10.push('done' + o.v); }).fail(function (o) { got10.push('fail' + o.v); });
+   await wait(20);
+   sendEarly('radiant_call_done', id10a, { v: 1 });
+   sendEarly('radiant_call_fail', id10a + 1, { v: 2 });
+   await wait(120);
+   d.s10 = { got: got10.join(',') };
+   // S11
+   var id11a = E.nextCallId, got11 = [];
+   radiant.trace('object://S11a').progress(function (o) { got11.push('a' + o.v); });
+   radiant.trace('object://S11b').progress(function (o) { got11.push('b' + o.v); });
+   await wait(20);
+   sendEarly('radiant_call_progress', id11a + 1, { v: 1 });
+   sendEarly('radiant_call_progress', id11a, { v: 1 });
+   sendEarly('radiant_call_progress', id11a + 1, { v: 2 });
+   sendEarly('radiant_call_progress', id11a, { v: 2 });
+   sendEarly('radiant_call_progress', id11a, { v: 3 });
+   await wait(120);
+   d.s11 = { got: got11.join(',') };
+   // S14
+   var answer14 = {}, got14 = [], got14b = [];
+   E.handlers['test:s14'] = function () { return new Promise(function (r) { answer14.a = r; }); };
+   E.handlers['test:s14b'] = function () { return new Promise(function (r) { answer14.b = r; }); };
+   radiant.call('test:s14').progress(function (o) { got14.push('p' + o.v); }).done(function (o) { got14.push('d' + o.v); })
+      .fail(function (o) { got14.push('f' + o.v); });
+   radiant.call('test:s14b').done(function (o) { got14b.push('d' + o.v); }).fail(function (o) { got14b.push('f' + o.v); });
+   await wait(20);   // both calls are on their way
+   sendEarly('radiant_call_progress', 9001, { v: 1 });
+   sendEarly('radiant_call_done', 9001, { v: 2 });
+   sendEarly('radiant_call_fail', 9002, { v: 3 });
+   answer14.a({ type: 'radiant_call_deferred', call_id: 9001 });
+   answer14.b({ type: 'radiant_call_deferred', call_id: 9002 });
+   await wait(30);
+   d.s14 = { got: got14.join(','), other: got14b.join(',') };
+   // S15
+   E.installDelay = 0;
+   var kept15 = countOf('early event kept'), got15 = [], got15c = [];
+   E.values['object://S15'] = { v: 1 };
+   radiant.trace('object://S15').progress(function (o) { got15.push(o.v); });
+   await wait(30);
+   E.push('object://S15', { v: 2 });
+   E.handlers['test:s15'] = function () { return { type: 'radiant_call_deferred', call_id: 9003 }; };
+   radiant.call('test:s15').progress(function (o) { got15c.push('p' + o.v); }).done(function (o) { got15c.push('d' + o.v); });
+   await wait(20);
+   jQuery(top).trigger('radiant_call_progress', { call_id: 9003, data: { v: 3 } });
+   jQuery(top).trigger('radiant_call_done', { call_id: 9003, data: { v: 4 } });
+   await wait(10);
+   d.s15 = { got: got15.join(','), call: got15c.join(',') };
+   if (fxd) { fxd.s15 = countOf('early event kept') - kept15; }
+   // S16
+   var id16 = E.nextCallId, got16 = [];
+   var t16 = radiant.trace('object://S16');
+   await wait(30);   // installed and registered
+   t16.destroy();
+   var late16 = countOf('late event dropped');
+   jQuery(top).trigger('radiant_call_progress', { call_id: id16, data: { v: 'stale' } });   // was on its way
+   E.handlers['test:s16'] = function () { return { type: 'radiant_call_deferred', call_id: id16 }; };
+   radiant.call('test:s16').progress(function (o) { got16.push('p' + o.v); }).done(function (o) { got16.push('d' + o.v); });
+   await wait(30);
+   d.s16 = { got: got16.join(',') };
+   if (fxd) { fxd.s16 = countOf('late event dropped') - late16; }
+   // S12
+   if (fx) { fx.early_max_ms = 200; }
+   E.installDelay = 400;
+   var id12 = E.nextCallId, got12 = [], expired12 = countOf('early event expired');
+   radiant.trace('object://S12').progress(function (o) { got12.push(o.v); });
+   await wait(20);
+   sendEarly('radiant_call_progress', id12, { v: 1 });
+   await wait(300);   // 200 ms + the timer, before the answer at 400 ms
+   if (fxd) { fxd.s12 = countOf('early event expired') - expired12; }
+   await wait(250);
+   d.s12 = { got: got12.join(',') };
+   // S13
+   if (fx) { fx.early_max_ms = 10000; fx.early_max_ids = 3; }
+   E.installDelay = 60;
+   var id13 = E.nextCallId, got13 = [], cap13 = countOf('early event over the cap');
+   [0, 1, 2, 3, 4].forEach(function (n) { radiant.trace('object://S13_' + n).progress(function (o) { got13.push(o.v); }); });
+   await wait(20);
+   [0, 1, 2, 3, 4].forEach(function (n) { sendEarly('radiant_call_progress', id13 + n, { v: n }); });
+   await wait(120);
+   d.s13 = { got: got13.join(',') };
+   if (fxd) { fxd.s13 = countOf('early event over the cap') - cap13; }
+   if (fx) { fx.early_max_ids = 2000; }
+   // S17
+   if (fx) { fx.early_max_events = 3; }
+   var id17 = E.nextCallId, got17 = [], stream17 = countOf('early events of a stream dropped'), drop17 = countOf('stream event dropped');
+   radiant.trace('object://S17').progress(function (o) { got17.push(o.v); });
+   await wait(20);
+   [1, 2, 3].forEach(function (n) { sendEarly('radiant_call_progress', id17, { v: n }); });   // kept
+   [4, 5].forEach(function (n) { jQuery(top).trigger('radiant_call_progress', { call_id: id17, data: { v: n } }); });   // a stream: dropped
+   await wait(120);
+   E.push('object://S17', { v: 6 });
+   await wait(10);
+   d.s17 = { got: got17.join(',') };
+   if (fxd) { fxd.s17 = (countOf('early events of a stream dropped') - stream17) + '/' + (countOf('stream event dropped') - drop17); }
+   if (fx) { fx.early_max_events = 32; }
+   // S10, after: an event for the call whose done was replayed
+   var kept10 = countOf('early event kept');
+   sendEarly('radiant_call_progress', id10a, { v: 3 });
+   await wait(10);
+   d.s10.after = got10.join(',');
+   if (fxd) { fxd.s10 = countOf('early event kept') - kept10; fxd.kept = countOf('early event kept'); fxd.early = early; }
+   E.installDelay = 0;
    d.counts = radiant._shexpTraceFix ? radiant._shexpTraceFix.counts : null;
    d.logs = logs; console.log = consoleLog;
    return d;
@@ -151,17 +315,38 @@ function check(variant, d) {
       want(d.s3.installs === 2 && d.s3.live === 1 && d.s3.removes === 'id' && d.s3.got === '1,2' && d.s3.liveAfter === 0, 'S3: old one removed, new one works');
       want(d.s6.b === '2', 'S6: B gets the update once');
       want(d.s8.d === '3', 'S8: D gets the value once');
+      want(d.s9.got === '1,2', 'S9: the value that came before the install answer is played after it');
+      want(d.s10.got === 'done1,fail2' && d.s10.after === 'done1,fail2' && d.fx.s10 === 1, 'S10: done / fail before the answer, then the call is ended');
+      want(d.s11.got === 'b1,a1,b2,a2,a3', 'S11: early events in arrival order, also across the ids of one batch');
+      want(d.s14.got === 'p1,d2' && d.s14.other === 'f3', 'S14: deferred calls whose events came before their answer');
+      want(d.fx.s15 === 0, 'S15: the normal order keeps nothing');
+      want(d.fx.s16 === 1, 'S16: the late event of a removed trace is dropped');
+      want(d.fx.s12 === 1, 'S12: forgotten by the timer after early_max_ms');
+      want(d.s13.got === '2,3,4' && d.fx.s13 === 2, 'S13: at most early_max_ids ids, the oldest go');
+      want(d.fx.s17 === '4/1', 'S17: a stream of an unknown id is dropped, not kept');
+      want(d.fx.kept === d.fx.early && d.fx.early === 21, 'early: each early event kept once, nothing else');
+      want(d.fx.limits === '10000/2000/32' && d.fx.sw === true, 'early: switch on, limits 10 s / 2000 ids / 32 events');
    } else {
       want(d.s1.installs === 1 && d.s1.live === 1 && d.s1.removes === 'noid', 'stock S1: sent, remove without id, the engine keeps it');
       want(d.s5.batches === 1, 'stock S5: install_traces sent');
       want(d.s2.live === 1 && d.s2.removes === 'noid', 'stock S2: remove without id, the engine keeps it');
       want(d.s6.b === '2,2', 'stock S6: B gets the update twice');
       want(d.s8.d === '3,3', 'stock S8: D gets the value twice');
+      want(d.s9.got === '2', 'stock S9: the value before the install answer is lost');
+      want(d.s10.got === '' && d.s10.after === '', 'stock S10: done / fail before the answer are lost');
+      want(d.s11.got === '', 'stock S11: early events are lost');
+      want(d.s14.got === '' && d.s14.other === '', 'stock S14: a deferred call whose events came first never ends');
+      want(d.s13.got === '', 'stock S13: early events are lost');
    }
    // every run
    want(d.s4.installs === 1 && d.s4.live === 0 && d.s4.removes === 'id', 'S4: the normal remove');
    want(d.s7.c === '2', 'S7: the replay comes when there was no update');
    want(d.s6.a === '1,2' && d.s8.a === '1,2,3', 'S6/S8: the first trace gets each update once');
+   want(d.s9.off === '', 'S9 off: with the switch flipped off live the early value is dropped, as stock');
+   want(d.s15.got === '1,2' && d.s15.call === 'p3,d4', 'S15: the normal order works as before');
+   want(d.s16.got === '', 'S16: the deferred call gets nothing of the removed trace');
+   want(d.s12.got === '', 'S12: the expired value is not played');
+   want(d.s17.got === '6', 'S17: a stream before the answer is not played; the live update after it arrives');
    if (variant === 'on') { want(d.end.live === '{}', 'end: nothing traced'); }
    else { want(d.end.live === JSON.stringify({ 'object://S1': 1, 'object://S5': 1, 'object://S2': 1, 'object://S3': 1 }), 'stock end: the given-up traces stay on the server'); }
    return f;
@@ -197,7 +382,7 @@ if (RUN) {
          if (r.error) { bad.push(r.error); }
          else if (s.variant === 'stock') { bad = check('stock', r.data); }
          else if (s.variant === 'off' || s.variant === 'off_word') {
-            var a = JSON.stringify(Object.assign({}, res.stock, { counts: null, logs: null })), b = JSON.stringify(Object.assign({}, r.data, { counts: null, logs: null }));
+            var a = JSON.stringify(Object.assign({}, res.stock, { counts: null, logs: null, fx: null })), b = JSON.stringify(Object.assign({}, r.data, { counts: null, logs: null, fx: null }));
             if (a !== b) { bad.push('switches off differ from stock:\n  stock ' + a + '\n  off   ' + b); }
             if (r.data.logs.length) { bad.push('console: ' + r.data.logs[0]); }
          } else if (s.variant === 'on' || s.variant === 'default' || s.variant === 'on_word') {
@@ -205,7 +390,7 @@ if (RUN) {
             if (r.data.logs.length) { bad.push('console: ' + r.data.logs[0]); }
          } else if (s.variant === 'junk') {
             bad = check('on', r.data);
-            ['remove_pending', 'replay_once'].forEach(function (n) {
+            ['remove_pending', 'replay_once', 'early_events'].forEach(function (n) {
                var want = 'setting mods.stonehearth.stonehearth_expanded_trace_' + n + ' = maybe is not a switch value';
                if (!r.data.logs.some(function (l) { return l.indexOf(want) >= 0; })) { bad.push('no console line: ' + want); }
             });

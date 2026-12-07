@@ -13,12 +13,15 @@ namespace ShExp {
 
 public static class Product {
     public const string Name = "Stonehearth Expanded";
-    public const string Version = "1.0.0-beta4";   // THE version: launcher, payload (PayloadTool default), hook (hook\src\launcher_status.h SHEXP_HOOK_VERSION), launcher_check.js EXPECTS, shexp_start.exe; offline_test checks they agree
-    // the name players see for Version (user 2026-11-26, final: the private tests are "Beta 3", then "Beta 4" (2026-11-28);
-    // the later public build will be "Beta 1" of Stonehearth Expanded Beta). launcher_check.js DISPLAY, README's {VERSION} and the setup's
+    public const string Version = "1.0.0";   // THE version: launcher, payload (PayloadTool default), hook (hook\src\launcher_status.h SHEXP_HOOK_VERSION), launcher_check.js EXPECTS, shexp_start.exe; offline_test checks they agree
+    // the name players see for Version (user 2026-11-26: the tests were "Beta 3", then "Beta 4" (2026-11-28); user
+    // 2026-12-04: the next one is "Public release 1.0", shown as "1.0"). launcher_check.js DISPLAY, README's {VERSION} and the setup's
     // AppVerName follow it; the asset names keep the version. Version stays the machine version: the update logic
     // (Versions.Compare), --version, the logs and support. "" = show the version itself.
-    public const string DisplayName = "Beta 4";
+    public const string DisplayName = "1.0";
+    // the launcher exe's Windows File version (AssemblyInfo.cs; Explorer > Properties > Details): Version's numbers as
+    // a.b.c.0 (a prerelease such as 1.0.1-beta1 keeps its a.b.c). Bump it with Version; offline_test checks they agree.
+    public const string FileVersion = "1.0.0.0";
     // a version as players see it: this build's version by its display name, any other version as it is
     public static string Display(string version) { return version != null && version == Version && DisplayName.Length > 0 ? DisplayName : version; }
     public const int AppId = 253250;
@@ -149,6 +152,10 @@ public static class Fs {
         var raw = new List<string>();
         if (DevGuard) raw.AddRange(DevProtect.Roots);   // generated from launcher\dev_local.ini (empty in release builds)
         string env = Environment.GetEnvironmentVariable("SHEXP_PROTECT");
+        // a variable set to "" can come back as null: .NET Framework then reads Windows' last error, which an earlier
+        // lookup of an unset variable (SHEXP_LANG, Lang.cs) leaves at "not found". The environment block itself is sure.
+        if (env == null) foreach (System.Collections.DictionaryEntry kv in Environment.GetEnvironmentVariables())
+            if (string.Equals(kv.Key as string, "SHEXP_PROTECT", StringComparison.OrdinalIgnoreCase)) { env = kv.Value as string ?? ""; break; }
         if (env != null && env.Trim().Length == 0) _rootsBroken = true;   // set but empty: fail closed
         foreach (var s in (env ?? "").Split(';')) if (s.Trim().Length > 0) raw.Add(s.Trim());
         var r = new List<Root>();
@@ -205,15 +212,15 @@ public static class Fs {
     // "<volume serial>:<file index>" of an existing item (the identity the guard compares; tests check it against fsutil)
     public static string Identity(string p) { string f, id; return Resolve(Path.GetFullPath(p), out f, out id) ? id : null; }
     public static void Check(string p) {
-        if (Protected(p)) throw new GuardException("refusing to write to " + (DevGuard ? "a protected folder (dev build: the live Steam library, launcher\\dev_local.ini), " : Guarded() ? "a folder listed in SHEXP_PROTECT, " : "") +
-                                                   "a network path or a path that cannot be resolved: " + p);
+        if (Protected(p)) throw new GuardException(DevGuard || Guarded() ? "refusing to write to " + (DevGuard ? "a protected folder (dev build: the live Steam library, launcher\\dev_local.ini), " : "a folder listed in SHEXP_PROTECT, ") +
+                                                   "a network path or a path that cannot be resolved: " + p : L.F("fs.refuse_network", "refusing to write to a network path or a path that cannot be resolved: {0}", p));
         NoLinkOnTheWay(p);
     }
     static bool Guarded() { return !string.IsNullOrEmpty(Environment.GetEnvironmentVariable("SHEXP_PROTECT")); }
     // the player's own files outside the game folder (desktop shortcut, bug report): network paths allowed
     public static void CheckUserFile(string p) {
-        if (Protected(p, true)) throw new GuardException("refusing to write to " + (DevGuard ? "a protected folder (dev build: the live Steam library) or " : Guarded() ? "a folder listed in SHEXP_PROTECT or " : "") +
-                                                         "a path that cannot be resolved: " + p);
+        if (Protected(p, true)) throw new GuardException(DevGuard || Guarded() ? "refusing to write to " + (DevGuard ? "a protected folder (dev build: the live Steam library) or " : "a folder listed in SHEXP_PROTECT or ") +
+                                                         "a path that cannot be resolved: " + p : L.F("fs.refuse_unresolved", "refusing to write to a path that cannot be resolved: {0}", p));
         NoLinkOnTheWay(p);
     }
     // L1 (security review 2026-11-23): under the game folder nothing is written or deleted THROUGH a link. Every existing
@@ -233,19 +240,19 @@ public static class Fs {
         for (string cur = Path.GetDirectoryName(full); cur != null && cur.Length > root.Length; cur = Path.GetDirectoryName(cur)) {
             var st = Probe(cur);
             if (st == PathState.Missing) continue;
-            if (st == PathState.Error) throw new GuardException("refusing to write to " + p + ": " + cur + " cannot be checked");
-            if (IsLink(cur)) throw new GuardException("refusing to write or delete through a link in the game folder: " + cur + " is a junction or symbolic link " +
-                                                      "(it points somewhere else). Stonehearth Expanded never writes or deletes through links: remove that link, then try again.");
+            if (st == PathState.Error) throw new GuardException(L.F("fs.refuse_unchecked", "refusing to write to {0}: {1} cannot be checked", p, cur));
+            if (IsLink(cur)) throw new GuardException(L.F("fs.refuse_link_on_way", "refusing to write or delete through a link in the game folder: {0} is a junction or symbolic link. " +
+                                                      "Remove that link, then try again.", cur));
         }
         string dir = Path.GetDirectoryName(full), real;
         if (dir != null && dir.Length > root.Length && Probe(dir) == PathState.Exists && TryRealPath(dir, out real) && !Inside(real, _gameRootReal) && !Inside(real, root))
-            throw new GuardException("refusing to write to " + p + ": its folder is really " + real + ", outside the game folder");
+            throw new GuardException(L.F("fs.refuse_outside", "refusing to write to {0}: its folder is really {1}, outside the game folder", p, real));
     }
     // a write into p (create, overwrite, append): Check, and p itself must not be a link (a symbolic link to a file
     // elsewhere would be written through). user: the player's own files (CheckUserFile: network paths allowed)
     public static void CheckWrite(string p, bool user = false) {
         if (user) CheckUserFile(p); else Check(p);
-        if (Probe(Full(p)) == PathState.Exists && IsLink(p)) throw new GuardException("refusing to write through a link: " + p + " is a symbolic link or junction (it points somewhere else)");
+        if (Probe(Full(p)) == PathState.Exists && IsLink(p)) throw new GuardException(L.F("fs.refuse_link", "refusing to write through a link: {0} is a symbolic link or junction (it points somewhere else)", p));
     }
     public static void DeleteUserFile(string p) { CheckUserFile(p); Retry(() => { if (File.Exists(p)) { File.SetAttributes(p, FileAttributes.Normal); File.Delete(p); } }, "delete " + p); }
 
@@ -343,9 +350,9 @@ public class StopException : Exception { public StopException(string m) : base(m
 // me" and opening web pages are refused with Text. Elevated = UAC's full token (TokenElevationTypeFull): an account
 // with UAC switched off runs every program that way and is not refused. Dev builds: SHEXP_TEST_ELEVATED=1 / 0 (tests).
 public static class Elevation {
-    public const string Text = "The launcher is running as administrator. That is only needed to install into a folder Windows protects: " +
-                               "Install, Repair and Uninstall work, but it does not start the game, Steam or a web page this way. " +
-                               "Close the launcher and start it normally to play.";
+    public static string Text { get { return L.T("app.elevated", "The launcher is running as administrator, which is only needed to install into a protected folder. " +
+                               "Install, Repair and Uninstall work, but it will not start the game, Steam or web pages. Restart it " +
+                               "normally to play."); } }
     [DllImport("advapi32.dll", SetLastError = true)] static extern bool GetTokenInformation(IntPtr token, int cls, out int info, int len, out int retLen);
     static int _state = -1;   // -1 = not asked yet
     public static bool Elevated() {
@@ -354,6 +361,9 @@ public static class Elevation {
         if (t == "1") return true;
         if (t == "0") return false;
 #endif
+        // Wine / Proton (Platform.cs): no UAC boundary to keep (every file is the Linux user's), and some Wine versions report
+        // a full token for every process, which would refuse PLAY for nothing
+        if (Platform.IsWine) return false;
         if (_state < 0) {
             int type = 0, n;
             try { using (var id = System.Security.Principal.WindowsIdentity.GetCurrent()) { if (!GetTokenInformation(id.Token, 18 /*TokenElevationType*/, out type, 4, out n)) type = 0; } } catch { type = 0; }

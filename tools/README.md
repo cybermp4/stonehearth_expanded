@@ -27,7 +27,7 @@ The parts themselves build with their own scripts (`hook\build.cmd`, `launcher\b
 
 | Tool | What it does |
 |---|---|
-| `bench_run.ps1` | one benchmark run on the developer copy of the game: set the switches, load a save, unpause, measure a fixed window, close; one row in `runs\bench_results.tsv`. `-Vanilla` measures the base game |
+| `bench_run.ps1` | one benchmark run on the developer copy of the game: set the switches, load a save, unpause, measure a fixed window, close; one row in `runs\bench_results.tsv`. `-Vanilla` measures the base game: every hook key written 0 except the stopwatch (`-Vanilla -DryRun` lists the set), and the run's `hook.log` is checked (`VANILLA_NOT_STOCK` in the note if anything else is on) |
 | `bench_report.ps1` | the numbers of one run folder over a window (ticks per second, frame times, memory) |
 | `ab_report.ps1` | in-run A/B analysis (a switch toggled every N seconds in the same run) |
 

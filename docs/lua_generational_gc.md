@@ -1,5 +1,9 @@
 # Generational GC for the game's Lua 5.1 (design, 2026-11-17)
 
+**BACK AS A PLAYER OPTION 2026-12-03 (release 1.1, default OFF):** Settings > System > "Lua garbage collector", live,
+no restart; the entry states the memory cost. See "Player option (1.1)" at the end of this document; the archive note
+below is the history.
+
 **ARCHIVED 2026-11-18 (user decision: memory first).** Section-end result: on par or slightly faster than the incremental
 collector (100 save 16.64 vs 16.58 ticks/s, 200 save 16.54 vs 16.07) with fewer long Lua updates, but **+1.3-2 GB process
 memory** (old objects that die are only found by the next major; finalized userdata are freed one major later). The
@@ -599,3 +603,90 @@ In-run A/B, 200 save, 60 s periods, 8 paired blocks over 900 s:
 7. **Difftest**: behaviour/bytecode sections must stay 0 differences; the GC finalization-order test is expected to differ
    (it measures timing) and gets a gen-mode variant that checks sets instead.
 8. **In game**: hands-off benchmark (105 save, then the 200 save) with pause histograms, then the user's play test.
+
+## Player option (1.1, 2026-12-03, branch gen-gc-option-1-1)
+
+User 2026-12-03: "If the lua gc was better but costs more memory I am down to have that as a launcher option if possible
+unless that can be an in game settings option". Default OFF; the entry states the memory cost.
+
+**Route: an in-game Settings entry, live, no restart** (not a launcher option). The collector is switched inside the
+running Lua DLL (`radiant_gc_setmode`), so a launcher flag would add nothing but a restart, and the in-game entry also
+reaches players who start the game without the launcher. Settings > System > "Lua garbage collector": Standard (default)
+/ Generational. Note text: fewer long stutters in big towns and about 3 % more game speed, but about 1.5 to 2 GB more
+memory, for PCs with 16 GB of RAM or more. Saved in user_settings.json (`stonehearth_expanded_lua_gc`), sent to the hook
+at once (GET `.../stonehearth_expanded_hook/luagc/1|0`, brand.h); the hook also reads the saved value at start. Blocked
+with an explanation when the loaded Lua DLL has no generational collector (the game's original DLL). In multiplayer only
+the PC that runs the game uses it (single player, or the host): a joined client runs no game ticks, so its gate never
+opens.
+
+**When it takes effect** (hook `lua_gc_mode.h`, DLL `lgc.c gen_applymode`):
+- On: every 10 s the hook's snapshot thread checks the gate - the choice is on and the game runs (>= 200 game ticks in
+  total and >= 100 in the last 10 s: not the main menu, a load or a pause) - and calls `radiant_gc_setmode(1)`. Each Lua
+  state then enters gen mode at its next GC step on its own thread, on the incremental cycle in progress (no
+  stop-the-world mark), if its heap is >= 16 MB. A state made after the latest setmode(1) - the next save's, made while it
+  loads - waits for the next one (epoch), so loads stay incremental. Needs `phases=1` (game ticks; the player ini has it).
+- Off: `radiant_gc_setmode(0)` at once; each state leaves at its next step through 5.5's minor2inc (an incremental sweep);
+  a major cycle in progress just finishes incrementally; nothing changes during a sweep-to-old.
+- features.ini `lua_gc_gen`: -1 = the Settings decide (default), 0 / 1 forced (a forced value wins over the page; the
+  entry shows what runs). Benchmark runs (`SHEXP_NO_USER_SETTINGS=1`) run Standard unless features.ini forces 1.
+  `lua_gc_minormajor` (0 = the DLL default, majors at 20 % heap growth). Nursery 24 MB, userdata age 4: the archive's
+  best run 20261117_202821.
+
+**DLL changes vs the archive** (`build_lua.cmd`: the generational code is now in every flavour except `nogen`; off, the
+collector is the incremental one, difftest 0 differences):
+- Full collection in gen mode (`collectgarbage('collect')`, lua_gc COLLECT, the save's full collection): a full
+  incremental collection, then gen mode again through a major cycle that ends in the incremental sweep-to-old, instead of
+  entergen's second stop-the-world mark + sweep-to-old (keeps save_gc_lazy's deferred sweep). Consequence for tests: right
+  after a full collection the next cycle is a major one, so the difftest's minor-mode phases (t13, t15, t16) add
+  `collectgarbage('step', 1000000)` after their `collect` - without it self-tests 3 and 7 at nursery 16 were not caught.
+- Fix found by the merged [sepsweep] battery (chunk d): a finalizer that runs `collectgarbage('collect')` while
+  gen_finalize runs a young collection's finalizers left minor mode in the middle of that loop; the next finalizers and
+  young step then ran on a heap in incremental state (gendebug: lua_assert in youngcollection). gen_finalize now stops
+  after a finalizer that left minor mode, and gen_step returns (the major cycle luaC_fullgc set up runs next).
+- Item 21's sepsweep stays independent: it is incremental-only (`sep_begin` returns OFF in gen mode); its header bits 4
+  (SEPDECIDEDBIT) and 7 (SEPGCBIT) are set only on dead userdata in its own sweeps, the gen ages live in the separate
+  `gcage` byte: no clash (matrix gen_Isep, FS, FRS).
+- Checker: `build_lua.cmd gendebug` = sepsweep's restored GCCHECK heap checker (end of every atomic() and sweep) + GENCHECK
+  after every young collection (old->young outside touched / dirty cards / flagged hash part, ages, list partitions,
+  old1 list), shared helpers, one abort path (`luai_gcabort`, exit 3).
+- radiant_gcstats v5: heap peak, gen mode entered / left per state; pause counters include young collections.
+
+**Summary rows** (hook summary, every run): `lua_gc_gen_available / _choice / _source` (s = Settings, f = features.ini,
+b = benchmark run) `/ _mode_now / _on_s`, then per `server` and `client` state: `_young`, `_young_ms_avg / _max`,
+`_atomics`, `_atomic_ms_max`, `_sweep2old_steps`, `_sweep2old_ms_max`, `_pause_ms_max`, `_heap_peak_mb`, `_heap_now_mb`,
+`_entered`, `_left`. hook.log: "Lua garbage collector: GENERATIONAL - each Lua state switches at its next GC step" /
+"Standard - ...".
+
+**Offline tests 2026-12-03** (details: `hook\lua51\test\RESULTS.md`, "Gen GC as a player option"): run_matrix.ps1 `ALL
+OK` - every incremental config (incl. item 21's sepsweep and the gendebug build with gen mode off) 0 differences vs the
+original DLL; 11 gen configs incl. the player's switch flipped every 64 / 512 KB (with and without sepsweep) 0
+non-GC-timing differences and no checker line; all 26 self-tests caught; genswitch_test (the hook's call sequence) PASS,
+its mutants FAIL. Hook side: lua_gc_mode_test 33 checks, 9 mutants fail; settings harness (tools\settings_harness: the
+entry, its texts, blocked without our DLL, live send); `shexp_payload --check-features`; `make_smod_diffs -Check`.
+
+**In-game check still needed** (the coordinator's slot; nothing here was run in the game):
+1. `bench_run` on the 200 save at 4x with features.ini `lua_gc_gen=1` (benchmark runs ignore the Settings) vs main's
+   latest 200 / 4x set and the base game: ticks/s, process memory (peak and at 15 min), frames >= 66 ms, lua_update_max,
+   and the `lua_gc_gen_server_*` rows (entered 1, left 0, young_ms_max, pause_ms_max, heap_peak_mb). The archive's 200 save
+   result (16.54 vs 16.07 ticks/s, +1.3-2 GB) is the reference; a memory curve still growing at 15 min is a stop.
+2. One run with the setting OFF (default) on this branch vs main: the generational code is compiled into the default DLL
+   now, so its cost when off must be nil (offline micro-benchmark: within noise).
+3. A short live check: Settings > System > "Lua garbage collector" -> Generational while a game runs: hook.log
+   "GENERATIONAL" and within 10 s `entered` > 0; back to Standard: `left` > 0, no stall; a save loaded while on stays
+   incremental during the load.
+   **DONE 2026-12-04 (tools\gengc_live_test.ps1, main 7e65a77; 200 save copy, main 8fcc235 + hook build of main):** the
+   script picks the entry in the real Settings window (System tab, row label, OK) and reads hook.log, the hook's `luagc`
+   reply, user_settings.json and summary.txt. Results (runs\_gengc_live\20261204_062802 reload with Generational,
+   20261204_063645 reload with Standard): the page's choice reaches the hook at once and the server state switches
+   within ~1 s (`entered gen mode 1`, then `mode minor`); Standard leaves at once (`left 1`, `mode incremental`); game
+   time ran 48 s in 51 s and 53 s in 59 s of wall time (no stall); the setting is saved (`stonehearth_expanded_lua_gc`
+   true / false) and survives a reload, and a save loaded with Generational on comes back in gen mode (`mode minor`).
+   Pauses: young collections max 91 ms, pause max 95 ms (Standard reload run; 202 ms once in the run with 3 entries).
+   Memory at the 50 s mark: private 7,015 MB gen vs 7,260 MB Standard (too short to compare; benchmark step 1 decides).
+   **One script error after the in-game reload, in BOTH runs, same stack:** the citizen_equipment mod (Workshop, not
+   ours) `equipment_policy.lua:299 available_item` from `item_lost` ('invalid reference in native get_id') when the
+   save is loaded again inside a running game. It comes with Standard as well, so the GC mode is not the cause; the
+   test now names it as known and fails on any other error. The other FAILs of the two runs were test faults, fixed:
+   the quoted game-time reply, the error filter, and the expectation of a `gen state` line for a new state after a
+   reload with Standard (the hook prints that line only for states that ran gen collections). Steps 1 and 2 (benchmark
+   runs) are still open.

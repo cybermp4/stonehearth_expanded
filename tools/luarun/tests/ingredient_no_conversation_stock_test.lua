@@ -7,7 +7,7 @@
 --     clear_think_output; mounted: nothing), identical to stock with a component and no target; one log line
 --  C. with ACE's override of the file loaded instead (ACE 0.9.6.21b ai/actions/collect_ingredient.lua): stands down by
 --     itself (the stock span check fails), ACE's function untouched
---  D. off / AOC: not applied
+--  D. off: not applied (AOC installed: applied, AOC has no fix of this bug; aoc-best-of)
 -- Usage: luarun.exe <lua dll> ingredient_no_conversation_stock_test.lua <stock collect_ingredient.lua>
 --        <ACE collect_ingredient.lua> <stonehearth_expanded_bugfix_server.lua>
 local STOCK_PATH, ACE_PATH, MOD_PATH = arg[1], arg[2], arg[3]
@@ -102,6 +102,6 @@ expect(W.CI._stop_searching == W.orig, 'C: ACE\'s function untouched')
 world({ config = { ['mods.stonehearth_expanded_bugfix.ingredient_no_conversation'] = false } })
 expect(W.CI._stop_searching == W.orig and has('ingredient_no_conversation: NOT applied (off'), 'D: off')
 world({ aoc = {} })
-expect(W.CI._stop_searching == W.orig and has('ingredient_no_conversation: NOT applied (AOC'), 'D: AOC')
+expect(W.CI._stop_searching ~= W.orig and has('ingredient_no_conversation: applied'), 'D: AOC: applied (AOC has no fix of this bug)')
 
 print('PASS')

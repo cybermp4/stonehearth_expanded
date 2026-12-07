@@ -122,7 +122,7 @@ do
    expect(switch('stonehearth_expanded_x', 1, { frostfeast = true }) == 'frostfeast' and #LOG == 0, 'ACE words: "Frostfeast" = the word')
    CFG, LOG = { [K] = 'off' }, {}
    expect(switch('stonehearth_expanded_x', 1, { frostfeast = true }) == 0, 'ACE words: "off" stays off')
-   -- is_on and the default when nothing is passed (water_merge_level reads switch(key) with no default: off)
+   -- is_on and the default when nothing is passed (a switch(key) call with no default reads as off; water_merge_level passes 1 since 2026-12-05)
    CFG, LOG = {}, {}
    expect(switch('stonehearth_expanded_x') == 0, 'ACE switch: no default given = off')
    expect(is_on(1) and not is_on(0), 'ACE is_on')

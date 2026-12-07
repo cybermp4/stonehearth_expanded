@@ -112,9 +112,18 @@ typedef struct lua_TValue {
 #define checkconsistency(obj) \
   lua_assert(!iscollectable(obj) || (ttype(obj) == (obj)->value.gc->gch.tt))
 
+#if defined(RADIANT_LUA_GCCHECK)
+/* [perf] item 21 (checker builds; lgc.c): during a sepsweep sweep a dead userdata waiting to be separated can still be
+** reached through a weak key 5.1 kept (5.1 had it black in tmudata); the sweep separates it, never frees it */
+int luaC_seppending (const void *g, const GCObject *o);
+#define checkliveness(g,obj) \
+  lua_assert(!iscollectable(obj) || \
+  ((ttype(obj) == (obj)->value.gc->gch.tt) && (!isdead(g, (obj)->value.gc) || luaC_seppending((g), (obj)->value.gc))))
+#else
 #define checkliveness(g,obj) \
   lua_assert(!iscollectable(obj) || \
   ((ttype(obj) == (obj)->value.gc->gch.tt) && !isdead(g, (obj)->value.gc)))
+#endif
 
 
 /* Macros to set values */
@@ -348,6 +357,9 @@ typedef struct Table {
   CommonHeader;
   lu_byte flags;  /* 1<<p means tagmethod(p) is not present */ 
   lu_byte lsizenode;  /* log2 of size of `node' array */
+  lu_byte gcwk;  /* [perf] GC 2a weak-table cards (lgc.c): 1 = traversed as weak in this mark and linked in g->weak; set by
+                 ** every traversal while lua_gc_weakcards is on, read only for black tables then. Taken from the padding
+                 ** before `metatable' (offset 13): sizeof(Table) is unchanged (static check in lgc.c). */
   struct Table *metatable;
   TValue *array;  /* array part */
   Node *node;

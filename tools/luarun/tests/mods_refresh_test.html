@@ -1,0 +1,276 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8"><title>mods refresh test</title>
+<!-- Offline test of patches\smod_new\stonehearth\ui\stonehearth_expanded\mods_refresh.js (1.1 item 10): the Mods screen's
+     Refresh button. The game's jQuery (/src/) with App / radiant / Ember mocked. The page runs itself in an iframe
+     (?frame=1) as "the game's page"; the fake engine lives in this outer page, so it outlives the iframe's reload, which
+     stands in for the page change of the engine's module reload (radiant:client:return_to_main_menu: the screen ->
+     the title screen -> App.navigate('shell/mods')). Same origin: the iframe shares this page's sessionStorage, as the
+     game's pages do. The Mods screen is a stand-in with the stock markup and the stock CSS of its Back button
+     (base.less .quitButton + mods.less). Served by the offline test server (/repo/ = the worktree, /src/ = the stock
+     UI). PASS = every expectation holds (the title becomes "ALL OK"). Review 2026-12-04: the note leaves sessionStorage
+     as soon as the new page reads it; Back (a page change) while the ticks are restored must not reopen the screen. -->
+<script src="/src/radiant/radiant/js/external/jquery-2.1.4.js"></script>
+<style>
+  body { font-family: sans-serif; }
+  #modsScreen { position: relative; margin: auto; width: 1920px; height: 1080px; background: #f3ebe0; }
+  #modsScreen #modsTitle { position: absolute; left: 468px; top: 27px; font-size: 36px; margin: 0; }
+  #modsScreen #modsNote { position: absolute; left: 471px; top: 90px; width: 247px; font-size: 14px; }
+  .quitButton { position: absolute; right: 0px; margin-right: 20px; top: 5px; padding: 6px; font-size: 17px; }
+  #modsScreen .quitButton { z-index: 14; right: 8px; top: 3px; }
+  #modsScreen .modTables { display: flex; flex-direction: row; margin-top: 131px; }
+  #modsScreen .modSection { width: 30%; margin: 10px; }
+  #modsScreen #progressbar { display: inline-block; width: 240px; height: 20px; background: #707070; }
+  #titlescreen { width: 400px; height: 200px; background: #ccc; }
+  iframe { width: 1920px; height: 1080px; border: 0; }
+</style>
+</head>
+<body>
+<pre id="out">running</pre>
+<div id="stage"></div>
+<script>
+var CHILD = /[?&]frame=1/.test(location.search);
+var KEY = 'stonehearth_expanded_mods_refresh';
+if (CHILD) {
+  // ---- "the game's page": mocks over the fake engine of the outer page
+  var F = parent.fake;
+  F.pages++;
+  window.App = {
+    getCurrentScreenName: function () { return F.screen === 'game' ? 'game' : 'shell'; },
+    navigate: function (route) { F.calls.push('navigate ' + route); if (route === 'shell/mods') { F.screen = 'mods'; render(); } },
+    StonehearthConfirmView: {},
+    shellView: { addView: function (cls, opts) {
+      var el = $('<div class="dlg"><div class="title"></div><p></p><div id="buttons"></div></div>').appendTo('body');
+      var v = { opts: opts, $: function (s) { return s ? el.find(s) : el; }, destroy: function () { el.remove(); F.dialogs.splice(F.dialogs.indexOf(v), 1); } };
+      $.each(opts.buttons, function (i, b) {   // as confirm.js: label as HTML, click runs the button's click, then closes
+        $('<button>').html(b.label).appendTo(el.find('#buttons')).click(function () { if (b.click) { b.click(b.args); } v.destroy(); });
+      });
+      F.dialogs.push(v); return v; } }
+  };
+  window.Ember = { run: { scheduleOnce: function (q, ctx, fn) { fn.call(ctx); } } };
+  window.radiant = { call: function (fn) {
+    var args = Array.prototype.slice.call(arguments, 1);
+    F.calls.push(fn + (args.length ? ' ' + JSON.stringify(args) : ''));
+    if (fn === 'radiant:client:return_to_main_menu' && F.reloadOnReturn) {
+      setTimeout(function () { F.screen = 'title'; if (F.modsAfter) { F.mods = F.modsAfter; } location.reload(); }, 300);
+    }
+    return $.Deferred();
+  } };
+  var row = function (m) {
+    return '<div class="modRow"><div class="modDetails"><div><input type="checkbox" id="' + m.id + '"' + (m.on ? ' checked' : '') +
+           (m.off ? ' disabled' : '') + '><label for="' + m.id + '">' + m.title + '</label></div>' +
+           (m.progress ? '<div id="progressbar"><div id="progress"></div></div>' : '') + '</div></div>';
+  };
+  window.render = function () {
+    var $s = $('#stage').empty();
+    if (F.screen === 'title') { $s.html('<div id="titlescreen">title</div>'); return; }
+    // the Mods screen (stock mods.html markup); Workshop rows arrive late, as the stock trace's do
+    var html = '<div id="modsScreen" class="gui"><h1 id="modsTitle">Mods</h1><div id="modsNote">Enabling or disabling a module requires a game reload.</div>' +
+               '<a href="#" class="backA"><button class="quitButton">Quit to Main Menu</button></a><div class="modTables">';
+    $.each(['local', 'workshop', 'uploads'], function (i, sec) {
+      html += '<div id="' + sec + '" class="modSection"><h2 class="sectionTitle">' + sec + '</h2><br><div class="downSection">';
+      $.each(F.mods, function (j, m) { if (m.sec === sec && sec !== 'workshop') { html += row(m); } });
+      html += '</div></div>';
+    });
+    $s.html(html + '</div></div>');
+    // Back: counted; with F.backReloads as the stock Back without unapplied changes (Workshop polling off, then the
+    // module reload return_to_main_menu: a page change)
+    $('.backA').on('click', function () {
+      F.backClicks++;
+      if (F.backReloads) { radiant.call('radiant:set_workshop_polling_enabled', false); radiant.call('radiant:client:return_to_main_menu'); }
+      return false;
+    });
+    setTimeout(function () {
+      $.each(F.mods, function (j, m) { if (m.sec === 'workshop') { $('#workshop .downSection').append(row(m)); } });
+    }, F.workshopLateMs);
+  };
+  render();
+} else {
+  // ---- the runner
+  var base = [
+    { id: 'opt_mod_alpha1', title: 'Alpha', sec: 'local', on: true },
+    { id: 'opt_mod_beta1', title: 'Beta', sec: 'local', on: false },
+    { id: 'opt_mod_broken1', title: 'Broken', sec: 'local', on: false, off: true },
+    { id: 'opt_mod_gone1', title: 'Gone soon', sec: 'local', on: true },
+    { id: '1113', title: 'Workshop W', sec: 'workshop', on: true },
+    { id: 'opt_mod_up4', title: 'My upload', sec: 'uploads', on: true }
+  ];
+  var after = $.grep(base, function (m) { return m.id !== 'opt_mod_gone1'; }).concat([
+    { id: 'opt_mod_gamma1', title: 'Gamma (copied in)', sec: 'local', on: true },
+    { id: '2223', title: 'Workshop X (new subscription)', sec: 'workshop', on: true }]);
+  window.fake = { screen: 'mods', pages: 0, calls: [], dialogs: [], mods: base, modsAfter: after, reloadOnReturn: true,
+                  workshopLateMs: 600, backClicks: 0 };
+  try { sessionStorage.removeItem(KEY); } catch (e) { }
+  var lines = [], fails = 0;
+  var check = function (name, ok, info) { lines.push((ok ? 'ok   ' : 'FAIL ') + name + (info !== undefined ? '  (' + info + ')' : '')); if (!ok) { fails++; } };
+  var frame = document.createElement('iframe');
+  frame.src = 'mods_refresh_test.html?frame=1';
+  document.body.appendChild(frame);
+  var W = function () { return frame.contentWindow; };
+  var $c = function (s) { return W().$ ? W().$(s) : $(); };
+  var S = function () { return W().App && W().App._shexpModsRefresh; };
+  var note = function () { try { return JSON.parse(sessionStorage.getItem(KEY)); } catch (e) { return null; } };
+  var rect = function (el) { return el.getBoundingClientRect(); };
+  var steps = [], at = 0;
+  var next = function () {
+    if (at >= steps.length) {
+      lines.unshift((fails ? 'FAIL' : 'PASS') + ': ' + lines.length + ' checks');
+      document.getElementById('out').textContent = lines.join('\n');
+      document.title = fails ? 'FAILED ' + fails : 'ALL OK';
+      return;
+    }
+    var s = steps[at++];
+    try { s(); } catch (e) { check('step ' + at + ' threw', false, e && e.stack || e); next(); }
+  };
+  // wait until cond() (checked every 50 ms), at most ms; then fn(ok)
+  var until = function (what, cond, ms, fn) {
+    var t0 = Date.now();
+    var look = function () {
+      var ok = false; try { ok = !!cond(); } catch (e) { }
+      if (ok || Date.now() - t0 > ms) { if (!ok) { check('waited for: ' + what, false, ms + ' ms'); } fn(ok); return; }
+      setTimeout(look, 50);
+    };
+    look();
+  };
+  var later = function (ms) { return function () { setTimeout(next, ms); }; };
+
+  steps.push(function () { until('the button', function () { return $c('#shexpModsRefreshButton').length; }, 4000, function () { next(); }); });
+  steps.push(later(700));   // the Workshop row is in; a few ticks have run
+  steps.push(function () {
+    var b = $c('#shexpModsRefreshButton').get(0), back = $c('.quitButton').get(0);
+    check('one Refresh button', $c('#shexpModsRefreshButton').length === 1 && S().added === 1, S().added);
+    check('label "Refresh"', b.textContent === 'Refresh', b.textContent);
+    check('tooltip says it reloads the mod list and keeps unapplied changes',
+          /mods folder/.test(b.title) && /reloads its mod list/.test(b.title) && /not applied yet are kept/.test(b.title), b.title);
+    check('in the Mods screen, right after the Back link', $(b).closest('#modsScreen').length === 1 && $(b).parent().prev().find('.quitButton').length === 1);
+    var rb = rect(b), rq = rect(back), cs = W().getComputedStyle(b), cq = W().getComputedStyle(back);
+    check('left of Back, 10 px apart', Math.abs(rq.left - rb.right - 10) <= 1, (rq.left - rb.right).toFixed(1));
+    check('same top and height as Back', Math.abs(rb.top - rq.top) <= 1 && Math.abs(rb.height - rq.height) <= 1, [rb.top, rq.top, rb.height, rq.height].join());
+    check('same font size and padding as Back', cs.fontSize === cq.fontSize && cs.paddingTop === cq.paddingTop && cs.paddingLeft === cq.paddingLeft, cs.fontSize + ' ' + cs.padding);
+    check('above the screen (z-index of Back)', cs.zIndex === cq.zIndex, cs.zIndex);
+    check('enabled', !b.disabled);
+    // the player changes ticks and does not apply them
+    W().document.getElementById('opt_mod_alpha1').checked = false;
+    W().document.getElementById('opt_mod_beta1').checked = true;
+    W().document.getElementById('1113').checked = false;
+    fake.calls = [];
+    b.click();
+    next();
+  });
+  steps.push(function () {
+    var b = $c('#shexpModsRefreshButton').get(0), n = note();
+    check('click: Workshop polling off, then the module reload', fake.calls.join('|') === 'radiant:set_workshop_polling_enabled [false]|radiant:client:return_to_main_menu', fake.calls.join('|'));
+    check('button disabled, "Refreshing..."', b.disabled && b.textContent === 'Refreshing...', b.textContent);
+    check('ticks noted: changed ones as they are now', n && n.ticks && n.ticks.opt_mod_alpha1 === false && n.ticks.opt_mod_beta1 === true && n.ticks['1113'] === false && n.ticks.opt_mod_up4 === true, JSON.stringify(n && n.ticks));
+    check('a disabled (unavailable) mod is not noted', n && n.ticks && !('opt_mod_broken1' in n.ticks));
+    check('the note names this page', n && n.page === S().page);
+    b.click(); S().refresh();
+    check('a second click while reloading does nothing', fake.calls.length === 2, fake.calls.length);
+    check('Back was not used', fake.backClicks === 0);
+    until('the reload (page 2)', function () { return fake.pages === 2 && S() && S().page !== n.page; }, 4000, function () {
+      S().restoreMs = 1500;   // (tests: finish soon)
+      check('page 2 took the note off sessionStorage as soon as it read it', !sessionStorage.getItem(KEY) && S().phase !== '',
+            S().phase + ' / ' + sessionStorage.getItem(KEY));
+      next();
+    });
+  });
+  steps.push(function () {
+    until('the Mods screen again', function () { return $c('#modsScreen').length && $c('#shexpModsRefreshButton').length; }, 4000, function () { next(); });
+  });
+  steps.push(later(900));   // the late Workshop rows are in
+  steps.push(function () {
+    var d = W().document;
+    check('after the reload: the title screen came, then App.navigate("shell/mods")', fake.calls.indexOf('navigate shell/mods') >= 0 && S().reopened === 1, fake.calls.join('|'));
+    check('no second module reload', fake.calls.join('|').split('return_to_main_menu').length === 2);
+    check('unapplied untick put back (Alpha)', d.getElementById('opt_mod_alpha1').checked === false);
+    check('unapplied tick put back (Beta)', d.getElementById('opt_mod_beta1').checked === true);
+    check('late Workshop row: untick put back', d.getElementById('1113') && d.getElementById('1113').checked === false);
+    check('untouched mod as it was (upload)', d.getElementById('opt_mod_up4').checked === true);
+    check('a mod copied in since: there, default tick', d.getElementById('opt_mod_gamma1') && d.getElementById('opt_mod_gamma1').checked === true);
+    check('a new Workshop subscription: there', !!d.getElementById('2223'));
+    check('a mod removed since: gone, no error', !d.getElementById('opt_mod_gone1'));
+    check('3 ticks put back', S().restored === 3, S().restored);
+    check('the new page\'s button: enabled, "Refresh"', !$c('#shexpModsRefreshButton').get(0).disabled && $c('#shexpModsRefreshButton').text() === 'Refresh');
+    // a click on a box now is the player's: the restore must not undo it
+    d.getElementById('opt_mod_beta1').checked = false;
+    setTimeout(next, 1200);
+  });
+  steps.push(function () {
+    check('the player\'s own click after the restore stays', W().document.getElementById('opt_mod_beta1').checked === false);
+    check('done: the note is cleared', !sessionStorage.getItem(KEY) && S().phase === '', S().phase + ' / ' + sessionStorage.getItem(KEY));
+    // a download / upload bar showing: ask first
+    $c('#opt_mod_up4').closest('.modDetails').append('<div id="progressbar"><div id="progress"></div></div>');
+    fake.calls = [];
+    $c('#shexpModsRefreshButton').get(0).click();
+    var dl = fake.dialogs[0];
+    check('download / upload in progress: the confirm dialog, nothing called yet', fake.dialogs.length === 1 && fake.calls.length === 0, fake.calls.join('|'));
+    check('dialog title + text', dl && dl.$('.title').text() === 'Refresh the mod list?' && /still in progress/.test(dl.$('p').text()), dl && dl.$('.title').text());
+    check('dialog buttons Refresh / Cancel', dl && dl.$('#buttons button').length === 2 && dl.$('#buttons button').eq(0).text() === 'Refresh' && dl.$('#buttons button').eq(1).text() === 'Cancel');
+    dl.$('#buttons button').eq(1).click();
+    check('Cancel: no call, dialog closed', fake.calls.length === 0 && fake.dialogs.length === 0);
+    $c('#shexpModsRefreshButton').get(0).click();
+    fake.dialogs[0].$('#buttons button').eq(0).click();
+    check('Refresh in the dialog: the module reload', fake.calls.join('|') === 'radiant:set_workshop_polling_enabled [false]|radiant:client:return_to_main_menu', fake.calls.join('|'));
+    until('the reload (page 3) and the Mods screen again', function () { return fake.pages === 3 && $c('#modsScreen').length && S() && S().reopened === 1; }, 5000, function () { next(); });
+  });
+  steps.push(function () {
+    check('page 3: the Mods screen opened again', fake.calls.indexOf('navigate shell/mods') >= 0);
+    // Back within the restore window (review 2026-12-04): the stock Back is a page change too; the next page must not
+    // find the note again and reopen the Mods screen with the old ticks
+    check('page 3, restoring: the note already left sessionStorage', (S().phase === 'navigate' || S().phase === 'mods') && !sessionStorage.getItem(KEY),
+          S().phase + ' / ' + sessionStorage.getItem(KEY));
+    fake.calls = []; fake.backReloads = true;
+    $c('.backA').get(0).click();
+    until('the reload by Back (page 4)', function () { return fake.pages === 4 && S(); }, 4000, function () { setTimeout(next, 1000); });
+  });
+  steps.push(function () {
+    fake.backReloads = false;
+    check('Back while restoring: the module reload as the stock Back', fake.calls.join('|') === 'radiant:set_workshop_polling_enabled [false]|radiant:client:return_to_main_menu', fake.calls.join('|'));
+    check('Back while restoring: the title screen stays, the Mods screen not opened again',
+          fake.calls.indexOf('navigate shell/mods') < 0 && $c('#titlescreen').length === 1 && S().reopened === 0 && S().phase === '' && S().restored === 0,
+          fake.calls.join('|') + ' / ' + S().phase + ' / reopened ' + S().reopened);
+    check('Back while restoring: no note left', !sessionStorage.getItem(KEY), sessionStorage.getItem(KEY));
+    // in a game the button never shows and Refresh does nothing (return_to_main_menu would leave the game)
+    fake.screen = 'game'; W().render();
+    fake.calls = [];
+    setTimeout(next, 700);
+  });
+  steps.push(function () {
+    check('in a game: no button', $c('#shexpModsRefreshButton').length === 0);
+    S().refresh();
+    check('in a game: refresh() does nothing', fake.calls.length === 0, fake.calls.join('|'));
+    // the reload does not happen (the call failed): the button comes back
+    fake.screen = 'mods'; fake.reloadOnReturn = false; W().render();
+    until('button', function () { return $c('#shexpModsRefreshButton').length; }, 2000, function () {
+      S().reloadWaitMs = 800;
+      $c('#shexpModsRefreshButton').get(0).click();
+      setTimeout(next, 1300);
+    });
+  });
+  steps.push(function () {
+    var b = $c('#shexpModsRefreshButton').get(0);
+    check('no reload happened: button enabled again, note cleared', !b.disabled && b.textContent === 'Refresh' && !sessionStorage.getItem(KEY), b.textContent);
+    // an old note (a reload that took > 3 min, or a stale tab): dropped, the title screen stays
+    sessionStorage.setItem(KEY, JSON.stringify({ page: 'old', t: Date.now() - 10 * 60000, ticks: { opt_mod_alpha1: true } }));
+    fake.screen = 'title'; fake.calls = [];
+    W().location.reload();
+    until('page 5', function () { return fake.pages === 5 && S(); }, 4000, function () { setTimeout(next, 800); });
+  });
+  steps.push(function () {
+    check('an old note: dropped, the Mods screen not opened', fake.calls.indexOf('navigate shell/mods') < 0 && !sessionStorage.getItem(KEY) && $c('#titlescreen').length === 1, fake.calls.join('|'));
+    // loaded twice: one state, one button
+    var st = S(), again = W().document.createElement('script');
+    again.src = '/repo/patches/smod_new/stonehearth/ui/stonehearth_expanded/mods_refresh.js';
+    again.onload = function () {
+      check('loaded twice: the first state stays', S() === st);
+      fake.screen = 'mods'; W().render();
+      setTimeout(function () { check('loaded twice: one button', $c('#shexpModsRefreshButton').length === 1); next(); }, 600);
+    };
+    W().document.body.appendChild(again);
+  });
+  frame.onload = function () { if (fake.pages === 1) { next(); } };
+}
+</script>
+<script>
+if (CHILD) { document.write('<script src="/repo/patches/smod_new/stonehearth/ui/stonehearth_expanded/mods_refresh.js"><\/script>'); }
+</script>
+</body></html>

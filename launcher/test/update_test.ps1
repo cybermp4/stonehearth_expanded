@@ -62,6 +62,8 @@ $keptBefore = @(TreeHashes "$G\stonehearth_expanded\backup") + @("features.user.
 Check ((Get-Content -LiteralPath "$G\stonehearth_expanded\launcher.ini" -Raw) -match '(?m)^auto_close=0') 'stand-in for the player''s settings: auto_close=0, a features.user.ini'
 
 if ($Window) {
+    # (the new launcher's update check would ask GitHub: tests make no real request, so update_check=0 first)
+    $null = RunCli $OldExe @('set', 'update_check', '0', '--game', $G)
     "== the new release's window offers UPDATE (opened, read from its log, closed; no click)"
     if (@(Get-Process -Name Discord*, *discord* -ErrorAction SilentlyContinue).Count -or @([IO.Directory]::GetFiles('\\.\pipe\') | Where-Object { $_ -match 'discord-ipc' }).Count) {
         'SKIP  the window: Discord is running (its card would show the player''s status)'

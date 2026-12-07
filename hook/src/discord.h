@@ -21,7 +21,10 @@
 // - joiner: a join from Discord (ACTIVITY_JOIN, validated in discord_core.h) waits up to 3 minutes for the title
 //   screen, then goes to the engine's own handler 0x271d70 with a GameRichPresenceJoinRequested_t that we build from the
 //   checked Steam ID and token, right after Steam's own callbacks: the same call Steam's "Join Game" makes.
+//   With discord_join_flash (default on, discord_join_flash.h) the same join also flashes the game window's taskbar
+//   button until it is brought up and asks Windows to bring it to the front (release plan item 30).
 #include "discord_core.h"
+#include "discord_join_flash.h"
 
 namespace discord {
 
@@ -49,13 +52,15 @@ static uint64_t g_lastConnectCheck;          // main thread only
 static std::string g_lastConnect;            // main thread only
 static volatile LONG g_joinFaults;
 
-// discord_core.h's worker: a validated join from Discord. Copy, nothing else (the main thread hands it on).
+// discord_core.h's worker: a validated join from Discord. Copy (the main thread hands it on), and with
+// discord_join_flash the window flash, which runs on a thread of its own (djflash::on_join never blocks).
 static volatile LONG g_pendFlag;             // a join is waiting (lets the main thread skip the lock otherwise)
 static void on_discord_join(const std::string& steamId, const std::string& token) {
     AcquireSRWLockExclusive(&g_joinLock);
     g_pendId = steamId; g_pendToken = token; g_pendAt = GetTickCount64();
     InterlockedExchange(&g_pendFlag, 1);
     ReleaseSRWLockExclusive(&g_joinLock);
+    djflash::on_join();
 }
 
 // Main thread, after Steam's callbacks. Returns true when `out` holds a join to hand to the engine now.
@@ -132,8 +137,8 @@ static void ui_cmd(const char* path, size_t n, char* reply, size_t cap) {
 }
 
 // eng: stonehearthd.dll's base. join: discord_join=1 (the pump detour goes in before the worker starts, so the worker
-// never runs with Join half set up).
-static bool install(uint8_t* eng, bool join) {
+// never runs with Join half set up). joinFlash: discord_join_flash=1 (only with Join on).
+static bool install(uint8_t* eng, bool join, bool joinFlash) {
     wchar_t nu[8];
     g_off = GetEnvironmentVariableW(L"SHEXP_NO_USER_SETTINGS", nu, 8) > 0 && nu[0] == L'1';
     dsc::g_log = &logf;
@@ -148,6 +153,11 @@ static bool install(uint8_t* eng, bool join) {
         if (!g_pumpOrig) { g_client->cfg.joinEnabled = false; g_client->onJoin = nullptr; }
         logf("discord join (discord_join=1): %s", g_pumpOrig ? "ON - join secrets on the host's card, ACTIVITY_JOIN to the game's Steam join"
                                                             : "OFF (the Steam callback pump was not hooked)");
+        djflash::g_on = g_pumpOrig && joinFlash;           // before the worker starts: no join can come in yet
+        if (g_pumpOrig)
+            logf("discord join flash (discord_join_flash=%d): %s", joinFlash ? 1 : 0,
+                 joinFlash ? "ON - a join from Discord flashes the game window's taskbar button and asks Windows to bring it up"
+                           : "off - a join from Discord leaves the game window as it is");
     } else if (join && g_off) {
         logf("discord join: off in this run (SHEXP_NO_USER_SETTINGS=1)");
     }

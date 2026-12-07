@@ -1,7 +1,8 @@
 // Stonehearth Expanded - Steam Workshop item: only the "needs its launcher" pop-up and the main-menu button.
 // MADE by launcher\tools\make_workshop_item.ps1 from patches\smod_new\stonehearth\ui\stonehearth_expanded\launcher_check.js: do not edit
 // here. With the launcher installed (its patched app.js sets App._shexpBakedUi) this copy does nothing: the launcher's
-// own copy, baked into stonehearth.smod, handles the pop-ups, the ready signal and the link.
+// own copy, baked into stonehearth.smod, handles the pop-ups, the ready signal and the link - except the update notice
+// below, when that install is older than this copy.
 if (!(window.App && window.App._shexpBakedUi)) {
 // Stonehearth Expanded: launcher check, "ready" signal and main-menu link (docs\launcher_design.md sections 5, 8, 13).
 // One source. Baked into stonehearth.smod as stonehearth/ui/stonehearth_expanded/launcher_check.js (patches\smod_add.txt, loaded by the
@@ -35,18 +36,18 @@ if (!(window.App && window.App._shexpBakedUi)) {
    if (!window.App || App._shexpLauncherCheck) { return; }
    App._shexpLauncherCheck = true;
 
-   var EXPECTS = '1.0.0-beta4';                 // the stonehearth_expanded.dll version this script ships with
-   var DISPLAY = 'Beta 4';               // the name players see for EXPECTS (the launcher's Product.DisplayName; '' = the version)
+   var EXPECTS = '1.0.0';                 // the stonehearth_expanded.dll version this script ships with
+   var DISPLAY = '1.0';               // the name players see for EXPECTS (the launcher's Product.DisplayName; '' = the version)
    // The only place the download pages are written. github: the main page (menu link, "Get Stonehearth Expanded").
    // nexus: the Nexus Mods page exists but is not published yet - fill it in then; it adds a "Nexus Mods" button to
    // pop-ups A and C. Empty = no link, no button.
    var LINKS = { github: 'https://github.com/cybermp4/stonehearth_expanded', nexus: '' };
    // The download page (the Releases page: the newest launcher): the Workshop copy's menu button, pop-up A's
    // "Install" and pop-up C's "Update" open it through openUrl (the Steam overlay: no hook runs in case A, and C's hook
-   // may not know the route). Not in LINKS: those are the pages the hook opens too (native\test\open_url_test.cpp wants a
+   // may not know the route). Not in LINKS: those are the pages the hook opens too (hook\test\open_url_test.cpp wants a
    // hook name for every LINKS entry).
    var DOWNLOAD = 'https://github.com/cybermp4/stonehearth_expanded/releases';
-   // The hook's names for these pages (native\hook\open_url.h kLinks, same addresses; native\test\open_url_test.cpp
+   // The hook's names for these pages (hook\src\open_url.h kLinks, same addresses; hook\test\open_url_test.cpp
    // checks that both lists match). Used by the version link only (openPage below); the pop-ups keep openUrl.
    var ROUTE_NAMES = { github: 'project_page' };
    var url = LINKS.github || LINKS.nexus || '';
@@ -78,7 +79,7 @@ if (!(window.App && window.App._shexpBakedUi)) {
    };
    var openUrl = function(u) { if (u || url) { radiant.call('radiant:open_url_external', u || url); } };
    // The version link: in the player's default browser when our hook runs (GET .../open_url/<name>: the hook opens the
-   // address it has for that name, native\hook\open_url.h; user 2026-11-23 "not open through steam"), else - or when
+   // address it has for that name, hook\src\open_url.h; user 2026-11-23 "not open through steam"), else - or when
    // the hook has no such route (older hook: the request fails) or says "refused" / "fail" - openUrl (the Steam
    // overlay). "busy" (a link was opened less than 2 s ago): nothing more. Only when the hook is known to run, so
    // without it the page still makes no call of its own here.
@@ -123,7 +124,7 @@ if (!(window.App && window.App._shexpBakedUi)) {
    // instead of "Get Stonehearth Expanded" (user, beta 2 play test L10: it is installed, there is nothing to get), and a
    // click shows pop-up B's explanation (how to start it with Expanded) instead of the download page.
    var notRunning = function(version) { return !version && baked; };
-   // (this build's version by its display name, "Beta 4"; any other version as it is: a mismatch stays visible)
+   // (this build's version by its display name, "1.0"; any other version as it is: a mismatch stays visible)
    var shownVersion = function(version) { return version === EXPECTS && DISPLAY ? DISPLAY : version; };
    var linkText = function(version) {
       return version ? T('launcher_check.link_version', 'Stonehearth Expanded __version__', { version: shownVersion(version) })
@@ -205,8 +206,8 @@ if (!(window.App && window.App._shexpBakedUi)) {
       if (kind === 'A') {
          return [T('launcher_check.a.title', 'Stonehearth Expanded needs its launcher'),
                  T('launcher_check.a.text',
-                   'WARNING: Stonehearth Expanded needs its launcher, a separate download. This Workshop item only shows this message; ' +
-                   'the speed and memory improvements and the fixes come with the launcher. Install it and start the game with it.')];
+                   'Stonehearth Expanded needs its launcher, a separate download. This Workshop item only shows this message. ' +
+                   'Install the launcher and start the game with it.')];
       }
       // (the page cannot see the launcher's status when the hook is not running, so B names the possible causes. Since
       // beta 3 (A2) Steam's own Play runs Stonehearth Expanded too, through our Lua DLL: B means the hook did not load,
@@ -214,15 +215,14 @@ if (!(window.App && window.App._shexpBakedUi)) {
       if (kind === 'B') {
          return [T('launcher_check.b.title', 'Stonehearth Expanded is not running'),
                  T('launcher_check.b.text',
-                   'Stonehearth Expanded is installed but not running this time, so the speed and memory fixes are off. Most often ' +
-                   'Steam\'s "Verify integrity of game files" put the game\'s original files back: start the "Stonehearth Expanded" ' +
-                   'launcher and press PLAY (or Settings, Repair), and Steam\'s Play button works with it again. If it keeps ' +
-                   'happening, your antivirus or Windows Smart App Control may be blocking it; the launcher says which.')];
+                   'Stonehearth Expanded is installed but not running, so its fixes are off. Usually Steam\'s "Verify integrity ' +
+                   'of game files" put the original files back: start the Stonehearth Expanded launcher and press PLAY. If it ' +
+                   'keeps happening, an antivirus or Smart App Control may be blocking it. The launcher shows which.')];
       }
       return [T('launcher_check.c.title', 'Stonehearth Expanded parts don\'t match'),
               T('launcher_check.c.text',
-                'Stonehearth Expanded parts don\'t match (launcher __launcher__, mod __mod__). Update the launcher, or the parts that ' +
-                'need each other stay off.', v)];
+                'Stonehearth Expanded parts don\'t match (launcher __launcher__, mod __mod__). Update the launcher. Until then, ' +
+                'some features stay off.', v)];
    };
    var show = function(kind) {
       var title = texts(kind)[0];
@@ -324,4 +324,54 @@ if (!(window.App && window.App._shexpBakedUi)) {
    }
    if (typeof App.waitForGameLoad === 'function' && App.waitForGameLoad()) { App.waitForGameLoad().then(watch); } else { watch(); }
 })();
-}
+} else if (!window.App._shexpUpdateNotice) {
+// The installed Expanded is older than this Workshop copy: "a new update is available", once per game start, on the
+// title screen, never during a game. It reads the version the installed copy already asked the hook for (sessionStorage,
+// no extra request), waits until the title screen has been up for 7 s (after the installed copy's own pop-up, if any:
+// then nothing this start), one radiant:get_config. "Don't show again" is per version (user_settings.json
+// stonehearth_expanded_update_notice). English only: the installed copy's texts do not know it.
+window.App._shexpUpdateNotice = true;
+(function() {
+   var NEWEST = '1.0.0', NAME = '1.0', PAGE = 'https://github.com/cybermp4/stonehearth_expanded/releases', KEY = 'stonehearth_expanded_update_notice';
+   var parse = function(v) { var m = /^(\d+)\.(\d+)\.(\d+)(-[0-9A-Za-z.]+)?$/.exec(String(v || '')); return m ? [+m[1], +m[2], +m[3], m[4] || ''] : null; };
+   var older = function(a, b) {   // is a older than b? a pre-release (1.0.0-beta4) is older than its release (1.0.0)
+      var x = parse(a), y = parse(b), i;
+      if (!x || !y) { return false; }
+      for (i = 0; i < 3; i++) { if (x[i] !== y[i]) { return x[i] < y[i]; } }
+      return x[3] !== '' && y[3] === '';
+   };
+   var stored = function(k) { try { return window.sessionStorage.getItem(k); } catch (e) { return null; } };
+   var titleUp = function() { var t = $('#titlescreen'); return t.length > 0 && t.is(':visible') && t.width() > 0 && t.height() > 0; };
+   var show = function(have) {
+      var title = 'A new update of Stonehearth Expanded is available';
+      var text = 'Stonehearth Expanded ' + NAME + ' is out (you have ' + have + '). Download it from the release page and ' +
+                 'install it with its launcher.';
+      var buttons = [{ label: 'Release page', click: function() { radiant.call('radiant:open_url_external', PAGE); } },
+                     { label: 'Don\'t show again', click: function() { radiant.call('radiant:set_config', KEY, NEWEST); } },
+                     { label: 'Continue' }];
+      console.log('stonehearth_expanded: launcher check: U (installed ' + have + ', newest ' + NEWEST + ')');
+      var container = App.shellView;
+      if (!(App.StonehearthConfirmView && container && container.addView)) { return; }
+      var v = container.addView(App.StonehearthConfirmView, { title: '', message: '', buttons: buttons });
+      Ember.run.scheduleOnce('afterRender', v, function() {
+         if (this.$()) { this.$('.title').first().text(title); this.$('p').first().text(text); this.$('#buttons').css({ 'white-space': 'normal' }); }
+      });
+   };
+   if (stored('stonehearth_expanded_update_notice_shown') === '1') { return; }   // (a page reload in the same game process)
+   var tries = 0;
+   var poll = function() {
+      if (!titleUp()) { if (++tries < 600) { setTimeout(poll, 1000); } return; }   // up to 10 minutes to the title screen
+      setTimeout(function() {
+         if (!titleUp() || stored('stonehearth_expanded_launcher_check_shown') === '1') { return; }   // left it / another pop-up
+         var have = stored('stonehearth_expanded_version');
+         if (!have || !older(have, NEWEST)) { return; }
+         radiant.call('radiant:get_config', KEY).done(function(o) {
+            var w = o && o[KEY];
+            if (w === NEWEST || !titleUp()) { return; }
+            try { window.sessionStorage.setItem('stonehearth_expanded_update_notice_shown', '1'); } catch (e) { }
+            show(have);
+         });
+      }, 7000);
+   };
+   poll();
+})();}

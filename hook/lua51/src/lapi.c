@@ -9,6 +9,7 @@
 #include <math.h>
 #include <stdarg.h>
 #include <string.h>
+#include <intrin.h>  /* [perf] cpcall_reuse: _InterlockedCompareExchange */
 
 #define lapi_c
 #define LUA_CORE
@@ -712,13 +713,16 @@ LUA_API int lua_setmetatable (lua_State *L, int objindex) {
   }
   switch (ttype(obj)) {
     case LUA_TTABLE: {
+      luaC_wkmeta(L, hvalue(obj));  /* [perf] GC 2a: a black weak table is filed for atomic() (its mode may change) */
       hvalue(obj)->metatable = mt;
       if (mt)
         luaC_objbarriert(L, hvalue(obj), mt);
       break;
     }
     case LUA_TUSERDATA: {
+      luaC_sepsetmt(L, rawuvalue(obj));  /* [perf] item 21: keeps atomic()'s decision for a dead one */
       uvalue(obj)->metatable = mt;
+      luaC_sepnote(G(L), rawuvalue(obj), mt);  /* [perf] item 21: pin for the next atomic() */
       if (mt)
         luaC_objbarrier(L, rawuvalue(obj), mt);
       break;
@@ -748,6 +752,7 @@ LUA_API int lua_setfenv (lua_State *L, int idx) {
       break;
     case LUA_TUSERDATA:
       uvalue(o)->env = hvalue(L->top - 1);
+      luaC_sepnote(G(L), rawuvalue(o), hvalue(L->top - 1));  /* [perf] item 21: pin for the next atomic() */
       break;
     case LUA_TTHREAD:
       sethvalue(L, gt(thvalue(o)), hvalue(L->top - 1));
@@ -834,6 +839,7 @@ LUA_API int lua_pcall (lua_State *L, int nargs, int nresults, int errfunc) {
 struct CCallS {  /* data to `f_Ccall' */
   lua_CFunction func;
   void *ud;
+  Closure *cl;  /* [perf] cpcall_reuse: the cached closure this call runs on (lua_cpcall releases it), or NULL */
 };
 
 
@@ -850,15 +856,232 @@ static void f_Ccall (lua_State *L, void *ud) {
 }
 
 
+/*
+** [perf] cpcall_reuse (export radiant_cpcall_reuse; stonehearth_expanded feature cpcall_reuse; GC-timing class):
+** f_Ccall above makes a new C closure for every lua_cpcall (the engine: ~1,900 per server tick, ExecutionFrame
+** ProtectedCall + the event dispatcher, docs\lb_census_item23.md). Mode 1 runs the call on a cached closure of the
+** calling Lua thread instead. registry[light userdata &cpc_key] holds the anchor: a weak-keyed table
+** { [thread] = slots }, slots = up to CPC_SLOTS closures of that thread (one hash key in the registry; nothing else
+** there changes, no luaL_ref). A thread's entry goes when the thread is collected, so a coroutine dropped while
+** suspended inside a cpcall (Coco) takes its busy closures with it.
+** Per call the slot's closure gets this call's function and exactly the environment f_Ccall would give it
+** (getcurrenv, set with lua_setfenv's barrier); it is pushed and called the same way. After the call, also after a Lua
+** error (lua_cpcall releases it once luaD_pcall returns) and when an engine C++ exception passes through (released in a
+** catch, then rethrown), it is idle again: its function is cpc_idle and its environment the registry, so it keeps
+** nothing alive. A busy closure is never shared: a nested cpcall on the thread takes its next
+** idle slot; when all CPC_SLOTS are busy the call makes its own closure as before.
+** Same function, argument, environment, stack, error value and status. The only difference the called code could see is
+** the closure's identity (debug.getinfo(level, 'f') on the C frame; game code reads only source / line there). Fewer
+** closures -> fewer allocations -> GC steps at other moments (GC-timing class). Mode 2 = count only: the original path,
+** with the call / nesting counters. radiant_cpcall_stats gives the counters of one OS thread (the hook: server thread).
+*/
+#define CPC_SLOTS	8
+#define CPC_FIRST	2  /* array slots of a thread's new slot table (deeper nesting grows it) */
+#define CPC_THREADS	16
+
+int luai_cpcall_reuse = 0;  /* 0 = original, 1 = cached closures, 2 = original + counters */
+static char cpc_key;  /* registry key of the anchor table (its address, as a light userdata) */
+
+typedef struct CpcStats {
+  volatile long tid;  /* OS thread id (claimed once) */
+  unsigned long long calls, reused, created, fallback, nested, depthmax, threads;
+} CpcStats;
+static CpcStats cpc_stats[CPC_THREADS + 1];  /* [CPC_THREADS]: shared by any further threads */
+static thread_local CpcStats *cpc_mine;
+static thread_local int cpc_depth;  /* lua_cpcall calls active on this OS thread (counters only) */
+
+extern "C" __declspec(dllimport) unsigned long __stdcall GetCurrentThreadId (void);
+
+static CpcStats *cpc_thread_stats (void) {
+  if (cpc_mine == NULL) {
+    long tid = (long)GetCurrentThreadId();
+    int i;
+    cpc_mine = &cpc_stats[CPC_THREADS];
+    for (i = 0; i < CPC_THREADS; i++) {
+      long t = cpc_stats[i].tid;
+      if (t == 0) t = _InterlockedCompareExchange(&cpc_stats[i].tid, tid, 0);
+      if (t == 0 || t == tid) { cpc_mine = &cpc_stats[i]; break; }
+    }
+  }
+  return cpc_mine;
+}
+
+
+static int cpc_idle (lua_State *L) {  /* the function of an idle cached closure (never called by the API) */
+  UNUSED(L);
+  return 0;
+}
+
+
+/* the anchor of this Lua universe (made on first use: a table whose metatable is { __mode = "k" }), or NULL when the
+** registry key holds something else. Nothing here runs a GC step (no luaC_checkGC): the new objects are white and
+** reachable from the registry (with its barrier) before the next step can run. */
+static Table *cpc_anchor (lua_State *L) {
+  Table *reg = hvalue(registry(L));
+  const TValue *o;
+  TValue k;
+  setpvalue(&k, cast(void *, &cpc_key));
+  o = luaH_get(reg, &k);
+  if (ttistable(o))
+    return hvalue(o);
+  if (!ttisnil(o))  /* someone else's value under our key: no reuse */
+    return NULL;
+  {
+    Table *a = luaH_new(L, 0, 0);
+    Table *mt = luaH_new(L, 0, 1);
+    TValue key, v;
+    TValue *slot;
+    setsvalue(L, &key, G(L)->tmname[TM_MODE]);
+    setsvalue(L, &v, luaS_newliteral(L, "k"));
+    slot = luaH_set(L, mt, &key);  /* (luaH_set clears mt's cached "no metamethod" flags) */
+    setobj2t(L, slot, &v);
+    a->metatable = mt;
+    sethvalue(L, &v, a);
+    slot = luaH_set(L, reg, &k);
+    setobj2t(L, slot, &v);
+    luaC_barriertslot(L, reg, &v, slot);  /* as lua_rawset into the registry (registry cards) */
+    return a;
+  }
+}
+
+
+/* an idle cached closure of the calling Lua thread (made on first use), or NULL when all its slots are busy */
+static Closure *cpc_acquire (lua_State *L, CpcStats *st) {
+  Table *a = cpc_anchor(L);
+  Table *s;
+  const TValue *o;
+  TValue tk;
+  int i;
+  if (a == NULL) {
+    st->fallback++;
+    return NULL;
+  }
+  setthvalue(L, &tk, L);
+  o = luaH_get(a, &tk);
+  if (ttistable(o))
+    s = hvalue(o);
+  else {  /* this thread's first cpcall: its slot table */
+    TValue v;
+    TValue *slot;
+    s = luaH_new(L, CPC_FIRST, 0);
+    sethvalue(L, &v, s);
+    slot = luaH_set(L, a, &tk);
+    setobj2t(L, slot, &v);
+    luaC_barriert(L, a, &v);
+    st->threads++;
+  }
+  for (i = 1; i <= CPC_SLOTS; i++) {
+    const TValue *c = luaH_getnum(s, i);
+    if (ttisnil(c)) {  /* a new slot: its closure is made now (what f_Ccall makes every call) */
+      Closure *cl = luaF_newCclosure(L, 0, hvalue(registry(L)));
+      TValue v;
+      TValue *slot;
+      cl->c.f = cpc_idle;
+      setclvalue(L, &v, cl);
+      slot = luaH_setnum(L, s, i);
+      setobj2t(L, slot, &v);
+      luaC_barriert(L, s, &v);
+      st->created++;
+      return cl;
+    }
+    if (ttisfunction(c) && clvalue(c)->c.isC && clvalue(c)->c.f == cpc_idle) {
+      st->reused++;
+      return clvalue(c);
+    }
+  }
+  st->fallback++;
+  return NULL;
+}
+
+
+/* a cached closure is idle again: no function of the caller's, no environment kept alive */
+static void cpc_release (lua_State *L, Closure *cl) {
+  Table *reg = hvalue(registry(L));
+  cl->c.f = cpc_idle;
+  cl->c.env = reg;
+  luaC_objbarrier(L, cl, reg);
+}
+
+
+static void f_Ccall_reuse (lua_State *L, void *ud) {
+  struct CCallS *c = cast(struct CCallS *, ud);
+  Table *env = getcurrenv(L);  /* what f_Ccall gives the new closure */
+  Closure *cl = cpc_acquire(L, cpc_thread_stats());
+  if (cl != NULL) {
+    c->cl = cl;  /* busy from here on (its function is no longer cpc_idle) */
+    cl->c.f = c->func;
+    cl->c.env = env;
+    luaC_objbarrier(L, cl, env);  /* as lua_setfenv */
+  }
+  else {
+    cl = luaF_newCclosure(L, 0, env);
+    cl->c.f = c->func;
+  }
+  setclvalue(L, L->top, cl);  /* push function */
+  api_incr_top(L);
+  setpvalue(L->top, c->ud);  /* push only argument */
+  api_incr_top(L);
+  luaD_call(L, L->top - 2, 0);
+}
+
+
 LUA_API int lua_cpcall (lua_State *L, lua_CFunction func, void *ud) {
   struct CCallS c;
   int status;
   lua_lock(L);
   c.func = func;
   c.ud = ud;
-  status = luaD_pcall(L, f_Ccall, &c, savestack(L, L->top), 0);
+  c.cl = NULL;
+  if (luai_cpcall_reuse == 0)
+    status = luaD_pcall(L, f_Ccall, &c, savestack(L, L->top), 0);
+  else {
+    CpcStats *st = cpc_thread_stats();
+    st->calls++;
+    if (cpc_depth > 0) st->nested++;
+    if ((unsigned long long)++cpc_depth > st->depthmax) st->depthmax = (unsigned long long)cpc_depth;
+    try {
+      status = luaD_pcall(L, luai_cpcall_reuse == 1 ? f_Ccall_reuse : f_Ccall, &c, savestack(L, L->top), 0);
+    }
+    catch (...) {  /* an engine C++ exception passing through (luaD_rawrunprotected rethrows those): release, pass it on */
+      cpc_depth--;
+      if (c.cl != NULL) cpc_release(L, c.cl);
+      throw;
+    }
+    cpc_depth--;
+    if (c.cl != NULL) cpc_release(L, c.cl);  /* also after a Lua error (luaD_pcall returned its status) */
+  }
   lua_unlock(L);
   return status;
+}
+
+
+/* [perf] cpcall_reuse switch (0 off, 1 on, 2 count only); returns the old mode. Set by the stonehearth_expanded hook at
+** start; a change takes effect with the next lua_cpcall (a call in flight releases its closure either way). */
+LUA_API int radiant_cpcall_reuse (int mode) {
+  int o = luai_cpcall_reuse;
+  luai_cpcall_reuse = (mode == 1 || mode == 2) ? mode : 0;
+  return o;
+}
+
+
+/* [perf] cpcall_reuse counters of OS thread `tid' (0 = the calling thread): out[0..6] = calls, reused (an existing
+** cached closure), created (a slot's closure made), fallback (all slots busy: own closure), nested (another cpcall
+** active on the OS thread), deepest nesting, Lua threads given a slot table. Plain counters written by their thread only
+** (a racy read is fine for a log). Returns how many values were written (0 = no such thread). */
+LUA_API int radiant_cpcall_stats (unsigned long tid, unsigned long long *out, int n) {
+  int i, k = 0;
+  if (tid == 0) tid = GetCurrentThreadId();
+  for (i = 0; i < CPC_THREADS; i++) {
+    if ((unsigned long)cpc_stats[i].tid == tid) {
+      const CpcStats *s = &cpc_stats[i];
+      unsigned long long v[7];
+      v[0] = s->calls; v[1] = s->reused; v[2] = s->created; v[3] = s->fallback; v[4] = s->nested; v[5] = s->depthmax;
+      v[6] = s->threads;
+      for (k = 0; k < n && k < 7; k++) out[k] = v[k];
+      break;
+    }
+  }
+  return k;
 }
 
 
@@ -933,10 +1156,18 @@ LUA_API int lua_gc (lua_State *L, int what, int data) {
         res = what;
         break;
       }
+#if defined(RADIANT_LUA_GENGC)
+      luaC_genapply(L);  /* [perf] the player's choice (lgc.c gen_applymode): the engine's idle-time step is a safe point */
+      if (g->gckind == KGC_GENMINOR) {  /* [perf] gen mode: finalizer batch or young collection; 1 = nothing left now */
+        res = luaC_genstep(L);
+        break;
+      }
+#endif
       if (a <= g->totalbytes)
         g->GCthreshold = g->totalbytes - a;
       else
         g->GCthreshold = 0;
+      g->gcstepidle = 1;  /* [perf] GC step probe: these steps are the engine's idle-time loop */
       while (g->GCthreshold <= g->totalbytes) {
         luaC_step(L);
         if (g->gcstate == GCSpause) {  /* end of cycle? */
@@ -944,6 +1175,7 @@ LUA_API int lua_gc (lua_State *L, int what, int data) {
           break;
         }
       }
+      g->gcstepidle = 0;
       break;
     }
     /* [perf] the engine sets both once per state from its config (lua.gc_step_pause, default 125; lua.gc_step_mul, default

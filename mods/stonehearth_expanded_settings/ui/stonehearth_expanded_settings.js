@@ -14,7 +14,8 @@
 // (default 'graphics': the "Interface" block) can be 'system': a "Stonehearth Expanded" block at the end of the System
 // tab (user decision 2026-11-22: the Discord status belongs there), or 'gameplay': the same kind of block at the end of
 // the Gameplay tab (user 2026-11-28: our gameplay entries - the speed limit and the unreachable storage warning; the
-// System block if the page has no Gameplay tab).
+// System block if the page has no Gameplay tab), or 'sound': a block at the end of the Sound tab (1.1 item 1: ACE's
+// "Restore default main menu music", registered by stonehearth_expanded_ace).
 // Shipping: baked into stonehearth.smod as stonehearth/ui/stonehearth_expanded/stonehearth_expanded_settings.js + .less (patches\smod_add.txt),
 // loaded by the patched ui/root/js/app.js. This dev mod stays the single source. If the dev mod is also deployed,
 // app.js loads the dev copy instead of the baked one, and the guard below makes a second copy do nothing.
@@ -33,10 +34,11 @@
       if (window.stonehearthExpandedText) return window.stonehearthExpandedText(key, english, values);
       return String(english).replace(/__([A-Za-z0-9_]+)__/g, function (m, k) { return values && values[k] !== undefined ? String(values[k]) : m; });
    }
-   var RESTART_NOTE = T('settings.restart_note', 'Takes effect after restarting the game.');
-   var TABS = { graphics: 1, system: 1, gameplay: 1 };
+   var RESTART_NOTE = T('settings.restart_note', 'Needs a game restart.');
+   var TABS = { graphics: 1, system: 1, gameplay: 1, sound: 1 };
    function tabOf(e) {
       var t = TABS[e.tab] ? e.tab : 'graphics';   // (an unknown tab name: the Graphics tab)
+      if (t === 'sound' && state.noSoundTab) return 'system';           // (a page without a Sound tab: the System block)
       return t === 'gameplay' && state.noGameplayTab ? 'system' : t;   // (a page without a Gameplay tab: the System block)
    }
 
@@ -68,33 +70,28 @@
       text: T('settings.ui_host.text', 'Which browser draws the game\'s interface.'),
       options: [
          { value: false, label: T('settings.ui_host.classic', 'Classic'), ram: 0, vram: 0,
-           text: T('settings.ui_host.classic_text', 'The browser that ships with the game (Chrome 54, from 2016). Always works, also on Windows 7 and 8.') },
+           text: T('settings.ui_host.classic_text', 'The original browser (Chrome 54). Always works.') },
          { value: true, label: T('settings.ui_host.modern', 'Modern'), ram: -350, vram: 0, measured: true, needsWindows10: true,
-           text: T('settings.ui_host.modern_text',
-                   'Runs the interface in a separate, up-to-date browser (Chromium 156). Less memory, faster ' +
-                   'scripts, dropdown menus work, and if the interface ever crashes it restarts by itself instead of ' +
-                   'taking the game down. Windows 10 or 11. Falls back to Classic automatically if it cannot start; ' +
-                   'if that would happen at every start, the game stays on Classic until you pick Modern here again.') }
+           // Linux / Steam Deck through Proton with wine_safe=1 (app.js App.shexpLinuxSafe, hook\src\platform.h): the hook
+           // keeps Classic there, so Modern is greyed out like before Windows 10
+           blocked: function () {
+              return window.App && App.shexpLinuxSafe ? T('settings.ui_host.linux_untested', 'untested on Linux / Proton') : '';
+           },
+           text: T('settings.ui_host.modern_text', 'Chromium 156: less memory, faster, working dropdowns. Windows 10 or 11. Falls back to Classic if it fails.') }
       ]
    });
    ShExpSettings.register({
       key: 'ui_gpu_raster', label: T('settings.ui_gpu_raster.label', 'Interface rendering'), restart: true, def: false,
       requires: { ui_host: true },
       running: function () { var g = uiStatusPart(2); return g === 'g' ? true : g === '-' ? false : undefined; },
-      text: T('settings.ui_gpu_raster.text', 'Where the interface is drawn. Needs the Modern interface engine.'),
+      text: T('settings.ui_gpu_raster.text', 'Where the interface is drawn. Modern engine only.'),
       options: [
          { value: false, label: T('settings.ui_gpu_raster.cpu', 'CPU'), ram: 0, vram: 0,
-           text: T('settings.ui_gpu_raster.cpu_text',
-                   'The interface is drawn on the processor and copied to the graphics card every frame. Works on ' +
-                   'every graphics card.') },
+           text: T('settings.ui_gpu_raster.cpu_text', 'On the processor. Best for most players.') },
          // measured 2026-11-18, 100 save at 2560x1440: host +295..305 MB private RAM (driver/GPU-process heaps),
          // host + game about +300 MB VRAM; CPU time no measurable difference.
          { value: true, label: T('settings.ui_gpu_raster.gpu', 'Graphics card'), ram: 300, vram: 300, measured: true,
-           text: T('settings.ui_gpu_raster.gpu_text',
-                   'The interface is drawn on the graphics card and handed to the game without copies through the ' +
-                   'processor. Uses more RAM and video memory and did not lower processor use in our tests, so CPU is ' +
-                   'the better choice for most players. On integrated graphics the video memory also comes from ' +
-                   'system RAM. If the card or driver cannot do it, the game switches back to CPU by itself.') }
+           text: T('settings.ui_gpu_raster.gpu_text', 'On the graphics card. More memory, no speed gain in our tests.') }
       ]
    });
 
@@ -117,16 +114,13 @@
       savedAs: function (v) { return v === 6 ? 6 : 9; },   // like net_zlib.h decide: only 6 is Enhanced, anything else the default
       running: function () { return netComp.running; },
       note: T('settings.net_compression.note',
-              'Enhanced: when you host, about 3x less processor time per joined player and about 1.5 % more network ' +
-              'data; players joining you need nothing. Standard is the base game. Needs a restart.'),
-      text: T('settings.net_compression.text', 'How the game packs the data it sends to the players who join your game. Single player is not affected.'),
+              'Enhanced helps the host keep up with more players.'),
+      text: T('settings.net_compression.text', 'How your hosted game sends data to joining players.'),
       options: [
          { value: 6, label: T('settings.net_compression.enhanced', 'Enhanced'), ram: 0, vram: 0,
-           text: T('settings.net_compression.enhanced_text',
-                   'When you host: about 3x less processor time per joined player for packing the game data, so the host keeps ' +
-                   'up better; about 1.5 % more network data. Players joining you need nothing.') },
+           text: T('settings.net_compression.enhanced_text', 'About 3x less CPU per player, 1.5 % more data.') },
          { value: 9, label: T('settings.net_compression.standard', 'Standard'), ram: 0, vram: 0,
-           text: T('settings.net_compression.standard_text', 'The base game\'s setting: slightly less network data, about 3x more processor time per joined player.') }
+           text: T('settings.net_compression.standard_text', 'Base game.') }
       ]
    };
    ShExpSettings.register(netEntry);
@@ -135,6 +129,44 @@
       if (m && (+m[1] === 6 || +m[1] === 9)) netComp.running = +m[1];   // another level (forced in features.ini): the saved one counts
       if (state.$page) drawSettings(state.$page);
    });
+
+   // "Lua garbage collector" (user 2026-12-03, 1.1: the generational collector as an opt-in player option; System tab, our
+   // "Stonehearth Expanded" block): Standard = the base game's incremental collector (the default); Generational = the
+   // generational collector of our lua-5.1.5.dll (hook\src\lua_gc_mode.h, docs\lua_generational_gc.md): 200 save about 3 %
+   // more ticks/s and fewer long Lua updates, about 1.5-2 GB more process memory. Saved as
+   // mods.stonehearth.stonehearth_expanded_lua_gc (true / false) and sent to the hook at once (.../luagc/1 or /0): no restart,
+   // on within 10 s while a game runs, off at once. Only the PC that runs the game uses it (a joined player runs no game).
+   // The hook answers .../luagc with "g<avail><src><choice>": avail 0 = this Lua library has no generational collector.
+   var luaGc = { avail: undefined, running: undefined };
+   function luaGcReply(t) {
+      var m = /^g([01])([fbs])([01])$/.exec(String(t || ''));
+      if (!m) return;
+      luaGc.avail = m[1] === '1';
+      luaGc.running = m[1] === '1' ? m[3] === '1' : false;
+      if (state.$page) drawSettings(state.$page);
+   }
+   ShExpSettings.register({
+      key: 'lua_gc', cfg: 'mods.stonehearth.stonehearth_expanded_lua_gc', tab: 'system',
+      label: T('settings.lua_gc.label', 'Lua garbage collector'),
+      restart: false, def: false,
+      savedAs: function (v) { return v === true; },   // like lua_gc_mode.h parse_choice: only true is Generational
+      running: function () { return luaGc.running; },
+      onSave: function (v) {
+         $.ajax({ url: '/stonehearth/ui/stonehearth_expanded_hook/luagc/' + (v === true ? '1' : '0'), dataType: 'text', cache: false })
+            .done(luaGcReply);
+      },
+      note: T('settings.lua_gc.note',
+              'Generational uses 1.5 to 2 GB more RAM: only for PCs with 16 GB or more.'),
+      text: T('settings.lua_gc.text', 'How the game frees unused script memory. The host decides in multiplayer.'),
+      options: [
+         { value: false, label: T('settings.lua_gc.standard', 'Standard'), ram: 0, vram: 0,
+           text: T('settings.lua_gc.standard_text', 'Base game. Best with less than 16 GB of RAM.') },
+         { value: true, label: T('settings.lua_gc.generational', 'Generational'), ram: 1700, vram: 0,
+           blocked: function () { return luaGc.avail === false ? T('settings.lua_gc.no_dll', 'needs the Lua library of Stonehearth Expanded') : ''; },
+           text: T('settings.lua_gc.generational_text', 'Fewer stutters, about 3 % faster, 1.5 to 2 GB more RAM.') }
+      ]
+   });
+   $.ajax({ url: '/stonehearth/ui/stonehearth_expanded_hook/luagc', dataType: 'text', cache: false }).done(luaGcReply);
 
    // "Speed limit by town size" (user decision 2026-11-26, beta 3; Gameplay tab since 2026-11-28 (System before), our "Stonehearth Expanded" block): the
    // speed cap by town size (stonehearth_expanded_bugfix speed_cap, docs\speed_cap.md; on by default: 4x off above 80 hearthlings, only
@@ -147,16 +179,13 @@
       restart: false, def: true,
       savedAs: function (v) { return v === true; },   // like the server: only true is on (a missing value is the default)
       note: T('settings.speed_cap.note',
-              'Turning this off is not recommended for large towns: at high speeds their hearthlings fall behind on finding ' +
-              'paths, so work stalls and soldiers reach fights one at a time.'),
-      text: T('settings.speed_cap.text',
-              'Above 80 hearthlings 4x speed is off, above 100 only 1x. Applies at once, no restart. In multiplayer the ' +
-              'host\'s setting counts.'),
+              'Off is not recommended for large towns: at high speed, pathfinding falls behind and work stalls.'),
+      text: T('settings.speed_cap.text', 'Above 80 hearthlings no 4x, above 100 only 1x. The host decides in multiplayer.'),
       options: [
          { value: true, label: T('settings.speed_cap.on', 'On'), ram: 0, vram: 0,
-           text: T('settings.speed_cap.on_text', 'Recommended. Large towns only get the speeds their hearthlings can keep up with.') },
+           text: T('settings.speed_cap.on_text', 'Recommended. Big towns keep up.') },
          { value: false, label: T('settings.speed_cap.off', 'Off'), ram: 0, vram: 0,
-           text: T('settings.speed_cap.off_text', 'Every speed at any town size. Not recommended for large towns.') }
+           text: T('settings.speed_cap.off_text', 'Every speed, any town size.') }
       ]
    });
 
@@ -174,19 +203,309 @@
       label: T('settings.unreachable_storage.label', 'Unreachable storage warning'),
       restart: false, def: false,   // (OFF, opt-in: user 2026-11-28; this literal only if defaults.json cannot be read)
       savedAs: function (v) { return v === true; },   // like the server: only true is on (a missing value is the default)
-      text: T('settings.unreachable_storage.text',
-              'A storage that no hearthling can stand next to is never used. With this on, its window says so. ' +
-              'Nothing else changes. Applies at once.'),
+      text: T('settings.unreachable_storage.text', 'Warns about storage no hearthling can reach.'),
       options: [
          { value: true, label: T('settings.unreachable_storage.on', 'On'), ram: 0, vram: 0,
-           text: T('settings.unreachable_storage.on_text', 'The storage\'s window shows "Nobody can reach this storage" while no hearthling can stand next to it.') },
+           text: T('settings.unreachable_storage.on_text', 'Its window says "Nobody can reach this storage".') },
          { value: false, label: T('settings.unreachable_storage.off', 'Off'), ram: 0, vram: 0,
-           text: T('settings.unreachable_storage.off_text', 'No such line, as in the base game. Turning it off removes the line from every storage at once.') }
+           text: T('settings.unreachable_storage.off_text', 'Base game: no warning.') }
       ]
    };
    ShExpSettings.register(uswEntry);
+   // "Ranged kiting" (was "Archers finish stepping back"; user yes 2026-12-04, Public release 1.0 item 29 / GitHub #7; default
+   // ON and renamed: user 2026-12-05 after the play test; Gameplay tab, our "Stonehearth Expanded" block):
+   // stonehearth_expanded_bugfix kite_finish. Any ranged unit's kite walk (stock AttackRanged: our archers, ACE's ranged
+   // classes and enemy ranged units alike) away from a melee enemy within 10 blocks holds its next shot until the unit is
+   // 12 blocks from it, the walk ends, the target changes or the unit leaves its leash (at most 1.5 game s, once per shot;
+   // trimmed 2026-12-05 after the play test); stock lets the next ready shot cut the walk short. Saved under the fix's own switch
+   // mods.stonehearth_expanded_bugfix.kite_finish (true / false); the server reads it at every kite walk, so it applies at
+   // once. In multiplayer the host's setting counts. Package default from defaults.json as above: ON.
+   var kfEntry = {
+      key: 'kite_finish', cfg: 'mods.stonehearth_expanded_bugfix.kite_finish', tab: 'gameplay',
+      label: T('settings.kite_finish.label', 'Ranged kiting'),
+      restart: false, def: false,   // (ON from defaults.json; this literal only if that file cannot be read: off, like the server's fallback)
+      savedAs: function (v) { return v === true; },   // like the server: only true is on (a missing value is the default)
+      text: T('settings.kite_finish.text', 'Ranged units back away from close enemies. Enemies too.'),
+      options: [
+         { value: true, label: T('settings.kite_finish.on', 'On'), ram: 0, vram: 0,
+           text: T('settings.kite_finish.on_text', 'They gain more distance but shoot a bit less often.') },
+         { value: false, label: T('settings.kite_finish.off', 'Off'), ram: 0, vram: 0,
+           text: T('settings.kite_finish.off_text', 'Base game: they rarely gain distance.') }
+      ]
+   };
+   ShExpSettings.register(kfEntry);
+   // A saved switch value the way the server's config() reads it (stonehearth_expanded_bugfix, "the one rule"): off =
+   // false / 0 / "0" / "false" / "off", on = true / 1 / "1" / "true" / "on", anything else = the default. For keys a
+   // player may also have written into user_settings.json by hand (animal_despawn existed before its Settings row).
+   function switchValue(v, def) {
+      if (v === false || v === 0) return false;
+      if (v === true || v === 1) return true;
+      if (typeof v === 'string') {
+         var s = $.trim(v).toLowerCase();
+         if (s === '0' || s === 'false' || s === 'off') return false;
+         if (s === '1' || s === 'true' || s === 'on') return true;
+      }
+      return def;
+   }
+   // "Leftover animals leave" (user 2026-12-04: "the hunter changes we did for animal respawn should be a toggle too";
+   // Gameplay tab, our "Stonehearth Expanded" block): stonehearth_expanded_bugfix animal_despawn (docs\animal_despawn.md):
+   // hunt animals of game-master missions get stock's one-day despawn buff, critters freed from a trap the plain one, a
+   // re-tamed pet loses both, and the despawn never takes a pet, a pasture animal, a trapped / carried / fighting one or one
+   // marked for hunting; old saves' leftovers are tagged at load. Saved under the guard's own switch
+   // mods.stonehearth_expanded_bugfix.animal_despawn (true / false), the key it always had, so a value written into
+   // user_settings.json by hand is the same setting (shown here the way the server reads it: switchValue). The server reads
+   // it at every call, so it applies at once (the old-save clean-up at the next load). In multiplayer the host's setting
+   // counts. Package default from defaults.json as above: ON (the behaviour since 2026-11-22).
+   // Ours is the despawn half of the user's Hunter Tweaks mod (cy_hunter_changes, user 2026-12-05: "it should be ours
+   // cy_hunter_changes"), for every hunt. With that mod installed it tags The Hunter's hunt animals itself and ours
+   // stands down there (the server tags only the ones it leaves untagged); the row says so (note).
+   // A mod in this game's mod list (app.js keeps radiant:get_modules' answer, keyed by mod name, as App._moduleData).
+   function modLoaded(name) { var m = window.App && App._moduleData; return !!(m && Object.prototype.hasOwnProperty.call(m, name)); }
+   var adEntry = {
+      key: 'animal_despawn', cfg: 'mods.stonehearth_expanded_bugfix.animal_despawn', tab: 'gameplay',
+      label: T('settings.animal_despawn.label', 'Leftover animals leave'),
+      restart: false, def: true,   // (ON; this literal only if defaults.json cannot be read)
+      savedAs: function (v) { return switchValue(v, adEntry.def); },
+      note: function () {
+         return modLoaded('cy_hunter_changes') ? T('settings.animal_despawn.mod_note',
+            'Hunter Tweaks is installed and tags The Hunter\'s hunt animals itself. This setting covers the rest.') : '';
+      },
+      text: T('settings.animal_despawn.text', 'Unhunted animals and freed trap critters leave after a day. Pets and pasture animals stay.'),
+      options: [
+         { value: true, label: T('settings.animal_despawn.on', 'On'), ram: 0, vram: 0,
+           text: T('settings.animal_despawn.on_text', 'Recommended. Also old ones when a save loads. Re-tamed pets no longer vanish.') },
+         { value: false, label: T('settings.animal_despawn.off', 'Off'), ram: 0, vram: 0,
+           text: T('settings.animal_despawn.off_text', 'Base game: they stay for good.') }
+      ]
+   };
+   ShExpSettings.register(adEntry);
+   // "Compact command buttons" (Public release 1.0 item 16: the layout of the user's Combat Expansion mod; Gameplay tab,
+   // our "Stonehearth Expanded" block): the unit frame of any hearthling of this player (worker, crafter, soldier) with
+   // more than 4 command buttons draws them smaller, in rows of 3 or 4 (baked
+   // stonehearth/ui/stonehearth_expanded/compact_commands.js + .less). Interface only, so this PC's choice: saved as
+   // mods.stonehearth.stonehearth_expanded_compact_commands (true / false) and handed to the script on OK, which
+   // reshapes the open unit frame at once. Combat Expansion draws the same layout for combat units in its own unit
+   // frame (always on); while its frame is the game's, ours stands down for those, still covers the other
+   // hearthlings, and the row says so. Package default from defaults.json as above: ON (user 2026-12-05); a saved value
+   // (Off included) always wins over it, as for every entry (loadSaved: the default only when nothing is saved).
+   var ccEntry = {
+      key: 'compact_commands', cfg: 'mods.stonehearth.stonehearth_expanded_compact_commands', tab: 'gameplay',
+      label: T('settings.compact_commands.label', 'Compact command buttons'),
+      restart: false, def: true,   // (ON; this literal only if defaults.json cannot be read)
+      savedAs: function (v) { return switchValue(v, ccEntry.def); },
+      onSave: function (v) { var c = window.stonehearthExpandedCompactCommands; if (c && c.set) c.set(v); },
+      note: function () {
+         var c = window.stonehearthExpandedCompactCommands;
+         return c && c.modFrame && c.modFrame() ? T('settings.compact_commands.mod_note',
+            'Combat Expansion already does this for combat units. This setting covers your other hearthlings.') : '';
+      },
+      text: T('settings.compact_commands.text', 'Smaller command buttons in rows when there are more than 4. This PC only.'),
+      options: [
+         { value: true, label: T('settings.compact_commands.on', 'On'), ram: 0, vram: 0,
+           text: T('settings.compact_commands.on_text', 'All buttons fit (the Combat Expansion layout).') },
+         { value: false, label: T('settings.compact_commands.off', 'Off'), ram: 0, vram: 0,
+           text: T('settings.compact_commands.off_text', 'Base game: one row of big buttons.') }
+      ]
+   };
+   ShExpSettings.register(ccEntry);
+   // "Chat sound for new messages" (Public release 1.0 item 8, user 2026-11-28: a quiet sound for a new multiplayer chat
+   // message from another player; Gameplay tab, our "Stonehearth Expanded" block): the patched stonehearth/ui/game/chat/chat.js
+   // (shexpChat) plays the game's own chat sound at a lower volume (times the Effects volume), at most once per 2 s,
+   // never for your own messages, not while you type in the chat. Interface only, so this PC's choice: saved as
+   // mods.stonehearth.stonehearth_expanded_chat_sound (true / false) and handed to the chat on OK (applies at once).
+   // Off = no chat sound at all. Package default from defaults.json as above: ON.
+   var csEntry = {
+      key: 'chat_sound', cfg: 'mods.stonehearth.stonehearth_expanded_chat_sound', tab: 'gameplay',
+      label: T('settings.chat_sound.label', 'Chat sound for new messages'),
+      restart: false, def: true,   // (ON; this literal only if defaults.json cannot be read)
+      savedAs: function (v) { return switchValue(v, csEntry.def); },
+      onSave: function (v) { var c = window.stonehearthExpandedChat; if (c && c.set) c.set(v); },
+      text: T('settings.chat_sound.text', 'Multiplayer: a quiet sound when another player writes. This PC only.'),
+      options: [
+         { value: true, label: T('settings.chat_sound.on', 'On'), ram: 0, vram: 0,
+           text: T('settings.chat_sound.on_text', 'At most every 2 seconds, not while you type.') },
+         { value: false, label: T('settings.chat_sound.off', 'Off'), ram: 0, vram: 0,
+           text: T('settings.chat_sound.off_text', 'No sound.') }
+      ]
+   };
+   ShExpSettings.register(csEntry);
+   // "Template grid and folders" (Public release 1.0 item 36: the template list layout of the user's Building Expansion
+   // mod; Gameplay tab, our "Stonehearth Expanded" block): the building designer's template list becomes a wide panel
+   // with the templates as tiles, 6 to a row, in folders you open and close (your templates, the base game's, one per mod
+   // or kingdom) (baked stonehearth/ui/stonehearth_expanded/template_layout.js + .less). Interface only, so this PC's
+   // choice: saved as mods.stonehearth.stonehearth_expanded_template_layout (true / false) and handed to the script on
+   // OK, which redraws an open list at once. Building Expansion draws the same layout itself (always on); while it is
+   // installed, ours stands down and the row says so. Package default from defaults.json as above: ON (user 2026-12-06).
+   var tlEntry = {
+      key: 'template_layout', cfg: 'mods.stonehearth.stonehearth_expanded_template_layout', tab: 'gameplay',
+      label: T('settings.template_layout.label', 'Template grid and folders'),
+      restart: false, def: true,    // (ON, user 2026-12-06; this literal only if defaults.json cannot be read)
+      savedAs: function (v) { return switchValue(v, tlEntry.def); },
+      onSave: function (v) { var c = window.stonehearthExpandedTemplateLayout; if (c && c.set) c.set(v); },
+      note: function () {
+         var c = window.stonehearthExpandedTemplateLayout;
+         return c && c.modLayout && c.modLayout() ? T('settings.template_layout.mod_note',
+            'Building Expansion is installed and already shows the templates this way.') : '';
+      },
+      text: T('settings.template_layout.text', 'Building templates in a grid with folders. This PC only.'),
+      options: [
+         { value: true, label: T('settings.template_layout.on', 'On'), ram: 0, vram: 0,
+           text: T('settings.template_layout.on_text', 'Folders for yours, the base game and each mod.') },
+         { value: false, label: T('settings.template_layout.off', 'Off'), ram: 0, vram: 0,
+           text: T('settings.template_layout.off_text', 'Base game: one long list.') }
+      ]
+   };
+   ShExpSettings.register(tlEntry);
+   // The user's Steam Workshop mods (Public release 1.0, user 2026-12-06: "The setting could change to: Enable Building
+   // Expansion", "I'd rather do it subscribed from the steam workshop version", "Do the same for combat expansion too.
+   // Uses the workshop version and same for pet expansion. Add the requires game restart text we do for other options",
+   // "Yes add that they are ACE only. Add Improved follow cam too but that one does not require ACE", "the in game
+   // settings disables/enables the mods but the launcher settings subscribes/unsubscribes from the mods", "They should
+   // be in our existing Stonehearth expanded section in gameplay"; Gameplay tab, the last rows of our block). Building
+   // Expansion (cy_build_expansion), Combat Expansion (cy_weapon_expansion), Pet Expansion (cy_pet_expansion) and Improved Follow Camera (cy_followcam) are not in our package; players subscribe to them (the
+   // launcher's Mods checkboxes ask the game to, docs: notes workshop_mods_contract.md). ACE has no row here: it is
+   // switched in the launcher only. Each row turns its mod's copies on or off with the switch the game's own Mods screen
+   // writes (stock ui/shell/mods/mods.js: mods.<App.constants.mods.mod_type_string[modType]>.<name>.enabled), so a
+   // change applies at the next start and the Mods screen shows the same. The copies come from radiant:get_all_mods
+   // (asked when the window opens); a copy's saved switch wins over the list's userEnabled (it is what a change this
+   // session wrote). On turns on the copies Off turned off this session, else the Workshop copy (else a Steam upload,
+   // folder or zip copy), unless a copy is on already; Off turns every copy off. What runs now: the game's mod list
+   // (App._moduleData). Not subscribed: On is greyed out and the row has buttons to the mod's Workshop page (the Steam
+   // overlay, as the Mods screen's "Open in Workshop", and the page in the browser for players without the overlay).
+   // The three Expansion mods need ACE (their manifests' dependencies): "[ACE Required]" before the label (user 2026-12-06:
+   // "Add [ACE Required] to the front"), and without ACE
+   // running On is greyed out. Nothing for these rows in defaults.json: the mod list is the saved value.
+   var ACE_REQUIRED = T('settings.workshop_mod.ace_required', '[ACE Required]');   // (in front of an ACE-only mod's label)
+   function workshopModEntry(m) {   // m: key, name (mod folder), id (Workshop item), shown, needsAce, label, text
+      var mods = { copies: null, turnedOff: {} };   // the mod's entries in radiant:get_all_mods (null: no answer);
+                                                    // turnedOff: mod types of the copies Off turned off this session
+      function cfgOf(copy) {
+         var names = window.App && App.constants && App.constants.mods && App.constants.mods.mod_type_string;
+         var type = (names && names[copy.modType]) || ['base', 'zip', 'directory', 'steam_workshop', 'steam_uploads'][copy.modType];
+         return 'mods.' + type + '.' + m.name + '.enabled';
+      }
+      function target() {   // the copy On turns on: the Workshop one, else a Steam upload, a folder, a zip
+         var copies = mods.copies || [], order = [3, 4, 2, 1];
+         for (var i = 0; i < order.length; i++) {
+            for (var j = 0; j < copies.length; j++) if (copies[j].modType === order[i]) return copies[j];
+         }
+         return copies[0] || null;
+      }
+      function stateOf() {   // 'unknown' (no mod list), 'missing' (not subscribed), 'no_ace', 'ok'
+         if (!mods.copies) return 'unknown';
+         if (!mods.copies.length) return 'missing';
+         return m.needsAce && window.App && App._moduleData && !modLoaded('stonehearth_ace') ? 'no_ace' : 'ok';
+      }
+      function openWorkshop() {
+         radiant.call('radiant:play_sound', { 'track': 'stonehearth:sounds:ui:action_click' });
+         radiant.call_obj('stonehearth.mod', 'activate_overlay_to_workshop_item_command', m.id);
+      }
+      function openWebPage() {
+         radiant.call('radiant:play_sound', { 'track': 'stonehearth:sounds:ui:action_click' });
+         radiant.call('radiant:open_url_external', 'https://steamcommunity.com/sharedfiles/filedetails/?id=' + m.id);
+      }
+      return {
+         key: m.key, tab: 'gameplay', label: m.needsAce ? ACE_REQUIRED + ' ' + m.label : m.label, restart: true, def: false,
+         load: function () {   // (instead of a config key: the mod list, then each copy's own switch)
+            var d = $.Deferred();
+            radiant.call('radiant:get_all_mods').done(function (all) {
+               var copies = [];
+               $.each(all || {}, function (_, c) { if (c && c.name === m.name) copies.push(c); });
+               mods.copies = copies;
+               var left = copies.length, on = false;
+               if (!left) { d.resolve(false); return; }
+               copies.forEach(function (c) {
+                  radiant.call('radiant:get_config', cfgOf(c)).done(function (o) {
+                     var v = o ? o[cfgOf(c)] : undefined;
+                     c.shexpOn = typeof v === 'boolean' ? v : !!c.userEnabled;
+                  }).fail(function () {
+                     c.shexpOn = !!c.userEnabled;
+                  }).always(function () {
+                     if (c.shexpOn) on = true;
+                     if (--left === 0) d.resolve(on);
+                  });
+               });
+            }).fail(function () { mods.copies = null; d.resolve(false); });
+            return d.promise();
+         },
+         store: function (v) {   // (instead of a config key: the game's own mod switches)
+            var copies = mods.copies || [], turnOn = function (c) { radiant.call('radiant:set_config', cfgOf(c), true); c.shexpOn = true; };
+            if (v === true) {
+               if (copies.some(function (c) { return c.shexpOn; })) return;
+               // the copies Off turned off this session first (a player with a folder copy gets that one back)
+               var before = copies.filter(function (c) { return mods.turnedOff[c.modType]; });
+               if (before.length) { before.forEach(turnOn); return; }
+               var t = target();
+               if (t) turnOn(t);
+            } else {
+               copies.forEach(function (c) {
+                  if (!c.shexpOn) return;
+                  radiant.call('radiant:set_config', cfgOf(c), false);
+                  c.shexpOn = false;
+                  mods.turnedOff[c.modType] = true;
+               });
+            }
+         },
+         running: function () { return window.App && App._moduleData ? modLoaded(m.name) : undefined; },
+         note: function () {
+            var s = stateOf();
+            return s === 'missing' ? T('settings.workshop_mod.missing_note',
+                      'You are not subscribed to __mod__. Tick it in the launcher or subscribe in the Workshop, then ' +
+                      'restart the game.', { mod: m.shown })
+                 : s === 'no_ace' ? T('settings.workshop_mod.no_ace_note',
+                      '__mod__ needs ACE. Turn ACE on in the launcher.', { mod: m.shown }) : '';
+         },
+         actions: function () {
+            return stateOf() !== 'missing' ? [] : [
+               { label: T('settings.workshop_mod.open_workshop', 'Open in Steam Workshop'), run: openWorkshop },
+               { label: T('settings.workshop_mod.open_web', 'Open in browser'), run: openWebPage }
+            ];
+         },
+         text: m.text,
+         options: [
+            { value: true, label: T('settings.workshop_mod.on', 'On'), ram: 0, vram: 0,
+              blocked: function () {
+                 var s = stateOf();
+                 return s === 'missing' ? T('settings.workshop_mod.not_subscribed', 'needs the Workshop mod')
+                      : s === 'no_ace' ? T('settings.workshop_mod.needs_ace', 'needs ACE') : '';
+              },
+              text: T('settings.workshop_mod.on_text', '__mod__ loads at the next start.', { mod: m.shown }) },
+            { value: false, label: T('settings.workshop_mod.off', 'Off'), ram: 0, vram: 0,
+              text: T('settings.workshop_mod.off_text', '__mod__ does not load.', { mod: m.shown }) }
+         ]
+      };
+   }
+   ShExpSettings.register(workshopModEntry({
+      key: 'building_expansion', name: 'cy_build_expansion', id: '3766836432', needsAce: true,
+      shown: T('settings.building_expansion.name', 'Building Expansion'),
+      label: T('settings.building_expansion.label', 'Enable Building Expansion'),
+      text: T('settings.building_expansion.text', 'Workshop mod: edit finished buildings, merge buildings, a paint bucket and more.')
+   }));
+   ShExpSettings.register(workshopModEntry({
+      key: 'combat_expansion', name: 'cy_weapon_expansion', id: '3735200123', needsAce: true,
+      shown: T('settings.combat_expansion.name', 'Combat Expansion'),
+      label: T('settings.combat_expansion.label', 'Enable Combat Expansion'),
+      text: T('settings.combat_expansion.text', 'Workshop mod: more weapons and roles for footmen and knights.')
+   }));
+   ShExpSettings.register(workshopModEntry({
+      key: 'pet_expansion', name: 'cy_pet_expansion', id: '3730494182', needsAce: true,
+      shown: T('settings.pet_expansion.name', 'Pet Expansion'),
+      label: T('settings.pet_expansion.label', 'Enable Pet Expansion'),
+      text: T('settings.pet_expansion.text', 'Workshop mod: a Pet Trainer job, more pets, pet beds and a pet overview.')
+   }));
+   ShExpSettings.register(workshopModEntry({
+      key: 'follow_camera', name: 'cy_followcam', id: '3698635161', needsAce: false,
+      shown: T('settings.follow_camera.name', 'Improved Follow Camera'),
+      label: T('settings.follow_camera.label', 'Enable Improved Follow Camera'),
+      text: T('settings.follow_camera.text', 'Workshop mod: a closer follow camera and a key to hide the cursor. Works without ACE.')
+   }));
    $.ajax({ url: '/stonehearth/stonehearth_expanded/defaults.json', dataType: 'json', cache: false }).done(function (d) {
       if (d && typeof d.unreachable_storage_warning === 'boolean') uswEntry.def = d.unreachable_storage_warning;
+      if (d && typeof d.kite_finish === 'boolean') kfEntry.def = d.kite_finish;
+      if (d && typeof d.animal_despawn === 'boolean') adEntry.def = d.animal_despawn;
+      if (d && typeof d.compact_commands === 'boolean') ccEntry.def = d.compact_commands;
+      if (d && typeof d.chat_sound === 'boolean') csEntry.def = d.chat_sound;
+      if (d && typeof d.template_layout === 'boolean') tlEntry.def = d.template_layout;
       if (state.$page) loadSaved(state.$page);   // (the window is already open: read the saved values again)
    });
 
@@ -199,7 +518,13 @@
       if (o && o.blocked) { var why = o.blocked(); if (why) return why; }
       return o && o.needsWindows10 && window.App && App.shexpWindows10 === false ? T('settings.needs_windows10', 'needs Windows 10 or 11') : '';
    }
-   function allowed(e, v) { return optionBlocked(optionOf(e, v)) ? e.options[0].value : v; }
+   // A blocked choice counts as the first choice that is not blocked (the first choice for every entry whose first
+   // choice can't be blocked; "Enable Building Expansion" has On first, and On can be)
+   function allowed(e, v) {
+      if (!optionBlocked(optionOf(e, v))) return v;
+      for (var i = 0; i < e.options.length; i++) if (!optionBlocked(e.options[i])) return e.options[i].value;
+      return e.options[0].value;
+   }
    function current(e) { return allowed(e, state.pending.hasOwnProperty(e.key) ? state.pending[e.key] : state.saved[e.key]); }
    function entry(key) {
       for (var i = 0; i < ShExpSettings.entries.length; i++) if (ShExpSettings.entries[i].key === key) return ShExpSettings.entries[i];
@@ -423,15 +748,20 @@
    }
 
    // ------------------------------------------------------------------ drawing
-   function fmt(mb) { return Math.abs(mb) >= 10240 ? (mb / 1024).toFixed(1) + ' GB' : Math.round(mb) + ' MB'; }
+   function fmt(mb) {
+      return Math.abs(mb) >= 10240 ? T('settings.unit.gb', '__n__ GB', { n: (mb / 1024).toFixed(1) })
+                                   : T('settings.unit.mb', '__n__ MB', { n: Math.round(mb) });
+   }
    function gb(mb) { return (mb / 1024).toFixed(1); }
    function signed(mb) { return (mb > 0 ? '+' : '−') + fmt(Math.abs(mb)); }
    function esc(text) { return $('<div></div>').text(text).html(); }
+   // text: one string, or lines (the row's text, then one line per choice: "On: ...", "Off: ...", user 2026-12-06)
    function tooltip($el, title, text) {
+      var lines = $.isArray(text) ? text.filter(function (l) { return !!l; }) : [text];
       if (window.App && App.tooltipHelper && App.tooltipHelper.createTooltip && $.fn.tooltipster) {
-         $el.tooltipster({ content: $(App.tooltipHelper.createTooltip(esc(title), esc(text), '')) });
+         $el.tooltipster({ content: $(App.tooltipHelper.createTooltip(esc(title), lines.map(esc).join('<br>'), '')) });
       } else {
-         $el.attr('title', title + ': ' + text);
+         $el.attr('title', title + ': ' + lines.join(' '));
       }
    }
    var KIND = { measured: T('settings.kind.measured', 'measured'), estimate: T('settings.kind.estimate', 'estimate'),
@@ -439,7 +769,7 @@
    var AFTER_RESTART = T('settings.after_restart', 'after a restart');
    // One line of HTML per pending change, the amount coloured (orange: more memory, green: memory freed).
    function deltaHtml(mb, estimate) {
-      if (!mb) return '<span class="shexpTipZero">±0 MB</span>';
+      if (!mb) return '<span class="shexpTipZero">' + esc(T('settings.unit.zero_mb', '±0 MB')) + '</span>';
       return '<span class="' + (mb > 0 ? 'shexpTipUp' : 'shexpTipDown') + '">' + (estimate ? '≈' : '') + esc(signed(mb)) + '</span>';
    }
    function changeLinesHtml(p, fields) {
@@ -489,7 +819,7 @@
       if (budget && budget < total) $('<div class="shexpMarker"></div>').css('left', 100 * budget / total + '%').appendTo($track);
       var after = used + change;
       // "2.5 / 8.0 GB (≈+465 MB)": what is used after the change, the whole, the change (≈: partly estimated)
-      $bar.find('.shexpValue').html(o.text ? esc(o.text(used)) : esc(gb(after) + ' / ' + gb(total) + ' GB') + changeHtml);
+      $bar.find('.shexpValue').html(o.text ? esc(o.text(used)) : esc(T('settings.bar.used_of_total_gb', '__used__ / __total__ GB', { used: gb(after), total: gb(total) })) + changeHtml);
       $bar.toggleClass('shexpOver', budget ? after > budget : after > total * 0.9);
    }
 
@@ -498,8 +828,8 @@
       var v = s.vram, r = s.ram, cpu = s.cpu;
       var p = pending(state.view);
       var none = T('settings.tip.no_changes',
-                   'No pending changes. Pick another choice in any option on this tab to see here what it would cost: ' +
-                   'orange = more memory, green = memory freed.');
+                   'No pending changes. Change an option on this tab to see its cost here: orange = more memory, ' +
+                   'green = freed.');
       var liveUse = T('settings.tip.live_use_is', 'Live use is __where__.', { where: NO_STATUS });
       var VIDEO_MEMORY = T('settings.video_memory_lower', 'video memory'), RAM = T('settings.ram_lower', 'RAM');
       var memTip = function (title, now, key, name) {
@@ -507,8 +837,8 @@
          if (now) {
             var vals = { game: fmt(now.game_mb), ui: fmt(now.ui_mb), budget: fmt(now.budget_mb), total: fmt(now.total_mb) };
             lines.push(esc(now.budget_mb
-               ? T('settings.tip.in_use_budget', 'In use now: game __game__, interface __ui__, budget Windows gives the game __budget__, total __total__.', vals)
-               : T('settings.tip.in_use', 'In use now: game __game__, interface __ui__, total __total__.', vals)));
+               ? T('settings.tip.in_use_budget', 'Now: game __game__, interface __ui__, total __total__. Windows gives the game __budget__.', vals)
+               : T('settings.tip.in_use', 'Now: game __game__, interface __ui__, total __total__.', vals)));
          } else {
             lines.push(esc(liveUse));
          }
@@ -522,11 +852,11 @@
          ram: memTip(T('settings.memory_ram', 'Memory (RAM)'), r, 'ram', RAM),
          cpu: { title: T('settings.processor', 'Processor'),
                 lines: [esc(cpu ? T('settings.tip.cpu_share',
-                                    'Share of the whole processor (all __threads__ threads) over the last __seconds__ s: game __game__ %, ' +
-                                    'interface __ui__ %. One fully busy thread is __one__ %.',
+                                    'Processor use over the last __seconds__ s (all __threads__ threads): game __game__ %, ' +
+                                    'interface __ui__ %. One busy thread = __one__ %.',
                                     { threads: cpu.threads, seconds: cpu.seconds, game: cpu.game_pct, ui: cpu.ui_pct, one: (100 / cpu.threads).toFixed(1) })
                                 : liveUse),
-                        esc(T('settings.tip.cpu_not_estimated', 'The options here are not estimated for the processor.'))] },
+                        esc(T('settings.tip.cpu_not_estimated', 'Options here show no processor cost.'))] },
          changes: { title: T('settings.tip.pending_changes', 'Pending changes'),
                     lines: p.changes.length ? changeLinesHtml(p, [{ key: 'vram', name: VIDEO_MEMORY }, { key: 'ram', name: RAM }]) : [esc(none)] }
       };
@@ -542,15 +872,21 @@
                                                                     : T('settings.bar.newer_host', 'needs a newer interface host'),
                  text: cpu ? function (used) { return T('settings.bar.cpu_value', '__pct__ % of __threads__ threads', { pct: Math.round(used), threads: cpu.threads }); } : null
               });
-      $root.find('#shexpGpuName').text(v && v.gpu ? v.gpu + (v.integrated ? ' ' + T('settings.integrated_gpu', '(integrated: video memory is system RAM)') : '') : '');
+      $root.find('#shexpGpuName').text(v && v.gpu ? v.gpu + (v.integrated ? ' ' + T('settings.integrated_gpu', '(integrated: shares system RAM)') : '') : '');
       $root.find('#shexpLegend').toggle(!!v);
       $root.find('#shexpChanges').text(!p.changes.length ? '' : p.changes.length === 1
-         ? T('settings.changes_one', '1 change (hover here or a bar for the list)')
-         : T('settings.changes_other', '__n__ changes (hover here or a bar for the list)', { n: p.changes.length }));
+         ? T('settings.changes_one', '1 change (hover for the list)')
+         : T('settings.changes_other', '__n__ changes (hover for the list)', { n: p.changes.length }));
    }
    function scheduleBars($root) {
       clearTimeout(state.barsTimer);
       state.barsTimer = setTimeout(function () { drawBars($root); }, 30);   // sliders update their value after the event
+   }
+
+   // One copy of each block of ours: a block made again (another mod redrew the window or a tab, attach) first removes
+   // an older one with the same id, wherever it is. (Nothing to remove when the window is made the usual way.)
+   function removeCopies(id, $keep) {
+      $('[id="' + id + '"]').not($keep || []).remove();
    }
 
    // Entries with tab 'system' (e.g. the Discord status, stonehearth_expanded_presence.js): a block at the end of the System tab, made
@@ -560,6 +896,7 @@
       if (!ShExpSettings.entries.some(function (e) { return tabOf(e) === 'system'; })) return;
       var $sys = view.$('#systemTab');
       if (!$sys.length) return;
+      removeCopies('shexpSysSettings');
       // (no RAM bar here since "Memory use" was removed: no System-tab choice costs memory)
       var $b = $(
          '<div class="settingsBorder" id="shexpSysSettings">' +
@@ -572,36 +909,103 @@
       state.$sysRows = $b.find('#shexpSysRows');
    }
 
-   // Entries with tab 'gameplay' (the storage warning): a "Stonehearth Expanded" block at the end of the Gameplay tab. A
-   // page without a Gameplay tab puts them into the System block instead (tabOf).
+   // Entries with tab 'sound' (1.1 item 1: "Restore default main menu music", registered by stonehearth_expanded_ace's
+   // UI file): the same kind of block at the end of the Sound tab, under the game's volume sliders. A page without a
+   // Sound tab puts them into the System block instead (tabOf).
+   function ensureSoundBlock(view) {
+      if (state.$sndRows || state.noSoundTab || !view || view.isDestroyed || view.isDestroying || !view.$()) return;
+      if (!ShExpSettings.entries.some(function (e) { return e.tab === 'sound'; })) return;
+      var $snd = view.$('#soundTab');
+      if (!$snd.length) { state.noSoundTab = true; return; }
+      removeCopies('shexpSoundSettings');
+      var $b = $(
+         '<div class="settingsBorder" id="shexpSoundSettings">' +
+         '  <h2>' + esc(T('settings.system_heading', 'Stonehearth Expanded')) + '</h2>' +
+         '  <div id="shexpSoundRows"></div>' +
+         '  <div class="shexpRestartNote">' + esc(RESTART_NOTE) + '</div>' +
+         '</div>');
+      $snd.append($b).addClass('shexpTab');   // .shexpTab: the scroll area ends above OK / Cancel (stonehearth_expanded_settings.less)
+      state.$sndBlock = $b;
+      state.$sndRows = $b.find('#shexpSoundRows');
+   }
+
+   // Entries with tab 'gameplay' (the storage warning): a "Stonehearth Expanded" block on the Gameplay tab. A page
+   // without a Gameplay tab puts them into the System block instead (tabOf).
+   // Where it goes (1.1 item 2, user 2026-11-28: directly under the game's own "Stonehearth" section, before the other
+   // mods, styled like those sections): ACE turns the tab into an accordion, #modSettingsAccordion, of h3.modHeader +
+   // div.modSettings pairs, "Stonehearth" first, then every mod with gameplay settings. There the block becomes such a
+   // pair right after "Stonehearth" (the pair keeps the accordion's header / panel order: headers at even positions).
+   // ACE builds the accordion when its calls answer, before or after this block exists: placeGameplayBlock runs again on
+   // every change of the tab's children (it first moves everything already on the tab, this block too, into the
+   // "Stonehearth" section) and refreshes the accordion if ACE already made it one. Without the accordion (no ACE): the
+   // block stays at the end of the tab, which is right under the game's own entries.
+   function placeGameplayBlock() {
+      var $b = state.$gpBlock, view = state.view;
+      if (!$b || !view || view.isDestroyed || view.isDestroying || !view.$()) return;
+      var $gp = view.$('#gameplayTab');
+      if (!$gp.length) return;
+      var $acc = $gp.children('#modSettingsAccordion');
+      var $first = $acc.children('.modSettings').first();   // the game's own "Stonehearth" section (ACE puts it first)
+      if ($acc.length && $first.length && $first.prev('h3')[0] === $acc.children()[0]) {
+         var $h = state.$gpHeader;
+         if (!$h) {
+            $h = state.$gpHeader = $('<h3 class="modHeader shexpModHeader"></h3>').text(T('settings.system_heading', 'Stonehearth Expanded'));
+         }
+         $b.removeClass('settingsBorder').addClass('modSettings shexpModSection');
+         if ($first.next()[0] === $h[0] && $h.next()[0] === $b[0]) return;   // already in place
+         $first.after($h, $b);
+         if ($acc.hasClass('ui-accordion')) {   // ACE made it an accordion already: take the new pair in (it starts closed)
+            try { $acc.accordion('refresh'); } catch (err) { console.error('stonehearth_expanded_settings: ' + err); }
+         }
+         return;
+      }
+      if ($b.parent()[0] !== $gp[0]) {   // (no accordion, e.g. no ACE, or ACE's not made yet: a plain block)
+         if (state.$gpHeader) { state.$gpHeader.remove(); state.$gpHeader = null; }
+         $b.removeClass('modSettings shexpModSection').addClass('settingsBorder');
+         $gp.append($b);
+      }
+   }
+
    function ensureGameplayBlock(view) {
       if (state.$gpRows || state.noGameplayTab || !view || view.isDestroyed || view.isDestroying || !view.$()) return;
       if (!ShExpSettings.entries.some(function (e) { return e.tab === 'gameplay'; })) return;
       var $gp = view.$('#gameplayTab');
       if (!$gp.length) { state.noGameplayTab = true; return; }
+      removeCopies('shexpGameplaySettings');
+      $('.shexpModHeader').remove();   // (its accordion header, placeGameplayBlock)
       var $b = $(
          '<div class="settingsBorder" id="shexpGameplaySettings">' +
-         '  <h2>' + esc(T('settings.system_heading', 'Stonehearth Expanded')) + '</h2>' +
+         '  <h2 class="shexpBlockTitle">' + esc(T('settings.system_heading', 'Stonehearth Expanded')) + '</h2>' +
          '  <div id="shexpGameplayRows"></div>' +
          '  <div class="shexpRestartNote">' + esc(RESTART_NOTE) + '</div>' +
          '</div>');
       $gp.append($b).addClass('shexpTab');   // .shexpTab: the scroll area ends above OK / Cancel (stonehearth_expanded_settings.less)
       state.$gpBlock = $b;
       state.$gpRows = $b.find('#shexpGameplayRows');
+      placeGameplayBlock();
+      observeGameplayTab($gp[0]);
+   }
+   function observeGameplayTab(tab) {   // (again when another mod replaced the tab element: attach)
+      if (!window.MutationObserver || state.gpTab === tab) return;
+      if (state.gpObserver) state.gpObserver.disconnect();
+      state.gpTab = tab;
+      state.gpObserver = new MutationObserver(placeGameplayBlock);
+      state.gpObserver.observe(tab, { childList: true });
    }
 
    function drawSettings($root) {
       ensureGameplayBlock(state.view);   // (first: it decides whether gameplay entries go to the System block)
+      ensureSoundBlock(state.view);      // (the same for sound entries)
       ensureSystemBlock(state.view);
       var boxes = { graphics: $root.find('#shexpGfxRows').empty(), system: state.$sysRows ? state.$sysRows.empty() : null,
-                    gameplay: state.$gpRows ? state.$gpRows.empty() : null };
+                    gameplay: state.$gpRows ? state.$gpRows.empty() : null, sound: state.$sndRows ? state.$sndRows.empty() : null };
       ShExpSettings.entries.forEach(function (e) {
          var $box = boxes[tabOf(e)] || boxes.graphics;
          var ok = available(e);
          var $row = $('<div class="setting shexpSetting"></div>').toggleClass('shexpDisabled', !ok).appendTo($box);
          var $label = $('<span class="shexpLabel"></span>').text(e.label).appendTo($row);
-         tooltip($label, e.label, e.text + ' ' + e.options.map(function (o) { return o.label + ': ' + o.text; }).join(' ') +
-                 (e.restart ? ' ' + RESTART_NOTE : ''));
+         // (no "Needs a game restart." here: the block's orange note says it when a change waits for a restart, user 2026-12-06)
+         tooltip($label, e.label, [e.text].concat(e.options.map(function (o) { return o.label + ': ' + o.text; })));
          var $opts = $('<span class="shexpOptions"></span>').appendTo($row);
          e.options.forEach(function (o, i) {
             var id = 'stonehearth_expanded_' + e.key + '_' + i;
@@ -621,7 +1025,16 @@
          $('<span class="shexpCost"></span>').text(!ok ? T('settings.needs_modern', 'needs the Modern interface engine')
             : blockedOpt ? blockedOpt.label + ' ' + optionBlocked(blockedOpt) : '').appendTo($row);
          var note = e.note ? (typeof e.note === 'function' ? e.note() : e.note) : '';   // a hint line under the row
-         if (note) $('<div class="shexpNote"></div>').text(note).appendTo($row);
+         var actions = e.actions ? e.actions() : [];   // buttons in that line (e.g. a mod's Workshop page)
+         if (note || actions.length) {
+            var $note = $('<div class="shexpNote"></div>').text(note).appendTo($row);
+            actions.forEach(function (a) {
+               $('<button type="button" class="shexpAction"></button>').text(a.label).on('click', function (ev) {
+                  ev.preventDefault();
+                  a.run();
+               }).appendTo($note);
+            });
+         }
       });
       var restartIn = function (tab) {
          return ShExpSettings.entries.some(function (e) { return tabOf(e) === tab && e.restart && effective(e) !== running(e); });
@@ -629,6 +1042,7 @@
       $root.find('#shexpRestart').toggle(restartIn('graphics'));
       if (state.$sysBlock) state.$sysBlock.find('.shexpRestartNote').toggle(restartIn('system'));
       if (state.$gpBlock) state.$gpBlock.find('.shexpRestartNote').toggle(restartIn('gameplay'));
+      if (state.$sndBlock) state.$sndBlock.find('.shexpRestartNote').toggle(restartIn('sound'));
       drawBars($root);
    }
 
@@ -645,16 +1059,18 @@
    }
 
    function loadSaved($root) {
-      var left = ShExpSettings.entries.length;
+      var left = ShExpSettings.entries.length, built = state.built;
       ShExpSettings.entries.forEach(function (e) {
          var as = function (v) { return e.savedAs ? e.savedAs(v) : v; };   // (what the game really starts with)
-         radiant.call('radiant:get_config', cfgKey(e)).done(function (o) {
-            var v = o ? o[cfgKey(e)] : undefined;
+         // (e.load: an entry that reads its saved value itself, as a promise of the value)
+         (e.load ? e.load() : radiant.call('radiant:get_config', cfgKey(e))).done(function (o) {
+            var v = e.load ? o : o ? o[cfgKey(e)] : undefined;
             state.saved[e.key] = as((v === undefined || v === null) ? e.def : v);
          }).fail(function () {
             state.saved[e.key] = as(e.def);
          }).always(function () {
-            if (--left === 0) drawSettings($root);
+            // (built: answers for a Graphics tab made again since, attach, draw nothing)
+            if (--left === 0 && built === state.built) { state.loaded = true; drawSettings($root); }
          });
       });
    }
@@ -668,6 +1084,8 @@
       if (view.isDestroyed || view.isDestroying || !view.$()) return;
       var $page = view.$('#graphicsTab');
       if (!$page.length || $page.find('#shexpGfxHeader').length) return;
+      removeCopies('shexpGfxHeader');
+      removeCopies('shexpGfxSettings');
       var $header = $(
          '<div id="shexpGfxHeader">' + bar('shexpVramBar', esc(T('settings.video_memory', 'Video memory'))) +
          bar('shexpRamBar', esc(T('settings.memory_ram', 'Memory (RAM)'))) + bar('shexpCpuBar', esc(T('settings.processor', 'Processor'))) +
@@ -699,20 +1117,13 @@
       if (uiRetried) now = [T('settings.ui_retry_next_start', 'The Modern interface is tried again at the next start.')];
       $block.find('#shexpUiNow').text(now.join(' ')).toggle(now.length > 0);
       $page.append($block).addClass('shexpTab');   // .shexpTab: the scroll area ends above OK / Cancel (stonehearth_expanded_settings.less)
-      // Keep "Interface" the last block: the graphics options (app.js _shexpGfx, "Expanded graphics") append their box
-      // to the same tab a moment later (after a config read), and it belongs right under the game's own rows.
-      if (window.MutationObserver) {
-         if (state.observer) state.observer.disconnect();
-         state.observer = new MutationObserver(function () {
-            if ($page[0].lastElementChild !== $block[0]) $page.append($block);
-         });
-         state.observer.observe($page[0], { childList: true });
-      }
+      // ("Interface" stays the last block: tidy, from the tabs' observer)
 
       // (The header's opaque background is the window's own panel texture, from stonehearth_expanded_settings.less, so it follows the
       // kingdom's UI pack. It used to copy the nearest background-color, but windows have none: they are drawn with
       // panel.png, and the header stayed brown under Northern Alliance, play-test note 25.)
       // position: sticky needs Chrome 56+; the Classic engine (Chrome 54) gets the same effect by following scrollTop.
+      $page.off('scroll.stonehearth_expanded .shexpBars');   // (the same tab made again, attach: one handler each)
       if (!(window.CSS && CSS.supports && CSS.supports('position', 'sticky'))) {
          $header.addClass('shexpNoSticky');
          $page.on('scroll.stonehearth_expanded', function () {
@@ -731,11 +1142,24 @@
       state.$sysBlock = null;
       state.$gpRows = null;    // (and ensureGameplayBlock)
       state.$gpBlock = null;
+      state.$gpHeader = null;  // (ACE accordion header, placeGameplayBlock)
+      if (state.gpObserver) { state.gpObserver.disconnect(); state.gpObserver = null; state.gpTab = null; }
       state.noGameplayTab = false;
+      state.$sndRows = null;   // (and ensureSoundBlock)
+      state.$sndBlock = null;
+      state.noSoundTab = false;
       state.pending = {};
       state.status = null;
       state.stockSaved = null;
       state.cpuRetried = false;
+      state.loaded = false;
+      state.built = (state.built || 0) + 1;
+      state.$header = $header;
+      state.$block = $block;
+      state.$page = $page;
+      // Keep "Interface" the last block: the graphics options (app.js _shexpGfx, "Expanded graphics") append their box
+      // to the same tab a moment later (after a config read), and it belongs right under the game's own rows.
+      observeTabs(view);
       loadSaved($page);
       drawBars($page);
       loadStatus($page);
@@ -745,14 +1169,13 @@
          if (state.status) loadStatus($page); else drawBars($page);   // (no status: the game's values may still arrive)
       }, 3000);
       setTimeout(function () { drawBars($page); }, 1500);   // the game's options are read asynchronously
-      state.$header = $header;
-      state.$page = $page;
    }
 
    function save() {
       ShExpSettings.entries.forEach(function (e) {
          if (state.pending.hasOwnProperty(e.key)) {
-            radiant.call('radiant:set_config', cfgKey(e), state.pending[e.key]);
+            if (e.store) e.store(state.pending[e.key]);   // (an entry that writes its value itself)
+            else radiant.call('radiant:set_config', cfgKey(e), state.pending[e.key]);
             if (e.onSave) e.onSave(state.pending[e.key]);
             state.saved[e.key] = state.pending[e.key];   // the window is only hidden and may be shown again
          }
@@ -784,21 +1207,151 @@
       });
    }
 
+   // Our blocks whatever other mods do to the window (GitHub issue #5, AOC; 1.1 item 14). Another mod may
+   // - hide every child of a tab but its own with a stylesheet (AOC's graphics menu does that to the Graphics tab, with
+   //   !important): keepShown shows our blocks again, only those a stylesheet hides (never one a script hid on purpose);
+   // - redraw a tab or replace a tab's element: attach puts our block back (one copy) and draws its rows again;
+   // - replace a SettingsView method without calling _super, or fail below ours, so our didInsertElement never runs: the
+   //   window is found without it (watch: every second and after a click on a tab), and our layer builds even when the
+   //   layers below it throw.
+   // Without such a mod none of this changes anything: everything is already in place.
+   var SHOWN = ['shexpGfxHeader', 'shexpGfx', 'shexpGfxSettings', 'shexpSysSettings', 'shexpSoundSettings', 'shexpGameplaySettings'];
+   function keepShown() {
+      SHOWN.forEach(function (id) {
+         var el = document.getElementById(id);
+         if (!el) return;
+         var forced = el.style.getPropertyPriority('display') === 'important';
+         if (/(^|\s)modSettings(\s|$)/.test(el.className)) {   // a panel of ACE's accordion: the accordion opens and closes it
+            if (forced) el.style.removeProperty('display');
+            return;
+         }
+         if (forced || el.style.display === 'none') return;   // (shown already / hidden by a script, e.g. a search)
+         if (window.getComputedStyle(el).display === 'none') el.style.setProperty('display', 'block', 'important');
+      });
+   }
+
+   function live(view) {   // a window that is still on the page
+      var $el = view && !view.isDestroyed && !view.isDestroying && typeof view.$ === 'function' ? view.$() : null;
+      return !!($el && $el[0] && $.contains(document.documentElement, $el[0]));
+   }
+
+   // Our blocks back in place: the Graphics part made again if it is gone (the tab redrawn or replaced, or never made for
+   // this window), a block of the other tabs put back at the end of its tab, then their rows drawn again (a block taken
+   // off with jQuery has lost the rows' handlers).
+   function attach(view) {
+      if (!live(view)) return;
+      if (!hookActive && !(window.App && App.shexpHookActive)) {   // (asked once per window)
+         if (state.askedView === view) return;
+         state.askedView = view;
+         whenHookActive(function () { attach(view); });
+         return;
+      }
+      var $page = view.$('#graphicsTab');
+      if (!$page.length) return;
+      var gfxIn = state.view === view && state.$page && state.$page[0] === $page[0] && state.$header && state.$block &&
+                  state.$header[0].parentNode === $page[0] && state.$block[0].parentNode === $page[0];
+      if (!gfxIn) {   // (a header of ours still on the tab belongs to an older pass: made again; build removes the rest)
+         $page.find('#shexpGfxHeader').remove();
+         build(view);
+         return;
+      }
+      // app.js's "Expanded graphics" box is made by its own didInsertElement (after a config read); when that never ran,
+      // it is made here, if still missing a moment later
+      if (typeof view._shexpGfxBuild === 'function' && !$page.find('#shexpGfx').length) {
+         var now = Date.now();
+         if (state.gfxMissing !== view) { state.gfxMissing = view; state.gfxMissingAt = now; }
+         else if (now - state.gfxMissingAt > 1500) { state.gfxMissing = null; view._shexpGfxBuild(); }
+      } else {
+         state.gfxMissing = null;
+      }
+      var back = false;
+      [[state.$sysBlock, '#systemTab'], [state.$sndBlock, '#soundTab']].forEach(function (p) {
+         var $tab = p[0] ? view.$(p[1]) : null;
+         if ($tab && $tab.length && !$.contains($tab[0], p[0][0])) {
+            removeCopies(p[0][0].id, p[0]);
+            $tab.append(p[0]).addClass('shexpTab');
+            back = true;
+         }
+      });
+      var $gp = state.$gpBlock ? view.$('#gameplayTab') : null;
+      if ($gp && $gp.length) {
+         observeGameplayTab($gp[0]);
+         if (!$.contains($gp[0], state.$gpBlock[0])) {
+            removeCopies('shexpGameplaySettings', state.$gpBlock);
+            placeGameplayBlock();
+            $gp.addClass('shexpTab');
+            back = true;
+         }
+      }
+      observeTabs(view);
+      if (back && state.loaded) drawSettings(state.$page);
+   }
+
+   // One observer on our tabs (children, class and style) and on the element that holds them (a tab replaced): after a
+   // change, attach and keepShown, and "Interface" back to the end of the Graphics tab.
+   var TAB_IDS = ['graphicsTab', 'systemTab', 'soundTab', 'gameplayTab'];
+   function observeTabs(view) {
+      if (!window.MutationObserver) return;
+      var els = [];
+      TAB_IDS.forEach(function (id) { var t = view.$('#' + id)[0]; if (t) els.push(t); });
+      if (els.length && els[0].parentNode) els.push(els[0].parentNode);
+      var seen = state.observed;
+      if (state.tabObserver && seen && seen.length === els.length && els.every(function (el, i) { return el === seen[i]; })) return;
+      if (state.tabObserver) state.tabObserver.disconnect();
+      state.observed = els;
+      state.tabObserver = new MutationObserver(tidy);
+      els.forEach(function (el, i) {
+         var holder = i === els.length - 1 && i >= 1 && TAB_IDS.indexOf(el.id) < 0;
+         state.tabObserver.observe(el, holder ? { childList: true } : { childList: true, attributes: true, attributeFilter: ['class', 'style'] });
+      });
+   }
+   function tidy() {
+      // (at most 60 times a second: another script that moves its own block back after each change of ours stops here
+      // until the next watch, instead of the two taking turns for ever)
+      if (!state.view || ++state.tidied > 60) return;
+      try {
+         attach(state.view);
+         var $page = state.$page, $block = state.$block;
+         if ($page && $block && $page[0].lastElementChild !== $block[0]) $page.append($block);
+         keepShown();
+      } catch (err) { console.error('stonehearth_expanded_settings: ' + err); }
+   }
+   state.tidied = 0;
+
+   function watch() {
+      state.tidied = 0;
+      var el = document.getElementById('settings');
+      if (!el || !window.App || typeof App.SettingsView !== 'function') return;
+      var host = window.Ember && Ember.View && Ember.View.views ? $(el).closest('.ember-view')[0] : null;
+      var view = host ? Ember.View.views[host.id] : null;
+      if (!view || !(view instanceof App.SettingsView)) return;
+      if (state.view && state.view !== view && live(state.view)) return;   // (our blocks are on another window that is still open)
+      if (!el.offsetWidth && state.view === view) return;   // (a hidden window of ours: looked at again when it is shown)
+      try {
+         attach(view);
+         keepShown();
+      } catch (err) { console.error('stonehearth_expanded_settings: ' + err); }
+   }
+
    function hook() {
       if (!window.App || !App.SettingsView) { setTimeout(hook, 200); return; }  // load order: after settings.js
+      setInterval(watch, 1000);
+      $(document).on('click.stonehearth_expanded_settings', '#settings .tab', function () { setTimeout(watch, 0); });
       App.SettingsView.reopen({
          didInsertElement: function () {
-            this._super();
             var view = this;
-            whenHookActive(function () {
-               try { build(view); } catch (err) { console.error('stonehearth_expanded_settings: ' + err); }
-            });
+            try {
+               return this._super.apply(this, arguments);
+            } finally {   // (also when a layer below throws)
+               try { attach(view); } catch (err) { console.error('stonehearth_expanded_settings: ' + err); }
+            }
          },
          willDestroyElement: function () {
             clearInterval(state.timer);
             state.timer = null;
-            if (state.observer) { state.observer.disconnect(); state.observer = null; }
-            if (state.view === this) { state.view = null; state.$sysRows = null; state.$sysBlock = null; }
+            if (state.tabObserver) { state.tabObserver.disconnect(); state.tabObserver = null; state.observed = null; }
+            if (state.gpObserver) { state.gpObserver.disconnect(); state.gpObserver = null; state.gpTab = null; }
+            if (state.view === this) { state.view = null; state.$sysRows = null; state.$sysBlock = null; state.$sndRows = null; state.$sndBlock = null; }
             return this._super.apply(this, arguments);
          },
          applySettings: function () {

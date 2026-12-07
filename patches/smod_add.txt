@@ -3,7 +3,8 @@
 # is a directory entry (the game's archives list every directory) and has no source. A file derived from a Radiant one
 # is never stored here: "<entry> <= gen:<kind> ..." makes it from the player's own stock archive at bake / install time
 # (launcher\src\SmodGen.cs, deterministic): gen:copy <entry> | gen:replace <entry> <old> <new> |
-# gen:fit_png <entry> <W>x<H> <x>,<y>,<w>,<h>. Check a baked archive with tools\smod_patch.ps1 -Check.
+# gen:fit_png <entry> <W>x<H> <x>,<y>,<w>,<h> | gen:bubble_font <ttf> <bubble png> <xml|png>. Check a baked archive with
+# tools\smod_patch.ps1 -Check.
 # Our tested Lua fixes, loaded by the patched stonehearth/stonehearth_server.lua (user OK 2026-11-18: bake tested fixes
 # into the game package). The dev mods in mods\ stay the single source; a deployed dev mod does nothing next to these.
 stonehearth/stonehearth_expanded/
@@ -75,3 +76,43 @@ stonehearth/ui/stonehearth_expanded/mp_host_left.js <= patches/smod_new/stonehea
 # while the server says no hearthling can stand next to it (the storage component's shexp_unreachable). Stock and ACE
 # windows. Loaded by app.js (_shexpBakedUi).
 stonehearth/ui/stonehearth_expanded/storage_unreachable.js <= patches/smod_new/stonehearth/ui/stonehearth_expanded/storage_unreachable.js
+# Draggable windows (GitHub issue #6, 1.1 item 15): a window can no longer be dragged off the screen, and one left outside
+# (a smaller game window) is moved back in. Every jQuery UI draggable (stock, ACE, mods). Loaded by app.js (_shexpBakedUi).
+stonehearth/ui/stonehearth_expanded/window_bounds.js <= patches/smod_new/stonehearth/ui/stonehearth_expanded/window_bounds.js
+# Item pop-ups (1.1 item 20, ACE market stall): after a scroll, an open tooltip whose element is no longer under the
+# pointer closes (as its mouseleave would have done). Both engines. Loaded by app.js (_shexpBakedUi).
+stonehearth/ui/stonehearth_expanded/tooltip_scroll.js <= patches/smod_new/stonehearth/ui/stonehearth_expanded/tooltip_scroll.js
+# Compact command buttons (1.1 item 16, the user's Combat Expansion layout; Settings > Gameplay, on by default): a
+# hearthling of this player (any job) with more than 4 command buttons gets smaller buttons in rows. Stock and ACE unit
+# frames; on Combat Expansion's own frame it stands down for combat units (that frame draws them compact itself) and
+# covers the other hearthlings. Loaded by app.js (_shexpBakedUi).
+stonehearth/ui/stonehearth_expanded/compact_commands.js <= patches/smod_new/stonehearth/ui/stonehearth_expanded/compact_commands.js
+stonehearth/ui/stonehearth_expanded/compact_commands.less <= patches/smod_new/stonehearth/ui/stonehearth_expanded/compact_commands.less
+# Template grid and folders (1.0 item 36, the user's Building Expansion layout; Settings > Gameplay, on by default): the
+# building designer's template list as a wide grid of tiles in folders (yours, the base game's, one per mod / kingdom).
+# No stock file replaced: a class on the list + folder titles + CSS order. Stands down while Building Expansion (which
+# draws the same layout itself) is installed. Loaded by app.js (_shexpBakedUi).
+stonehearth/ui/stonehearth_expanded/template_layout.js <= patches/smod_new/stonehearth/ui/stonehearth_expanded/template_layout.js
+stonehearth/ui/stonehearth_expanded/template_layout.less <= patches/smod_new/stonehearth/ui/stonehearth_expanded/template_layout.less
+# Hearthling names (1.1 item 7, user 2026-12-04 "Toggle, if alt is free then yes"): a tap of Left Alt alone shows / hides
+# your hearthlings' names above their heads. The key handling is UI (loaded by app.js, _shexpBakedUi); the labels are
+# client Lua, the controller of the function stonehearth:stonehearth_expanded_toggle_names in the patched manifest.json.
+stonehearth/ui/stonehearth_expanded/names_toggle.js <= patches/smod_new/stonehearth/ui/stonehearth_expanded/names_toggle.js
+stonehearth/stonehearth_expanded/names_client.lua <= patches/smod_new/stonehearth/stonehearth_expanded/names_client.lua
+# The labels in a modified conversation bubble, in Stonehearth's own font (user 2026-12-04): the hook (name_bubble) gives
+# the labels names_client.lua marks this material instead of the game's text one. Its font file and atlas are made from
+# the player's own archive (Grobold + the thought bubble: launcher\src\GenFont.cs); the material and shader are ours.
+stonehearth/data/horde/fonts/shexp_name_bubble.material.json <= patches/smod_new/stonehearth/data/horde/fonts/shexp_name_bubble.material.json
+stonehearth/data/horde/fonts/shexp_name_bubble.shader <= patches/smod_new/stonehearth/data/horde/fonts/shexp_name_bubble.shader
+stonehearth/data/horde/fonts/shexp_name_bubble.xml <= gen:bubble_font stonehearth/ui/root/css/fonts/grobold/GROBOLD.ttf stonehearth/data/horde/materials/thoughts/thought_empty_512.png xml
+stonehearth/data/horde/fonts/shexp_name_bubble.png <= gen:bubble_font stonehearth/ui/root/css/fonts/grobold/GROBOLD.ttf stonehearth/data/horde/materials/thoughts/thought_empty_512.png png
+# Mods screen (1.1 item 10): a Refresh button left of Back. radiant:get_all_mods only repeats the engine's last module
+# scan, so Refresh runs the engine's own module reload (radiant:client:return_to_main_menu, as the stock screen does to
+# apply mod changes) and opens the Mods screen again with the ticks not applied yet. Loaded by app.js (_shexpBakedUi).
+stonehearth/ui/stonehearth_expanded/mods_refresh.js <= patches/smod_new/stonehearth/ui/stonehearth_expanded/mods_refresh.js
+# Workshop requests (Public release 1.0, user 2026-12-06: the launcher subscribes / unsubscribes ACE and the user's four
+# Workshop mods): the launcher writes user_settings.json stonehearth_expanded_options.workshop_requests right before it
+# starts the game; on the title screen (once per start, hook only) this carries it out with the engine's own Workshop
+# calls (as the stock multiplayer mod sync), turns a subscribed mod's switch on, clears the key and shows a notice with
+# the download. Switch mods.stonehearth.stonehearth_expanded_workshop_requests (unset = on). Loaded by app.js (_shexpBakedUi).
+stonehearth/ui/stonehearth_expanded/workshop_requests.js <= patches/smod_new/stonehearth/ui/stonehearth_expanded/workshop_requests.js

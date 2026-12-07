@@ -49,14 +49,15 @@ static class PayloadTool {
     // ---- the player features.ini (coordinator decision 2026-11-22: packaging\features.player.ini, checked against the dev
     // defaults hook\features.ini so the two cannot drift apart)
     // dev-only switches (profilers, probes, diagnostics, censuses, A/B toggles): must be 0 in the player file. The name rule
-    // catches switches added later; the list names the ones the rule does not
-    static readonly string[] DevOnly = { "sampler", "alias", "astar_log_book", "json_cache" };
+    // catches switches added later; the list names the ones the rule does not (fow_probe / msgs_probe, 1.1 item 24: by the rule)
+    static readonly string[] DevOnly = { "sampler", "alias", "astar_log_book", "json_cache", "frame_clock", "client_phases", "ln_timers" };
     static readonly string[] DevOnlySuffix = { "_probe", "_diag", "_census", "_log", "_prof", "_prof_client", "_verify", "_selftest", "_hist" };
     // switches whose 2 (and more) is a verify / count-only / measure-only / every-other-run mode (the hook's Features comments):
     // the player gets their plain mode. NOT here: trace_registry, frc_prune, tr_fix, dobj_cache_drop (their 2 is the fix itself)
     static readonly string[] VerifyModes = { "astar_edge_cache", "astar_portal", "astar_mod_memo", "astar_heap", "cube_round_fix", "region_iter_fix",
         "dst_share", "tpl_hdr", "ai_rp", "lbd_cache", "lb_fin_skip", "ln_scp", "astar_ro", "sensor_dedup", "sensor_tile_skip", "sensor_nochange",
-        "sensor_incr", "save_gc_lazy", "save_async", "mod_hash_cache", "canon_memo", "lua_noarg", "pcall_reuse", "calloc_fast", "sstr_memo", "lua_alloc" };
+        "sensor_incr", "save_gc_lazy", "save_async", "mod_hash_cache", "canon_memo", "lua_noarg", "pcall_reuse", "calloc_fast", "sstr_memo", "lua_alloc",
+        "fow_skip", "lua_gc_sepsweep", "sensor_mt" };
     static Dictionary<string, string> ReadIni(string f, List<string> errs, out List<string> deliberate) {
         var r = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase); deliberate = new List<string>();
         // no control characters except tab / CR / LF: a tool's escaping once turned "\a" / "\b" of a comment's paths into

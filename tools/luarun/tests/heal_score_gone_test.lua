@@ -163,8 +163,8 @@ end
 -- C
 world({ config = { ['mods.stonehearth_expanded_bugfix.heal_score_gone'] = false } })
 expect(W.FHT._update_target_score == W.stock_uts and has('heal_score_gone: NOT applied (off'), 'C: off')
-world({ aoc = {} })
-expect(W.FHT._update_target_score == W.stock_uts and has('heal_score_gone: NOT applied (AOC'), 'C: AOC')
+world({ aoc = {} })   -- since aoc-best-of-2 ours runs with AOC too (AOC's V-688 scorer in the slot: aoc_best_of2_bf_test)
+expect(W.FHT._update_target_score ~= W.stock_uts and has('heal_score_gone: applied') and not has('heal_score_gone: NOT applied'), 'C: AOC -> ours runs')
 world({ src = '\n' .. STOCK_SRC })
 expect(W.FHT._update_target_score == W.stock_uts and has('heal_score_gone: NOT applied (FindHealableTargetObserver is not the stock one'), 'C: moved')
 

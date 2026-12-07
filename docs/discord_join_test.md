@@ -32,7 +32,7 @@ turns Join on again.
    - Pass: the host's card says "Playing Stonehearth Expanded", shows "(1 of 3)" and has an **Ask to Join** button.
    - Fail: no Ask to Join button.
    - The "Get Stonehearth Expanded" button is hidden while Ask to Join is shown. That is expected.
-6. Click **Ask to Join**.
+6. Click **Ask to Join**. Leave Discord in front of the game afterwards (do not click the game).
 
 **Host:**
 7. Discord shows the request, as a notification or in your DM with the joiner. Click **Invite to Join** there.
@@ -42,7 +42,12 @@ turns Join on again.
 8. Do nothing and wait up to a minute.
    - Pass: your game leaves the title screen, loads (mod sync if needed) and you arrive in the host's town. Both
      Discord cards then show "(2 of 3)".
-   - Fail: nothing happens, or an error appears.
+   - Pass (window, release plan item 30): as soon as the host invites, the game's **taskbar button flashes** and keeps
+     flashing until you click it, or the game comes to the front by itself. Note which of the two you saw. Clicking
+     the flashing button brings the game up and the flashing stops.
+   - Fail: nothing happens, or an error appears; or the game stays behind Discord with no flashing taskbar button.
+   - Optional, once more with the game **minimized** before Ask to Join: the button flashes (or the game comes back up
+     by itself).
 
 **Host:**
 9. Settings > System > "Join through Discord": set it to **Off**.
@@ -62,6 +67,10 @@ turns Join on again.
   - `discord join: the game is open to joins through Steam - Join can be offered on the card`
   - `discord join: Discord took both join subscriptions (ACTIVITY_JOIN, ACTIVITY_JOIN_REQUEST)`
   - `discord join: Discord took the card with a join secret - Ask to Join can show on it`
+- The joiner's hook.log has one line per join about the window: `discord join: the game window ... flashes in the
+  taskbar until it is brought up; ...` with "Windows kept it in the back" or "Windows brought it to the front" (or
+  "already in front - no flash"). The flash alone can be turned off with `discord_join_flash=0` in the same
+  `features.user.ini` (Join itself stays on).
 - On a pass, Join stays on. On a fail, the coordinator can turn it off for everyone with one line in the hook
   (stonehearth_expanded.cpp: `bool discordJoin = true;` becomes `false`) in the next build; until then a player can turn it
   off with `discord_join=0` (see Setup).

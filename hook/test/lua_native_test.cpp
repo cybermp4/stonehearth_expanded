@@ -8,6 +8,10 @@
 //       function, self nil). After every call: success, error text, returned value, the stored path (point identities),
 //       __newindex log, mark_changed count. B and D must equal A exactly; C must equal A except the mark_changed count
 //       and the __newindex log (verify runs both versions) and must count 0 mismatches.
+//   lua_native_test.exe timers <lua dll> <time_tracker_controller.lua> <timer_controller.lua> [seeds] [steps]
+//       ln_timers: the stock tracker and timer controller loaded through the hook in three states (off, on, on +
+//       ln_probe), random timers (non-persistent / persistent / saved bindings / a C callback / nil, errors, timers made
+//       and destroyed while firing): the printed lines must be equal and every callback call counted in a row.
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
 #include <cstdio>
@@ -156,6 +160,124 @@ static std::string run_world(const std::string& chunk, int mode, int probe, int 
     return r;
 }
 
+// ---- ln_timers: the stock time tracker + timer controller, random timers --------------------------------------------
+static const char* kTimerPrelude = R"LUA(
+local out = {}
+OUT = out
+local function W(x) out[#out + 1] = x end
+local NPTMT = { __index = {
+   is_active = function(self) return self.active end,
+   get_expire_time = function(self) return self.expire end,
+   get_reason = function(self) return '' end,
+   destroy = function(self) self.active = false end,
+   fire = function(self, now)
+      if self.rep then self.expire = now + self.dur else self.active = false end
+      local r = { self.fn(now) }
+      W('ret ' .. #r)
+   end } }
+_radiant.sim.NonPersistentTimer = function(fn, now, duration, repeating)
+   return setmetatable({ fn = fn, expire = now + duration, dur = duration, rep = repeating, active = true }, NPTMT)
+end
+radiant = {
+   class = function() return {} end,
+   util = { get_global_config = function(k, d) return d end },
+   log = { create_logger = function() return { error = function(self, ...) W('logerr ' .. string.format(...)) end } end, write = function() end },
+   check_binding_load = function() return true end,
+   xpcall = function(fn) return xpcall(fn, function(e) W('err ' .. (type(e) == 'string' and e or type(e))); return e end) end,
+   invoke = function(b) CALLS = CALLS + 1; W('inv ' .. b.id) end,
+}
+class = radiant.class
+CALLS, NPMADE = 0, 0
+)LUA";
+
+static const char* kTimerDriver = R"LUA(
+local SEED, STEPS = SEED, STEPS
+local s = SEED % 2147483647; if s <= 0 then s = s + 2147483646 end
+local function rnd(n) s = (s * 16807) % 2147483647; return (s % n) + 1 end
+local out = OUT
+local function W(x) out[#out + 1] = x end
+radiant.create_controller = function(name, ...)
+   local c = setmetatable({ _sv = {}, __saved_variables = { mark_changed = function() W('mc') end } }, { __index = TC })
+   c:create(...)
+   return c
+end
+local tracker = setmetatable({ _sv = {} }, { __index = TT })
+tracker:initialize()
+tracker:create('test', 10)
+local timers = {}
+local cbs
+local function add(reason, dur, fn, rep, persistent)
+   if not persistent and type(fn) == 'function' then NPMADE = NPMADE + 1 end
+   local t = tracker:set_timer(reason, dur, fn, rep, persistent)
+   timers[#timers + 1] = t
+   return t
+end
+cbs = {
+   function(...) CALLS = CALLS + 1; W('a ' .. select('#', ...) .. ' ' .. tostring((...)) .. ' ' .. tracker:get_now()) end,
+   function() CALLS = CALLS + 1; W('b'); error('boom ' .. tracker:get_now()) end,
+   function() CALLS = CALLS + 1; W('c'); if rnd(3) == 1 then add('inner', rnd(30) - 1, cbs[1], rnd(2) == 1, false) end end,
+   function() CALLS = CALLS + 1; local t = timers[rnd(#timers + 1)]; W('d ' .. tostring(t ~= nil)); if t then t:destroy() end end,
+   function() CALLS = CALLS + 1; W('e'); return 1, nil, 3 end,
+   function() CALLS = CALLS + 1; W('f'); error({ code = 7 }) end,
+   string.len,                                -- a C callback: not counted in CALLS (the [C] row is)
+}
+for step = 1, STEPS do
+   local k = rnd(10)
+   if k <= 4 then
+      local cb = cbs[rnd(#cbs)]
+      local persistent = rnd(4) == 1
+      local fn = cb
+      if persistent and rnd(3) == 1 then fn = { id = step } end   -- a saved binding (radiant.invoke)
+      if not persistent and rnd(60) == 1 then fn = nil end
+      add('r' .. rnd(5), rnd(40) - 1, fn, rnd(3) == 1, persistent)
+   elseif k == 5 then
+      local t = timers[rnd(#timers + 1)]
+      if t then t:destroy() end
+   else
+      tracker:increment_now(rnd(15) - 1)
+   end
+   W('s ' .. step .. ' ' .. tracker:get_now() .. ' ' .. #timers)
+end
+return table.concat(out, '\n')
+)LUA";
+
+struct TimerWorld { std::string out; int64_t calls, npMade, rowFires, wrapped, cFires; int rows; };
+static TimerWorld run_timer_world(const std::string& tt, const std::string& tc, int timers, int probe, int seed, int steps) {
+    lnat::g_timers = timers;
+    lnat::g_probe = probe;
+    memset(lnat::g_tr, 0, sizeof(lnat::g_tr)); memset(lnat::g_trIdx, 0, sizeof(lnat::g_trIdx));
+    lnat::g_nTr = 0; lnat::g_trWrapped = lnat::g_trBound = 0;
+    lua_State* L = luaL_newstate_();
+    luaL_openlibs_(L);
+    lnat::A.createtable(L, 0, 0); lnat::A.createtable(L, 0, 0); lua_setfield_(L, -2, "sim"); lua_setfield_(L, lnat::GLOBALS, "_radiant");
+    if (luaL_loadstring_(L, kTimerPrelude) != 0 || lnat::A.pcall(L, 0, 0, 0) != 0) { printf("prelude error: %s\n", lnat::A.tolstring(L, -1, nullptr)); exit(1); }
+    const std::string* srcs[2] = { &tt, &tc };
+    const char* names[2] = { "@radiant/controllers/time_tracker_controller.lua", "@radiant/controllers/timer_controller.lua" };
+    const char* globals[2] = { "TT", "TC" };
+    for (int i = 0; i < 2; i++) {
+        BufRd rd{ srcs[i], false };
+        if (lnat::hk_load(L, buf_reader, &rd, names[i]) != 0) { printf("load error: %s\n", lnat::A.tolstring(L, -1, nullptr)); exit(1); }
+        if (lnat::A.pcall(L, 0, 1, 0) != 0) { printf("chunk error: %s\n", lnat::A.tolstring(L, -1, nullptr)); exit(1); }
+        lua_setfield_(L, lnat::GLOBALS, globals[i]);
+    }
+    lnat::A.pushnumber(L, seed); lua_setfield_(L, lnat::GLOBALS, "SEED");
+    lnat::A.pushnumber(L, steps); lua_setfield_(L, lnat::GLOBALS, "STEPS");
+    if (luaL_loadstring_(L, kTimerDriver) != 0 || lnat::A.pcall(L, 0, 1, 0) != 0) { printf("driver error: %s\n", lnat::A.tolstring(L, -1, nullptr)); exit(1); }
+    TimerWorld w{};
+    size_t n = 0; const char* s = lnat::A.tolstring(L, -1, &n);
+    w.out.assign(s, n);
+    lnat::A.getfield(L, lnat::GLOBALS, "CALLS"); w.calls = (int64_t)lnat::A.tonumber(L, -1);
+    lnat::A.getfield(L, lnat::GLOBALS, "NPMADE"); w.npMade = (int64_t)lnat::A.tonumber(L, -1);
+    for (int i = 0; i < lnat::kMaxTimerRows; i++) {
+        w.rowFires += lnat::g_tr[i].fires;
+        if (!strncmp(lnat::g_tr[i].name, "[C]", 3)) w.cFires += lnat::g_tr[i].fires;
+    }
+    w.wrapped = lnat::g_trWrapped;
+    w.rows = lnat::g_nTr;
+    lua_close_(L);
+    return w;
+}
+
 static int first_diff_line(const std::string& a, const std::string& b, std::string& la, std::string& lb) {
     size_t i = 0, j = 0; int line = 1;
     while (i < a.size() || j < b.size()) {
@@ -174,7 +296,8 @@ int main(int argc, char** argv) {
         printf("%016llx\n", (unsigned long long)lnat::span_hash(s.data(), s.size(), atoi(argv[3]), atoi(argv[4])));
         return 0;
     }
-    if (argc < 4 || strcmp(argv[1], "scp")) { printf("usage: see the header\n"); return 2; }
+    const bool timersMode = argc >= 5 && !strcmp(argv[1], "timers");
+    if (!timersMode && (argc < 4 || strcmp(argv[1], "scp"))) { printf("usage: see the header\n"); return 2; }
     HMODULE lua = LoadLibraryA(argv[2]);
     if (!lua || !lnat::A.get(lua)) { printf("cannot load %s\n", argv[2]); return 2; }
     *(FARPROC*)&luaL_newstate_ = GetProcAddress(lua, "luaL_newstate"); *(FARPROC*)&luaL_openlibs_ = GetProcAddress(lua, "luaL_openlibs");
@@ -182,6 +305,35 @@ int main(int argc, char** argv) {
     *(FARPROC*)&lua_setfield_ = GetProcAddress(lua, "lua_setfield");
     lnat::g_loadOrig = lnat::A.load;
     LARGE_INTEGER fq; QueryPerformanceFrequency(&fq); lnat::g_tickMs = 1000.0 / (double)fq.QuadPart;
+    if (timersMode) {
+        // A: ln_timers off; B: on; C: on + ln_probe (set_timer wrapped twice). B and C must print exactly what A
+        // prints; in B and C every callback call must be counted in a row (CALLS + the C callback's row) and every
+        // non-persistent function callback wrapped once.
+        const std::string tt = read_file(argv[3]), tc = read_file(argv[4]);
+        const int seeds = argc > 5 ? atoi(argv[5]) : 100, steps = argc > 6 ? atoi(argv[6]) : 3000;
+        int fails = 0; int64_t fires = 0, wrapped = 0; int rows = 0;
+        for (int seed = 1; seed <= seeds; seed++) {
+            const TimerWorld a = run_timer_world(tt, tc, 0, 0, seed, steps);
+            const TimerWorld b = run_timer_world(tt, tc, 1, 0, seed, steps);
+            const TimerWorld c = run_timer_world(tt, tc, 1, 1, seed, steps);
+            std::string x, y; int ln;
+            if ((ln = first_diff_line(a.out, b.out, x, y))) { fails++; if (fails < 5) printf("seed %d timers on differs at line %d:\n  off %s\n  on  %s\n", seed, ln, x.c_str(), y.c_str()); }
+            if ((ln = first_diff_line(a.out, c.out, x, y))) { fails++; if (fails < 5) printf("seed %d timers + probe differs at line %d:\n  off %s\n  on  %s\n", seed, ln, x.c_str(), y.c_str()); }
+            if (a.rowFires != 0) { fails++; printf("seed %d: off world counted %lld fires\n", seed, (long long)a.rowFires); }
+            for (const TimerWorld* w : { &b, &c }) {
+                if (w->rowFires != w->calls + w->cFires) { fails++; if (fails < 8) printf("seed %d: rows count %lld fires, callbacks ran %lld (+ %lld C)\n", seed, (long long)w->rowFires, (long long)w->calls, (long long)w->cFires); }
+                if (w->wrapped != w->npMade) { fails++; if (fails < 8) printf("seed %d: %lld callbacks wrapped, %lld non-persistent function timers made\n", seed, (long long)w->wrapped, (long long)w->npMade); }
+            }
+            fires += b.rowFires; wrapped += b.wrapped; rows = b.rows;
+        }
+        printf("timers: %lld fires counted, %lld callbacks wrapped, %d rows in the last world (C callback included)\n",
+               (long long)fires, (long long)wrapped, rows);
+        for (int i = 0; i < lnat::g_nTr && i < 12; i++)
+            printf("  row %-48s reason %-8s np %lld p %lld fires %lld\n", lnat::g_tr[i].name, lnat::g_tr[i].reason,
+                   (long long)lnat::g_tr[i].npMade, (long long)lnat::g_tr[i].pMade, (long long)lnat::g_tr[i].fires);
+        printf("%s: %d seeds x %d steps, %d differences\n", fails ? "FAIL" : "PASS", seeds, steps, fails);
+        return fails ? 1 : 0;
+    }
     const std::string src = read_file(argv[3]);
     const uint64_t h = lnat::span_hash(src.data(), src.size(), 293, 306);
     printf("span hash 293-306: %016llx (header constant %016llx)\n", (unsigned long long)h, (unsigned long long)lnat::kScpHash);

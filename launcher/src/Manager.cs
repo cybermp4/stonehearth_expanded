@@ -32,8 +32,9 @@ public class Manager {
     public bool PayloadIsOld { get { return P != null && P.Files.Any(f => f.Kind == "add" && OldNames.NewRel(f.Target) != null); } }
     public bool UpdateNeeded { get { return J != null && (OldLayout || PayloadIsOld); } }
     // (versions as players see them: this build's by its display name, "Public Beta 1"; an older one as it is)
-    public string UpdateNeededText { get { return Product.Name + " " + (J != null && J.Version != null ? Product.Display(J.Version) + " " : "") + "is installed. Press Update to update it to " +
-                                                  Product.Display(Product.Version) + " (your settings, saves and backups are kept)."; } }
+    public string UpdateNeededText { get { return J != null && J.Version != null
+        ? L.F("mgr.update_needed_version", "{0} {1} is installed. Press Update to update it to {2} (your settings, saves and backups are kept).", Product.Name, Product.Display(J.Version), Product.Display(Product.Version))
+        : L.F("mgr.update_needed", "{0} is installed. Press Update to update it to {1} (your settings, saves and backups are kept).", Product.Name, Product.Display(Product.Version)); } }
     public Journal J;
     public PayloadManifest P;
     public string PayloadDir;
@@ -88,7 +89,7 @@ public class Manager {
     // Nothing is moved: the result says where the earlier backups stay.
     public class BackupDirChange { public string Before, Now, Effective; public int OldCount; public bool Same; }
     public BackupDirChange SetBackupDir(string dir) {
-        if (!Installed) throw new StopException("Install first: this setting is kept in " + Path.Combine(Sh, "launcher.ini") + ".");
+        if (!Installed) throw new StopException(L.F("mgr.install_first_setting", "Install first: this setting is kept in {0}.", Path.Combine(Sh, "launcher.ini")));
         string want = string.IsNullOrWhiteSpace(dir) ? "" : dir.Trim();
         if (want != "") {
             string why = SaveBackup.Refuse(want, Game);
@@ -111,24 +112,24 @@ public class Manager {
     }
     static void Validate(PayloadManifest p, bool installed) {
         foreach (var f in p.Files) {
-            if (!SafeRel(f.File) || !SafeRel(f.Target)) throw new StopException("The payload lists an unsafe path: " + f.File + " -> " + f.Target);
+            if (!SafeRel(f.File) || !SafeRel(f.Target)) throw new StopException(L.F("payload.unsafe_path", "The payload lists an unsafe path: {0} -> {1}", f.File, f.Target));
             if (f.Kind == "add") {
                 bool ok = f.Target.StartsWith(Product.HookDirRel + @"\", StringComparison.OrdinalIgnoreCase) ||
                           (installed && f.Target.StartsWith(OldNames.HookDirRel + @"\", StringComparison.OrdinalIgnoreCase));
-                if (!ok) throw new StopException("The payload adds a file outside " + Product.HookDirRel + ": " + f.Target);
+                if (!ok) throw new StopException(L.F("payload.add_outside", "The payload adds a file outside {0}: {1}", Product.HookDirRel, f.Target));
             }
-            else if (f.Kind == "replace") { if (Known.ByRel(f.Target)?.Kind != Kind.Replace) throw new StopException("The payload replaces a file this launcher does not manage: " + f.Target); }
-            else if (f.Kind == "mod") { if (!f.Target.StartsWith(Product.AceModRel, StringComparison.OrdinalIgnoreCase) || f.Target.Length <= Product.AceModRel.Length) throw new StopException("The payload puts a mod file outside " + Product.AceModRel + ": " + f.Target); }
-            else throw new StopException("The payload has an unknown file kind: " + f.Kind);
+            else if (f.Kind == "replace") { if (Known.ByRel(f.Target)?.Kind != Kind.Replace) throw new StopException(L.F("payload.replace_unknown", "The payload replaces a file this launcher does not manage: {0}", f.Target)); }
+            else if (f.Kind == "mod") { if (!f.Target.StartsWith(Product.AceModRel, StringComparison.OrdinalIgnoreCase) || f.Target.Length <= Product.AceModRel.Length) throw new StopException(L.F("payload.mod_outside", "The payload puts a mod file outside {0}: {1}", Product.AceModRel, f.Target)); }
+            else throw new StopException(L.F("payload.unknown_kind", "The payload has an unknown file kind: {0}", f.Kind));
         }
         foreach (var s in p.Smods) {
-            if (!Known.Files.Any(k => k.Kind == Kind.Smod && k.Mod == s.Mod)) throw new StopException("The payload patches an unknown archive: " + s.Mod);
-            foreach (var r in s.Replace) if (!SafeRel(r.Diff) || !r.Entry.StartsWith(s.Mod + "/")) throw new StopException("The payload has an unsafe diff entry: " + r.Entry);
+            if (!Known.Files.Any(k => k.Kind == Kind.Smod && k.Mod == s.Mod)) throw new StopException(L.F("payload.unknown_archive", "The payload patches an unknown archive: {0}", s.Mod));
+            foreach (var r in s.Replace) if (!SafeRel(r.Diff) || !r.Entry.StartsWith(s.Mod + "/")) throw new StopException(L.F("payload.unsafe_diff", "The payload has an unsafe diff entry: {0}", r.Entry));
             foreach (var a in s.Add) {
-                if (!a.Entry.StartsWith(s.Mod + "/") || (a.File != null && !SafeRel(a.File))) throw new StopException("The payload has an unsafe new entry: " + a.Entry);
+                if (!a.Entry.StartsWith(s.Mod + "/") || (a.File != null && !SafeRel(a.File))) throw new StopException(L.F("payload.unsafe_entry", "The payload has an unsafe new entry: {0}", a.Entry));
                 if (a.Gen != null && (a.File != null || a.Entry.EndsWith("/") || a.Gen.Trim().Length == 0 || string.IsNullOrEmpty(a.Sha256) ||
                                       a.GenBase == null || a.GenBase.Count == 0 || a.GenBase.Any(kv => !kv.Key.StartsWith(s.Mod + "/") || string.IsNullOrEmpty(kv.Value))))
-                    throw new StopException("The payload has a bad generated entry: " + a.Entry);
+                    throw new StopException(L.F("payload.bad_gen", "The payload has a bad generated entry: {0}", a.Entry));
             }
         }
     }
@@ -153,7 +154,7 @@ public class Manager {
 #endif
     }
     void SaveJournal() { if (J != null) Json.Save(JournalPath, J); }
-    const string PayloadMissingText = "Stonehearth Expanded's own files (stonehearth_expanded\\payload) are missing or damaged. Start the downloaded StonehearthExpanded.exe (the release folder) and press Install to repair it, or use Settings → Uninstall.";
+    static string PayloadMissingText { get { return L.T("mgr.payload_missing", "Stonehearth Expanded's own files (stonehearth_expanded\\payload) are missing or damaged. Start the downloaded StonehearthExpanded.exe and press Install to repair them, or use Settings → Uninstall."); } }
 
     // ---------------------------------------------------------------- checks
     [DllImport("kernel32.dll", SetLastError = true)] static extern IntPtr OpenProcess(uint access, bool inherit, int pid);
@@ -168,6 +169,11 @@ public class Manager {
     // the game running from this game folder: the original Stonehearth.exe or the lower-memory copy (a process whose path
     // cannot be read is treated as running)
     public bool GameRunning() {
+#if !SHEXP_RELEASE
+        // dev builds only: SHEXP_TEST_GAME_RUNNING=1 = a game counts as running (offline_test's Mods section: nothing is
+        // written meanwhile). A stand-in process named Stonehearth would also stop other tools that look for the game
+        if (Environment.GetEnvironmentVariable("SHEXP_TEST_GAME_RUNNING") == "1") return true;
+#endif
         string root = Game + "\\";
         foreach (var name in Product.GameProcessNames)
             foreach (var p in Process.GetProcessesByName(name)) {
@@ -179,19 +185,19 @@ public class Manager {
     public void EngineCheck() {
         string eng = Path.Combine(Game, Known.EngineRel);
         uint st, im;
-        if (!File.Exists(eng) || !Pe.Header(eng, out st, out im)) throw new StopException("This folder has no 64-bit Stonehearth (" + eng + ").");
+        if (!File.Exists(eng) || !Pe.Header(eng, out st, out im)) throw new StopException(L.F("mgr.no_64bit", "This folder has no 64-bit Stonehearth ({0}).", eng));
         if (st != Known.EngineStamp || im != Known.EngineImage)
-            throw new StopException("This Stonehearth build is not supported (engine stamp " + st.ToString("X8") + "). Stonehearth Expanded supports 1.1.0.949 (64-bit). Play without Expanded still works.");
+            throw new StopException(L.F("mgr.build_unsupported", "This Stonehearth build is not supported (engine stamp {0}). Stonehearth Expanded supports 1.1.0.949 (64-bit). Play without Expanded still works.", st.ToString("X8")));
     }
     // engine: only when our files go in (install / repair); going back to stock works on any build (an unknown build's
     // files classify as Unknown and stop the operation anyway, so old stock copies never go over a newer game)
     void Preconditions(bool engine) {
         CheckNotNewer();
-        if (GameRunning()) throw new StopException("Stonehearth is running. Close the game first.");
+        if (GameRunning()) throw new StopException(L.T("mgr.game_running", "Stonehearth is running. Close the game first."));
         if (engine) EngineCheck();
         // run as administrator ONLY for this (security review M2: an elevated launcher installs, repairs and uninstalls, never plays)
-        if (!Fs.CanWrite(Game)) throw new StopException("The game folder is not writable: " + Game + ". If Windows protects that folder, start the launcher once " +
-                                                        "with \"Run as administrator\" for this step only, then close it and start it normally to play.");
+        if (!Fs.CanWrite(Game)) throw new StopException(L.F("mgr.not_writable", "The game folder is not writable: {0}. If Windows protects it, start the launcher once with \"Run " +
+                                                        "as administrator\" for this step, then restart it normally to play.", Game));
     }
 
     // ---- versions (beta 3: updating an install of the same layout, docs\launcher_design.md section 34)
@@ -203,9 +209,9 @@ public class Manager {
     public bool NewerInstalled { get { return J != null && (J.Format > JournalFormatKnown || Versions.Compare(J.Version, Product.Version) > 0); } }
     public string NewerInstalledText {
         get {
-            return Product.Name + " " + (J != null ? J.Version : "?") + " is installed in this game, newer than this launcher (" + Product.Version + "), so this launcher " +
-                   "changes nothing and starts nothing. Use the launcher that came with it: the desktop shortcut \"" + Product.Name + "\", or " +
-                   Path.Combine(Sh, "StonehearthExpanded.exe") + ". Or download " + Product.Name + " " + (J != null ? J.Version : "") + " or newer.";
+            return L.F("mgr.newer_installed", "{0} {1} is installed, newer than this launcher ({2}), so this launcher changes " +
+                   "nothing and starts nothing. Use the launcher that came with it (the desktop shortcut " +
+                   "\"{0}\", or {3}), or download {0} {4} or newer.", Product.Name, J != null ? J.Version : "?", Product.Version, Path.Combine(Sh, "StonehearthExpanded.exe"), J != null ? J.Version : "");
         }
     }
     void CheckNotNewer() {
@@ -226,7 +232,7 @@ public class Manager {
         string key = Paths.Rel(Game, full);
         Fingerprint c;
         if (!force && J != null && J.Cache.TryGetValue(key, out c) && c.SameFile(fp) && c.Sha != null) return c.Sha;
-        Progress("Checking " + key);
+        Progress(L.F("mgr.checking", "Checking {0}", key));
         fp.Sha = Hash.Sha256File(full);
         if (J != null) J.Cache[key] = fp;
         return fp.Sha;
@@ -288,9 +294,8 @@ public class Manager {
     void ThrowIfBlocked(List<FileStatus> st) {
         var bad = st.Where(x => x.State == FState.Unknown || (x.State == FState.Missing && !Recoverable(x))).ToList();
         if (bad.Count == 0) return;
-        throw new StopException("These game files are not the versions Stonehearth Expanded knows: " +
-            string.Join(", ", bad.Select(x => x.M.Rel + (x.State == FState.Missing ? " (missing)" : ""))) +
-            ". Another tool or a game update changed them. Run Steam's \"Verify integrity of game files\" for Stonehearth, then try again.");
+        throw new StopException(L.F("mgr.files_unknown", "These game files were changed by another tool or a game update: {0}. Run Steam's \"Verify integrity of game files\", then try again.",
+            string.Join(", ", bad.Select(x => x.State == FState.Missing ? L.F("mgr.file_missing_mark", "{0} (missing)", x.M.Rel) : x.M.Rel))));
     }
 
     // ---------------------------------------------------------------- moving files
@@ -311,7 +316,7 @@ public class Manager {
     void CopyVerified(string src, string dst, string sha) {
         string tmp = dst + ".shexp_new";
         Fs.Copy(src, tmp);
-        if (!Hash.Eq(Hash.Sha256File(tmp), sha)) { Fs.Delete(tmp); throw new StopException("Copy check failed for " + dst + " (disk or antivirus?)."); }
+        if (!Hash.Eq(Hash.Sha256File(tmp), sha)) { Fs.Delete(tmp); throw new StopException(L.F("mgr.copy_check_failed", "Copy check failed for {0} (disk or antivirus?).", dst)); }
         Fs.Move(tmp, dst, true);
         Forget(dst);
         Remember(dst, sha);
@@ -320,8 +325,8 @@ public class Manager {
     void EnsureBackup(Managed m, FState current) {
         string b = Backup(m);
         if (File.Exists(b) && Hash.Eq(ShaOf(b), m.StockSha)) return;
-        if (current != FState.Stock) throw new StopException("No stock copy of " + m.Rel + " is left. Run Steam's \"Verify integrity of game files\", then Repair.");
-        Progress("Backing up " + m.Rel);
+        if (current != FState.Stock) throw new StopException(L.F("mgr.no_stock_copy_repair", "No stock copy of {0} is left. Run Steam's \"Verify integrity of game files\", then Repair.", m.Rel));
+        Progress(L.F("mgr.backing_up", "Backing up {0}", m.Rel));
         CopyVerified(Depot(m), b, m.StockSha);
     }
     FileRec Rec(Managed m) { return J.Rec(m.Rel); }
@@ -349,7 +354,7 @@ public class Manager {
             case Kind.Replace: {
                 var pf = P.ForTarget(m.Rel);
                 EnsureBackup(m, f.State);
-                Progress("Installing " + m.Rel);
+                Progress(L.F("mgr.installing", "Installing {0}", m.Rel));
                 NoteOurs(m, pf.Sha256); SaveJournal(); Fault("replace-noted:" + m.Rel);
                 CopyVerified(Paths.Join(PayloadDir, pf.File), Depot(m), pf.Sha256);
                 break;
@@ -357,7 +362,7 @@ public class Manager {
             case Kind.Exe: {
                 // not reached since 2026-11-23 (Want is Stock for the exe; the lower-memory edit is SyncExeCopy's copy)
                 EnsureBackup(m, f.State);
-                Progress("Making the lower-memory Stonehearth.exe (from your own copy)");
+                Progress(L.T("mgr.making_exe_old", "Making the lower-memory Stonehearth.exe (from your own copy)"));
                 string tmp = Depot(m) + ".shexp_new";
                 SegHeap.Make(Backup(m), tmp);
                 string sha = Hash.Sha256File(tmp);
@@ -372,7 +377,7 @@ public class Manager {
                 var rec = Rec(m);
                 bool patOk = File.Exists(pat) && rec.OursSha != null && Hash.Eq(ShaOf(pat), rec.OursSha) && PatchedMatchesPayload(m, rec);
                 string stockSrc = origOk ? orig : f.State == FState.Stock ? dep : null;
-                if (stockSrc == null) throw new StopException("No stock copy of " + m.Rel + " is left. Run Steam's \"Verify integrity of game files\", then Repair.");
+                if (stockSrc == null) throw new StopException(L.F("mgr.no_stock_copy_repair", "No stock copy of {0} is left. Run Steam's \"Verify integrity of game files\", then Repair.", m.Rel));
                 if (!patOk) BuildSmod(m, stockSrc);
                 Fault("smod-built:" + m.Mod);
                 if (f.State == FState.Stock && !origOk) MoveKeep(dep, orig, true);  // keep the stock copy (then ms without a depot file)
@@ -387,7 +392,7 @@ public class Manager {
         if (m.Kind == Kind.Smod) {
             string orig = SmodOrig(m), pat = SmodPatched(m), dep = Depot(m);
             if (!(File.Exists(orig) && Hash.Eq(ShaOf(orig), m.StockSha)))
-                throw new StopException("No stock copy of " + m.Rel + " is left. Run Steam's \"Verify integrity of game files\".");
+                throw new StopException(L.F("mgr.no_stock_copy", "No stock copy of {0} is left. Run Steam's \"Verify integrity of game files\".", m.Rel));
             if (f.State == FState.Ours) MoveKeep(dep, pat, true);                    // kept for the next Play
             else if (f.State != FState.Missing) { Fs.Delete(dep); Forget(dep); }
             Fault("stock-between:" + m.Mod);
@@ -395,8 +400,8 @@ public class Manager {
         } else {
             string b = Backup(m);
             if (!(File.Exists(b) && Hash.Eq(ShaOf(b), m.StockSha)))
-                throw new StopException("No stock copy of " + m.Rel + " is left. Run Steam's \"Verify integrity of game files\".");
-            Progress("Restoring " + m.Rel);
+                throw new StopException(L.F("mgr.no_stock_copy", "No stock copy of {0} is left. Run Steam's \"Verify integrity of game files\".", m.Rel));
+            Progress(L.F("mgr.restoring", "Restoring {0}", m.Rel));
             CopyVerified(b, Depot(m), m.StockSha);
         }
     }
@@ -407,7 +412,7 @@ public class Manager {
     void BuildSmod(Managed m, string orig) {
         var spec = P.ForMod(m.Mod);
         string pat = SmodPatched(m), tmp = pat + ".shexp_tmp";
-        Progress("Patching " + m.Mod + ".smod (from your own copy)");
+        Progress(L.F("mgr.patching_smod", "Patching {0}.smod (from your own copy)", m.Mod));
         try { BuildSmodTo(m, spec, orig, pat, tmp); }
         catch { try { Fs.Delete(tmp); } catch { } throw; }
     }
@@ -417,9 +422,9 @@ public class Manager {
         using (var z = System.IO.Compression.ZipFile.OpenRead(orig)) {
             foreach (var r in spec.Replace) {
                 byte[] baseB = SmodPatcher.ReadEntry(z, r.Entry);
-                if (!Hash.Eq(Hash.Sha256(baseB), r.BaseSha256)) throw new StopException(m.Mod + ".smod: " + r.Entry + " is not the expected stock version.");
+                if (!Hash.Eq(Hash.Sha256(baseB), r.BaseSha256)) throw new StopException(L.F("mgr.smod_not_stock", "{0}.smod: {1} is not the expected stock version.", m.Mod, r.Entry));
                 byte[] res = LineDiff.Apply(baseB, File.ReadAllBytes(Paths.Join(PayloadDir, r.Diff)));
-                if (!Hash.Eq(Hash.Sha256(res), r.ResultSha256)) throw new StopException(m.Mod + ".smod: patch result check failed for " + r.Entry);
+                if (!Hash.Eq(Hash.Sha256(res), r.ResultSha256)) throw new StopException(L.F("mgr.smod_patch_failed", "{0}.smod: patch result check failed for {1}", m.Mod, r.Entry));
                 repl[r.Entry] = res;
             }
             foreach (var a in spec.Add) {
@@ -429,27 +434,27 @@ public class Manager {
                     // before: every stock entry it reads must be the one the payload was made from; after: the result's hash
                     Func<string, byte[]> read = n => {
                         byte[] b = SmodPatcher.ReadEntry(z, n); string want;
-                        if (!a.GenBase.TryGetValue(n, out want)) throw new StopException(m.Mod + ".smod: " + a.Entry + " reads " + n + ", which the payload does not list.");
-                        if (!Hash.Eq(Hash.Sha256(b), want)) throw new StopException(m.Mod + ".smod: " + n + " differs from stock (needed for " + a.Entry + ").");
+                        if (!a.GenBase.TryGetValue(n, out want)) throw new StopException(L.F("mgr.gen_unlisted", "{0}.smod: {1} reads {2}, which the payload does not list.", m.Mod, a.Entry, n));
+                        if (!Hash.Eq(Hash.Sha256(b), want)) throw new StopException(L.F("mgr.gen_not_stock", "{0}.smod: {1} differs from stock (needed for {2}).", m.Mod, n, a.Entry));
                         return b;
                     };
                     try { bytes = SmodGen.Make(a.Gen, read); }
                     catch (StopException) { throw; }
-                    catch (Exception e) { throw new StopException(m.Mod + ".smod: could not generate " + a.Entry + " (" + e.Message + ")."); }
-                    if (!Hash.Eq(Hash.Sha256(bytes), a.Sha256)) throw new StopException(m.Mod + ".smod: generated " + a.Entry + " differs from the expected result.");
+                    catch (Exception e) { throw new StopException(L.F("mgr.gen_failed", "{0}.smod: could not generate {1} ({2}).", m.Mod, a.Entry, e.Message)); }
+                    if (!Hash.Eq(Hash.Sha256(bytes), a.Sha256)) throw new StopException(L.F("mgr.gen_differs", "{0}.smod: generated {1} differs from the expected result.", m.Mod, a.Entry));
                 } else {
                     bytes = a.File == null ? new byte[0] : File.ReadAllBytes(Paths.Join(PayloadDir, a.File));
                     // review item 8: a rebuild (after a Steam Verify) reads the payload without VerifyAll; a damaged or
                     // antivirus-cleaned file must never be baked in and recorded as ours
                     if (a.File != null && !Hash.Eq(Hash.Sha256(bytes), a.Sha256))
-                        throw new StopException("The payload file " + a.File + " is damaged (hash differs). Start the downloaded StonehearthExpanded.exe and press Install to repair it.");
+                        throw new StopException(L.F("mgr.payload_file_damaged", "Stonehearth Expanded's file {0} is damaged. Start the downloaded StonehearthExpanded.exe and press Install to repair it.", a.File));
                 }
                 add.Add(new KeyValuePair<string, byte[]>(a.Entry, bytes));
             }
         }
         Fs.CreateDir(Path.GetDirectoryName(pat));
         SmodPatcher.Patch(orig, tmp, repl, add);
-        Progress("Checking the patched " + m.Mod + ".smod");
+        Progress(L.F("mgr.checking_smod", "Checking the patched {0}.smod", m.Mod));
         SmodPatcher.Verify(orig, tmp, repl, add);
         string sha = Hash.Sha256File(tmp);
         NoteOurs(m, sha); SaveJournal();                  // before it can reach the depot
@@ -465,7 +470,7 @@ public class Manager {
         foreach (var f in want) {
             string dst = Paths.Join(Game, f.Target);
             if (File.Exists(dst) && Hash.Eq(ShaOf(dst, force), f.Sha256)) continue;
-            Progress("Installing " + f.Target);
+            Progress(L.F("mgr.installing", "Installing {0}", f.Target));
             CopyVerified(Paths.Join(PayloadDir, f.File), dst, f.Sha256);
             copied++;
         }
@@ -490,7 +495,7 @@ public class Manager {
         if (want && files.Count > 0) {
             bool ours = J.Added.Any(x => x.StartsWith(Product.AceModRel, StringComparison.OrdinalIgnoreCase));
             if (Directory.Exists(AceModDir) && !ours && !J.ForeignAceParked) {
-                if (Directory.Exists(ForeignAceDir)) throw new StopException("A folder " + Product.AceModRel + " that is not Stonehearth Expanded's is in the way, and an earlier one is still kept in " + ForeignAceDir + ". Move one of them away, then try again.");
+                if (Directory.Exists(ForeignAceDir)) throw new StopException(L.F("mgr.ace_folder_in_way", "Another folder {0} is in the way, and an earlier one is still kept in {1}. Move one of them away, then try again.", Product.AceModRel, ForeignAceDir));
                 Fs.CreateDir(Path.GetDirectoryName(ForeignAceDir));
                 Fs.MoveDir(AceModDir, ForeignAceDir);
                 J.ForeignAceParked = true; SaveJournal();
@@ -500,7 +505,7 @@ public class Manager {
                 string dst = Paths.Join(Game, f.Target);
                 if (!J.Added.Contains(f.Target, StringComparer.OrdinalIgnoreCase)) { J.Added.Add(f.Target); SaveJournal(); }   // recorded before it lands
                 if (File.Exists(dst) && Hash.Eq(ShaOf(dst), f.Sha256)) continue;
-                Progress("Installing " + f.Target);
+                Progress(L.F("mgr.installing", "Installing {0}", f.Target));
                 CopyVerified(Paths.Join(PayloadDir, f.File), dst, f.Sha256);
                 n++;
             }
@@ -521,16 +526,22 @@ public class Manager {
     // and at every start: Steam's Play with the launch option comes through PrepareStart too). Installed: a
     // stonehearth_ace folder (with manifest.json) or stonehearth_ace.smod in mods\ (local) or in a Workshop item folder of
     // the game (steamapps\workshop\content\253250\<id>\ in any Steam library: the game finds its subscribed items through
-    // Steam wherever its own folder is). Enabled: not switched off in user_settings.json (mods -> local / steam_workshop ->
-    // stonehearth_ace -> enabled: false), as EnvSummary.Mods reads it; no entry counts as on. Read only.
+    // Steam wherever its own folder is). Enabled: not switched off in user_settings.json (mods -> <source> ->
+    // stonehearth_ace -> enabled: false), as EnvSummary.Mods reads it; no entry counts as on. The source is the game's
+    // own name for where a mod came from (stonehearth\data\constants.json mods.mod_type_string, the key its Mods screen
+    // writes): "directory" (a mods\ folder), "zip" (a mods\ .smod), "steam_workshop" (a Workshop item). (Until 1.0 this
+    // read "local", a key the game never writes: a local ACE switched off counted as on.) Read only here; the launcher's
+    // ACE switch (Settings -> Mods, WorkshopMods.cs) writes the same keys, for every source in Sources.
     public class AceInfo {
         public bool Installed, Enabled; public string Where = "", Note;
+        public List<string> Sources = new List<string>();   // every installed copy's source key, in the order found
         public bool Active { get { return Installed && Enabled; } }
-        public string Text { get { return Active ? null : !Installed ? "ACE not found: the ACE fixes are off" : "ACE is switched off in the game's Mods: the ACE fixes are off"; } }
+        public string Text { get { return Active ? null : !Installed ? L.T("mgr.ace_not_found", "ACE not found: the ACE fixes are off") : L.T("mgr.ace_off", "ACE is switched off in the game's Mods: the ACE fixes are off"); } }
     }
     public AceInfo LastAce;   // what the last Reconcile("expanded") found (the window's status line)
     static bool HasAce(string dir) { return File.Exists(Path.Combine(dir, "stonehearth_ace.smod")) || File.Exists(Path.Combine(dir, "stonehearth_ace", "manifest.json")); }
-    static List<string> WorkshopDirs(string game) {
+    // also the bug report's mod list (EnvSummary.Mods), so both read the same folders
+    internal static List<string> WorkshopDirs(string game) {
         var r = new List<string>();
 #if !SHEXP_RELEASE
         // dev builds only: SHEXP_TEST_WORKSHOP_DIR = a fixture Workshop content folder (offline_test / gui_test), instead of
@@ -546,8 +557,10 @@ public class Manager {
         return r;
     }
     public AceInfo Ace() {
-        var a = new AceInfo(); var srcs = new List<string>(); var where = new List<string>();
-        if (HasAce(Path.Combine(Game, "mods"))) { srcs.Add("local"); where.Add(@"mods\stonehearth_ace"); }
+        var a = new AceInfo(); var srcs = a.Sources; var where = new List<string>();
+        string localMods = Path.Combine(Game, "mods");
+        if (File.Exists(Path.Combine(localMods, "stonehearth_ace", "manifest.json"))) { srcs.Add("directory"); where.Add(@"mods\stonehearth_ace"); }
+        if (File.Exists(Path.Combine(localMods, "stonehearth_ace.smod"))) { srcs.Add("zip"); where.Add(@"mods\stonehearth_ace.smod"); }
         foreach (var ws in WorkshopDirs(Game)) {
             try {
                 if (!Directory.Exists(ws)) continue;
@@ -578,7 +591,7 @@ public class Manager {
         if (J == null || !J.ForeignAceParked) return;
         if (Directory.Exists(ForeignAceDir)) {
             if (Directory.Exists(AceModDir)) Fs.DeleteEmptyDirs(AceModDir);
-            if (Directory.Exists(AceModDir)) throw new StopException("Cannot put the earlier " + Product.AceModRel + " back: the folder is not empty. It is kept in " + ForeignAceDir + ".");
+            if (Directory.Exists(AceModDir)) throw new StopException(L.F("mgr.ace_restore_blocked", "Cannot put the earlier {0} back: the folder is not empty. It is kept in {1}.", Product.AceModRel, ForeignAceDir));
             Fs.MoveDir(ForeignAceDir, AceModDir);
             Log.W("put the earlier " + Product.AceModRel + " back");
         }
@@ -608,7 +621,7 @@ public class Manager {
             if (f.Want == FState.Ours) ToOurs(f); else ToStock(f);
             SaveJournal();
         }
-        foreach (var f in Status(mode)) if (f.State != f.Want) throw new StopException("Could not bring " + f.M.Rel + " to the wanted state (" + f.State + ").");
+        foreach (var f in Status(mode)) if (f.State != f.Want) throw new StopException(L.F("mgr.reconcile_failed", "Could not bring {0} to the wanted state ({1}).", f.M.Rel, f.State));
         if (mode == "expanded") { J.ExeStock = st.Any(x => x.M.Kind == Kind.Exe && x.Want == FState.Stock); J.SacStock = P != null && SegHeap.SacEnforcing(); }
         // the ACE fixes mod: Expanded mode only, and only while ACE is installed and enabled (user 2026-11-23: "it should
         // auto disable the ace fixes mod"; its manifest names stonehearth_ace as a dependency)
@@ -638,8 +651,8 @@ public class Manager {
         var m = Known.Files.First(x => x.Kind == Kind.Exe);
         string src = Hash.Eq(ShaOf(Depot(m)), m.StockSha) ? Depot(m) : null;
         if (src == null) { string b = Backup(m); if (File.Exists(b) && Hash.Eq(ShaOf(b), m.StockSha)) src = b; }
-        if (src == null) throw new StopException("No stock copy of x64\\Stonehearth.exe is left to make the lower-memory copy from. Run Steam's \"Verify integrity of game files\", then Repair.");
-        Progress("Making the lower-memory " + Product.ExeCopyName + " (from your own Stonehearth.exe)");
+        if (src == null) throw new StopException(L.T("mgr.no_stock_exe", "No stock copy of x64\\Stonehearth.exe is left to make the lower-memory copy from. Run Steam's \"Verify integrity of game files\", then Repair."));
+        Progress(L.F("mgr.making_exe", "Making the lower-memory {0} (from your own Stonehearth.exe)", Product.ExeCopyName));
         string copy = ExeCopyPath, tmp = copy + ".shexp_new";
         SegHeap.Make(src, tmp);
         // our icon (ExeIcon: the copy's GLFW_ICON group, which the game window uses), edited on a second temp file so a
@@ -654,7 +667,6 @@ public class Manager {
         Fs.Move(tmp, copy, true); Forget(copy); Remember(copy, sha);
         Log.W("made " + Product.ExeCopyRel + " (sha256 " + sha.Substring(0, 12) + ") from " + Paths.Rel(Game, src) + (icon ? ", with Stonehearth Expanded's icon" : ""));
     }
-    static string Plural(int n, string w) { return n + " " + w + (n == 1 ? "" : "s"); }
 
     // fresh install, reinstall or update from payloadDir (the release folder next to the launcher)
     public void Install(string payloadDir, string launcherDir) {
@@ -672,20 +684,20 @@ public class Manager {
                                                                      J.Cache.Keys.Any(x => OldNames.NewRel(x) != null) || OldLaunchOption()));
         SweepTemps();
         UsePayload(payloadDir);   // also validates every path in it
-        Progress("Checking the payload");
+        Progress(L.T("mgr.checking_payload", "Checking the payload"));
         P.VerifyAll(PayloadDir, Progress);
         bool fresh = J == null;
         // an older payload over a newer install (a downgrade) is refused before anything changes; the same version
         // reinstalls, a newer one updates in place (section 34)
         if (!fresh && Versions.Compare(P.Version, J.Version) < 0) {
             Log.W("install refused: payload " + P.Version + " is older than the installed " + J.Version);
-            throw new StopException("This release (" + Product.Name + " " + P.Version + ") is older than the installed " + J.Version + ". Nothing was changed. " +
-                                    "Use the launcher that came with " + J.Version + " (the desktop shortcut), or Settings → Uninstall there first.");
+            throw new StopException(L.F("mgr.downgrade", "This release ({0} {1}) is older than the installed {2}. Nothing was changed. " +
+                                    "Use the launcher that came with {2} (the desktop shortcut), or Settings → Uninstall there first.", Product.Name, P.Version, J.Version));
         }
         if (fresh) J = new Journal { InstalledAt = DateTime.Now.ToString("s") };   // not saved until the checks pass
         var st0 = Status("expanded", force: fresh);
         try { ThrowIfBlocked(st0); } catch { if (fresh) J = null; throw; }
-        if (fresh) { Progress("Recording the game folder before install"); WriteSnapshot(); }
+        if (fresh) { Progress(L.T("mgr.snapshot", "Recording the game folder before install")); WriteSnapshot(); }
         J.Pending = "install"; SaveJournal();
         MoveOldLayout();       // beta 1's folders get their new names (after every check, with the install marked pending)
         if (fromBeta1) FixOldReferences(true);
@@ -694,7 +706,7 @@ public class Manager {
         // the payload and the launcher move into <game>\stonehearth_expanded (so the downloaded folder can be deleted)
         string dstPayload = Path.Combine(Sh, "payload");
         if (!string.Equals(Fs.Full(PayloadDir), Fs.Full(dstPayload), StringComparison.OrdinalIgnoreCase)) {
-            Progress("Copying the payload");
+            Progress(L.T("mgr.copying_payload", "Copying the payload"));
             string stage = dstPayload + ".shexp_new", old = dstPayload + ".shexp_old";
             Fs.DeleteTree(stage); Fs.DeleteTree(old);
             CopyPayload(PayloadDir, stage);
@@ -711,7 +723,7 @@ public class Manager {
         if (launcherDir != null && !string.Equals(Fs.Full(launcherDir), Sh, StringComparison.OrdinalIgnoreCase))
             foreach (var n in LauncherFiles) {
                 string s = Path.Combine(launcherDir, n);
-                if (File.Exists(s)) { Progress("Installing " + n); Fs.Copy(s, Path.Combine(Sh, n)); }
+                if (File.Exists(s)) { Progress(L.F("mgr.installing", "Installing {0}", n)); Fs.Copy(s, Path.Combine(Sh, n)); }
             }
         RemoveOldLauncherFiles();
         SyncAdded(false);
@@ -745,9 +757,9 @@ public class Manager {
     }
     string RepairInner(string launcherDir) {
         Preconditions(true);
-        if (J == null) throw new StopException("Stonehearth Expanded is not installed in this game folder.");
+        if (J == null) throw new StopException(L.T("mgr.not_installed_here", "Stonehearth Expanded is not installed in this game folder."));
         if (P == null) throw new StopException(PayloadMissingText);
-        if (J.Pending == "uninstall") throw new StopException("The last uninstall was interrupted. Use Settings → Uninstall to finish it.");
+        if (J.Pending == "uninstall") throw new StopException(L.T("mgr.uninstall_interrupted", "The last uninstall was interrupted. Use Settings → Uninstall to finish it."));
         if (UpdateNeeded) throw new StopException(UpdateNeededText);   // beta 1's files: Install updates them (the rename)
         SweepTemps();
         J.Pending = "repair"; SaveJournal();
@@ -768,16 +780,16 @@ public class Manager {
             string dst = Path.Combine(Sh, n);
             if (File.Exists(dst)) continue;
             string src = fromRelease ? Path.Combine(launcherDir, n) : null;
-            if (src != null && File.Exists(src)) { Progress("Installing " + n); Fs.Copy(src, dst); changed++; Log.W("repair: " + n + " was missing, copied from " + launcherDir); }
+            if (src != null && File.Exists(src)) { Progress(L.F("mgr.installing", "Installing {0}", n)); Fs.Copy(src, dst); changed++; Log.W("repair: " + n + " was missing, copied from " + launcherDir); }
             else missing.Add(n);
         }
         if (J.Version == null) J.Version = P.Version;
         J.Pending = null; SaveJournal();
-        string done = changed == 0 ? "Everything is in place." : "Repaired " + Plural(changed, "file") + ".";
+        string done = changed == 0 ? L.T("mgr.repair_nothing", "Everything is in place.") : L.N("mgr.repaired", "Repaired {0} file.", "Repaired {0} files.", changed);
         if (missing.Count == 0) return done;
         Log.W("repair: still missing " + string.Join(", ", missing));
-        return (changed == 0 ? "" : done + " ") + "Missing: " + string.Join(", ", missing.Select(x => "stonehearth_expanded\\" + x)) +
-               ". Windows Security or your antivirus may have removed it: restore it from its protection history, or start the downloaded StonehearthExpanded.exe and press Repair there.";
+        return (changed == 0 ? "" : done + " ") + L.F("mgr.repair_missing", "Missing: {0}. Windows Security or your antivirus may have removed it: restore it from its protection history, or start the downloaded StonehearthExpanded.exe and press Repair there.",
+               string.Join(", ", missing.Select(x => "stonehearth_expanded\\" + x)));
     }
 
     // quick check before every start (fingerprints; hashes only what changed)
@@ -790,41 +802,56 @@ public class Manager {
     public string Notice;
     // set by PrepareStart("expanded") when nothing of ours may run (Smart App Control enforcing): start without the hook
     public bool StartUnmodded;
-    public const string SacBlockedText = "Windows Smart App Control is on (Windows can switch it on by itself after its evaluation period). " +
-        "It blocks program files that are not signed yet, and Stonehearth Expanded's files are not, so every game file is back to stock and the game " +
-        "starts without Stonehearth Expanded this time. Stonehearth Expanded runs again while Smart App Control is in evaluation mode or off.";
-    public const string SacInstallText = "Windows Smart App Control is on. It blocks program files that are not signed yet, and Stonehearth Expanded's files are not, " +
-        "so the game files stay stock for now and PLAY starts the game without Stonehearth Expanded while Smart App Control is on.";
+    public static string SacBlockedText { get { return L.T("mgr.sac_blocked", "Windows Smart App Control is on (Windows can turn it on by itself). It blocks unsigned program " +
+        "files like Stonehearth Expanded's, so the game files were set back to stock and the game starts " +
+        "without Stonehearth Expanded this time. Expanded works again when Smart App Control is off or in " +
+        "evaluation mode."); } }
+    public static string SacInstallText { get { return L.T("mgr.sac_install", "Windows Smart App Control is on. It blocks unsigned program files like Stonehearth Expanded's, so the game files stay stock " +
+        "and PLAY starts without Stonehearth Expanded while it is on."); } }
     string PrepareStartInner(string mode) {
         Notice = null; StartUnmodded = false;
-        if (J == null) throw new StopException("Stonehearth Expanded is not installed yet.");
+        if (J == null) throw new StopException(L.T("mgr.not_installed_yet", "Stonehearth Expanded is not installed yet."));
         CheckNotNewer();   // (also Play without Expanded: switching the files to stock is a change)
-        if (GameRunning()) throw new StopException("Stonehearth is already running.");
+        if (GameRunning()) throw new StopException(L.T("mgr.already_running", "Stonehearth is already running."));
         if (mode == "expanded") {
             EngineCheck();
             if (P == null) throw new StopException(PayloadMissingText);   // never "play Expanded" on a silently stock game
-            if (J.Pending == "uninstall") throw new StopException("The last uninstall was interrupted. Use Settings → Uninstall to finish it, or Play without Expanded.");
-            if (J.Pending == "install") throw new StopException("The install was interrupted. Press Install to finish it (or Play without Expanded / Uninstall).");
+            if (J.Pending == "uninstall") throw new StopException(L.T("mgr.uninstall_interrupted_play", "The last uninstall was interrupted. Use Settings → Uninstall to finish it, or Play without Expanded."));
+            if (J.Pending == "install") throw new StopException(L.T("mgr.install_interrupted_play", "The install was interrupted. Press Install to finish it (or Play without Expanded / Uninstall)."));
             if (UpdateNeeded) throw new StopException(UpdateNeededText);   // beta 1's files under the old names (the rename)
         }
         SweepTemps();
         string note = null;
         bool finish = J.Pending != null && J.Pending != "uninstall" && J.Pending != "install";   // those two finish only themselves
-        if (finish) { Log.W("finishing interrupted " + J.Pending); note = "The last " + J.Pending + " was interrupted; it was finished now."; }
-        if (mode == "expanded" && MissingAdded().Count > 0) { SyncAdded(false); note = note ?? "Missing Stonehearth Expanded files were put back."; }
+        if (finish) {
+            Log.W("finishing interrupted " + J.Pending);
+            note = J.Pending == "repair" ? L.T("mgr.finished_repair", "The last repair was interrupted; it was finished now.")
+                 : L.F("mgr.finished_other", "The last {0} was interrupted; it was finished now.", J.Pending);
+        }
+        if (mode == "expanded" && MissingAdded().Count > 0) { SyncAdded(false); note = note ?? L.T("mgr.files_put_back", "Missing Stonehearth Expanded files were put back."); }
         bool modeSwitch = J.Mode != mode;                  // Play stock <-> Play: stock files are expected, not a Steam Verify
         // decision 5 + pre-beta review item 1: Windows may have switched Smart App Control from evaluation to enforcing
         // since the last start. Every managed file is then wanted stock (Want reads the state now), Reconcile copies the
         // hash-checked stock copies back, the game starts without the hook and the player is told why, at every start
         bool sacOn = mode == "expanded" && SegHeap.SacEnforcing();
+        // Settings -> Mods (WorkshopMods.cs, section 39): the first-start Workshop requests and the changes still waiting go
+        // into user_settings.json now, at the latest (the game is not running: checked above), before Reconcile reads ACE's
+        // switch (the ACE fixes mod follows the ACE switch at this very start). It never stops the start: a refused write
+        // is told (Notice) and tried again at the next start
+        string modsNotice = null;
+        // (true: ACE's first-start subscribe too: only a start writes it). Also before Play without Expanded (user
+        // 2026-12-06): the ACE-only mods' guard must run there too (Combat Expansion breaks the game UI without ACE)
+        if (mode == "expanded" || mode == "stock") WorkshopMods.BeforeStart(this, out modsNotice, true);
         var (changed, reverted) = Reconcile(mode);
         if (finish) { J.Pending = null; SaveJournal(); }
-        if (sacOn) { StartUnmodded = true; Log.W("Smart App Control enforcing: every file stock (" + changed + " switched), the game starts unmodded"); Notice = SacBlockedText; return SacBlockedText; }
+        Notice = modsNotice;
+        if (sacOn) { StartUnmodded = true; Log.W("Smart App Control enforcing: every file stock (" + changed + " switched), the game starts unmodded"); Notice = SacBlockedText + (modsNotice != null ? "\n\n" + modsNotice : ""); return SacBlockedText; }
         // ACE not installed or switched off: the start says so (the ACE fixes mod is out of mods\ until ACE is back)
         string ace = mode == "expanded" && LastAce != null && !LastAce.Active ? LastAce.Text + "." : null;
         Func<string, string> withAce = s => s == null ? ace : ace == null ? s : s + " " + ace;
-        if (reverted > 0 && !modeSwitch) return withAce("Steam restored " + Plural(reverted, "stock file") + "; Stonehearth Expanded was put back.");
-        if (changed > 0) return withAce(mode == "stock" ? "Switched " + Plural(changed, "file") + " to stock." : "Switched " + Plural(changed, "file") + " to Stonehearth Expanded.");
+        if (reverted > 0 && !modeSwitch) return withAce(L.N("mgr.steam_restored", "Steam restored {0} stock file; Stonehearth Expanded was put back.", "Steam restored {0} stock files; Stonehearth Expanded was put back.", reverted));
+        if (changed > 0) return withAce(mode == "stock" ? L.N("mgr.switched_stock", "Switched {0} file to stock.", "Switched {0} files to stock.", changed)
+                                                        : L.N("mgr.switched_expanded", "Switched {0} file to Stonehearth Expanded.", "Switched {0} files to Stonehearth Expanded.", changed));
         return withAce(note);
     }
 
@@ -863,27 +890,27 @@ public class Manager {
         var rep = new UninstallReport();
         Preconditions(false);
         SweepTemps();
-        if (J == null) throw new StopException("Stonehearth Expanded is not installed in this game folder.");
+        if (J == null) throw new StopException(L.T("mgr.not_installed_here", "Stonehearth Expanded is not installed in this game folder."));
         ThrowIfBlocked(Status("stock"));   // a refused uninstall must not leave the journal saying "uninstall" (review item 9)
         J.Pending = "uninstall"; SaveJournal();
         MoveOldLayout();        // beta 1's folders first get their new names, so the rest of the uninstall knows one layout
         FixOldReferences(false);
         Reconcile("stock");
-        Progress("Checking every restored file");
+        Progress(L.T("mgr.un_checking", "Checking every restored file"));
         foreach (var m in Known.Files) {
             string sha = Hash.Sha256File(Depot(m));
             bool ok = Hash.Eq(sha, m.StockSha);
             rep.Lines.Add((ok ? "stock    " : "DIFFERS  ") + m.Rel);
             if (!ok) rep.Ok = false;
         }
-        if (!rep.Ok) throw new StopException("A restored file does not match the stock hash; nothing else was removed. Run Steam's \"Verify integrity of game files\".");
-        Progress("Removing Stonehearth Expanded files");
+        if (!rep.Ok) throw new StopException(L.T("mgr.un_differs", "A restored file does not match the stock hash; nothing else was removed. Run Steam's \"Verify integrity of game files\"."));
+        Progress(L.T("mgr.un_removing", "Removing Stonehearth Expanded files"));
         // the lower-memory copy: removed when it is one we made (a file of that name that is not ours is left and named)
         string exeCopy = ExeCopyPath;
         if (File.Exists(exeCopy)) {
             string cs = Hash.Sha256File(exeCopy);
-            if (J.ExeCopyKnown.Any(x => Hash.Eq(x, cs))) { Fs.Delete(exeCopy); rep.Lines.Add("removed " + Product.ExeCopyRel + " (the lower-memory copy PLAY started)"); }
-            else rep.Lines.Add("left " + Product.ExeCopyRel + ": not a copy Stonehearth Expanded made");
+            if (J.ExeCopyKnown.Any(x => Hash.Eq(x, cs))) { Fs.Delete(exeCopy); rep.Lines.Add(L.F("mgr.un_exe_copy", "removed {0} (the lower-memory game copy)", Product.ExeCopyRel)); }
+            else rep.Lines.Add(L.F("mgr.un_exe_left", "left {0}: not a copy Stonehearth Expanded made", Product.ExeCopyRel));
         }
         foreach (var rel in J.Added) { if (AddedOk(rel)) Fs.Delete(Paths.Join(Game, rel)); else Log.W("skipped a bad install.json entry: " + rel); }
         // x64\stonehearth_expanded\ is entirely ours: besides the payload files it holds the player's switch changes (features.user.ini),
@@ -894,7 +921,8 @@ public class Manager {
         string ours = Path.Combine(Game, Product.HookDirRel);
         if (Directory.Exists(ours)) {
             var extra = Fs.Files(ours, "*", true);
-            if (extra.Count > 0) rep.Lines.Add("removed " + extra.Count + " more file(s) our components wrote in " + Product.HookDirRel + " (" + string.Join(", ", extra.Take(4).Select(f => Path.GetFileName(f))) + (extra.Count > 4 ? ", ..." : "") + ")");
+            if (extra.Count > 0) rep.Lines.Add(L.N("mgr.un_extra", "removed {0} more file(s) our components wrote in {1} ({2})", "removed {0} more file(s) our components wrote in {1} ({2})", extra.Count,
+                                                   Product.HookDirRel, string.Join(", ", extra.Take(4).Select(f => Path.GetFileName(f))) + (extra.Count > 4 ? ", ..." : "")));
             Fs.DeleteTree(ours);
         }
         // <game>\stonehearth_expanded_cache\mod_hashes.tsv is the hook's mod hash cache (mod_hash_cache=1, on by default; the hook's only
@@ -918,9 +946,11 @@ public class Manager {
             Fs.Delete(Path.Combine(Sh, "launcher.log"));
         }
         if (!runningFromSh) Fs.DeleteEmptyDirs(Sh);
-        rep.Lines.Add("removed x64\\stonehearth_expanded, stonehearth_expanded\\smods, stonehearth_expanded\\backup, stonehearth_expanded\\payload" + (keepLogs ? " (logs kept in stonehearth_expanded\\logs)" : ", stonehearth_expanded\\logs"));
+        rep.Lines.Add(keepLogs ? L.T("mgr.un_removed_keep_logs", "removed x64\\stonehearth_expanded, stonehearth_expanded\\smods, stonehearth_expanded\\backup, stonehearth_expanded\\payload (logs kept in stonehearth_expanded\\logs)")
+                               : L.T("mgr.un_removed", "removed x64\\stonehearth_expanded, stonehearth_expanded\\smods, stonehearth_expanded\\backup, stonehearth_expanded\\payload, stonehearth_expanded\\logs"));
         var saveBackups = SaveBackup.Backups();   // outside the game folder: never removed here (docs\launcher_design.md section 19)
-        if (saveBackups.Count > 0) rep.Lines.Add("your save backups stay in " + SaveBackup.Dir + " (" + saveBackups.Count + " zip file(s); the uninstall never removes them)");
+        if (saveBackups.Count > 0) rep.Lines.Add(L.N("mgr.un_backups", "your save backups stay in {1} ({0} zip file(s); the uninstall never removes them)",
+                                                     "your save backups stay in {1} ({0} zip file(s); the uninstall never removes them)", saveBackups.Count, SaveBackup.Dir));
         return rep;
     }
     // an install.json "Added" entry we may delete: relative, no "..", under x64\stonehearth_expanded\ (as a payload add)
@@ -936,8 +966,8 @@ public class Manager {
     void CheckOldLayoutMove() {
         if (!OldLayout && !OldLaunchOption()) return;
         if (SteamConfig.Load(Sh).Changes.Count > 0 && SteamConfig.Running())
-            throw new StopException("Steam is running. Close Steam first: this update gives Stonehearth Expanded's folder its new name, and Steam's launch option " +
-                                    "(from \"Set it for me\") is changed to match. Steam must be closed while its settings are changed.");
+            throw new StopException(L.T("mgr.move_steam_running", "Steam is running. Close Steam first: this update renames Stonehearth Expanded's folder and changes Steam's launch option to " +
+                                    "match, which needs Steam closed."));
     }
     // Steam's launch option as beta 1's "Set it for me" wrote it: naming the launcher in the old folder
     string OldLauncherExe { get { return Path.Combine(OldSh, "StonehearthExpanded.exe"); } }
@@ -952,13 +982,13 @@ public class Manager {
     // the old hook folder goes after the new payload is in (RemoveOldHookDir).
     void MoveOldLayout() {
         if (!OldLayout) return;
-        Progress("Giving Stonehearth Expanded's folder its new name");
-        if (Directory.Exists(NewSh)) throw new StopException("Both " + OldSh + " and " + NewSh + " exist. Move one of them away, then try again.");
+        Progress(L.T("mgr.move_progress", "Giving Stonehearth Expanded's folder its new name"));
+        if (Directory.Exists(NewSh)) throw new StopException(L.F("mgr.move_both", "Both {0} and {1} exist. Move one of them away, then try again.", OldSh, NewSh));
         try { Fs.MoveDir(OldSh, NewSh); }
         catch (GuardException) { throw; }
         catch (Exception e) {
-            throw new StopException("Could not rename " + OldSh + " to " + NewSh + " (" + e.Message + "). Close every other Stonehearth Expanded window " +
-                                    "(an older one may still be open) and anything showing that folder, then try again.");
+            throw new StopException(L.F("mgr.move_failed", "Could not rename {0} to {1} ({2}). Close all other Stonehearth Expanded windows " +
+                                    "and anything showing that folder, then try again.", OldSh, NewSh, e.Message));
         }
         Sh = NewSh;
         if (PayloadDir != null && PayloadDir.StartsWith(OldSh + @"\", StringComparison.OrdinalIgnoreCase)) PayloadDir = NewSh + PayloadDir.Substring(OldSh.Length);
@@ -984,7 +1014,7 @@ public class Manager {
             foreach (var l in SteamConfig.Repoint(Sh, OldLauncherExe, Path.Combine(Sh, "StonehearthExpanded.exe"))) { MoveLines.Add(l); Log.W("steam launch option: " + l); }
         }
         try {
-            if (AppContext_.ShortcutPointsInto(OldSh)) { AppContext_.CreateShortcut(this); MoveLines.Add("The desktop shortcut now starts the launcher in " + Sh + "."); Log.W("desktop shortcut: pointed at " + Sh); }
+            if (AppContext_.ShortcutPointsInto(OldSh)) { AppContext_.CreateShortcut(this); MoveLines.Add(L.F("mgr.move_shortcut", "The desktop shortcut now starts the launcher in {0}.", Sh)); Log.W("desktop shortcut: pointed at " + Sh); }
         } catch (Exception e) { Log.W("desktop shortcut: " + e.Message); }
     }
     // beta 1's x64\shperf: entirely ours (payload files, features.user.ini, DISABLE, what ShUiHost wrote). Its install.json   (old-name-ok)
@@ -1008,7 +1038,7 @@ public class Manager {
         int files = Fs.Files(oldHook, "*", true).Count;
         Fs.DeleteTree(oldHook);
         Log.W("beta 1 layout: removed " + OldNames.HookDirRel + " (" + files + " file(s))");
-        if (rep != null) rep.Lines.Add("removed " + OldNames.HookDirRel + " (beta 1's hook folder, " + files + " file(s))");
+        if (rep != null) rep.Lines.Add(L.N("mgr.un_old_hook", "removed {1} (beta 1's hook folder, {0} file(s))", "removed {1} (beta 1's hook folder, {0} file(s))", files, OldNames.HookDirRel));
     }
     // the hook's mod hash cache folder (`dir`: the current name or beta 1's): ours unless the pre-install list has it
     void RemoveCache(string dir, UninstallReport rep) {
@@ -1017,7 +1047,7 @@ public class Manager {
         var pre = File.Exists(SnapshotPath) ? new HashSet<string>(File.ReadAllLines(SnapshotPath), StringComparer.OrdinalIgnoreCase) : null;
         if (File.Exists(cacheFile) && (pre == null || !pre.Contains(dir + @"\mod_hashes.tsv"))) {
             Fs.Delete(cacheFile);
-            if (rep != null) rep.Lines.Add("removed " + dir + "\\mod_hashes.tsv (the hook's mod hash cache)");
+            if (rep != null) rep.Lines.Add(L.F("mgr.un_cache", "removed {0}\\mod_hashes.tsv (a cache file)", dir));
         }
         if (pre == null || !pre.Any(r => r.StartsWith(dir + @"\", StringComparison.OrdinalIgnoreCase))) Fs.DeleteDirIfEmpty(cache);
     }
@@ -1030,8 +1060,8 @@ public class Manager {
     static readonly string[] GameWritten = { @"saved_games\", @"saved_objects\", @"profiler_output\", @"steam_uploads\", @"stonehearth_expanded\", @"animations\" };
     static readonly string[] GameWrittenFiles = { "user_settings.json", "stonehearth.log" };
     // said in the "Uninstalled" message and by --cli uninstall (coordinator decision 2026-11-22: in plain words)
-    public const string GameFilesText = "The game's own files stay as they are: your saves, your settings (user_settings.json), the game's log " +
-        "(stonehearth.log) and its caches (animations, saved_objects).";
+    public static string GameFilesText { get { return L.T("mgr.game_files", "The game's own files stay: your saves, settings (user_settings.json), log (stonehearth.log) and caches " +
+        "(animations, saved_objects)."); } }
     // every file below the game folder, relative; unpacked mod folders (mods\<name>\) are not ours and not listed; a
     // junction or symlink is never followed and an unreadable folder is skipped (a dangling junction in mods\ made the
     // old recursive listing throw in the middle of an uninstall: pre-beta review item 2)

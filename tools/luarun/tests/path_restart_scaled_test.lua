@@ -7,7 +7,7 @@
 --  C. on, at 2x and 4x: a search restarts only once the searcher is more than 2 x speed cells from its start, from the
 --     cell where it first got that far; fewer restarts than stock; one log line
 --  D. after a solve no restart (the trace is gone), as stock; stop_thinking cleans up as stock
---  E. AOC installed / moved stock function: not applied
+--  E. moved stock function: not applied (AOC installed: applied, AOC's V-1182 is off by default)
 -- Usage: luarun.exe <lua dll> path_restart_scaled_test.lua <stock find_path_to_entity.lua> <stonehearth_expanded_buildfix_server.lua>
 local FPE_PATH, MOD_PATH = arg[1], arg[2]
 local function read(p) local f = assert(io.open(p, 'rb')); local s = f:read('*a'); f:close(); return (s:gsub('\r', '')) end
@@ -175,7 +175,7 @@ print('D ok')
 -- E
 local A2 = load_fpe()
 apply(A2, { switch = true, aoc = true })
-expect(has('path_restart_scaled: NOT applied (AOC is installed)'), 'E: AOC')
+expect(has('path_restart_scaled: applied'), 'E: AOC installed: applied (AOC\'s V-1182 is off by default; on, its pin skips while ours holds the slot)')
 local Moved = load_fpe('\n' .. FPE_SRC)
 local moved_fn = Moved._on_position_changed
 apply(Moved, { switch = true })

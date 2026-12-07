@@ -6,8 +6,10 @@
 # Usage (from anywhere):
 #   powershell -File tools\luarun\run_tests.ps1 -StockSmods <folder with the stock stonehearth.smod + radiant.smod>
 #       -Ace <the stonehearth_ace folder, or stonehearth_ace.smod> [-LuaDll <dll>[,<dll>]] [-Work <scratch folder>]
-#       [-Only <name pattern>] [-Hunter <folder>] [-MatEntries <file>] [-CandledarkSmod <ace_candledark.smod>]
+#       [-Only <name pattern>] [-Hunter <folder>] [-CyHunter <folder>] [-MatEntries <file>] [-CandledarkSmod <ace_candledark.smod>]
 #       [-EventAce <a Workshop ACE 0.9.6.21b stonehearth_ace folder, for event_menu_music_test>]
+#   -Hunter      The Hunter's whole mod folder (Workshop 2232330782); -CyHunter: the user's Hunter Tweaks folder
+#                (cy_hunter_changes, Workshop 3761607718). Tests that need one are skipped without it.
 #   -StockSmods  the game's ORIGINAL archives (version 1.1.0.949). After Stonehearth Expanded is installed, the launcher
 #                keeps them in <game>\stonehearth_expanded\backup; a game without Expanded has them in <game>\mods.
 #   -LuaDll      default: our build (hook\lua51\build\lua-5.1.5.dll). Add the game's original DLL to run every test on
@@ -21,7 +23,8 @@ param([string] $StockSmods = 'C:\Dev\Stonehearth\stonehearth_expanded_smods\orig
       [string[]] $LuaDll = @(),
       [string] $Work = (Join-Path $env:TEMP 'stonehearth_expanded_luatests'),
       [string] $Only = '',
-      [string] $Hunter = 'C:\Dev\hunter_workshop_2232330782\hunter',
+      [string] $Hunter = 'C:\Dev\user_mod_refs\hunter_2232330782\hunter',
+      [string] $CyHunter = 'C:\Dev\user_mod_refs\cy_hunter_changes_zip\cy_hunter_changes',
       [string] $MatEntries = '',
       [string] $CandledarkSmod = '',
       [string] $EventAce = 'C:\Dev\ace_workshop_0.9.6.21b\stonehearth_ace')
@@ -97,6 +100,7 @@ $values = [ordered]@{
     '{stonehearth}' = (Join-Path $stock 'stonehearth'); '{radiant}' = (Join-Path $radiantRoot 'radiant'); '{stock}' = $stock
     '{ace}' = $aceDir; '{patched}' = $patched; '{root}' = $root; '{work}' = $Work; '{event_data}' = $eventData
     '{hunter}' = $(if ($Hunter -and (Test-Path -LiteralPath $Hunter)) { (Resolve-Path $Hunter).Path } else { '' })
+    '{cy_hunter}' = $(if ($CyHunter -and (Test-Path -LiteralPath $CyHunter)) { (Resolve-Path $CyHunter).Path } else { '' })
     '{mat_entries}' = $(if ($MatEntries -and (Test-Path -LiteralPath $MatEntries)) { (Resolve-Path $MatEntries).Path } else { '' })
 }
 function Quote([string] $a) { if ($a -eq '') { return '""' } if ($a -match '[\s"]') { return '"' + $a.Replace('"', '\"') + '"' } return $a }

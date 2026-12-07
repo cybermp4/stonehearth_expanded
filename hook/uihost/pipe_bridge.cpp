@@ -20,6 +20,9 @@ class FnTask : public CefTask {
 };
 void PostUi(std::function<void()> f) { CefPostTask(TID_UI, new FnTask(std::move(f))); }
 
+// Two URLs are the same page when they are equal without a #fragment (the UI uses index.html#... routes).
+std::string NoFragment(const std::string& u) { const size_t h = u.find('#'); return h == std::string::npos ? u : u.substr(0, h); }
+
 // CEF cursor type -> Win32 IDC_* id; the game loads the cursor itself (handles must be valid in its process).
 uint32_t CursorIdc(cef_cursor_type_t t) {
   switch (t) {
@@ -155,7 +158,12 @@ void PipeBridge::Dispatch(uint16_t type, const std::string& payload) {
         wanted_url_ = url;  // until it has loaded (OnMainFrameLoaded)
         wanted_retries_ = 0;
         wanted_gen_++;
-        if (test_drop_navigate_ > 0 && ++navigates_ == test_drop_navigate_) {
+        {
+          std::lock_guard<std::mutex> l(req_mu_);
+          wanted_page_ = NoFragment(url);
+          wanted_seen_ = false;
+        }
+        if (test_drop_navigate_.count(++navigates_)) {
           LogLine("[bridge] TEST: navigation %d (%s) dropped as if Chromium lost it", navigates_, url.c_str());
           return;
         }
@@ -347,6 +355,7 @@ void PipeBridge::HandleRequest(UiRequest&& req, UiResponder done) {
     }
     id = next_id_++;
     pending_.emplace(id, std::move(done));
+    if (!wanted_seen_ && !wanted_page_.empty() && NoFragment(req.url) == wanted_page_) wanted_seen_ = true;
   }
   uiproto::MsgWriter w(uiproto::kRequest);
   w.u64(id).str(req.method).str(req.url).str(req.path).str(req.query).str(req.body);
@@ -383,8 +392,18 @@ void PipeBridge::OnBrowserCreated(CefRefPtr<CefBrowser> browser) {
 
 void PipeBridge::OnBrowserClosed() { browser_ = nullptr; }
 
-// Two URLs are the same page when they are equal without a #fragment (the UI uses index.html#... routes).
-static std::string NoFragment(const std::string& u) { const size_t h = u.find('#'); return h == std::string::npos ? u : u.substr(0, h); }
+void PipeBridge::OnMainFrameLoadStart() {
+  ApplyZoom();
+  if (!browser_) return;
+  const std::string url = NoFragment(browser_->GetMainFrame()->GetURL().ToString());
+  std::lock_guard<std::mutex> l(req_mu_);
+  if (!wanted_page_.empty() && url == wanted_page_) wanted_seen_ = true;
+}
+
+bool PipeBridge::WantedSeen() {
+  std::lock_guard<std::mutex> l(req_mu_);
+  return wanted_seen_;
+}
 
 void PipeBridge::OnMainFrameLoaded(bool ok, int code, const std::string& url) {
   chan_.Send(uiproto::MsgWriter(uiproto::kLoaded).u8(ok ? 1 : 0).i32(code).str(url).finish());
@@ -413,17 +432,28 @@ void PipeBridge::OnMainFrameLoaded(bool ok, int code, const std::string& url) {
 }
 
 // `loaded_url` finished loading, but the game asked for wanted_url_ last.
-bool PipeBridge::LoadWantedAgain(const std::string& loaded_url) {
-  if (browser_->IsLoading()) {
+bool PipeBridge::LoadWantedAgain(const std::string& loaded_url, int polls) {
+  // GitHub #2 (1.1, a player's shuihost.log after Load Game): the loading.html navigation was lost and IsLoading() stayed
+  // true for over 3 minutes, so the checks below never ended and the screen stayed black. Waiting is right only while
+  // the wanted page is really on its way: its request reached us (the game may be busy answering it) or its load
+  // started. Without either after 3 s (10 checks) the navigation is taken as lost: stop whatever is still loading and
+  // ask for the wanted page again.
+  constexpr int kLostAfterPolls = 10;
+  if (browser_->IsLoading() && (polls < kLostAfterPolls || WantedSeen())) {
     // Either the wanted page is still on its way (`loaded_url` was the page it replaces, or the game is busy serving
     // it), or the browser just has not left its loading state yet: at `loaded_url`'s load end IsLoading() is still
     // true even when the wanted navigation was lost (bridge_test --navtest). Look again every 0.3 s until the wanted
     // page has loaded or nothing is loading any more; a newer navigation or the wanted page's load end ends the checks.
     const uint32_t gen = wanted_gen_;
-    CefPostDelayedTask(TID_UI, new FnTask([this, gen, loaded_url] {
-      if (browser_ && gen == wanted_gen_ && !wanted_url_.empty()) LoadWantedAgain(loaded_url);
+    CefPostDelayedTask(TID_UI, new FnTask([this, gen, loaded_url, polls] {
+      if (browser_ && gen == wanted_gen_ && !wanted_url_.empty()) LoadWantedAgain(loaded_url, polls + 1);
     }), 300);
     return false;
+  }
+  if (browser_->IsLoading()) {
+    LogLine("[bridge] %s: no request for it %.1f s after %s loaded, but the browser is still loading: stopping that",
+            wanted_url_.c_str(), polls * 0.3, loaded_url.c_str());
+    browser_->StopLoad();
   }
   if (wanted_retries_ >= 2) {
     LogLine("[bridge] %s still not loaded after 2 more tries (%s loaded instead)", wanted_url_.c_str(), loaded_url.c_str());
@@ -433,6 +463,10 @@ bool PipeBridge::LoadWantedAgain(const std::string& loaded_url) {
   wanted_retries_++;
   LogLine("[bridge] %s loaded, but the game asked for %s last: loading that again (%d)", loaded_url.c_str(),
           wanted_url_.c_str(), wanted_retries_);
+  {
+    std::lock_guard<std::mutex> l(req_mu_);
+    wanted_seen_ = false;  // this try gets its own 3 s
+  }
   browser_->GetMainFrame()->LoadURL(wanted_url_);
   return true;
 }

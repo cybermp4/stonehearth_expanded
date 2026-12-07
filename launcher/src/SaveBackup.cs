@@ -22,7 +22,7 @@ using System.Text.RegularExpressions;
 
 namespace ShExp {
 
-public class BackupCancelledException : StopException { public BackupCancelledException() : base("The save backup was cancelled. Nothing was written.") { } }
+public class BackupCancelledException : StopException { public BackupCancelledException() : base(L.T("backup.cancelled", "The save backup was cancelled. Nothing was written.")) { } }
 
 public static class SaveBackup {
     public const int KeepAuto = 3;
@@ -72,22 +72,22 @@ public static class SaveBackup {
     // be created and written (a temp file is written and deleted; a folder this check made is removed again on a failure).
     // Other drives, their roots and folders on them are fine.
     public static string Refuse(string chosen, string game) {
-        if (string.IsNullOrWhiteSpace(chosen)) return "No folder was chosen.";
+        if (string.IsNullOrWhiteSpace(chosen)) return L.T("backup.no_folder", "No folder was chosen.");
         chosen = chosen.Trim();
         string root0 = Path.IsPathRooted(chosen) ? Path.GetPathRoot(chosen) : "";
         if (!(root0.StartsWith(@"\\") || (root0.Length >= 3 && root0[1] == ':' && root0[2] == '\\')))
-            return "Choose a full folder path, for example D:\\Stonehearth save backups (\"" + chosen + "\" is not one).";
+            return L.F("backup.not_full_path", "Choose a full folder path, for example D:\\Stonehearth save backups (\"{0}\" is not one).", chosen);
         string full;
-        try { full = Fs.Full(chosen); } catch (Exception e) { return "\"" + chosen + "\" is not a folder path Windows accepts (" + e.Message.Trim() + ")."; }
+        try { full = Fs.Full(chosen); } catch (Exception e) { return L.F("backup.bad_path", "\"{0}\" is not a folder path Windows accepts ({1}).", chosen, e.Message.Trim()); }
         string sysRoot = Path.GetPathRoot(Environment.GetFolderPath(Environment.SpecialFolder.Windows));
         if (!string.IsNullOrEmpty(sysRoot) && full.TrimEnd('\\').Equals(sysRoot.TrimEnd('\\'), StringComparison.OrdinalIgnoreCase))
-            return "The top of the system drive (" + sysRoot + ") is not used for backups: Windows keeps its own files there. Choose a folder in it, for example " + sysRoot + "Stonehearth save backups, or another drive.";
+            return L.F("backup.system_root", "Backups cannot go in the top of the system drive ({0}). Choose a folder inside it, for example {0}Stonehearth save backups, or another drive.", sysRoot);
         if (!string.IsNullOrEmpty(game) && Fs.IsInside(full, game))
-            return "That folder is in the game folder (" + game + "): Uninstall or Steam's \"Verify integrity of game files\" could remove the backups there. Choose a folder outside it.";
+            return L.F("backup.in_game_folder", "That folder is in the game folder ({0}), where Uninstall or Steam's \"Verify integrity of game files\" could delete backups. Choose another folder.", game);
 #if !SHEXP_RELEASE
         if (InRealUserFolder(full)) return "dev build: not a folder in the real Documents / OneDrive (tests use scratch folders).";
 #endif
-        try { Fs.CheckUserFile(Path.Combine(full, "x")); } catch (GuardException e) { return "That folder cannot be used (the launcher is " + e.Message + "). Choose another one."; }
+        try { Fs.CheckUserFile(Path.Combine(full, "x")); } catch (GuardException e) { return L.F("backup.guarded", "That folder cannot be used (the launcher is {0}). Choose another one.", e.Message); }
         bool existed = Directory.Exists(full);
         string probe = Path.Combine(full, ".shexp_write_test_" + Guid.NewGuid().ToString("N").Substring(0, 8) + ".tmp");
         try {
@@ -97,7 +97,7 @@ public static class SaveBackup {
         } catch (Exception e) {
             try { if (File.Exists(probe)) File.Delete(probe); } catch { }
             try { if (!existed && Directory.Exists(full) && !Directory.EnumerateFileSystemEntries(full).Any()) Directory.Delete(full); } catch { }
-            return "That folder cannot be " + (existed ? "written to" : "made or written to") + " (" + e.Message.Trim() + "). Choose another one.";
+            return existed ? L.F("backup.not_writable", "That folder cannot be written to ({0}). Choose another one.", e.Message.Trim()) : L.F("backup.not_makeable", "That folder cannot be made or written to ({0}). Choose another one.", e.Message.Trim());
         }
         return null;
     }
@@ -162,7 +162,7 @@ public static class SaveBackup {
         long fake; if (long.TryParse(Environment.GetEnvironmentVariable("SHEXP_TEST_FREE_BYTES"), out fake)) return fake;
 #endif
         ulong free, total, tf;
-        if (!GetDiskFreeSpaceExW(dir, out free, out total, out tf)) throw new StopException("Cannot read the free space of " + dir + " (error " + Marshal.GetLastWin32Error() + ").");
+        if (!GetDiskFreeSpaceExW(dir, out free, out total, out tf)) throw new StopException(L.F("backup.free_space_unreadable", "Cannot read the free space of {0} (error {1}).", dir, Marshal.GetLastWin32Error()));
         return (long)free;
     }
     public static string Mb(long b) { return (b / 1048576.0).ToString(b < 10L << 20 ? "0.0" : "0") + " MB"; }
@@ -174,13 +174,13 @@ public static class SaveBackup {
         if (info.Files == 0) { Log.W("save backup: nothing to back up (" + SavesDir(game) + ")"); return null; }
         string dir = WriteDir();   // a dev build fails closed here (see WriteDir)
         // a chosen folder was checked when it was chosen (Refuse); launcher.ini can still be edited by hand, or the drive gone
-        string useOther = IsChosen ? " Choose another folder in Settings → Saves… → Change…, or Default." : "";
+        string useOther = IsChosen ? " " + L.T("backup.use_other", "Choose another folder in Settings → Saves… → Change…, or Default.") : "";
         if (IsChosen && Fs.IsInside(dir, game))
-            throw new StopException("The save backup folder " + dir + " is inside the game folder: Uninstall or Steam's \"Verify integrity of game files\" could remove the backups there." + useOther);
+            throw new StopException(L.F("backup.dir_in_game", "The save backup folder {0} is inside the game folder. Uninstall or Steam's \"Verify integrity of game files\" could delete backups there.", dir) + useOther);
         Fs.CheckUserFile(Path.Combine(dir, "x"));   // never a protected folder (Documents may be on a network share)
         try { Directory.CreateDirectory(dir); }
         catch (Exception e) when (e is IOException || e is UnauthorizedAccessException || e is NotSupportedException || e is ArgumentException) {
-            throw new StopException("The save backup folder " + dir + " cannot be made (" + e.Message.Trim() + ")." + useOther);
+            throw new StopException(L.F("backup.dir_not_made", "The save backup folder {0} cannot be made ({1}).", dir, e.Message.Trim()) + useOther);
         }
         // a partial zip of ours left by a launcher that was killed mid-backup (older than an hour): removed
         foreach (var old in new DirectoryInfo(dir).GetFiles("*.zip.partial"))
@@ -189,7 +189,7 @@ public static class SaveBackup {
             }
         long need = info.Bytes + Margin, free = FreeBytes(dir);
         if (free < need)
-            throw new StopException("Not enough free disk space for the save backup: it needs about " + Mb(need) + " in " + dir + ", " + Mb(free) + " are free.");
+            throw new StopException(L.F("backup.no_space", "Not enough free disk space for the save backup: it needs about {0} in {1}, {2} are free.", Mb(need), dir, Mb(free)));
 #if !SHEXP_RELEASE
         long cancelAt; bool testCancel = long.TryParse(Environment.GetEnvironmentVariable("SHEXP_TEST_BACKUP_CANCEL_AFTER"), out cancelAt);
 #endif
@@ -216,8 +216,8 @@ public static class SaveBackup {
                     FileStream src;
                     // READ ONLY, shared: the game may hold its files open; a file someone holds exclusively stops the backup
                     try { src = new FileStream(f, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, 1 << 16, FileOptions.SequentialScan); }
-                    catch (IOException e) { throw new StopException("A save file could not be read (is the game running?): " + f + " (" + e.Message.Trim() + ")"); }
-                    catch (UnauthorizedAccessException e) { throw new StopException("A save file could not be read: " + f + " (" + e.Message.Trim() + ")"); }
+                    catch (IOException e) { throw new StopException(L.F("backup.read_failed_running", "A save file could not be read (is the game running?): {0} ({1})", f, e.Message.Trim())); }
+                    catch (UnauthorizedAccessException e) { throw new StopException(L.F("backup.read_failed", "A save file could not be read: {0} ({1})", f, e.Message.Trim())); }
                     using (src)
                     using (var sha = SHA256.Create()) {
                         var entry = z.CreateEntry(rel, CompressionLevel.Fastest);
@@ -239,10 +239,10 @@ public static class SaveBackup {
             // read it back: the same entries, every size and SHA-256 as read from the saves
             long check = 0;
             using (var z = ZipFile.OpenRead(part)) {
-                if (z.Entries.Count != hashes.Count) throw new StopException("The save backup did not check out: " + z.Entries.Count + " entries in the zip, " + hashes.Count + " files read.");
+                if (z.Entries.Count != hashes.Count) throw new StopException(L.F("backup.check_count", "The save backup did not check out: {0} entries in the zip, {1} files read.", z.Entries.Count, hashes.Count));
                 foreach (var e in z.Entries) {
                     (long len, string sha) want;
-                    if (!hashes.TryGetValue(e.FullName, out want)) throw new StopException("The save backup did not check out: unexpected entry " + e.FullName);
+                    if (!hashes.TryGetValue(e.FullName, out want)) throw new StopException(L.F("backup.check_unexpected", "The save backup did not check out: unexpected entry {0}", e.FullName));
                     using (var s = e.Open())
                     using (var sha = SHA256.Create()) {
                         long len = 0; int r;
@@ -252,14 +252,14 @@ public static class SaveBackup {
                         }
                         sha.TransformFinalBlock(buf, 0, 0);
                         string got = BitConverter.ToString(sha.Hash).Replace("-", "");
-                        if (len != want.len || got != want.sha) throw new StopException("The save backup did not check out: " + e.FullName + " differs from the save (" + len + " / " + want.len + " bytes).");
+                        if (len != want.len || got != want.sha) throw new StopException(L.F("backup.check_differs", "The save backup did not check out: {0} differs from the save ({1} / {2} bytes).", e.FullName, len, want.len));
                     }
                 }
             }
             // a save that changed size while it was read (the game saving right then) is not a good copy
             foreach (var f in info.Paths) {
                 string rel = f.Substring(root.Length + 1).Replace('\\', '/');
-                if (new FileInfo(f).Length != hashes[rel].len) throw new StopException("A save changed while it was backed up: " + f + ". Close the game, then try again.");
+                if (new FileInfo(f).Length != hashes[rel].len) throw new StopException(L.F("backup.save_changed", "A save changed while it was backed up: {0}. Close the game, then try again.", f));
             }
             File.Move(part, zip);   // both checked with Fs.CheckUserFile above (Documents may be redirected to a share)
         } catch {
@@ -278,7 +278,7 @@ public static class SaveBackup {
 
     // one line for the Saves page / the uninstall report
     public static string HowToRestore(string game) {
-        return "To restore by hand: close the game, open the backup zip and copy its save folders into " + SavesDir(game) + ".";
+        return L.F("backup.how_to_restore", "To restore by hand: close the game, open the backup zip and copy its save folders into {0}.", SavesDir(game));
     }
 }
 

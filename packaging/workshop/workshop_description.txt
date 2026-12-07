@@ -1,15 +1,22 @@
-[h1]Stonehearth Expanded[/h1]
-Stonehearth Expanded makes Stonehearth faster and lighter on memory, and fixes many bugs of the base game and of ACE.
+[h1]Stonehearth Expanded 1.0[/h1]
+Stonehearth Expanded makes Stonehearth run faster and use less memory, and fixes many bugs and memory leaks of the base game and of Stonehearth ACE. It works with and without ACE, and your saves stay compatible with the base game.
 
-[b]This Workshop item is only a reminder.[/b] Stonehearth Expanded is a separate download with its own small launcher,
-because most of its work happens in the game's program files, which a Workshop mod cannot change. This item shows a
-short message on the title screen and a "Get Stonehearth Expanded" button under Mods when the launcher is not installed, both to the download page. Once the
-launcher is installed, this item stays silent, and you can unsubscribe from it.
+[h2]Highlights[/h2]
+[list]
+[*][b]Faster:[/b] our test towns ran 27-32 % faster than the base game (200 hearthlings at 4x: 3.15x instead of 2.39x).
+[*][b]Less memory:[/b] 2.9-4.5 GB less in those towns, and many memory leaks fixed.
+[*][b]Faster loading:[/b] a big save loads in about 40 seconds instead of 2 minutes.
+[*][b]Fewer problems:[/b] dozens of crashes, script errors and stuck states fixed: stuck buildings, ignored move orders, items dropped on the ground, music that goes silent and more.
+[*][b]New options:[/b] ranged kiting, compact command buttons, a building template grid, hearthling names on Left Alt, a chat sound and emojis, and on / off rows for the Building, Combat and Pet Expansion and Improved Follow Camera mods.
+[*][b]Modern interface:[/b] an up-to-date browser for the game's UI, plus Discord status and invites.
+[/list]
 
 [h2]Get Stonehearth Expanded[/h2]
-[url=https://github.com/cybermp4/stonehearth_expanded]github.com/cybermp4/stonehearth_expanded[/url]
-Download the zip, unzip it anywhere and run StonehearthExpanded.exe. It installs into your Stonehearth folder, and its
-uninstall puts every game file back to stock.
+[url=https://github.com/cybermp4/stonehearth_expanded/releases]github.com/cybermp4/stonehearth_expanded/releases[/url]
+Download the setup (or the zip) and run it, press INSTALL, then PLAY. It installs into your Stonehearth folder and backs up your saves first; Settings -> Uninstall puts every game file back. Windows 10 or 11, 64-bit.
+
+[h2]What this Workshop item does[/h2]
+[b]This Workshop item is only a reminder.[/b] Most of Stonehearth Expanded's work happens in the game's program files, which a Workshop mod cannot change, so it is a separate download with its own small launcher. This item shows a short message on the title screen and a "Get Stonehearth Expanded" button under Mods when the launcher is not installed, both to the download page. With an older version installed, it says that a new version is out. Once the current version is installed, this item stays silent, and you can unsubscribe from it.
 
 [h2]Notes[/h2]
 [list]

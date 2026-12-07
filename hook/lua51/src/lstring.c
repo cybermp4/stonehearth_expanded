@@ -112,6 +112,7 @@ Udata *luaS_newudata (lua_State *L, size_t s, Table *e) {
   u->uv.next = G(L)->mainthread->next;
   G(L)->mainthread->next = obj2gco(u);
   luaC_pfnote(G(L), obj2gco(u));  /* [perf] the head of the udata list, in order (lgc.c) */
+  luaC_sepnote(G(L), u, e);  /* [perf] item 21: its env is a pin for the next atomic() */
   luaC_lifebirth(G(L), obj2gco(u), LUA_TUSERDATA);  /* [perf] probe builds only */
   return u;
 }

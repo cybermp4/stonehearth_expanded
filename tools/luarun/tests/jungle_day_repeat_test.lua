@@ -18,7 +18,7 @@
 --     divides (stock's restore), and the renew then leaves it: 1/3, not 1/9
 --  R5 another buff renewed: the weather untouched; no current weather: nothing
 --  ACE only: a first add with extra stacks (ACE's _create_buff calls on_repeat_add right after the first divide): 1/3
---  on by default, off when set to false, AOC, a moved function: not applied; ACE in the mod list: the stock part stands down
+--  on by default, off when set to false, a moved function: not applied (AOC installed: applied); ACE in the mod list: the stock part stands down
 -- Usage: luarun.exe <lua dll> jungle_day_repeat_test.lua <extracted stonehearth.smod root> <Workshop ACE stonehearth_ace dir>
 --        <stonehearth_expanded_bugfix_server.lua> <stonehearth_expanded_ace_server.lua> [mutation]
 --   mutation = no_divide       the stock part never divides: must FAIL
@@ -199,7 +199,7 @@ for _, game in ipairs({ 'stock', 'ace' }) do
    expect(count('jungle_day_repeat: NOT applied (off (mods.stonehearth_expanded_bugfix.jungle_day_repeat = false; default true))') == (ace and 2 or 1), game .. ': off when set to false')
    if not ace then
       session({ cfg = { jungle_day_repeat = true }, aoc = true })
-      expect(has('jungle_day_repeat: NOT applied (AOC is installed)'), 'stock: AOC')
+      expect(has('jungle_day_repeat: applied'), 'stock: AOC: applied (AOC has no fix of this bug)')
       session({ cfg = { jungle_day_repeat = true }, moved = true })
       expect(has('jungle_day_repeat: NOT applied (Buff:on_repeat_add is not the stock one'), 'stock: moved')
    else

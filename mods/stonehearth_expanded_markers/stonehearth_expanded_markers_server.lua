@@ -100,6 +100,16 @@ local function same_span(fn, file, first, last)
    return info ~= nil and type(info.source) == 'string' and info.source:find(file, 1, true) ~= nil
          and info.linedefined == first and info.lastlinedefined == last
 end
+-- true when fn was defined in AOC's (Workshop 3783969029) file aoc/patches/<file>; only the path is read (docs\aoc_best_of.md)
+local function aoc_holds(fn, file)
+   if type(fn) ~= 'function' or not debug or not debug.getinfo then
+      return false
+   end
+   local info = debug.getinfo(fn, 'S')
+   return info ~= nil and type(info.source) == 'string'
+         and (info.source:gsub('\\', '/')):find('aoc/patches/' .. file, 1, true) ~= nil
+end
+stonehearth_expanded_markers._aoc_holds = aoc_holds                                  -- (offline test)
 
 -- needs_materials ------------------------------------------------------------------------------------------------------
 local wrappers = setmetatable({}, { __mode = 'k' })   -- functions made by wrap (so a second wrap returns the same one)
@@ -175,10 +185,23 @@ local function fix_needs_materials()
    else
       table.insert(skipped, 'building_monitor (not the stock _update_material_status, building_monitor.lua:144-164)')
    end
+   -- With AOC (docs\aoc_best_of.md): AOC has no fix of this bug. Its V-442 (ACE games: no material check for the
+   -- "no material" sentinel, another bug; aoc/patches/v442_nomaterial.lua) wraps this function: for the sentinel it
+   -- returns at once, otherwise it calls the function under it with the same arguments. When AOC loaded first, ours goes
+   -- over it (the sentinel makes no "!" either way; a real material still gets the hammer sign), and four sibling methods
+   -- that neither ACE nor AOC replace check town.lua. When ours loaded first, V-442's own check refuses ours (as before).
    local okt, Town = pcall(radiant.mods.require, 'stonehearth.services.server.town.town')
-   if okt and type(Town) == 'table' and same_span(Town._check_inventory_has_building_material, TOWN_FILE, 1323, 1390) then
-      Town._check_inventory_has_building_material = stonehearth_expanded_markers.wrap(Town._check_inventory_has_building_material)
-      table.insert(done, 'town')
+   local town_check = okt and type(Town) == 'table' and Town._check_inventory_has_building_material
+   local over_v442 = false
+   if okt and type(Town) == 'table' and aoc_holds(town_check, 'v442_nomaterial.lua') then
+      over_v442 = same_span(Town._update_build_mode_for_entity, TOWN_FILE, 1182, 1210)
+            and same_span(Town._update_build_tasks, TOWN_FILE, 1213, 1217)
+            and same_span(Town._start_new_build_tasks, TOWN_FILE, 1283, 1321)
+            and same_span(Town.set_requested_build_task, TOWN_FILE, 1397, 1411)
+   end
+   if over_v442 or (okt and type(Town) == 'table' and same_span(town_check, TOWN_FILE, 1323, 1390)) then
+      Town._check_inventory_has_building_material = stonehearth_expanded_markers.wrap(town_check)
+      table.insert(done, over_v442 and 'town (over AOC\'s V-442 pass-through, aoc/patches/v442_nomaterial.lua)' or 'town')
    else
       table.insert(skipped, 'town (not the stock _check_inventory_has_building_material, town.lua:1323-1390)')
    end

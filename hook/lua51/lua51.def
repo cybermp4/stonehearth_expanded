@@ -130,16 +130,31 @@ EXPORTS
     luaopen_table
     ; [perf] extra (not in the game's dll): atomic() pause statistics for the stonehearth_expanded hook (src\lradiant_stats.c)
     radiant_gcstats
+    ; [perf] extra: atomic() by phase + the sepsweep counters (item 21; src\lradiant_stats.c RadiantGCPhases)
+    radiant_gcphases
     ; [perf] extra: object lifetime probe (RADIANT_LUA_GCLIFE builds; NULL otherwise)
     radiant_gclife
-    ; [perf] extra: gen-mode entry permission, called by the stonehearth_expanded hook once the game runs (lradiant_stats.c)
+    ; [perf] extra: gen-mode entry permission (2026-11-17; now the same as radiant_gc_setmode, lradiant_stats.c)
     radiant_gc_allowgen
+    ; [perf] extra: the player's "generational Lua GC" choice, set by the stonehearth_expanded hook (lradiant_stats.c, lgc.c luaC_genapply)
+    radiant_gc_setmode
     ; [perf] extra: save_gc_lazy, set by the stonehearth_expanded hook around the save's full GC (lgc.c luaC_fullgc)
     radiant_fullgc_lazy
     ; [perf] extra: fast_ref, set by the stonehearth_expanded hook at start (lapi.c luaA_ref / luaA_unref behind luaL_ref / luaL_unref)
     radiant_fastref
+    ; [perf] extra: exact VM fast paths (pairs/next, C calls, number -> string): per-state counters + the run-time switch,
+    ; set by the stonehearth_expanded hook from features.ini lua_fastpaths (src\lradiant_fast.c)
+    radiant_fastpaths
+    radiant_fastpaths_set
     ; [perf] extra: the hash gate - the hook registers its two mod-hash detours through it (src\lradiant_hookload.c)
     radiant_hookgate
     radiant_hookgate_stats
     ; [perf] extra: heap census (src\lradiant_census.c), called by the stonehearth_expanded hook when lua_heap_census is on
     radiant_heapcensus
+    ; [perf] extra: cpcall_reuse, set by the stonehearth_expanded hook at start (lapi.c lua_cpcall on cached closures) + its counters
+    radiant_cpcall_reuse
+    radiant_cpcall_stats
+    ; [perf] extra: GC step probe (lua_gc_stepprobe): incremental step cost by state / caller + sampled frees (src\lradiant_stats.c)
+    radiant_gcsteps
+    ; [perf] extra: GC 2a weak-table cards (lua_gc_weakcards): weak tables re-traversed in atomic(), verify counts
+    radiant_gcweak

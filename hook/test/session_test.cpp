@@ -8,10 +8,17 @@
 // filter that chains back to ours (no endless loop); ExitProcess from a DLL like the hook (DLL_PROCESS_DETACH, loader
 // lock, the heartbeat thread already gone) -> exited; FreeLibrary-style detach -> no change; a kill from outside ->
 // stays running; fast heartbeats racing the end -> the end wins; temp files gone. Exit code 0 = every check passed.
+// The crash location (GitHub issue 8): a crash write names "where" (module + offset inside the very function that
+// faulted), what the access touched, the thread role, our version and the unwound stack down to ntdll; a fail-fast names
+// its caller; a stack overflow names "where" without a stack walk; a normal end writes none of it. In process: module
+// names from the table (the exe), from an export directory (the test DLL; a fake image "fakemod" -> "fakemod.dll"),
+// "module_<timestamp>" without one, "no module" outside every image.
 #include <windows.h>
 #include <cstdio>
 #include <cstring>
+#include <cstdlib>
 #include <string>
+#include <vector>
 #include "../src/session.h"
 
 static int g_fail = 0, g_checks = 0;
@@ -26,22 +33,40 @@ static bool exists(const std::wstring& p) { return GetFileAttributesW(p.c_str())
 static void wipe(const std::wstring& dir) {
     for (const wchar_t* n : { L"session.json", L"session.json.tmp", L"session.json.ftmp", L"prev_called", L"ready" }) DeleteFileW((dir + L"\\" + n).c_str());
 }
-struct Sess { bool ok = false; unsigned long long pid = 0, beat = 0; std::string state, phase, code; std::string raw; };
-// strict: exactly {"pid":N,"state":"S","heartbeat":T,"phase":"P","code":null|"0x........"}\r\n
+struct Sess { bool ok = false; unsigned long long pid = 0, beat = 0; std::string state, phase, code, crash; std::string raw; };
+// strict: exactly {"pid":N,"state":"S","heartbeat":T,"phase":"P","code":null|"0x........"<crash fields>}\r\n, the crash
+// fields ("" or ,"where":... / ,"thread":...) kept in .crash
 static Sess parse(const std::string& s) {
     Sess r; r.raw = s;
-    unsigned long long pid = 0, beat = 0; char state[16] = {}, phase[16] = {}, code[16] = {};
+    unsigned long long pid = 0, beat = 0; char state[16] = {}, phase[16] = {};
     int n = 0;
     if (sscanf_s(s.c_str(), "{\"pid\":%llu,\"state\":\"%15[a-z]\",\"heartbeat\":%llu,\"phase\":\"%15[a-z]\",\"code\":%n",
                  &pid, state, (unsigned)sizeof(state), &beat, phase, (unsigned)sizeof(phase), &n) != 4 || n <= 0) return r;
-    std::string rest = s.substr(n);
-    if (rest == "null}\r\n") r.code = "null";
-    else if (rest.size() == 15 && rest[0] == '"' && rest.compare(11, 4, "\"}\r\n") == 0) r.code = rest.substr(1, 10);
+    std::string rest = s.substr(n), codeTok, tail;
+    if (rest.compare(0, 4, "null") == 0) { codeTok = "null"; tail = rest.substr(4); }
+    else if (rest.size() >= 12 && rest[0] == '"' && rest[11] == '"') { codeTok = rest.substr(1, 10); tail = rest.substr(12); }
     else return r;
-    (void)code;
-    r.ok = true; r.pid = pid; r.beat = beat; r.state = state; r.phase = phase;
+    if (tail.size() < 3 || tail.compare(tail.size() - 3, 3, "}\r\n") != 0) return r;
+    tail.resize(tail.size() - 3);
+    if (!tail.empty() && tail.compare(0, 10, ",\"where\":\"") != 0 && tail.compare(0, 11, ",\"thread\":\"") != 0) return r;
+    r.ok = true; r.pid = pid; r.beat = beat; r.state = state; r.phase = phase; r.code = codeTok; r.crash = tail;
     return r;
 }
+// a string field of the crash part ("" when absent)
+static std::string field(const std::string& crash, const char* name) {
+    std::string k = std::string("\"") + name + "\":\"";
+    size_t i = crash.find(k); if (i == std::string::npos) return "";
+    i += k.size(); size_t e = crash.find('"', i); return e == std::string::npos ? "" : crash.substr(i, e - i);
+}
+// the stack array's entries
+static std::vector<std::string> stack_of(const std::string& crash) {
+    std::vector<std::string> v; size_t i = crash.find("\"stack\":["); if (i == std::string::npos) return v;
+    i += 9; size_t end = crash.find(']', i); if (end == std::string::npos) return v;
+    while (i < end) { size_t a = crash.find('"', i); if (a == std::string::npos || a >= end) break; size_t b = crash.find('"', a + 1); v.push_back(crash.substr(a + 1, b - a - 1)); i = b + 1; }
+    return v;
+}
+static bool starts_ci(const std::string& s, const char* p) { return _strnicmp(s.c_str(), p, strlen(p)) == 0; }
+static unsigned long long off_of(const std::string& where) { size_t p = where.find("+0x"); return p == std::string::npos ? ~0ull : strtoull(where.c_str() + p + 3, nullptr, 16); }
 static unsigned long long now_unix() { return sess::unix_now(); }
 
 // ---- children
@@ -57,9 +82,16 @@ static LONG WINAPI loop_filter(EXCEPTION_POINTERS* ep) {   // an earlier filter 
     return sess::filter(ep);
 }
 static void ready() { HANDLE h = CreateFileW((g_dir + L"\\ready").c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, 0, nullptr); if (h != INVALID_HANDLE_VALUE) CloseHandle(h); }
+// the faulting function of the crash cases (the parent checks that "where" lies inside it)
+__declspec(noinline) static void crash_here() { *(volatile int*)nullptr = 1; }
+static int (*volatile g_deep)(int);
+__declspec(noinline) static int deep(int n) { volatile char pad[4096]; pad[0] = (char)n; pad[4095] = pad[0]; return g_deep(n + 1) + pad[4095]; }
+static DWORD g_childMain;
+static const char* role(DWORD tid) { return tid == g_childMain ? "server" : "other"; }
 static int child(const char* mode) {
     SetErrorMode(SEM_NOGPFAULTERRORBOX | SEM_FAILCRITICALERRORS | SEM_NOOPENFILEERRORBOX);
     sess::g_beatMs = 200; sess::g_pollMs = 20;
+    g_childMain = GetCurrentThreadId(); sess::g_threadRole = role; sess::g_version = "9.9.9-test";
     if (!strcmp(mode, "exitprocess") || !strcmp(mode, "exitprocess_world")) {
         HMODULE dll = LoadLibraryW(L"session_test_dll.dll");
         if (!dll) return 90;
@@ -75,7 +107,9 @@ static int child(const char* mode) {
     if (!strcmp(mode, "exit0")) sess::terminate_wrap(GetCurrentProcess(), 0);
     if (!strcmp(mode, "exit1")) { HANDLE self = OpenProcess(PROCESS_TERMINATE | PROCESS_QUERY_LIMITED_INFORMATION, FALSE, GetCurrentProcessId()); sess::terminate_wrap(self, 1); }
     if (!strcmp(mode, "failfast")) sess::terminate_wrap(GetCurrentProcess(), 0xC0000409u);
-    if (!strcmp(mode, "crash") || !strcmp(mode, "crash_noprev") || !strcmp(mode, "crash_loop")) { Sleep(50); *(volatile int*)nullptr = 1; }
+    if (!strcmp(mode, "failfast_self")) { sess::g_self = GetModuleHandleW(nullptr); sess::terminate_wrap(GetCurrentProcess(), 0xC0000409u); }
+    if (!strcmp(mode, "crash") || !strcmp(mode, "crash_noprev") || !strcmp(mode, "crash_loop")) { Sleep(50); crash_here(); }
+    if (!strcmp(mode, "overflow")) { Sleep(50); g_deep = deep; return deep(0); }
     if (!strcmp(mode, "other")) {                         // TerminateProcess on another process: no session change
         STARTUPINFOW si = { sizeof(si) }; PROCESS_INFORMATION pi = {};
         wchar_t cmd[] = L"cmd.exe /c ping -n 5 127.0.0.1 >nul";
@@ -110,7 +144,7 @@ static DWORD run_child(const char* mode, DWORD* pidOut, bool killAfterReady = fa
     CloseHandle(pi.hThread); CloseHandle(pi.hProcess);
     return code;
 }
-static void expect(const char* mode, const char* state, const char* phase, const char* sessCode, DWORD exitCode, bool killAfterReady = false) {
+static Sess expect(const char* mode, const char* state, const char* phase, const char* sessCode, DWORD exitCode, bool killAfterReady = false) {
     wipe(g_dir);
     DWORD pid = 0; unsigned long long t0 = now_unix();
     DWORD code = run_child(mode, &pid, killAfterReady);
@@ -124,6 +158,23 @@ static void expect(const char* mode, const char* state, const char* phase, const
     CHECK(s.beat >= t0 && s.beat <= now_unix() + 1, "%s: heartbeat %llu within the run", mode, s.beat);
     CHECK(code == exitCode, "%s: exit code 0x%08lX, want 0x%08lX (the end itself is not changed)", mode, code, exitCode);
     if (strcmp(state, "running") != 0) CHECK(!exists(g_dir + L"\\session.json.ftmp"), "%s: no session.json.ftmp left", mode);
+    if (strcmp(state, "crashed") != 0) CHECK(s.crash.empty(), "%s: no crash fields on a non-crash end (%s)", mode, s.crash.c_str());
+    return s;
+}
+// an access violation in crash_here(): where = inside crash_here, a write of address 0, the thread, our version, the
+// stack from crash_here through the child down to ntdll
+static void expect_crash_fields(const char* mode, const Sess& s) {
+    const std::string where = field(s.crash, "where");
+    // crash_here is a leaf (no prologue, no unwind entry): its first 16 bytes hold the store
+    const unsigned long long b = (unsigned long long)((const unsigned char*)&crash_here - (const unsigned char*)GetModuleHandleW(nullptr)), e = b + 16;
+    const unsigned long long off = off_of(where);
+    CHECK(starts_ci(where, "session_test.exe+0x") && off >= b && off < e, "%s: where '%s' lies inside crash_here [0x%llX, 0x%llX)", mode, where.c_str(), b, e);
+    CHECK(field(s.crash, "access") == "write" && field(s.crash, "addr") == "0x0", "%s: access write of 0x0 (%s / %s)", mode, field(s.crash, "access").c_str(), field(s.crash, "addr").c_str());
+    CHECK(field(s.crash, "thread") == "server", "%s: thread role from g_threadRole ('%s')", mode, field(s.crash, "thread").c_str());
+    CHECK(field(s.crash, "hook") == "9.9.9-test", "%s: our version ('%s')", mode, field(s.crash, "hook").c_str());
+    auto st = stack_of(s.crash);
+    bool nt = false; for (auto& f : st) nt = nt || starts_ci(f, "ntdll.dll+0x");
+    CHECK(st.size() >= 4 && st.size() <= (size_t)sess::kFrames && st[0] == where && nt, "%s: the stack starts at where and unwinds down to ntdll (%zu frames)", mode, st.size());
 }
 
 static void test_in_process() {
@@ -151,6 +202,41 @@ static void test_in_process() {
     sess::g_on = 0;                                       // quiet the in-process session for the rest of the run
 }
 
+// module names for the crash location
+static std::string where_of(const void* pc) { char b[160]; sess::Out o{ b, b + sizeof(b) - 1 }; sess::put_where(o, (ULONG_PTR)pc); *o.p = 0; return b; }
+static std::string img_name(const unsigned char* base) { char b[160]; sess::Out o{ b, b + sizeof(b) - 1 }; sess::put_image_name(o, base); *o.p = 0; return b; }
+static void test_names() {
+    printf("[in process: module names]\n");
+    char want[160];
+    const unsigned char* exe = (const unsigned char*)GetModuleHandleW(nullptr);
+    sprintf_s(want, "session_test.exe+0x%llX", (unsigned long long)((const unsigned char*)&crash_here - exe));
+    CHECK(where_of((const void*)&crash_here) == want, "this exe from the table noted at start: '%s' (want '%s')", where_of((const void*)&crash_here).c_str(), want);
+    HMODULE dll = LoadLibraryW(L"session_test_dll.dll");
+    const unsigned char* st = dll ? (const unsigned char*)GetProcAddress(dll, "st_start") : nullptr;
+    if (st) sprintf_s(want, "session_test_dll.dll+0x%llX", (unsigned long long)(st - (const unsigned char*)dll));
+    CHECK(st && where_of(st) == want, "a module loaded later: its export-directory name ('%s', want '%s')", st ? where_of(st).c_str() : "(no dll)", want);
+    void* heap = malloc(64);
+    CHECK(where_of(heap).compare(0, 12, "no module 0x") == 0, "an address outside every image: 'no module 0x...' ('%s')", where_of(heap).c_str());
+    free(heap);
+    // a fake mapped image: export name with / without ".dll", a broken one, none
+    static unsigned char img[0x1000]; memset(img, 0, sizeof img);
+    auto dh = (IMAGE_DOS_HEADER*)img; dh->e_magic = IMAGE_DOS_SIGNATURE; dh->e_lfanew = 0x80;
+    auto nh = (IMAGE_NT_HEADERS64*)(img + 0x80); nh->Signature = IMAGE_NT_SIGNATURE; nh->FileHeader.TimeDateStamp = 0x5C33BC76;
+    nh->OptionalHeader.Magic = IMAGE_NT_OPTIONAL_HDR64_MAGIC; nh->OptionalHeader.SizeOfImage = sizeof img; nh->OptionalHeader.NumberOfRvaAndSizes = 16;
+    nh->OptionalHeader.DataDirectory[0].VirtualAddress = 0x200; nh->OptionalHeader.DataDirectory[0].Size = sizeof(IMAGE_EXPORT_DIRECTORY);
+    ((IMAGE_EXPORT_DIRECTORY*)(img + 0x200))->Name = 0x300;
+    strcpy_s((char*)img + 0x300, 32, "fakemod");
+    CHECK(img_name(img) == "fakemod.dll", "an export name without a dot gets .dll ('%s')", img_name(img).c_str());
+    strcpy_s((char*)img + 0x300, 32, "Fake-Mod_2.dll");
+    CHECK(img_name(img) == "Fake-Mod_2.dll", "an export name with its extension stays ('%s')", img_name(img).c_str());
+    strcpy_s((char*)img + 0x300, 32, "bad\"name");
+    CHECK(img_name(img) == "module_0x5C33BC76", "a name that would break the JSON: module_<timestamp> ('%s')", img_name(img).c_str());
+    nh->OptionalHeader.DataDirectory[0].VirtualAddress = 0;
+    CHECK(img_name(img) == "module_0x5C33BC76", "no export directory: module_<timestamp> ('%s')", img_name(img).c_str());
+    nh->OptionalHeader.DataDirectory[0].VirtualAddress = 0xFF0;
+    CHECK(img_name(img) == "module_0x5C33BC76", "an export directory past the image end is not read ('%s')", img_name(img).c_str());
+}
+
 int main(int argc, char** argv) {
     wchar_t tmp[MAX_PATH]; GetTempPathW(MAX_PATH, tmp);
     if (argc >= 4 && !strcmp(argv[1], "child")) {
@@ -160,14 +246,35 @@ int main(int argc, char** argv) {
     wchar_t d[MAX_PATH]; swprintf_s(d, L"%ssession_test_%lu", tmp, GetCurrentProcessId());
     g_dir = d; CreateDirectoryW(d, nullptr);
     test_in_process();
-    expect("exit0", "exited", "menu", "null", 0);                 // radiant:exit -> TerminateProcess(self, 0)
+    test_names();
+    expect("exit0", "exited", "menu", "null", 0);                // radiant:exit -> TerminateProcess(self, 0)
     expect("exit1", "exited", "menu", "null", 1);                 // window closed -> TerminateProcess(self, 1), real handle
-    expect("failfast", "crashed", "menu", "0xC0000409", 0xC0000409);
-    expect("crash", "crashed", "menu", "0xC0000005", 0xC0000005);
+    {
+        Sess f = expect("failfast", "crashed", "menu", "0xC0000409", 0xC0000409);
+        // no exception context: where = a frame of the caller chain (g_self not set here, so nothing is skipped), no access
+        auto st = stack_of(f.crash);
+        CHECK(starts_ci(field(f.crash, "where"), "session_test.exe+0x") && field(f.crash, "access").empty() && st.size() >= 3 && st[0] == field(f.crash, "where"),
+              "failfast: where from the caller chain, a stack, no access fields (%s)", f.crash.c_str());
+    }
+    expect_crash_fields("crash", expect("crash", "crashed", "menu", "0xC0000005", 0xC0000005));
     CHECK(exists(g_dir + L"\\prev_called"), "crash: the earlier filter still ran (chained)");
-    expect("crash_noprev", "crashed", "menu", "0xC0000005", 0xC0000005);
-    expect("crash_loop", "crashed", "menu", "0xC0000005", 0xC0000005);
+    expect_crash_fields("crash_noprev", expect("crash_noprev", "crashed", "menu", "0xC0000005", 0xC0000005));
+    expect_crash_fields("crash_loop", expect("crash_loop", "crashed", "menu", "0xC0000005", 0xC0000005));
     CHECK(exists(g_dir + L"\\prev_called"), "crash_loop: the earlier filter ran; its call back into ours did not loop");
+    {
+        // our own frames are skipped at the top of a fail-fast (g_self = the hook's module; here this exe): where = the
+        // first frame outside, kernel32's thread start
+        Sess f = expect("failfast_self", "crashed", "menu", "0xC0000409", 0xC0000409);
+        auto st = stack_of(f.crash); bool anySelf = false; for (auto& x : st) anySelf = anySelf || starts_ci(x, "session_test.exe");
+        CHECK(starts_ci(field(f.crash, "where"), "kernel32.dll+0x") && !anySelf && !st.empty(), "failfast_self: our module's frames skipped, where = the first caller outside (%s)", f.crash.c_str());
+    }
+    {
+        // a stack overflow: where (deep's stack probe, __chkstk), the thread, no stack walk on the exhausted stack; the
+        // crash goes on (exit code)
+        Sess o = expect("overflow", "crashed", "menu", "0xC00000FD", 0xC00000FD);
+        CHECK(starts_ci(field(o.crash, "where"), "session_test.exe+0x") && field(o.crash, "thread") == "server" && o.crash.find("\"stack\"") == std::string::npos,
+              "overflow: where, the thread, no stack (%s)", o.crash.c_str());
+    }
     expect("exitprocess", "exited", "menu", "null", 0);           // DLL_PROCESS_DETACH, lpReserved != NULL
     expect("exitprocess_world", "exited", "world", "null", 0);
     expect("other", "running", "menu", "null", 4);                // TerminateProcess on another process: no change

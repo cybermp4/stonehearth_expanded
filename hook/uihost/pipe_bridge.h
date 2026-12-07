@@ -49,7 +49,7 @@ class PipeBridge : public Backend, public FrameSink {
   std::function<uint64_t()> host_cpu_100ns;
   void OnPopupSize(const CefRect& rect) override;
   void OnCursor(CefCursorHandle cursor, cef_cursor_type_t type, const CefCursorInfo* info) override;
-  void OnMainFrameLoadStart() override { ApplyZoom(); }
+  void OnMainFrameLoadStart() override;
   void OnMainFrameLoaded(bool ok, int code, const std::string& url) override;  // -> kLoaded
   void OnRendererGaveUp(int crashes) override;                                 // -> kGaveUp
 
@@ -78,12 +78,19 @@ class PipeBridge : public Backend, public FrameSink {
   std::string wanted_url_;
   int wanted_retries_ = 0;
   uint32_t wanted_gen_ = 0;  // +1 per kNavigate: a delayed check made for an older navigation does nothing
-  bool LoadWantedAgain(const std::string& loaded_url);  // UI thread; true = the wanted page was asked for again
-  int test_drop_navigate_ = 0;  // --test-drop-navigate=N (bridge_test --navtest): the Nth kNavigate's LoadURL is skipped
+  // UI thread; true = the wanted page was asked for again. `polls` = 0.3 s checks so far while the browser was loading.
+  bool LoadWantedAgain(const std::string& loaded_url, int polls = 0);
+  bool WantedSeen();  // a request for the wanted page reached us, or its main-frame load started (any thread)
+  // --test-drop-navigate=N[,M] (bridge_test --navtest): the LoadURL of these kNavigates (counted from 1) is skipped
+  std::set<int> test_drop_navigate_;
   int navigates_ = 0;
+  // GitHub #2 (black screen after Load Game, 1.1): the wanted page without #fragment, and whether a request for it or
+  // its main-frame load start was seen since the game asked for it. Guarded by req_mu_ (requests come on the IO thread).
+  std::string wanted_page_;
+  bool wanted_seen_ = false;
 
  public:
-  void SetTestDropNavigate(int n) { test_drop_navigate_ = n; }
+  void SetTestDropNavigate(const std::set<int>& n) { test_drop_navigate_ = n; }
 
  private:
   bool zoom_fit_ = false;

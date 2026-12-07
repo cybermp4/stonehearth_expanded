@@ -204,6 +204,7 @@ world({ config = ON, src = { stop = '\n' .. SRC.stop, idle = '\n' .. SRC.idle, s
 expect(has('combat_shuffle_level: NOT applied (CombatIdleShuffle is not the stock one') and has('combat_keep_backpack: NOT applied (the backpack')
        and has('panic_second_threat: NOT applied (the panic actions'), 'D: moved spans stand down')
 world({ config = ON, aoc = {} })
-expect(has('combat_shuffle_level: NOT applied (AOC'), 'D: AOC stands down')
+expect(has('combat_shuffle_level: applied') and has('panic_second_threat: applied') and has('combat_keep_backpack: NOT applied (AOC is installed)'),
+       'D: AOC installed: shuffle / panic apply while AOC\'s V-180 / V-1057 are not in their slots; combat_keep_backpack stands down for AOC\'s V-839')
 
 if fails > 0 then print('FAIL: ' .. fails .. (MUTATION and (' (mutation ' .. MUTATION .. ')') or '')) else print('PASS' .. (MUTATION and (' (mutation ' .. MUTATION .. ')') or '')) end

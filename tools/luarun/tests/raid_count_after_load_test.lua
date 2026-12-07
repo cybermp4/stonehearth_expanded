@@ -7,7 +7,7 @@
 --   ACE stonehearth_ace/monkey_patches/ace_game_master_lib.lua (its create_citizens wrapper, 9-50)
 -- An arc context counts the runs (as arc.lua:399-405 does); a "save + load" gives every context its own copy of its fields
 -- (as the engine stores each context on its own).
---  A. applied by default; off with false; AOC; a moved create_citizens -> stands down; ACE's wrapper accepted
+--  A. applied by default; off with false; a moved create_citizens -> stands down (AOC: applied); ACE's wrapper accepted
 --  B. no load: 6 runs, stock == fixed, the raid grows with the count (2, 4, 6, ...)
 --  C. load after run 3, then 4 more runs: stock stays at 3 runs' size (the bug); fixed follows the live count; a context
 --     made from the stale one after the load is relinked too; the arc's table itself is never replaced
@@ -135,7 +135,7 @@ world({ config = { ['mods.stonehearth_expanded_bugfix.raid_count_after_load'] = 
 expect(has('raid_count_after_load: NOT applied (off (mods.stonehearth_expanded_bugfix.raid_count_after_load = false; default true))')
        and W.GML.create_citizens == W.pre, 'A: off when set false')
 world({ aoc = {} })
-expect(has('raid_count_after_load: NOT applied (AOC is installed)'), 'A: AOC')
+expect(has('raid_count_after_load: applied') and W.GML.create_citizens ~= W.pre, 'A: AOC: applied (AOC has no fix of this bug)')
 world({ gml_src = '\n' .. GML_SRC })
 expect(has('raid_count_after_load: NOT applied (game_master_lib.create_citizens is not the stock one') and W.GML.create_citizens == W.pre, 'A: moved -> stands down')
 world({ ace_first = true })

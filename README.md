@@ -3,36 +3,40 @@
 Stonehearth Expanded makes **Stonehearth** run better and use less memory. It fixes engine-level bugs and memory leaks
 of the base game, and includes optional bug fixes for the **Stonehearth ACE** mod.
 
-### ⬇ [Download the latest release](https://github.com/cybermp4/stonehearth_expanded/releases) (currently Beta 4)
+### ⬇ [Download the latest release](https://github.com/cybermp4/stonehearth_expanded/releases) (currently 1.0)
 
 ## Highlights
 
-- **Faster:** our test towns ran 27–34 % faster than the base game.
-- **Less memory:** 2.6–4.2 GB less in those towns, and many memory leaks fixed.
+- **Faster:** our test towns ran 27–32 % faster than the base game.
+- **Less memory:** 2.9–4.5 GB less in those towns, and many memory leaks fixed.
 - **Faster loading:** loading a big save takes about 40 seconds instead of 2 minutes.
 - **Fewer problems:** no more black screen at start-up, and dozens of crashes and stuck states fixed.
 - **Modern interface:** an up-to-date browser for the game's UI, plus new graphics options and Discord invites.
+- **Better gameplay fixes:** hearthlings no longer drop what they carry on the way, move orders work in big towns,
+  stuck buildings carry on, and new options in Settings (ranged kiting, compact command buttons, a template grid and
+  more). Everything new in 1.0 is in the [release notes](https://github.com/cybermp4/stonehearth_expanded/releases).
 - **Works with ACE and without it.** Your saves stay compatible with the base game.
 
 ## Measured against the base game
 
-Same PC, same saves, ACE on, 15 minutes each. Your numbers depend on your PC and your town.
+Same PC, same saves, ACE on, 15 minutes each (Beta 4 with ACE 0.9.6.22b, 1.0 with ACE 0.9.6.22c). Your numbers depend
+on your PC and your town. The difference column compares 1.0 with the base game.
 
 **Big town: 200 hearthlings at 4x speed**
 
-| | Base game | Stonehearth Expanded | Difference |
-|---|---|---|---|
-| Speed reached (4x is the goal) | 2.39x | 3.20x | **34 % faster** |
-| Stuttering frames (under 15 fps) | 21.8 % | 15.0 % | about 30 % fewer |
-| Memory used | 11.2 GB | 7.0 GB | **4.2 GB less** |
+| | Base game | Beta 4 | 1.0 | Difference |
+|---|---|---|---|---|
+| Speed reached (4x is the goal) | 2.39x | 3.20x | 3.15x | **32 % faster** |
+| Stuttering frames (under 15 fps) | 21.8 % | 15.0 % | 12.6 % | about 40 % fewer |
+| Memory used | 11.2 GB | 7.0 GB | 6.7 GB | **4.5 GB less** |
 
 **Medium town: 100 hearthlings at 1x speed**
 
-| | Base game | Stonehearth Expanded | Difference |
-|---|---|---|---|
-| Speed reached (1x is the goal) | 0.77x | 0.98x | **27 % faster** |
-| Stuttering frames (under 15 fps) | 20.6 % | 1.1 % | almost none left |
-| Memory used | 8.7 GB | 6.1 GB | **2.6 GB less** |
+| | Base game | Beta 4 | 1.0 | Difference |
+|---|---|---|---|---|
+| Speed reached (1x is the goal) | 0.77x | 0.98x | 0.97x | **27 % faster** |
+| Stuttering frames (under 15 fps) | 20.6 % | 1.1 % | 1.2 % | almost none left |
+| Memory used | 8.7 GB | 6.1 GB | 5.8 GB | **2.9 GB less** |
 
 ## Install
 
@@ -41,7 +45,7 @@ You need Windows 10 or 11 (64-bit) and Stonehearth from Steam. ACE is optional.
 1. Download the **setup** from the [Releases](https://github.com/cybermp4/stonehearth_expanded/releases) page and run it.
    No administrator needed. (Or take the **zip**, unzip it outside the game folder and run `StonehearthExpanded.exe`.)
 2. Press **INSTALL**. Your saves are backed up first.
-3. Press **PLAY**. Steam's own Play button works too.
+3. Press **PLAY**. Steam's own Play button works too (with the launcher's "Set it for me", it opens the launcher first).
 
 **Update:** run the new setup and press **UPDATE**. Saves and settings are kept.
 **Uninstall:** launcher → Settings → **Uninstall…**. Every game file goes back to the original, byte for byte.
@@ -50,12 +54,46 @@ You need Windows 10 or 11 (64-bit) and Stonehearth from Steam. ACE is optional.
 <summary><b>More install details</b></summary>
 
 - The game folder's path must be at most about 110 characters (`D:\SteamLibrary\steamapps\common\Stonehearth` is fine).
-- ACE: Workshop 0.9.6.22b is supported; 0.9.6.22 and 0.9.6.21b work too.
+- ACE: Workshop 0.9.6.22c (the current one) is supported; 0.9.6.22, 0.9.6.22b and 0.9.6.21b work too.
 - Save backups go to `Documents\Stonehearth Expanded\Save backups`.
 - **Play without Expanded** in the launcher starts the base game (your other mods still load).
 - No game files are shipped: the launcher patches your own installation and keeps the original files, so it can
   repair or remove everything.
 - An older launcher never changes a newer install.
+
+</details>
+
+<details>
+<summary><b>Linux / Steam Deck (Proton): untested</b></summary>
+
+Stonehearth runs on Linux and the Steam Deck only through Steam's Proton (Wine). Stonehearth Expanded has not been
+tested there; the launcher is a Windows program as well and is untested under Proton too.
+
+When the game runs under Wine, Stonehearth Expanded notices it at start and turns off what cannot work there or has
+never been tried there:
+
+- **The Modern interface:** the game uses Classic (its own built-in browser) at once, with no warning; in Settings →
+  Graphics → *Interface engine*, Modern is greyed out ("untested on Linux / Proton"). Modern is a second program
+  (Chromium) that has never been tried under Wine.
+- **Discord status and Join through Discord:** they talk to the Discord app through a Windows pipe, which does not
+  reach the Linux Discord app. The Discord row in Settings is hidden.
+
+Everything else (the speed, memory and bug fixes, the graphics options) stays on. *Lower memory use* (Windows' segment
+heap) has no effect under Wine, which has its own memory manager.
+
+To try everything anyway, add the line `wine_safe=0` to `x64/stonehearth_expanded/features.user.ini` in the game
+folder (make the file if it is not there; delete the line to go back). Please report how it goes, working or not.
+
+Where the files are (game folder = `<Steam library>/steamapps/common/Stonehearth`; the default library is
+`~/.local/share/Steam`, on a Steam Deck `/home/deck/.local/share/Steam` or the library on the SD card):
+
+- `stonehearth_expanded/logs/<date_time>/hook.log`: its `platform:` lines say what was found (Wine and Linux kernel
+  version, Proton, Steam Deck) and what was turned off; `summary.txt` next to it has the same as `platform_*` lines.
+- `stonehearth.log`: the game's own log.
+- Windows programs see their own user folder inside a Proton prefix; the game's is
+  `<Steam library>/steamapps/compatdata/253250/pfx/drive_c/users/steamuser/`. The launcher's bug report zip (Desktop)
+  and save backups (Documents) land in the prefix the launcher runs in.
+- Proton's own log: Steam launch options `PROTON_LOG=1 %command%` write `~/steam-253250.log`.
 
 </details>
 
@@ -121,6 +159,18 @@ Most of these fix a base-game bug.
 
 - **Speed limit by town size:** above 80 hearthlings 4x is off, above 100 only 1x (Settings → Gameplay).
 - **Unreachable storage warning** (optional, off by default): a storage nobody can reach says so (Settings → Gameplay).
+- **Compact command buttons** (on by default, can be turned off): hearthlings with more than 4 command buttons (workers,
+  crafters, soldiers) show them smaller, in rows, so all stay in view (the Combat Expansion mod's layout; Settings →
+  Gameplay).
+- **Template grid and folders** (on by default, can be turned off): the building templates list as a wide grid in
+  folders you open and close: yours, the base game's, one per mod (the Building Expansion mod's layout; Settings →
+  Gameplay).
+- **Workshop mods:** "[ACE Required] Enable Building Expansion", "... Combat Expansion", "... Pet Expansion"
+  and "Enable Improved Follow Camera" turn these Steam Workshop mods on or off without the Mods screen, after a
+  restart; a mod you are not subscribed to links to its Workshop page (Settings → Gameplay).
+- **Multiplayer chat:** a quiet sound for new messages from other players (on by default, can be turned off: Settings →
+  Gameplay → "Chat sound for new messages") and emojis (a picker next to the chat input, or typed codes such as `:)`
+  and `:smile:`; players without Stonehearth Expanded see the code as typed).
 - **Building sites stay clear:** no items dropped on buildings under construction; exhausted hearthlings walk off first.
 - **Combat:** units drop targets that fled out of sight, re-plan chases around corners, keep their backpacks packed in
   a fight and stay out of conversations under orders; party attacks need a hostile target; a fleeing citizen also
@@ -129,9 +179,9 @@ Most of these fix a base-game bug.
   strong opinions stay.
 - **Items:** a full crate is emptied once, not once per item; backpacks are fully unloaded into storage; unreachable
   items no longer slow searches for reachable ones.
-- **Town and events:** leftover hunted / released / escaped animals despawn (quest animals stay); Jungle Day and gift
-  letters work; raid sizes keep growing after a load; Abandon is not offered on four story quests that would end
-  their story line; command settings are kept on load.
+- **Town and events:** leftover hunted / released / escaped animals despawn (quest animals stay; Settings → Gameplay →
+  "Leftover animals leave" turns it off); Jungle Day and gift letters work; raid sizes keep growing after a load;
+  Abandon is not offered on four story quests that would end their story line; command settings are kept on load.
 
 </details>
 
@@ -192,5 +242,6 @@ Branches: **`public`** (default) is the current release; **`dev`** gets the newe
 ## Licence
 
 Our code is MIT (`LICENSE`). Stonehearth is (c) Radiant Entertainment; this project is not affiliated with or endorsed
-by Radiant Entertainment or Riot Games, and changes to the game's files are distributed as changes only. Stonehearth
-ACE is (c) its authors, MIT. Third-party software: `packaging\THIRD_PARTY_NOTICES.txt`.
+by Radiant Entertainment or Riot Games, and changes to the game's files are distributed as changes only.
+Stonehearth Expanded is a standalone project, not affiliated with ACE (Authorized Community Expansion) or its team.
+Stonehearth ACE is (c) its authors, MIT. Third-party software: `packaging\THIRD_PARTY_NOTICES.txt`.

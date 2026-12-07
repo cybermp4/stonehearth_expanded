@@ -1,6 +1,6 @@
 -- Stonehearth Expanded bug guards, client side: stock (base game) client Lua only, same rules as stonehearth_expanded_bugfix_server.lua (each fix
--- replaces a stock function only if it is exactly the stock 1.1.0.949 one, by source file + line span; stands down if AOC
--- is installed). ACE games: the client sound service is ACE's, so the ACE version of a fix lives in stonehearth_expanded_ace.
+-- replaces a stock function only if it is exactly the stock 1.1.0.949 one, by source file + line span; with AOC:
+-- one fix per bug, the better one, see AOCP below). ACE games: the client sound service is ACE's, so the ACE version of a fix lives in stonehearth_expanded_ace.
 -- Baked into stonehearth.smod as stonehearth/stonehearth_expanded/bugfix_client.lua (patches\smod_add.txt, loaded by the patched
 -- stonehearth_client.lua); this file in mods\stonehearth_expanded_bugfix stays the single source, and a deployed dev copy next to the
 -- baked one does nothing. Settings (user_settings.json, optional): mods.stonehearth_expanded_bugfix.<fix>.
@@ -33,6 +33,23 @@
 --                   multiplayer: a player joining an existing save before placing a camp got an Engine Error
 --                   (presence_renderer.lua:280, render_entity nil) when another player's banner had no render entity on
 --                   that client yet; such a banner's town beacon now follows once it is rendered (tried every 2 s, 30 times).
+--   ambient_same_track (on by default, AUDIO, needs a listen; off: mods.stonehearth_expanded_bugfix.ambient_same_track = false; AOC 0.99.1
+--                   comparison V-1223; games without ACE) a weather whose day and night ambient entries are equal (blizzard,
+--                   foggy, ...) started its ambient sound again at every day / night change (stock compares the entries
+--                   as tables, not their contents); an equal entry now keeps the playing track.
+--   roof_entry_release (on by default, leak, exact; off: mods.stonehearth_expanded_bugfix.roof_entry_release = false; AOC 0.99.2
+--                   comparison V-343; stock and ACE games; runs with AOC too) a roof widget's renderer change left its old
+--                   visibility entry (an override handle on the render entity) alive for good; it is now destroyed first.
+--   first_ping_shown (on by default, multiplayer; off: mods.stonehearth_expanded_bugfix.first_ping_shown = false; AOC V-562;
+--                   applied at load) the first map ping of a session was taken as history and never shown; it is shown.
+--   stairs_hole_keep (on by default, BUILDING; off: mods.stonehearth_expanded_bugfix.stairs_hole_keep = false; AOC V-520;
+--                   applied at load, template part at required_loaded; the server half is in bugfix_server.lua) stairs keep
+--                   the holes cut into them, also in the template preview.
+--   sky_light_order (on by default, VISUAL; off: mods.stonehearth_expanded_bugfix.sky_light_order = false; AOC list V-662, catalogue B12;
+--                   stock and ACE games; runs with AOC too) in snow (stock) and chilly rain (ACE) the sun stayed at full
+--                   daylight until 20:00 and then dropped in one step: one point of the sky file is labelled sunset_start
+--                   where sunrise_end belongs. The parser now reads that one point as sunrise_end, so the light dims
+--                   through the afternoon as in every other sky.
 
 if rawget(_G, 'stonehearth_expanded_bugfix_client') ~= nil then
    radiant.log.write_('stonehearth_expanded_bugfix', 0, 'stonehearth_expanded_bugfix: client already loaded (baked copy), this copy does nothing')
@@ -115,6 +132,54 @@ local function same_span(fn, file, first, last)
          and info.linedefined == first and info.lastlinedefined == last
 end
 
+-- AOC (All Of The Compute) fixes some of the same client bugs: one fix per bug, the better one, in either load order
+-- (docs\aoc_best_of.md; as AOCP in bugfix_server.lua, which explains the modes; only the path of the file a function was
+-- defined in is read, nothing of AOC's code is used). pair: ours stands down only when the slot holds AOC's function from
+-- its patch file for that bug (AOC went first); otherwise ours applies and AOC's own stock check then skips AOC's. keep:
+-- ours stands down whenever AOC is installed. A fix without a row has no twin in AOC and applies with AOC too.
+local AOCP = {
+   ROWS = {
+      stairs_rotate_left = { mode = 'pair', id = 'V-519', slot = 'StairsTool:_on_keyboard_event', files = { 'v519_stairsrotate.lua' } },
+      party_outline_release = { mode = 'pair', id = 'V-729', slot = 'PartyRenderer:destroy / PartyEditorService:_update_parties',
+                                files = { 'v729_partyhilight.lua' } },
+      ambient_same_track = { mode = 'pair', id = 'V-1223', slot = 'Sound:_update_music_channel', files = { 'v1223_samesound.lua' } },
+      first_ping_shown = { mode = 'pair', id = 'V-562', slot = 'SignalService:_on_signals_changed', files = { 'v562_firstping.lua' } },
+      stairs_hole_keep = { mode = 'pair', id = 'V-520', slot = 'StairsData:_new / dangerous_rotate', files = { 'v520_stairshole.lua' } },
+      path_redraw_skip = { mode = 'keep', id = 'V-062 / V-1312', slot = 'PathfinderRenderer', files = {} },
+   },
+}
+stonehearth_expanded_bugfix_client._aocp = AOCP                                        -- (offline test)
+function AOCP.holds(fn, file)
+   if type(fn) ~= 'function' or not debug or not debug.getinfo then
+      return false
+   end
+   local info = debug.getinfo(fn, 'S')
+   return info ~= nil and type(info.source) == 'string'
+         and (info.source:gsub('\\', '/')):find('aoc/patches/' .. file, 1, true) ~= nil
+end
+function AOCP.early(name)                      -- 'AOC is installed' for a keep row when AOC is installed, else nil
+   local row = AOCP.ROWS[name]
+   if row ~= nil and row.mode == 'keep' and rawget(_G, 'aoc') ~= nil then
+      return 'AOC is installed'
+   end
+   return nil
+end
+function AOCP.pair(name, ...)                  -- the reason to stand down: AOC's fix of this bug holds a given slot function
+   local row = AOCP.ROWS[name]
+   if row == nil or row.mode ~= 'pair' then
+      return nil
+   end
+   for i = 1, select('#', ...) do
+      local fn = select(i, ...)
+      for _, file in ipairs(row.files) do
+         if AOCP.holds(fn, file) then
+            return string.format('AOC\'s %s fix of this bug holds %s (aoc/patches/%s)', row.id, row.slot, file)
+         end
+      end
+   end
+   return nil
+end
+
 -- the hold time from a switch value: true / 1 = the default (20 s), a number above 1 = seconds, anything else (0, a
 -- number below 1, text) = off
 local DEFAULT_HOLD_S = 20
@@ -134,9 +199,6 @@ stonehearth_expanded_bugfix_client._hold_seconds = hold_seconds
 local SOUND_FILE = 'stonehearth/services/client/sound/sound_service.lua'
 
 local function fix_combat_music_hold()
-   if rawget(_G, 'aoc') ~= nil then
-      return 'AOC is installed'
-   end
    if rawget(_G, 'stonehearth_ace') ~= nil then
       return 'ACE is installed (its sound service replaces this function; stonehearth_expanded_ace combat_music_hold_ace)'
    end
@@ -229,9 +291,6 @@ end
 local STAIRS_FILE = 'stonehearth/services/client/building/stairs_tool.lua'
 
 local function fix_stairs_rotate_left()
-   if rawget(_G, 'aoc') ~= nil then
-      return 'AOC is installed'
-   end
    if config('stairs_rotate_left', true) ~= true then
       return 'off (mods.stonehearth_expanded_bugfix.stairs_rotate_left = false; default true)'
    end
@@ -239,6 +298,10 @@ local function fix_stairs_rotate_left()
    local ok2, StairsData = pcall(radiant.mods.require, 'stonehearth.lib.building.stairs_data')
    if not ok1 or type(ST) ~= 'table' or not ok2 or type(StairsData) ~= 'table' or type(StairsData.rotate_facing) ~= 'function' then
       return 'StairsTool / StairsData not found'
+   end
+   local aoc_why = AOCP.pair('stairs_rotate_left', ST._on_keyboard_event)
+   if aoc_why then
+      return aoc_why
    end
    if not same_span(ST._on_keyboard_event, STAIRS_FILE, 243, 268) then
       return 'StairsTool is not the stock one (' .. STAIRS_FILE .. ':243-268)'
@@ -295,9 +358,6 @@ end
 local CLIENT_ENTITIES_FILE = 'radiant/modules/client_entities.lua'
 
 local function fix_client_has_buff()
-   if rawget(_G, 'aoc') ~= nil then
-      return 'AOC is installed'
-   end
    if config('client_has_buff', true) ~= true then
       return 'off (mods.stonehearth_expanded_bugfix.client_has_buff = false; default true)'
    end
@@ -344,9 +404,6 @@ local PARTY_RENDERER_FILE = 'stonehearth/services/client/party_editor/party_rend
 local PARTY_EDITOR_FILE = 'stonehearth/services/client/party_editor/party_editor_service.lua'
 
 local function fix_party_outline_release()
-   if rawget(_G, 'aoc') ~= nil then
-      return 'AOC is installed'
-   end
    if config('party_outline_release', true) ~= true then
       return 'off (mods.stonehearth_expanded_bugfix.party_outline_release = false; default true)'
    end
@@ -359,6 +416,10 @@ local function fix_party_outline_release()
    -- at __user_destroy and answers PR.destroy with its wrapper, so stock's destroy is read there first (without ACE the
    -- field is nil and PR.destroy is stock's); assigning PR.destroy below lands at __user_destroy again.
    local stock_destroy = rawget(PR, '__user_destroy') or PR.destroy
+   local aoc_why = AOCP.pair('party_outline_release', stock_destroy, PE._update_parties)
+   if aoc_why then
+      return aoc_why
+   end
    if not same_span(stock_destroy, PARTY_RENDERER_FILE, 20, 26) then
       return 'PartyRenderer is not the stock one (' .. PARTY_RENDERER_FILE .. ':20-26, as __user_destroy with ACE)'
    end
@@ -420,8 +481,9 @@ end
 local PATH_RENDERER_FILE = 'stonehearth/renderers/pathfinder/pathfinder_renderer.lua'
 
 local function fix_path_redraw_skip()
-   if rawget(_G, 'aoc') ~= nil then
-      return 'AOC is installed'
+   local aoc_early = AOCP.early('path_redraw_skip')
+   if aoc_early then
+      return aoc_early
    end
    if config('path_redraw_skip', true) ~= true then
       return 'off (mods.stonehearth_expanded_bugfix.path_redraw_skip = false; default true)'
@@ -484,9 +546,6 @@ local BEACON_RETRY_MS = 2000
 local BEACON_TRIES = 30
 
 local function fix_presence_beacon_wait()
-   if rawget(_G, 'aoc') ~= nil then
-      return 'AOC is installed'
-   end
    if config('presence_beacon_wait', true) ~= true then
       return 'off (mods.stonehearth_expanded_bugfix.presence_beacon_wait = false; default true)'
    end
@@ -564,12 +623,460 @@ local function fix_presence_beacon_wait()
    log('presence_beacon_wait: on (a banner not yet rendered on this client gets its beacon later instead of an error)')
 end
 
+-- FIX ambient_same_track (AUDIO, needs a listen; on by default; off: mods.stonehearth_expanded_bugfix.ambient_same_track = false;
+-- AOC 0.99.1 comparison V-1223; games without ACE) ------------------------------------------------------------------------
+-- Stock sound_service.lua:339-366 Sound:_update_music_channel keeps the playing track only when the recommended entry is
+-- the very same table (`current_info == info`, with stock's own "TODO(lcai): don't compare tables pointers directly").
+-- The clock recommends a weather's ambient "day" entry by day and its "night" entry by night (:251-260), and for
+-- blizzard, foggy and other weathers the two entries in sound_constants.json are equal but separate tables: at every
+-- day / night change stock starts the same ambient sound again (a new random pick from the same list, fading in), and
+-- the "no ambient" entry `{ '' }` is a new table at every clock change. Now an entry equal to the playing one, field by
+-- field, keeps the playing track (stock's "keeping last music track"); the new table becomes the current one. Any
+-- entry that differs is stock's code. ACE replaces this function (ace_sound_service.lua): stands down in ACE games.
+local function fix_ambient_same_track()
+   if rawget(_G, 'stonehearth_ace') ~= nil then
+      return 'ACE is installed (its sound service replaces Sound:_update_music_channel)'
+   end
+   if config('ambient_same_track', true) ~= true then
+      return 'off (mods.stonehearth_expanded_bugfix.ambient_same_track = false; default true)'
+   end
+   local ok, Sound = pcall(radiant.mods.require, 'stonehearth.services.client.sound.sound_service')
+   if not ok or type(Sound) ~= 'table' then
+      return 'Sound service not found'
+   end
+   local aoc_why = AOCP.pair('ambient_same_track', Sound._update_music_channel)
+   if aoc_why then
+      return aoc_why
+   end
+   if not same_span(Sound._update_music_channel, SOUND_FILE, 339, 366) then
+      return 'Sound._update_music_channel is not the stock one (' .. SOUND_FILE .. ':339-366)'
+   end
+   local n = { kept = 0 }
+   stonehearth_expanded_bugfix_client._ambient_same_track = n                       -- (offline test)
+   local function same(a, b, depth)
+      if a == b then
+         return true
+      end
+      if type(a) ~= 'table' or type(b) ~= 'table' or depth > 8 then
+         return false
+      end
+      for k, v in pairs(a) do
+         if not same(v, b[k], depth + 1) then
+            return false
+         end
+      end
+      for k in pairs(b) do
+         if a[k] == nil then
+            return false
+         end
+      end
+      return true
+   end
+   local stock_update = Sound._update_music_channel
+   Sound._update_music_channel = function(self, channel_name, info)
+      local current_info = self._current_music_info[channel_name]
+      if current_info ~= info and type(current_info) == 'table' and type(info) == 'table' and same(current_info, info, 1) then
+         self._current_music_info[channel_name] = info                 -- [stonehearth_expanded] stock: a new start of the same entry
+         n.kept = n.kept + 1
+         if n.kept == 1 or n.kept % 1000 == 0 then
+            log(string.format('ambient_same_track: patched code is running: the %s channel kept its track for an equal entry (%d times)',
+                  tostring(channel_name), n.kept))
+         end
+         return
+      end
+      return stock_update(self, channel_name, info)
+   end
+   log('ambient_same_track: on (an equal music / ambient entry keeps the playing track)')
+end
+
+-- FIX roof_entry_release (leak, exact; on by default; off: mods.stonehearth_expanded_bugfix.roof_entry_release = false;
+-- AOC 0.99.2 comparison V-343; stock and ACE games) ------------------------------------------------------------------------
+-- BuildingVisionService:_roof_renderer_changed (services/client/building_vision/building_vision_service.lua; stock 188-195,
+-- our baked copy with the cutaway fix 218-227) stores a new VisibilityEntry for a roof in self.roofs[id] without
+-- destroying the entry already there. renderer_changed calls it for a roof widget (stock :262-264) after clearing only
+-- the general lookup, so every renderer change of a roof widget leaves the old entry's visibility override handle alive
+-- for good: nothing updates or destroys it any more (renderer_destroyed, :142-145, destroys only the newest entry), and
+-- the render entity keeps one more override. A blocks widget's roof already destroys its old entry first (:271-274). Now
+-- an entry already stored for that roof is destroyed the same way (and dropped) before the service's function makes the
+-- new one; the rest is the service's function as it is. ACE does not touch this file. With AOC (docs\aoc_best_of.md):
+-- AOC's own fix of this bug (V-343, v343_roof_visibility.lua, in _roof_renderer_changed and renderer_destroyed) pins
+-- stock's lines and so cannot install on our baked copy; where it did install (a stock file), ours stands down. AOC's
+-- xray_fallback (another, opt-in AOC feature: wall-less roofs in x-ray) is a pass-through over _roof_renderer_changed
+-- that always calls the function under it first: ours goes over it when it is there (AOC loaded first) and it goes
+-- over ours otherwise, the same in both orders. Night run 5 (no ACE, AOC's client first): ours stood down for any AOC
+-- function in the slot, so neither mod fixed this bug.
+local VISION_FILE = 'stonehearth/services/client/building_vision/building_vision_service.lua'
+
+local function fix_roof_entry_release()
+   if config('roof_entry_release', true) ~= true then
+      return 'off (mods.stonehearth_expanded_bugfix.roof_entry_release = false; default true)'
+   end
+   local ok, BVS = pcall(radiant.mods.require, 'stonehearth.services.client.building_vision.building_vision_service')
+   if not ok or type(BVS) ~= 'table' then
+      return 'BuildingVisionService not found'
+   end
+   local prev = BVS._roof_renderer_changed
+   if AOCP.holds(prev, 'v343_roof_visibility.lua') or AOCP.holds(BVS.renderer_destroyed, 'v343_roof_visibility.lua') then
+      return 'AOC\'s V-343 fix of this bug holds BuildingVisionService:_roof_renderer_changed / renderer_destroyed (aoc/patches/v343_roof_visibility.lua)'
+   end
+   local over_xray = AOCP.holds(prev, 'xray_fallback.lua')
+   if over_xray then
+      -- the file under AOC's pass-through: renderer_destroyed (which it does not wrap) at our baked or stock span
+      if not same_span(BVS.renderer_destroyed, VISION_FILE, 121, 173) and not same_span(BVS.renderer_destroyed, VISION_FILE, 93, 145) then
+         return 'AOC\'s xray_fallback holds BuildingVisionService:_roof_renderer_changed and renderer_destroyed is not the stock one or our baked one ('
+               .. VISION_FILE .. ':93-145 / 121-173)'
+      end
+   else
+      local info = type(prev) == 'function' and debug and debug.getinfo and debug.getinfo(prev, 'S')
+      if info and type(info.source) == 'string' and (info.source:gsub('\\', '/')):find('aoc/patches/', 1, true) then
+         return 'another AOC function holds BuildingVisionService:_roof_renderer_changed (' .. info.source .. ')'
+      end
+      if not same_span(prev, VISION_FILE, 218, 227) and not same_span(prev, VISION_FILE, 188, 195) then
+         return 'BuildingVisionService:_roof_renderer_changed is not the stock one or our baked one (' .. VISION_FILE .. ':188-195 / 218-227)'
+      end
+   end
+   local n = { released = 0 }
+   stonehearth_expanded_bugfix_client._roof_entry_release = n                       -- (offline test)
+   BVS._roof_renderer_changed = function(self, render_entity, entity, ...)
+      local roofs = self.roofs
+      local id = entity and entity:get_id()
+      local old = type(roofs) == 'table' and id ~= nil and roofs[id] or nil
+      if old then
+         roofs[id] = nil
+         pcall(old.destroy, old)                                       -- (as renderer_destroyed: the entry's override handle)
+         n.released = n.released + 1
+         if n.released == 1 or n.released % 1000 == 0 then
+            log(string.format('roof_entry_release: patched code is running: a roof\'s old visibility entry was destroyed before its new one (%d times)', n.released))
+         end
+      end
+      return prev(self, render_entity, entity, ...)
+   end
+   log('roof_entry_release: on (a roof\'s renderer change destroys its old visibility entry'
+         .. (over_xray and '; over AOC\'s xray_fallback pass-through)' or ')'))
+end
+
+-- AOC gameplay fixes, client half (docs\aoc_gameplay_fixes_stock.md, branch aoc-gp-stock, 2026-12-05) ----------------------------
+-- Base-game bugs AOC fixes too, approved by the user on 2026-12-05 (on by default, own switch each). Written from the
+-- stock 1.1.0.949 files. Both apply when this file loads (the end of stonehearth_client.lua, before any other mod's
+-- client script, so before AOC's install; AOC's own pin then skips its twin); the template part of stairs_hole_keep at
+-- radiant:required_loaded with the others.
+local GPC = { n = {}, result = {} }
+stonehearth_expanded_bugfix_client._aoc_gameplay = GPC                             -- (offline test)
+local function gpc_ran(name, what)
+   local c = (GPC.n[name] or 0) + 1
+   GPC.n[name] = c
+   if c == 1 or c % 100 == 0 then
+      log(string.format('%s: patched code is running: %s (%d times)', name, what, c))
+   end
+end
+local function gpc_require(path)
+   local ok, M = pcall(radiant.mods.require, path)
+   if ok and type(M) == 'table' then
+      return M
+   end
+   return nil
+end
+
+-- FIX first_ping_shown (multiplayer; V-562) stock signal_service.lua:88-103 SignalService:_on_signals_changed. A map ping
+-- (Alt + click, multiplayer) is shown when the chat service's signal list changes; the first delivery after the
+-- client starts is taken as history from before the player joined and only sets the "seen up to" time (:94, :102).
+-- When that first delivery is an empty list (no ping yet this session, the usual case), :90-92 returns before that
+-- time is set, so the first REAL ping (the player's own or another player's) is taken as the history and never shown.
+-- Now an empty first delivery sets the "seen up to" time to 0: every signal after it is new and shown, in stock's order,
+-- and stock sets the time again from there. A non-empty first delivery keeps stock's history skip.
+local SIGNAL_FILE = 'stonehearth/services/client/signal/signal_service.lua'
+GPC.first_ping_shown = function()
+   if config('first_ping_shown', true) ~= true then
+      return 'off (mods.stonehearth_expanded_bugfix.first_ping_shown = false; default true)'
+   end
+   local SS = gpc_require('stonehearth.services.client.signal.signal_service')
+   if not SS then
+      return 'SignalService not found'
+   end
+   local aoc = AOCP.pair('first_ping_shown', SS._on_signals_changed)
+   if aoc then
+      return aoc
+   end
+   if not same_span(SS._on_signals_changed, SIGNAL_FILE, 88, 103) then
+      return 'SignalService:_on_signals_changed is not the stock one (' .. SIGNAL_FILE .. ':88-103)'
+   end
+   local stock_changed = SS._on_signals_changed
+   SS._on_signals_changed = function(self, ...)
+      if self._last_signal_timestamp == nil and self._chat_service ~= nil then
+         local data = self._chat_service:get_data()
+         local signals = type(data) == 'table' and data.signals
+         if type(signals) == 'table' and #signals == 0 then
+            self._last_signal_timestamp = 0             -- [stonehearth_expanded] stock: left unset, the next ping is "history"
+            gpc_ran('first_ping_shown', 'no ping before this session: the first one will be shown')
+         end
+      end
+      return stock_changed(self, ...)
+   end
+   log('first_ping_shown: on (the first map ping of a session is shown)')
+end
+
+-- FIX stairs_hole_keep, client side (BUILDING; V-520): the same fix as the server's (bugfix_server.lua, its section
+-- explains the bug), for the client's own building data: the hole tool's local preview, the building editor's copies and
+-- the template preview (building_client_service.lua load_building_command -> template_utils.load_template_as_temp ->
+-- StairsData_FromJson, then TempBuilding:finish draws shape minus hole: stock draws the stairs whole).
+local STAIRS_FILE = 'stonehearth/lib/building/stairs_data.lua'
+local BUILDING_DATA_FILE = 'stonehearth/lib/building/building_data.lua'
+GPC.stairs_hole_keep = function()
+   if config('stairs_hole_keep', true) ~= true then
+      return 'off (mods.stonehearth_expanded_bugfix.stairs_hole_keep = false; default true)'
+   end
+   local SD = gpc_require('stonehearth.lib.building.stairs_data')
+   local BD = gpc_require('stonehearth.lib.building.building_data')
+   local WU = gpc_require('stonehearth.lib.building.wall_utils')
+   if not SD or not BD or not WU then
+      return 'StairsData / BuildingData / wall_utils not found'
+   end
+   local aoc = AOCP.pair('stairs_hole_keep', SD._new, SD.dangerous_rotate)
+   if aoc then
+      return aoc
+   end
+   if not same_span(SD._new, STAIRS_FILE, 232, 276) or not same_span(SD.dangerous_rotate, STAIRS_FILE, 310, 355)
+         or not same_span(SD.__init, STAIRS_FILE, 53, 64) or not same_span(BD.rotate, BUILDING_DATA_FILE, 37, 44)
+         or not same_span(BD._init, BUILDING_DATA_FILE, 46, 61) then
+      return 'StairsData _new / dangerous_rotate / __init or BuildingData rotate / _init are not the stock ones ('
+            .. STAIRS_FILE .. ':232-276, 310-355, 53-64; ' .. BUILDING_DATA_FILE .. ':37-44, 46-61)'
+   end
+   local Point3 = _radiant.csg.Point3
+   SD._new = function(self, params)                                            -- stock stairs_data.lua:232-276
+      local p1 = params.p1 or self.p1
+      local p2 = params.p2 or self.p2
+      local origin = params.origin or (self.origin + Point3(0, 0, 0))
+      local stride = params.stride or self.stride
+      local height = params.height or self.height
+      local style = params.style or self.style
+      local facing = params.facing or self.facing
+      local fixtures = params.fixtures or self.fixtures
+      local masks = params.masks or self.masks
+      local masked = params.masked or self.masked
+      local color_region = params.color_region or self.color_region
+      local supported = params.supported or self.supported
+      local supports = params.supports or self.supports
+      local adjacent = params.adjacent or self.adjacent
+      local stairs_brush = params.stairs_brush or self.stairs_brush
+      local invalid_placement = self.invalid_placement
+      local hole_region = params.hole_region or self.hole_region
+      if params.invalid_placement ~= nil then
+         invalid_placement = params.invalid_placement
+      end
+      return SD(self.building_id, self.bid, p1, p2, origin, height, stride, style, facing, stairs_brush,
+            fixtures, masks, masked, supports, supported, adjacent, color_region, invalid_placement,
+            hole_region)                                                       -- [stonehearth_expanded] stock drops it
+   end
+   SD.dangerous_rotate = function(self, point_w, degrees)                      -- stock stairs_data.lua:310-355
+      degrees = degrees % 360
+      degrees = (degrees + 360) % 360
+
+      local new_p1 = WU.rotate_point(self.p1, degrees, (point_w - self:get_world_origin()).xz)
+      local new_p2 = WU.rotate_point(self.p2, degrees, (point_w - self:get_world_origin()).xz)
+
+      if degrees == 90 then
+         new_p1.x = new_p1.x + 1
+         new_p2.x = new_p2.x + 1
+      elseif degrees == 180 then
+         new_p1.x = new_p1.x + 1
+         new_p2.x = new_p2.x + 1
+
+         new_p1.y = new_p1.y + 1
+         new_p2.y = new_p2.y + 1
+      elseif degrees == 270 then
+         new_p1.y = new_p1.y + 1
+         new_p2.y = new_p2.y + 1
+      end
+
+      local new_facing = SD.rotate_facing(self.facing, degrees)
+      local new_color_region, new_hole_region = BD.rotate(self, point_w, degrees)
+
+      return self:__init(self.building_id, self.bid, new_p1, new_p2, self.origin, self.height, self.stride, self.style,
+            new_facing, self.stairs_brush, self.fixtures, self.masks, self.masked, self.supports, self.supported,
+            self.adjacent, new_color_region, self.invalid_placement,
+            new_hole_region)                                                   -- [stonehearth_expanded] stock drops it
+   end
+   GPC.stairs_core = true
+   log('stairs_hole_keep: on (client: stairs keep the holes cut into them)')
+end
+-- the template import (the preview): the global StairsData_FromJson of the template utils file (stock's, or ACE's copy of
+-- that file), wrapped as on the server
+GPC.stairs_hole_template = function()
+   if not GPC.stairs_core then
+      return nil
+   end
+   gpc_require('stonehearth.lib.building.template_utils')
+   local from_json = rawget(_G, 'StairsData_FromJson')
+   if not (same_span(from_json, 'stonehearth/lib/building/template_utils.lua', 118, 147)
+         or same_span(from_json, 'stonehearth_ace/lib/building/template_utils.lua', 121, 150)) then
+      return 'the template import StairsData_FromJson is not the stock / ACE one; holes cut into stairs are kept, a template preview\'s stairs holes are not'
+   end
+   local Region3 = _radiant.csg.Region3
+   rawset(_G, 'StairsData_FromJson', function(json, building_id, bidmap, ...)
+      local data = from_json(json, building_id, bidmap, ...)
+      if type(json) == 'table' and json.hole_region ~= nil and type(data) == 'table' then
+         local ok, hole = pcall(function()
+               local r = Region3()
+               r:load(json.hole_region)
+               return r
+            end)
+         if ok and hole and not hole:empty() and (data.hole_region == nil or data.hole_region:empty()) then
+            data.hole_region = hole
+            gpc_ran('stairs_hole_keep', 'a template preview\'s stairs part keeps its hole')
+         end
+      end
+      return data
+   end)
+   return nil
+end
+
+do
+   for _, name in ipairs({ 'first_ping_shown', 'stairs_hole_keep' }) do
+      local ok, why = pcall(GPC[name])
+      GPC.result[name] = (not ok and ('error: ' .. tostring(why))) or why
+   end
+end
+local function fix_first_ping_shown()
+   return GPC.result.first_ping_shown
+end
+local function fix_stairs_hole_keep()
+   if GPC.result.stairs_hole_keep ~= nil then
+      return GPC.result.stairs_hole_keep
+   end
+   local ok, why = pcall(GPC.stairs_hole_template)
+   if not ok or why then
+      log('stairs_hole_keep: template part NOT applied (' .. tostring(why) .. ')')
+   else
+      log('stairs_hole_keep: template part on (a template preview\'s stairs keep their holes)')
+   end
+   return nil
+end
+
+-- FIX sky_light_order (VISUAL; on by default; off: mods.stonehearth_expanded_bugfix.sky_light_order = false; AOC list V-662,
+-- catalogue B12; stock and ACE games) -----------------------------------------------------------------------------------
+-- A sky file gives each light a list of points { time = <event name>, value = ... } in the order of the day, and
+-- SkyRenderer:_find_value (services/client/sky_renderer/sky_renderer_service.lua:596-619) walks that list in order. In the
+-- sun's light_colors of two skies the fifth point is labelled 'sunset_start' (20:00) where 'sunrise_end' (07:00) belongs,
+-- between 'sunrise_peak_end' and 'midday': stock data/weather/snow/snow_sky_settings.json (snow) and ACE's
+-- data/weather/rain_chilly/rain_chilly_sky_settings.json (chilly rain). So from 06:30 to 20:00 the light runs towards
+-- that point's full-daylight value, and at 20:00 it drops in one step to the next point's evening value, where every
+-- other sky dims from midday on. (A scan of every stock and ACE 0.9.6.22c sky file found no other point out of order.)
+-- Now SkyRenderer:parse_sky_settings (142-175) reads that point as 'sunrise_end': only a point labelled 'sunset_start'
+-- right after 'sunrise_peak_end' and right before 'midday' (no other event lies between those two), in a celestial's
+-- light_colors / ambient_colors / angles / depth_offset_values. It hands the stock function a copy with that label
+-- changed; the loaded JSON stays as it is, and every other sky goes through unchanged. Runs on each sky load or weather
+-- change, not per frame. ACE does not replace this file. With AOC: AOC's own V-662 fix (v662_skylabel.lua) wraps
+-- load_sky_settings_json and hands the parser a corrected copy of the same point, so ours then finds nothing to change:
+-- both in place give the same sky (they set the same label), so neither stands down.
+local SKY_FILE = 'stonehearth/services/client/sky_renderer/sky_renderer_service.lua'
+local SKY_HISTORIES = { 'light_colors', 'ambient_colors', 'angles', 'depth_offset_values' }
+
+local function shallow_copy(t)
+   local c = {}
+   for k, v in pairs(t) do
+      c[k] = v
+   end
+   return c
+end
+-- a corrected copy of one point list, or nil when it holds no slipped label
+local function sky_list_fixed(list)
+   if type(list) ~= 'table' then
+      return nil
+   end
+   local copy = nil
+   for i = 2, #list - 1 do
+      local prev, p, nxt = list[i - 1], list[i], list[i + 1]
+      if type(prev) == 'table' and type(p) == 'table' and type(nxt) == 'table'
+            and prev.time == 'sunrise_peak_end' and p.time == 'sunset_start' and nxt.time == 'midday' then
+         copy = copy or shallow_copy(list)
+         local point = shallow_copy(p)
+         point.time = 'sunrise_end'
+         copy[i] = point
+      end
+   end
+   return copy
+end
+-- the sky settings with every slipped label corrected (a copy) and the lists' names, or nil when there is none
+local function sky_settings_fixed(sky_settings)
+   if type(sky_settings) ~= 'table' or type(sky_settings.celestials) ~= 'table' then
+      return nil
+   end
+   local bodies, names = nil, {}
+   for i, body in pairs(sky_settings.celestials) do
+      if type(body) == 'table' then
+         local fixed_body = nil
+         for _, key in ipairs(SKY_HISTORIES) do
+            local list = sky_list_fixed(body[key])
+            if list then
+               fixed_body = fixed_body or shallow_copy(body)
+               fixed_body[key] = list
+               names[#names + 1] = tostring(body.name) .. '.' .. key
+            end
+         end
+         if fixed_body then
+            bodies = bodies or shallow_copy(sky_settings.celestials)
+            bodies[i] = fixed_body
+         end
+      end
+   end
+   if not bodies then
+      return nil
+   end
+   local fixed = shallow_copy(sky_settings)
+   fixed.celestials = bodies
+   return fixed, table.concat(names, ', ')
+end
+stonehearth_expanded_bugfix_client._sky_settings_fixed = sky_settings_fixed     -- (offline test)
+
+local function fix_sky_light_order()
+   if config('sky_light_order', true) ~= true then
+      return 'off (mods.stonehearth_expanded_bugfix.sky_light_order = false; default true)'
+   end
+   local ok, SR = pcall(radiant.mods.require, 'stonehearth.services.client.sky_renderer.sky_renderer_service')
+   if not ok or type(SR) ~= 'table' then
+      return 'SkyRenderer not found'
+   end
+   -- (runner 8, 2026-12-05: in ACE games one of the two client loads found this slot not stock, and no other mod names
+   -- the function; so our own wrapper from an earlier load of this client counts as in place, and any other holder is
+   -- named in the NOT applied line)
+   local held = SR.parse_sky_settings
+   if held ~= nil and held == rawget(SR, '_stonehearth_expanded_sky_light_order') then
+      log('sky_light_order: on (already in place from an earlier load of this client)')
+      return nil
+   end
+   if not same_span(held, SKY_FILE, 142, 175) then
+      local info = type(held) == 'function' and debug and debug.getinfo and debug.getinfo(held, 'S')
+      local where = info and (tostring(info.source):gsub('\\', '/'):gsub('^@', '') .. ':' .. tostring(info.linedefined) .. '-'
+            .. tostring(info.lastlinedefined)) or tostring(held)
+      return 'SkyRenderer:parse_sky_settings is not the stock one (' .. SKY_FILE .. ':142-175; held by ' .. where .. ')'
+   end
+   local n = { fixed = 0 }
+   stonehearth_expanded_bugfix_client._sky_light_order = n                          -- (offline test)
+   local stock_parse = SR.parse_sky_settings
+   SR.parse_sky_settings = function(self, sky_settings)
+      local fixed, names = sky_settings_fixed(sky_settings)
+      if fixed then
+         n.fixed = n.fixed + 1
+         if n.fixed == 1 or n.fixed % 1000 == 0 then
+            log(string.format('sky_light_order: patched code is running: a sky point between sunrise_peak_end and midday read as sunrise_end, not sunset_start (%s; %d sky loads)',
+                  names, n.fixed))
+         end
+         return stock_parse(self, fixed)
+      end
+      return stock_parse(self, sky_settings)
+   end
+   rawset(SR, '_stonehearth_expanded_sky_light_order', SR.parse_sky_settings)
+   log('sky_light_order: on (a sky point labelled sunset_start between sunrise_peak_end and midday is read as sunrise_end: snow, ACE chilly rain)')
+end
+
 -- -----------------------------------------------------------------------------------------------------------------------
 local ORDER = { 'combat_music_hold', 'stairs_rotate_left', 'client_has_buff', 'party_outline_release', 'path_redraw_skip',
-                'presence_beacon_wait' }
+                'presence_beacon_wait', 'ambient_same_track', 'roof_entry_release', 'first_ping_shown', 'stairs_hole_keep', 'sky_light_order' }
 local APPLY = { combat_music_hold = fix_combat_music_hold, stairs_rotate_left = fix_stairs_rotate_left,
                 client_has_buff = fix_client_has_buff, party_outline_release = fix_party_outline_release,
-                path_redraw_skip = fix_path_redraw_skip, presence_beacon_wait = fix_presence_beacon_wait }
+                path_redraw_skip = fix_path_redraw_skip, presence_beacon_wait = fix_presence_beacon_wait,
+                ambient_same_track = fix_ambient_same_track, roof_entry_release = fix_roof_entry_release,
+                first_ping_shown = fix_first_ping_shown, stairs_hole_keep = fix_stairs_hole_keep, sky_light_order = fix_sky_light_order }
 stonehearth_expanded_bugfix_client._fixes = APPLY
 
 function stonehearth_expanded_bugfix_client:_apply()

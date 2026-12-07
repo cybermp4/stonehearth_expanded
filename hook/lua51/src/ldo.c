@@ -349,6 +349,13 @@ int luaD_precall (lua_State *L, StkId func, int nresults) {
   else {  /* if is a C function, call it */
     CallInfo *ci;
     int n;
+#if defined(RADIANT_LUA_FASTPATHS)
+    if (luai_fpon(LUAI_FP_CCALL)) {  /* [perf] the same statements without the luaD_poscall call (ldo.h) */
+      if (luaD_ccallok(L))
+        return luaD_ccallfast(L, restorestack(L, funcr), nresults);
+      luai_fpcount(L, ccall_slow);
+    }
+#endif
     luaD_checkstack(L, LUA_MINSTACK);  /* ensure minimum stack size */
     ci = inc_ci(L);  /* now `enter' new function */
     ci->func = restorestack(L, funcr);
@@ -416,6 +423,11 @@ void luaD_call (lua_State *L, StkId func, int nResults) {
     else if (L->nCcalls >= (LUAI_MAXCCALLS + (LUAI_MAXCCALLS>>3)))
       luaD_throw(L, LUA_ERRERR);  /* error while handing stack error */
   }
+#if defined(RADIANT_LUA_FASTPATHS)
+  if (luai_fpon(LUAI_FP_CCALL) && ttisfunction(func) && clvalue(func)->c.isC && luaD_ccallok(L))
+    luaD_ccallfast(L, func, nResults);  /* [perf] a C function (metamethods, lua_call): as luaD_precall's C branch */
+  else
+#endif
   if (luaD_precall(L, func, nResults) == PCRLUA)  /* is a Lua function? */
     luaV_execute(L, 1);  /* call it */
   L->nCcalls--;

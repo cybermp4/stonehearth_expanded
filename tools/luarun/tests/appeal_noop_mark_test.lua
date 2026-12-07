@@ -3,7 +3,7 @@
 -- stonehearth_expanded_aifix_server.lua loaded as the baked stonehearth/stonehearth_expanded/aifix_server.lua and the switch on), and drives both
 -- with the same random operations on fake hearthlings, items, calendar, town, catalog and jobs.
 --  A. both switched off (= false): not applied, the class is untouched; default: both applied
---  B. stand-downs: AOC, a moved stock function, a function the stock class does not have, no class
+--  B. stand-downs: a moved stock function, a function the stock class does not have, no class (AOC installed, its fix of this bug not in the slot: applied; aoc_best_of_test)
 --  C. random: every op on both worlds; after every op the server _sv (deep), every side effect (thoughts, subjects,
 --     bubbles, debug shapes, timers, errors) and the op's result are the same; at every tick end the "client" copy of
 --     every appeal datastore (a deep, key-sorted encode of _sv taken when the datastore was marked during the tick;
@@ -37,12 +37,26 @@
 --     match; stock (off) shows the bug: no reveal, no bubble item, no subject.
 --   mutations: seen_ipairs | seen_no_new | seen_new_after (pairs alone: new items taken after the aggregate) |
 --              seen_no_tiebreak | seen_noop_reject (appeal_noop_mark refuses appeal_seen_items' functions)
+--
+-- Also appeal_sample_radius (on by default since 2026-12-04, behaviour: AOC 0.99.1 V-1328, an item seen before counts
+-- anywhere in the sample cube, a new one only inside the radius); the variants above run with it off:
+--   radius          S = RADIUS REFERENCE, F = appeal_sample_radius alone: side effects, _sv, client copies, marks EQUAL
+--   all             S = REFERENCE + RADIUS REFERENCE, F = the three on (the defaults): as noop
+-- RADIUS REFERENCE = the stock file with stock's radius test (:499-505) also on a cached item (:495-496), a minimal text
+-- edit written apart from the mod's code. B checks its stand-downs and that the two others accept its function; R
+-- (directed): an item seen inside the radius, then in the cube's corner outside it, counts in stock and not with the
+-- fix, as for a hearthling that never saw it; the counters match.
+--   mutations: radius_cached_free (the cached item counts anywhere again) | radius_reject (appeal_class refuses the
+--              radius function: the two others stand down)
 -- Usage with a variant: ... <seeds> <ops> <mutation or -> <variant>
 local AP_PATH, MOD_PATH = arg[1], arg[2]
 local SEEDS, OPS = tonumber(arg[3] or '') or 200, tonumber(arg[4] or '') or 3000
 local MUT = (arg[5] ~= nil and arg[5] ~= '-' and arg[5] ~= '') and arg[5] or nil
 local VARIANT = arg[6] or 'noop'
-assert(VARIANT == 'noop' or VARIANT == 'seen' or VARIANT == 'both', 'unknown variant ' .. VARIANT)
+assert(VARIANT == 'noop' or VARIANT == 'seen' or VARIANT == 'both' or VARIANT == 'radius' or VARIANT == 'all', 'unknown variant ' .. VARIANT)
+local V_NOOP = VARIANT == 'noop' or VARIANT == 'both' or VARIANT == 'all'
+local V_SEEN = VARIANT == 'seen' or VARIANT == 'both' or VARIANT == 'all'
+local V_RAD = VARIANT == 'radius' or VARIANT == 'all'
 local function read(p) local f = assert(io.open(p, 'rb')); local s = f:read('*a'); f:close(); return (s:gsub('\r', '')) end
 local AP_SRC, MOD_SRC = read(AP_PATH), read(MOD_PATH)
 debug.getupvalue, debug.setupvalue, debug.sethook, debug.getregistry, debug.setlocal = nil, nil, nil, nil, nil
@@ -65,6 +79,10 @@ elseif MUT == 'seen_new_after' then
    mutate('\n      aggregate_appeal = self:_get_aggregate_appeal_of_items%(items%)\n   else', '\n   else')
 elseif MUT == 'seen_no_tiebreak' then mutate(' or %(rank == highest_rank and highest_id ~= nil and id < highest_id%)', '')
 elseif MUT == 'seen_noop_reject' then mutate('appeal_class%(appeal_seen_fns%)', 'appeal_class(nil)')
+elseif MUT == 'radius_cached_free' then
+   mutate('if target_point and distance_to_squared%(raycast_origin, target_point%) <= MAX_SQUARED_RADIUS then', 'if true then')
+elseif MUT == 'radius_reject' then
+   mutate('and not %(radius_fns ~= nil and radius_fns%[name%] ~= nil and radius_fns%[name%] == fn%)', '')
 elseif MUT then error('unknown mutation ' .. MUT) end
 
 -- the REFERENCE for appeal_seen_items (see the top): plain-text edits of the stock file, each anchor exactly once
@@ -98,6 +116,13 @@ REF_SRC = plain_replace(REF_SRC,   -- the subject loop (stock 303-304): pairs, t
    '      for _, item in ipairs(items) do\n         if not self._recently_seen_entities[item:get_id()] then\n',
    '      for _, item in pairs(items) do\n         if ref_new[item:get_id()] then\n')
 do local _, a = AP_SRC:gsub('\n', ''); local _, b = REF_SRC:gsub('\n', ''); assert(a == b, 'the reference changed the line count') end
+-- the RADIUS REFERENCE (appeal_sample_radius): _get_surrounding_items (stock 495-496) tests a cached item's distance too
+local RADIUS_OLD = '      if recently_seen_entities[id] then\n         result[id] = item\n'
+local RADIUS_NEW = "      if recently_seen_entities[id] then local ref_tp = item:get_component('mob'):get_world_location(); " ..
+                   'if ref_tp and distance_to_squared(raycast_origin, ref_tp) <= MAX_SQUARED_RADIUS then\n         result[id] = item end\n'
+local REF_RADIUS_SRC = plain_replace(AP_SRC, RADIUS_OLD, RADIUS_NEW)
+local REF_ALL_SRC = plain_replace(REF_SRC, RADIUS_OLD, RADIUS_NEW)
+do local _, a = AP_SRC:gsub('\n', ''); local _, b = REF_ALL_SRC:gsub('\n', ''); assert(a == b, 'the radius reference changed the line count') end
 
 -- deterministic RNG (LCG), one per stream
 local function rng_new(seed)
@@ -180,7 +205,9 @@ local function new_world(seed, fixed, opts)
       size = function(t) local n = 0; for _ in pairs(t) do n = n + 1 end; return n end,
       shallow_copy = function(t) local o = {}; for k, v in pairs(t) do o[k] = v end; return o end,
       util = { get_config = function(k, d) if k == 'debug_show_appeal' then return W.debug end return d end,
-               get_global_config = function(k, d) if cfg[k] ~= nil then return cfg[k] end return d end },
+               get_global_config = function(k, d) if cfg[k] ~= nil then return cfg[k] end
+                  if k == 'mods.stonehearth_expanded_aifix.recipe_listen_one' then return false end   -- (recipe_listen_one_test)
+                  return d end },
       log = { write_ = function(_, _, f, ...) W.modlog[#W.modlog + 1] = string.format(f, ...) end },
       events = { listen = function(obj, ev, a, b)
          if ev == 'radiant:required_loaded' then W.required_loaded = function() b(a) end; return { destroy = function() end } end
@@ -286,9 +313,12 @@ do
    for k, v in pairs(W.AppealComponent) do before[k] = v end
    local D = new_world(1, true)
    expect(has(D, 'appeal_noop_mark: applied') and has(D, 'appeal_seen_items: applied'), 'A: both applied by default', D)
-   local F = new_world(1, true, { cfg = { ['mods.stonehearth_expanded_aifix.appeal_noop_mark'] = false, ['mods.stonehearth_expanded_aifix.appeal_seen_items'] = false } })
+   expect(has(D, 'appeal_sample_radius: applied'), 'A: radius applied by default', D)
+   local F = new_world(1, true, { cfg = { ['mods.stonehearth_expanded_aifix.appeal_noop_mark'] = false, ['mods.stonehearth_expanded_aifix.appeal_seen_items'] = false,
+                                          ['mods.stonehearth_expanded_aifix.appeal_sample_radius'] = false } })
    expect(has(F, 'appeal_noop_mark: NOT applied (off (mods.stonehearth_expanded_aifix.appeal_noop_mark = false; default true))'), 'A: switched off', F)
    expect(has(F, 'appeal_seen_items: NOT applied (off (mods.stonehearth_expanded_aifix.appeal_seen_items = false; default true))'), 'A: seen switched off', F)
+   expect(has(F, 'appeal_sample_radius: NOT applied (off (mods.stonehearth_expanded_aifix.appeal_sample_radius = false; default true))'), 'A: radius switched off', F)
    local n = 0
    for k, v in pairs(F.AppealComponent) do
       n = n + 1
@@ -302,12 +332,19 @@ end
 print('A ok')
 
 -- B: stand-downs
-local ON = { ['mods.stonehearth_expanded_aifix.appeal_noop_mark'] = true, ['mods.stonehearth_expanded_aifix.appeal_seen_items'] = false }   -- (both on by default)
-local SEEN = { ['mods.stonehearth_expanded_aifix.appeal_seen_items'] = true, ['mods.stonehearth_expanded_aifix.appeal_noop_mark'] = false }
-local BOTH = { ['mods.stonehearth_expanded_aifix.appeal_seen_items'] = true, ['mods.stonehearth_expanded_aifix.appeal_noop_mark'] = true }
+local RAD_OFF = false   -- appeal_sample_radius in the noop / seen / both worlds (all three are on by default)
+local ON = { ['mods.stonehearth_expanded_aifix.appeal_noop_mark'] = true, ['mods.stonehearth_expanded_aifix.appeal_seen_items'] = false,
+             ['mods.stonehearth_expanded_aifix.appeal_sample_radius'] = RAD_OFF }
+local SEEN = { ['mods.stonehearth_expanded_aifix.appeal_seen_items'] = true, ['mods.stonehearth_expanded_aifix.appeal_noop_mark'] = false,
+               ['mods.stonehearth_expanded_aifix.appeal_sample_radius'] = RAD_OFF }
+local BOTH = { ['mods.stonehearth_expanded_aifix.appeal_seen_items'] = true, ['mods.stonehearth_expanded_aifix.appeal_noop_mark'] = true,
+               ['mods.stonehearth_expanded_aifix.appeal_sample_radius'] = RAD_OFF }
+local RADIUS = { ['mods.stonehearth_expanded_aifix.appeal_sample_radius'] = true, ['mods.stonehearth_expanded_aifix.appeal_seen_items'] = false,
+                 ['mods.stonehearth_expanded_aifix.appeal_noop_mark'] = false }
+local ALL = {}   -- the defaults: the three on
 do
    local W = new_world(1, true, { cfg = ON, aoc = true })
-   expect(has(W, 'appeal_noop_mark: NOT applied (AOC is installed)'), 'B: AOC', W)
+   expect(has(W, 'appeal_noop_mark: applied'), 'B: AOC installed, its V-873 not in the slot: ours applies (aoc_best_of_test)', W)
    W = new_world(1, true, { cfg = ON, src = '\n' .. AP_SRC })
    expect(has(W, 'appeal_noop_mark: NOT applied (AppealComponent:') and has(W, 'is not the stock one'), 'B: moved file', W)
    W = new_world(1, true, { cfg = ON, extra_fn = true })
@@ -320,7 +357,7 @@ do
    expect(has(W, 'appeal_noop_mark: NOT applied (AppealComponent:_check_and_reveal_preferences is not the stock one'), 'B: noop, foreign function', W)
    -- appeal_seen_items
    W = new_world(1, true, { cfg = SEEN, aoc = true })
-   expect(has(W, 'appeal_seen_items: NOT applied (AOC is installed)'), 'B: seen, AOC', W)
+   expect(has(W, 'appeal_seen_items: applied'), 'B: seen, AOC installed, its V-278 not in the slot: ours applies', W)
    W = new_world(1, true, { cfg = SEEN, src = '\n' .. AP_SRC })
    expect(has(W, 'appeal_seen_items: NOT applied (AppealComponent:') and has(W, 'is not the stock one'), 'B: seen, moved file', W)
    W = new_world(1, true, { cfg = SEEN, extra_fn = true })
@@ -342,8 +379,81 @@ do
    for _, name in ipairs({ '_check_and_reveal_preferences', '_sample_environment' }) do
       expect(debug.getinfo(W.AppealComponent[name], 'S').source == '@stonehearth/stonehearth_expanded/aifix_server.lua', 'B: both: ' .. name .. ' replaced', W)
    end
+   -- appeal_sample_radius
+   W = new_world(1, true, { cfg = RADIUS, aoc = true })
+   expect(has(W, 'appeal_sample_radius: applied'), 'B: radius, AOC installed, its V-1328 not in the slot: ours applies', W)
+   W = new_world(1, true, { cfg = RADIUS, src = '\n' .. AP_SRC })
+   expect(has(W, 'appeal_sample_radius: NOT applied (AppealComponent:') and has(W, 'is not the stock one'), 'B: radius, moved file', W)
+   W = new_world(1, true, { cfg = RADIUS, extra_fn = true })
+   expect(has(W, 'appeal_sample_radius: NOT applied (AppealComponent has a function the stock class does not have (shout))'), 'B: radius, extra function', W)
+   W = new_world(1, true, { cfg = RADIUS, no_class = true })
+   expect(has(W, 'appeal_sample_radius: NOT applied (AppealComponent not found)'), 'B: radius, no class', W)
+   W = new_world(1, true, { cfg = ALL, foreign = '_get_surrounding_items' })
+   expect(has(W, 'appeal_sample_radius: NOT applied (AppealComponent:_get_surrounding_items is not the stock one'), 'B: radius, foreign function', W)
+   expect(has(W, 'appeal_seen_items: NOT applied (AppealComponent:_get_surrounding_items is not the stock one') and
+          has(W, 'appeal_noop_mark: NOT applied (AppealComponent:_get_surrounding_items is not the stock one'), 'B: all, another mod\'s _get_surrounding_items', W)
+   W = new_world(1, true, { cfg = RADIUS })
+   expect(has(W, 'appeal_sample_radius: applied') and has(W, 'appeal_seen_items: NOT applied (off') and has(W, 'appeal_noop_mark: NOT applied (off'), 'B: radius alone', W)
+   W = new_world(1, true, { cfg = ALL })
+   expect(has(W, 'appeal_sample_radius: applied') and has(W, 'appeal_seen_items: applied') and has(W, 'appeal_noop_mark: applied'), 'B: all three applied (the others accept the radius function)', W)
+   n = 0
+   for k, v in pairs(W.AppealComponent) do n = n + 1 end
+   expect(n == 23, 'B: all: no new keys (' .. n .. ')')
+   for _, name in ipairs({ '_get_surrounding_items', '_check_and_reveal_preferences', '_sample_environment' }) do
+      expect(debug.getinfo(W.AppealComponent[name], 'S').source == '@stonehearth/stonehearth_expanded/aifix_server.lua', 'B: all: ' .. name .. ' replaced', W)
+   end
 end
 print('B ok')
+
+-- R: directed (appeal_sample_radius): an item seen inside the radius, then from where it is in the cube but not the radius
+do
+   local function r_world(cfg)
+      local W = new_world(1, cfg ~= nil, { cfg = cfg })
+      local e = { name = 'h1', suspended = false, loc = P3(0, 0, 0) }
+      W.ents[1] = e
+      e.get_component = function(_, n)
+         if n == 'stonehearth:subject_matter' then return { add_subject = function() end, add_override = function() end } end
+         return { get_conversation_manager = function() return nil end }
+      end
+      e.add_component = function() return { add_bubble = function() return { destroy = function() end } end } end
+      e.get_player_id = function() return 'p1' end
+      local o = W.AppealComponent()
+      o._entity, o._sv = e, {}
+      o.__saved_variables = { mark_changed = function() W.marks = W.marks + 1 end }
+      o:initialize()
+      o:activate()
+      o:set_item_preferences({}, {})
+      for _, u in ipairs(URIS) do W.values[u] = 1 end
+      local it = { id = 7001, uri = 'u:banner', loc = P3(5, 1, 0) }   -- 5 from the raycast origin (0, 1, 0): inside the radius 6
+      it.get_uri = function() return it.uri end
+      it.get_id = function() return it.id end
+      it.get_component = function(_, n) assert(n == 'mob'); return { get_world_location = function() return it.loc end } end
+      W.items[it.id] = it
+      W.o = o
+      return W
+   end
+   local function sample_at(W, p) W.o._last_location = p; W.o:_sample_environment(); return W.o._sv.last_sample end
+   for _, c in ipairs({ { nil, 'R stock' }, { RADIUS, 'R radius' }, { ALL, 'R all' } }) do
+      local cfg, label = c[1], c[2]
+      local W = r_world(cfg)
+      local first = sample_at(W, P3(0, 0, 0))
+      expect(first == 0.25, label .. ': the item inside the radius counts (' .. tostring(first) .. ')', W)
+      -- from (0, 0, -5) the item is at (5, 0, 5): inside the cube (half side 6), sqrt(50) = 7.1 from it: outside the radius
+      local second = sample_at(W, P3(0, 0, -5))
+      expect(second == (cfg and 0 or 0.25), label .. ': the cached item in the cube\'s corner ' .. (cfg and 'no longer counts' or 'counts (the bug)') .. ' (' .. tostring(second) .. ')', W)
+      local fresh = r_world(cfg)
+      local never = sample_at(fresh, P3(0, 0, -5))
+      expect(never == 0, label .. ': a hearthling that never saw it does not count it (' .. tostring(never) .. ')', fresh)
+      if cfg then
+         local st = W.mod._appeal_sample_radius
+         expect(st and st.samples == 2 and st.left_out == 1, label .. ': counters ' .. (st and (st.samples .. ' / ' .. st.left_out) or 'nil'), W)
+         expect(has(W, 'appeal_sample_radius: patched code is running'), label .. ': "patched code is running"', W)
+         local third = sample_at(W, P3(0, 0, 0))   -- back in range: the cached item counts again
+         expect(third == 0.25, label .. ': back inside the radius it counts again (' .. tostring(third) .. ')', W)
+      end
+   end
+end
+print('R ok')
 
 -- D: directed (appeal_seen_items): one hearthling at the origin, items in view
 local function d_world(cfg)
@@ -452,11 +562,12 @@ end
 local WRITERS = { 'initialize', 'destroy', 'activate', 'generate_item_preferences', 'set_item_preferences',
                   'mark_item_preferences_seen_command', '_reveal_item_preference', '_update_effective_appeal' }
 local COV = { same_untouched = 0, zero_sign = 0, nan = 0 }
-if VARIANT ~= 'seen' then COV.skipped, COV.c2_ahead, COV.c2_pending_marks = 0, 0, 0 end
-if VARIANT ~= 'noop' then COV.seen_subjects_added, COV.seen_revealed, COV.seen_liked_in_view, COV.seen_ties = 0, 0, 0, 0 end
+if V_NOOP then COV.skipped, COV.c2_ahead, COV.c2_pending_marks = 0, 0, 0 end
+if V_SEEN then COV.seen_subjects_added, COV.seen_revealed, COV.seen_liked_in_view, COV.seen_ties = 0, 0, 0, 0 end
+if V_RAD then COV.radius_left_out = 0 end
 for _, w in ipairs(WRITERS) do COV['same_after_' .. w] = 0 end
-local F_CFG = (VARIANT == 'noop' and ON) or (VARIANT == 'seen' and SEEN) or BOTH
-local S_SRC = VARIANT ~= 'noop' and REF_SRC or nil
+local F_CFG = ({ noop = ON, seen = SEEN, both = BOTH, radius = RADIUS, all = ALL })[VARIANT]
+local S_SRC = ({ seen = REF_SRC, both = REF_SRC, radius = REF_RADIUS_SRC, all = REF_ALL_SRC })[VARIANT]   -- (noop: stock)
 local failures, total_ops, total_errors, total_samples, total_ticks = 0, 0, 0, 0, 0
 HIST = {}   -- (global) the current seed's last ops (printed with the first failure)
 local function fail(seed, msg)
@@ -469,7 +580,8 @@ local function run_seed(seed, mode)
    local debug_on = seed % 5 == 0
    local S = new_world(seed, false, { debug = debug_on, src = S_SRC })
    local F = new_world(seed, true, { debug = debug_on, cfg = F_CFG })
-   if (VARIANT ~= 'seen' and not has(F, 'appeal_noop_mark: applied')) or (VARIANT ~= 'noop' and not has(F, 'appeal_seen_items: applied')) then
+   if (V_NOOP and not has(F, 'appeal_noop_mark: applied')) or (V_SEEN and not has(F, 'appeal_seen_items: applied')) or
+      (V_RAD and not has(F, 'appeal_sample_radius: applied')) then
       fail(seed, 'not applied: ' .. table.concat(F.modlog, ' / ')); return
    end
    seed = seed .. ' C' .. mode
@@ -567,7 +679,7 @@ local function run_seed(seed, mode)
       for i = 1, 6 do
          if S.client[i] ~= F.client[i] then
             -- C2: F may hold a NEWER state than S (a pending mark), never an older one
-            if mode == 2 and VARIANT ~= 'seen' and (F.cv[i] or 0) > (S.cv[i] or 0) then
+            if mode == 2 and V_NOOP and (F.cv[i] or 0) > (S.cv[i] or 0) then
                COV.c2_ahead = COV.c2_ahead + 1
             else
                fail(seed, 'tick ' .. total_ticks .. ': client copy of h' .. i .. (mode == 2 and ' is behind' or '') .. '\n  S ' .. tostring(S.client[i]) .. '\n  F ' .. tostring(F.client[i]))
@@ -790,6 +902,10 @@ local function run_seed(seed, mode)
       COV.seen_revealed = COV.seen_revealed + sst.revealed
       COV.seen_liked_in_view = COV.seen_liked_in_view + sst.liked_in_view
       COV.seen_ties = COV.seen_ties + (rawget(S.env, 'REF_TIES') or 0)
+   end
+   local rst = F.mod and F.mod._appeal_sample_radius
+   if rst and V_RAD then
+      COV.radius_left_out = COV.radius_left_out + rst.left_out
    end
 end
 for seed = 1, SEEDS do

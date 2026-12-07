@@ -8,9 +8,17 @@
 # folder (nothing of Radiant's or ACE's is in the repo). Serves http://localhost:<Port>/ only (read-only): /h/ = that
 # folder, /wt/ = this checkout. Then open http://localhost:<Port>/h/harness.html (and ?ssao=0) in a browser; the page
 # title becomes "ALL OK" or "FAILED n". Hit tests need the buttons inside the viewport (about 1000 px high).
+# ?gp=first / between / after / none: only the Gameplay tab block (1.1 item 2: our section right under ACE's "Stonehearth"
+# section in its mod accordion, whichever is made first; none = no ACE, a plain block at the end).
+# ?foreign=css / all: another mod's Settings layer (our own stand-in for GitHub issue #5, AOC): css = a stylesheet hides
+# every child of the Graphics tab but its own box; all = that, plus a didInsertElement without _super, the System tab
+# drawn again and the Sound tab element replaced. Our blocks must be there once each, shown, and a toggle must save.
+# Mutation run: -Extra <an older stonehearth_expanded_settings.js, e.g. from git show> copies it into the temp folder;
+# then ?foreign=all&js=/h/<its file name> loads it instead of this checkout's (the old script must fail there).
 # Usage: powershell -File tools\settings_harness\settings_harness.ps1 [-Port 8765] [-Stock <dir with the original smods>] [-Ace <stonehearth_ace dir>]
+#        [-Extra <file>[,<file>...]]
 param([int] $Port = 8765, [string] $Stock = 'C:\Dev\Stonehearth\stonehearth_expanded_smods\original',
-      [string] $Ace = 'C:\Dev\ace_workshop_0.9.6.21b\stonehearth_ace')
+      [string] $Ace = 'C:\Dev\ace_workshop_0.9.6.21b\stonehearth_ace', [string[]] $Extra = @())
 $ErrorActionPreference = 'Stop'
 $repo = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
 $H = Join-Path $env:TEMP 'shexp_settings_harness'
@@ -32,6 +40,7 @@ foreach ($spec in @(@((Join-Path $Stock 'stonehearth.smod'), '^stonehearth/ui/ro
 New-Item -ItemType Directory -Force (Join-Path $H 'ace') | Out-Null
 Copy-Item (Join-Path $Ace 'ui\shell\settings\settings.html'), (Join-Path $Ace 'ui\shell\settings\settings.less') (Join-Path $H 'ace') -Force
 Copy-Item (Join-Path $PSScriptRoot 'harness.html'), (Join-Path $PSScriptRoot 'harness.js') $H -Force
+foreach ($extraFile in $Extra) { Copy-Item $extraFile $H -Force; "extra: /h/$(Split-Path $extraFile -Leaf)" }
 "$n game files in $H; this checkout: $repo"
 $types = @{ '.html' = 'text/html'; '.js' = 'application/javascript'; '.less' = 'text/plain'; '.css' = 'text/css'; '.png' = 'image/png'
             '.json' = 'application/json'; '.ttf' = 'font/ttf'; '.otf' = 'font/otf'; '.woff' = 'font/woff' }
