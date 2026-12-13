@@ -1,15 +1,15 @@
--- Offline test for the stonehearth_expanded_bugfix AOC list fixes of 2026-11-26 (batch 6, stock code; all on by default):
---  V-661 commands_restore_state   stock commands_component.lua restore: a base command keeps its saved enabled / locked
+-- Offline test for the stonehearth_expanded_bugfix the other mod list fixes of 2026-11-26 (batch 6, stock code; all on by default):
+--  commands_restore_state   stock commands_component.lua restore: a base command keeps its saved enabled / locked
 --                                 state and event data (stock: back to the default, plus a warning per command)
---  V-505 titan_summon_cancel      stock wait_for_requirements_met_encounter.lua: the cancellation event is heard on the
+--  titan_summon_cancel      stock wait_for_requirements_met_encounter.lua: the cancellation event is heard on the
 --                                 player's game master too (where the titan summon is sent), also when the game master
 --                                 appears only at game load; stop() removes both listeners
---  V-621 player_color_release     stock client_state_service.lua: a colour change moves the booking; joins never run out
---  V-838 backpack_unload_wait     stock fill_storage_from_backpack_action.lua: the unload loop waits 5 s, and ends at
+--  player_color_release     stock client_state_service.lua: a colour change moves the booking; joins never run out
+--  backpack_unload_wait     stock fill_storage_from_backpack_action.lua: the unload loop waits 5 s, and ends at
 --                                 once when no backpack item fits the storage (run through the real loop_action.lua,
 --                                 placeholders.lua and pickup_item_type_from_backpack think; 1.1 item 19) (the stock twin
 --                                 of stonehearth_expanded_ace PATCH 35)
---  V-547 dispatch_abandon_keep    stock dispatch_quest_encounter.lua: an abandon request for a quest without an abandon
+--  dispatch_abandon_keep    stock dispatch_quest_encounter.lua: an abandon request for a quest without an abandon
 --                                 edge keeps the quest; with an edge as stock (the dialog halves: the UI tests)
 -- Runs the real stock 1.1.0.949 files under their real names (span checks) and the whole stonehearth_expanded_bugfix file.
 -- Usage: luarun.exe <lua dll> stock_batch6_fixes_test.lua <stock stonehearth dir> <stonehearth_expanded_bugfix_server.lua> [mutation]
@@ -18,7 +18,8 @@
 --   colormove (the old colour stays booked), leavefree (a player who leaves keeps the colour), rebuild (no rebuild when
 --   no colour is free), unload (the loop keeps 2 s), abandonkeep (an abandon deletes the quest again), nofit (the unload
 --   loop waits out its timeout when no backpack item fits the storage), nofilterarg (no filter in the loop's arguments),
---   fitalways (the loop ends while an item still fits)
+--   fitalways (the loop ends while an item still fits), v838_over (with the other mod, the other mod's fix makes our loop 30 s again),
+--   v838_later (with the other mod, applied at once: another mod loaded first keeps its 30 s)
 local K, MOD_PATH, MUTATION = arg[1], arg[2], arg[3]
 local function read(p) local f = assert(io.open(p, 'rb')); local s = f:read('*a'); f:close(); return (s:gsub('\r', '')) end
 local MOD_SRC = read(MOD_PATH)
@@ -39,12 +40,15 @@ local MUTATIONS = {
                  '            if false then' },
    rebuild = { '         rebuild(self)                                                  -- [stonehearth_expanded] leaked bookings of players not here',
                '         local _ = rebuild' },
-   unload = { '   params.break_timeout = wait_ms\n   -- count restock errand failures (only counted: the call goes on to whatever mark_errand_failed is in force)\n   local okr, RD',
-              '   -- count restock errand failures (only counted: the call goes on to whatever mark_errand_failed is in force)\n   local okr, RD' },
+   unload = { '      params.break_timeout = wait_ms\n', '' },
+   v838_over = { "args.name == 'empty backpack' and args.break_timeout == wait_ms then", 'false then' },
+   v838_later = { "   if PAIRS.installed() then\n      return PAIRS.later('backpack_unload_wait'", "   if false then\n      return PAIRS.later('backpack_unload_wait'" },
    abandonkeep = { '      if type(info) == \'table\' and not info.abandon_out_edge then', '      if false then' },
-   nofit = { '      return stock_condition(ai, entity, args) or none_fit(ai, args)\n', '      return stock_condition(ai, entity, args)\n' },
-   nofilterarg = { '      if okp and ph ~= nil then params[FILTER] = ph end\n', '' },
-   fitalways = { '         if not okf or fits then\n            return false\n         end\n      end\n      n.none_fit', '         if false then\n            return false\n         end\n      end\n      n.none_fit' },
+   dq_over = { 'return same_span(fn, DISPATCH_FILE, 124, 131) or twin_file(fn) ~= nil', 'return same_span(fn, DISPATCH_FILE, 124, 131)' },
+   dq_later = { "   if PAIRS.installed() and PAIRS.ace() then\n      return PAIRS.later('dispatch_abandon_keep'", "   if false then\n      return PAIRS.later('dispatch_abandon_keep'" },
+   nofit = { '         return stock_condition(ai, entity, args) or none_fit(ai, args)\n', '         return stock_condition(ai, entity, args)\n' },
+   nofilterarg = { '         if okp and ph ~= nil then params[FILTER] = ph end\n', '' },
+   fitalways = { '            if not okf or fits then\n               return false\n            end\n         end\n         n.none_fit', '            if false then\n               return false\n            end\n         end\n         n.none_fit' },
 }
 if MUTATION then
    local m = MUTATIONS[MUTATION]
@@ -173,9 +177,10 @@ local function alive(obj, ev) local n = 0; for _, l in ipairs(W.events) do if l.
 
 local function world(opts)
    opts = opts or {}
-   W = { log = {}, listen = {}, events = {}, config = opts.config or {}, warnings = 0, destroyed = 0, gm = {}, pops = {}, presence = {} }
+   W = { log = {}, listen = {}, events = {}, config = opts.config or {}, warnings = 0, destroyed = 0, gm = {}, pops = {}, presence = {}, loop = {} }
    _G.stonehearth_expanded_bugfix = nil
-   _G.aoc = nil
+   _G.aoc = opts.other_mod
+   _G.stonehearth_ace = opts.ace
    _G.class = class
    _G.ClientStateService = nil
    _G._radiant = { om = { Entity = 'Entity' }, csg = { Point3 = function(x, y, z) return { x = x, y = y, z = z } end, Point2 = function() return {} end } }
@@ -232,6 +237,7 @@ local function world(opts)
          trigger = trigger,
       },
       get_realtime = function() return 0 end,
+      on_game_loop_once = function(_, fn) W.loop[#W.loop + 1] = fn; return { destroy = function() end } end,
    }
    local function load(key) return assert(loadstring(SRC[key][3], '@' .. SRC[key][2]))() end
    W.CC = load('CC')
@@ -263,12 +269,13 @@ local function world(opts)
          return nil
       end,
    }
+   if opts.before_load then opts.before_load() end
    assert(loadstring(MOD_SRC, '@stonehearth/stonehearth_expanded/bugfix_server.lua'))()
    for _, l in ipairs(W.listen) do l.fn() end
 end
 local function has(s) for _, l in ipairs(W.log) do if l:find(s, 1, true) then return true end end return false end
 
--- V-661 commands_restore_state --------------------------------------------------------------------------------------------
+-- commands_restore_state --------------------------------------------------------------------------------------------
 local function commands_case(restore)
    local comp = setmetatable({ _sv = {}, __saved_variables = { mark_changed = function() end }, _json = { commands = { 'cmd:a', 'cmd:b' } } },
                              { __index = W.CC })
@@ -288,30 +295,30 @@ local function commands_case(restore)
    return { a = c['cmd:a'], b = c['cmd:b'], extra = c['cmd:extra'], gone = c['cmd:gone'], warnings = W.warnings }
 end
 world()
-expect(has('commands_restore_state: applied'), 'V-661: applied by default')
+expect(has('commands_restore_state: applied'), 'the twin: applied by default')
 do
    local s, f = commands_case(W.stock.restore), commands_case(W.CC.restore)
    expect(s.a.enabled == true and s.a.locked_value == nil and s.a.event_data == nil and s.b.enabled == false and s.warnings == 2,
-          'V-661: stock: base commands back to the default, two "already exists" warnings (' .. tostring(s.a.enabled) .. ', ' .. s.warnings .. ')')
+          'the twin: stock: base commands back to the default, two "already exists" warnings (' .. tostring(s.a.enabled) .. ', ' .. s.warnings .. ')')
    expect(f.a.enabled == false and f.a.locked_value == 'lock' and f.a.previous_value == 'prev' and f.a.event_data and f.a.event_data.used == 1
-          and f.a.description == 'A off', 'V-661: fixed: a keeps disabled, locked, its data and the disabled description (' .. tostring(f.a.enabled) .. ', ' .. tostring(f.a.description) .. ')')
-   expect(f.b.enabled == true and f.b.description == 'B on', 'V-661: fixed: b keeps its switched-on state (' .. tostring(f.b.enabled) .. ')')
-   expect(s.extra.enabled == false and f.extra.enabled == false and s.gone == nil and f.gone == nil, 'V-661: a script-added command kept and a missing one dropped, as stock')
-   expect(f.warnings == 0, 'V-661: fixed: no "already exists" warnings (' .. f.warnings .. ')')
+          and f.a.description == 'A off', 'the twin: fixed: a keeps disabled, locked, its data and the disabled description (' .. tostring(f.a.enabled) .. ', ' .. tostring(f.a.description) .. ')')
+   expect(f.b.enabled == true and f.b.description == 'B on', 'the twin: fixed: b keeps its switched-on state (' .. tostring(f.b.enabled) .. ')')
+   expect(s.extra.enabled == false and f.extra.enabled == false and s.gone == nil and f.gone == nil, 'the twin: a script-added command kept and a missing one dropped, as stock')
+   expect(f.warnings == 0, 'the twin: fixed: no "already exists" warnings (' .. f.warnings .. ')')
    local n = stonehearth_expanded_bugfix._commands_restore_state
-   expect(n and n.kept == 2 and n.not_default == 2, 'V-661: counted (kept ' .. tostring(n and n.kept) .. ', not default ' .. tostring(n and n.not_default) .. ')')
+   expect(n and n.kept == 2 and n.not_default == 2, 'the twin: counted (kept ' .. tostring(n and n.kept) .. ', not default ' .. tostring(n and n.not_default) .. ')')
 end
 world({ config = { ['mods.stonehearth_expanded_bugfix.commands_restore_state'] = false } })
-expect(has('commands_restore_state: NOT applied (off') and W.CC.restore == W.stock.restore, 'V-661: off with false')
+expect(has('commands_restore_state: NOT applied (off') and W.CC.restore == W.stock.restore, 'the twin: off with false')
 do   -- a changed file: stands down
    local saved = SRC.CC[3]
    SRC.CC[3] = '\n' .. saved
    world()
-   expect(has('commands_restore_state: NOT applied (CommandsComponent restore / add_command are not the stock ones'), 'V-661: a changed file stands it down')
+   expect(has('commands_restore_state: NOT applied (CommandsComponent restore / add_command are not the stock ones'), 'the twin: a changed file stands it down')
    SRC.CC[3] = saved
 end
 
--- V-505 titan_summon_cancel -------------------------------------------------------------------------------------------------
+-- titan_summon_cancel -------------------------------------------------------------------------------------------------
 local INFO = { cancellation_event = 'stonehearth:summon_titan', requirements = { x = {} }, recheck_delay = '5m' }
 local function wait_case(opts)
    W.destroyed = 0
@@ -328,49 +335,49 @@ local function wait_case(opts)
    return enc
 end
 world()
-expect(has('titan_summon_cancel: applied'), 'V-505: applied by default')
+expect(has('titan_summon_cancel: applied'), 'the twin: applied by default')
 do
    W.WRM._create_cancellation_listener, W.WRM.stop = W.stock.create, W.stock.stop   -- stock first
    local e = wait_case({})
    trigger(W.gm.p1, 'stonehearth:summon_titan')
-   expect(W.destroyed == 0 and not e._sv._cancellation_event_happened, 'V-505: stock: the summon on the game master cancels nothing')
+   expect(W.destroyed == 0 and not e._sv._cancellation_event_happened, 'the twin: stock: the summon on the game master cancels nothing')
    trigger(W.pops.p1, 'stonehearth:summon_titan')
-   expect(W.destroyed == 1, 'V-505: stock: an event on the population cancels')
+   expect(W.destroyed == 1, 'the twin: stock: an event on the population cancels')
 end
 world()
 do
    local e = wait_case({})
-   expect(alive(W.gm.p1, 'stonehearth:summon_titan') == 1 and alive(W.pops.p1, 'stonehearth:summon_titan') == 1, 'V-505: fixed: a listener on each')
+   expect(alive(W.gm.p1, 'stonehearth:summon_titan') == 1 and alive(W.pops.p1, 'stonehearth:summon_titan') == 1, 'the twin: fixed: a listener on each')
    trigger(W.gm.p1, 'stonehearth:summon_titan')
-   expect(W.destroyed == 1 and e._sv._cancellation_event_happened, 'V-505: fixed: the summon on the game master cancels the wait (' .. W.destroyed .. ')')
-   expect(alive(W.gm.p1, 'stonehearth:summon_titan') == 0 and alive(W.pops.p1, 'stonehearth:summon_titan') == 0, 'V-505: fixed: both listeners gone after it')
+   expect(W.destroyed == 1 and e._sv._cancellation_event_happened, 'the twin: fixed: the summon on the game master cancels the wait (' .. W.destroyed .. ')')
+   expect(alive(W.gm.p1, 'stonehearth:summon_titan') == 0 and alive(W.pops.p1, 'stonehearth:summon_titan') == 0, 'the twin: fixed: both listeners gone after it')
    trigger(W.pops.p1, 'stonehearth:summon_titan')
-   expect(W.destroyed == 1, 'V-505: fixed: cancelled once')
-   expect(has('titan_summon_cancel: stonehearth:summon_titan on the game master of p1 cancelled a wait'), 'V-505: one log line')
+   expect(W.destroyed == 1, 'the twin: fixed: cancelled once')
+   expect(has('titan_summon_cancel: stonehearth:summon_titan on the game master of p1 cancelled a wait'), 'the twin: one log line')
    e = wait_case({})                                                  -- the population fires first: the game master one goes too
    trigger(W.pops.p1, 'stonehearth:summon_titan')
-   expect(W.destroyed == 1 and alive(W.gm.p1, 'stonehearth:summon_titan') == 0, 'V-505: fixed: population first: cancelled once, game-master listener gone')
+   expect(W.destroyed == 1 and alive(W.gm.p1, 'stonehearth:summon_titan') == 0, 'the twin: fixed: population first: cancelled once, game-master listener gone')
    e = wait_case({})                                                  -- stopped before the summon: nothing left
    e:stop()
-   expect(alive(W.gm.p1, 'stonehearth:summon_titan') == 0 and alive(W.pops.p1, 'stonehearth:summon_titan') == 0, 'V-505: fixed: stop() removes both')
+   expect(alive(W.gm.p1, 'stonehearth:summon_titan') == 0 and alive(W.pops.p1, 'stonehearth:summon_titan') == 0, 'the twin: fixed: stop() removes both')
    trigger(W.gm.p1, 'stonehearth:summon_titan')
-   expect(W.destroyed == 0, 'V-505: fixed: a stopped wait is not cancelled again')
+   expect(W.destroyed == 0, 'the twin: fixed: a stopped wait is not cancelled again')
    e = wait_case({ restore = true, no_gm = true })                    -- restored while the game master is not there yet
-   expect(alive(radiant, 'radiant:game_loaded') == 1 and alive(W.pops.p1, 'stonehearth:summon_titan') == 1, 'V-505: fixed: restore without a game master: waits for game load')
+   expect(alive(radiant, 'radiant:game_loaded') == 1 and alive(W.pops.p1, 'stonehearth:summon_titan') == 1, 'the twin: fixed: restore without a game master: waits for game load')
    W.gm.p1 = { name = 'gm p1 (loaded)' }
    trigger(radiant, 'radiant:game_loaded')
-   expect(alive(W.gm.p1, 'stonehearth:summon_titan') == 1, 'V-505: fixed: the game-master listener made at game load')
+   expect(alive(W.gm.p1, 'stonehearth:summon_titan') == 1, 'the twin: fixed: the game-master listener made at game load')
    trigger(W.gm.p1, 'stonehearth:summon_titan')
-   expect(W.destroyed == 1, 'V-505: fixed: a restored wait is cancelled by the summon')
+   expect(W.destroyed == 1, 'the twin: fixed: a restored wait is cancelled by the summon')
    e = wait_case({ info = { requirements = { x = {} }, recheck_delay = '5m' } })   -- no cancellation event: no listeners
-   expect(alive(W.gm.p1, 'stonehearth:summon_titan') == 0 and alive(W.pops.p1, 'stonehearth:summon_titan') == 0, 'V-505: no cancellation event: no listener')
+   expect(alive(W.gm.p1, 'stonehearth:summon_titan') == 0 and alive(W.pops.p1, 'stonehearth:summon_titan') == 0, 'the twin: no cancellation event: no listener')
    local n = stonehearth_expanded_bugfix._titan_summon_cancel
-   expect(n and n.cancelled == 2 and n.deferred == 1, 'V-505: counted (' .. tostring(n and n.cancelled) .. ' / ' .. tostring(n and n.deferred) .. ')')
+   expect(n and n.cancelled == 2 and n.deferred == 1, 'the twin: counted (' .. tostring(n and n.cancelled) .. ' / ' .. tostring(n and n.deferred) .. ')')
 end
 world({ config = { ['mods.stonehearth_expanded_bugfix.titan_summon_cancel'] = 'off' } })
-expect(has('titan_summon_cancel: NOT applied (off'), 'V-505: off with "off"')
+expect(has('titan_summon_cancel: NOT applied (off'), 'the twin: off with "off"')
 
--- V-621 player_color_release ------------------------------------------------------------------------------------------------
+-- player_color_release ------------------------------------------------------------------------------------------------
 local function service()
    local svc = setmetatable({ __saved_variables = { mark_changed = function() end, get_data = function(self) self.d = self.d or {}; return self.d end } },
                             { __index = W.CSS })
@@ -402,28 +409,28 @@ local function churn(svc, rounds, change)
 end
 local function bookings(svc, pid) local r = {}; for name, owner in pairs(svc._sv._colors) do if owner == pid then r[#r + 1] = name end end table.sort(r); return r end
 world()
-expect(has('player_color_release: applied'), 'V-621: applied by default')
+expect(has('player_color_release: applied'), 'the twin: applied by default')
 do
    W.CSS.set_color_command, W.CSS._get_next_unused_color, W.CSS.remove_player = W.stock.set_color, W.stock.next_color, W.stock.remove   -- stock first
    local r1, r2 = churn(service(), 9, false), churn(service(), 9, true)
    expect(r1:find('table index is nil', 1, true) ~= nil and r2:find('table index is nil', 1, true) ~= nil,
-          'V-621: stock: 8 players who joined and left (with or without a colour change), the 9th join raises (' .. r1 .. ' / ' .. r2 .. ')')
+          'the twin: stock: 8 players who joined and left (with or without a colour change), the 9th join raises (' .. r1 .. ' / ' .. r2 .. ')')
 end
 world()
 do
    local f = service()
    local r = churn(f, 20, false) .. ' / ' .. churn(f, 20, true)
-   expect(r == 'ok / ok', 'V-621: fixed: 40 players joined and left, half with a colour change: no error (' .. r .. ')')
+   expect(r == 'ok / ok', 'the twin: fixed: 40 players joined and left, half with a colour change: no error (' .. r .. ')')
    local booked = 0
    for _ in pairs(f._sv._colors) do booked = booked + 1 end
-   expect(booked == 0, 'V-621: fixed: nothing left booked once everyone left (' .. booked .. ')')
+   expect(booked == 0, 'the twin: fixed: nothing left booked once everyone left (' .. booked .. ')')
    local one = service()                                              -- one join and leave, no colour change: freed at once
    one:add_player('solo')
    local had = #bookings(one, 'solo')
    one:remove_player('solo')
    local left = 0
    for _ in pairs(one._sv._colors) do left = left + 1 end
-   expect(had == 1 and left == 0, 'V-621: fixed: a player who leaves frees the colour at once (' .. had .. ' / ' .. left .. ')')
+   expect(had == 1 and left == 0, 'the twin: fixed: a player who leaves frees the colour at once (' .. had .. ' / ' .. left .. ')')
    -- a present player who changes colour keeps exactly one booking, the new one
    f:add_player('host')
    local first = bookings(f, 'host')
@@ -431,28 +438,28 @@ do
    f:set_color_command({ player_id = 'host' }, {}, target)
    local mine = bookings(f, 'host')
    expect(#first == 1 and #mine == 1 and mine[1] == target and f._sv.client_states.host:get_color_name() == target and W.presence.host ~= nil,
-          'V-621: fixed: the change moves the booking (' .. table.concat(first, ',') .. ' -> ' .. table.concat(mine, ',') .. ')')
+          'the twin: fixed: the change moves the booking (' .. table.concat(first, ',') .. ' -> ' .. table.concat(mine, ',') .. ')')
    f:add_player('guest')
-   expect(bookings(f, 'guest')[1] ~= target, 'V-621: fixed: the next join does not get the host\'s new colour')
+   expect(bookings(f, 'guest')[1] ~= target, 'the twin: fixed: the next join does not get the host\'s new colour')
    -- a save with leaked bookings (from before the fix): the join rebuilds them first
    local leaked = service()
    for i = 1, 8 do leaked._sv._colors['c' .. i] = 'left' .. i end
    local ok, err = pcall(leaked.add_player, leaked, 'newcomer')
    expect(ok and leaked._sv.client_states.newcomer ~= nil and has('bookings of players no longer here released'),
-          'V-621: fixed: all 8 leaked: the join rebuilds and gets a colour (' .. tostring(err) .. ')')
+          'the twin: fixed: all 8 leaked: the join rebuilds and gets a colour (' .. tostring(err) .. ')')
    -- 8 players here, a 9th joins: a colour is shared instead of the error
    local full = service()
    for i = 1, 8 do full:add_player('p' .. i) end
    ok, err = pcall(full.add_player, full, 'p9')
-   expect(ok and full._sv.client_states.p9 ~= nil and has('no free player colour left; c1 is shared'), 'V-621: fixed: a 9th player: c1 shared, no error (' .. tostring(err) .. ')')
+   expect(ok and full._sv.client_states.p9 ~= nil and has('no free player colour left; c1 is shared'), 'the twin: fixed: a 9th player: c1 shared, no error (' .. tostring(err) .. ')')
    local held = 0
    for i = 1, 8 do held = held + #bookings(full, 'p' .. i) end
-   expect(held == 8, 'V-621: the 8 others keep their bookings (' .. held .. ')')
+   expect(held == 8, 'the twin: the 8 others keep their bookings (' .. held .. ')')
 end
 world({ config = { ['mods.stonehearth_expanded_bugfix.player_color_release'] = 0 } })
-expect(has('player_color_release: NOT applied (off'), 'V-621: off with 0')
+expect(has('player_color_release: NOT applied (off'), 'the twin: off with 0')
 
--- V-838 backpack_unload_wait ------------------------------------------------------------------------------------------------
+-- backpack_unload_wait ------------------------------------------------------------------------------------------------
 world()
 expect(has('backpack_unload_wait: applied') and W.params.break_timeout == 5000, 'C5: applied by default, 5 s (' .. tostring(W.params.break_timeout) .. ')')
 do
@@ -496,8 +503,65 @@ do   -- ACE's override (another file) is what the stock path loads in ACE games:
           'C5: ACE\'s file loaded: stands down (PATCH 35 does it there)')
    SRC.FILL[2] = saved
 end
+-- D.0 (the user 2026-12-11: our 5 s replaces the other mod's 30 s): with the other mod installed decided at the first game loop; ours goes over
+-- the other mod's fix on LooperAction:get_break_timeout for our loop only. The stand-ins: stock's get_break_timeout (134-137, its
+-- two lines) and, for the twin, our own one-line raise to 30 s for "empty backpack" loops in a chunk named like the other mod's file.
+do
+   local LA, raised
+   local function stock_la()
+      LA = { get_break_timeout = assert(loadstring(string.rep('\n', 133) .. 'return function(self)\nassert(self._args.break_timeout)\nreturn self._args.break_timeout\nend',
+                                                   '@stonehearth/ai/actions/loop_action.lua'))() }
+      raised = { n = 0 }
+   end
+   local function v838()
+      LA.get_break_timeout = assert(loadstring('local inner, c = ...\nreturn function(self, ...) local t = inner(self, ...) if self._args.name == "empty backpack" and t < 30000 then c.n = c.n + 1 return 30000 end return t end',
+                                               '@aoc/patches/v838_backpackloop.lua'))(LA.get_break_timeout, raised)
+   end
+   local function hook_require()
+      local req = radiant.mods.require
+      radiant.mods.require = function(p) if p == 'stonehearth.ai.actions.loop_action' then return LA end return req(p) end
+   end
+   local function timeout(name, t) return LA.get_break_timeout({ _args = { name = name, break_timeout = t } }) end
+   local function loops() for _, fn in ipairs(W.loop) do fn() end end
+   -- E1 another mod loaded first: the twin is on get_break_timeout before ours loads
+   stock_la()
+   world({ other_mod = {}, before_load = function() hook_require(); v838() end })
+   local rd_mark = W.RD.mark_errand_failed
+   expect(has('backpack_unload_wait: another mod is installed: decided at the first game loop') and W.params.break_timeout == 2000,
+          'C5 the other mod first: decided at the first game loop, nothing before (' .. tostring(W.params.break_timeout) .. ')')
+   loops()
+   expect(W.params.break_timeout == 5000 and timeout('empty backpack', 5000) == 5000 and raised.n == 0,
+          'C5 the other mod first: our loop keeps our 5 s over the twin (' .. tostring(timeout('empty backpack', 5000)) .. ', the twin raised ' .. raised.n .. ')')
+   expect(timeout('empty backpack', 2000) == 30000 and timeout('other', 1000) == 1000,
+          'C5 the other mod first: another "empty backpack" loop still goes to the twin, other loops unchanged')
+   expect(has('ours goes over the other mod\'s fix (v838_backpackloop.lua)') and has('backpack_unload_wait: applied at the first game loop'),
+          'C5 the other mod first: the over line and the applied line')
+   expect(W.RD.mark_errand_failed == rd_mark and has('restock errand failures not counted (the other mod)'), 'C5 the other mod: no counting wrapper on mark_errand_failed')
+   -- E2 ours first: the other mod installs the twin after our file, before the first game loop
+   stock_la()
+   world({ other_mod = {}, before_load = hook_require })
+   v838()
+   loops()
+   expect(W.params.break_timeout == 5000 and timeout('empty backpack', 5000) == 5000 and raised.n == 0,
+          'C5 ours first: our 5 s over the twin (' .. tostring(timeout('empty backpack', 5000)) .. ')')
+   -- E3 the other mod without the twin (its kill switch): applied, get_break_timeout left stock's
+   stock_la()
+   local stock_fn = LA.get_break_timeout
+   world({ other_mod = {}, before_load = hook_require })
+   loops()
+   expect(W.params.break_timeout == 5000 and LA.get_break_timeout == stock_fn and not has('ours goes over the other mod\'s fix'),
+          'C5 the other mod, the twin off: applied, get_break_timeout untouched')
+   -- E4 switch off with the other mod: nothing
+   stock_la()
+   v838()
+   local v838_fn = LA.get_break_timeout
+   world({ other_mod = {}, before_load = hook_require, config = { ['mods.stonehearth_expanded_bugfix.backpack_unload_wait'] = false } })
+   loops()
+   expect(W.params.break_timeout == 2000 and LA.get_break_timeout == v838_fn and has('backpack_unload_wait: NOT applied (off'),
+          'C5 the other mod, switch off: the twin left alone')
+end
 
--- V-547 dispatch_abandon_keep ---------------------------------------------------------------------------------------------
+-- dispatch_abandon_keep ---------------------------------------------------------------------------------------------
 local function quest_case(abandon)
    local q = setmetatable({ _sv = {}, __saved_variables = { mark_changed = function() end } }, { __index = W.DQ })
    q:initialize()
@@ -510,32 +574,81 @@ local function quest_case(abandon)
    return { ok = ok, err = err, removed = bulletin.removed, kept = q._sv.bulletin == bulletin, out_edge = q._sv.resolved_out_edge, next = next_triggered }
 end
 world()
-expect(has('dispatch_abandon_keep: applied'), 'V-547: applied by default')
+expect(has('dispatch_abandon_keep: applied'), 'the twin: applied by default')
 do
    local none, edge = quest_case(nil), quest_case('abandoned')
    expect(none.ok and not none.removed and none.kept and none.out_edge == nil and none.next == 0,
-          'V-547: fixed: a quest without an abandon edge is kept (bulletin there, no edge, arc not moved)')
-   expect(has('dispatch_abandon_keep: an abandon request for a quest without an abandon edge (quest) kept the quest'), 'V-547: one log line')
+          'the twin: fixed: a quest without an abandon edge is kept (bulletin there, no edge, arc not moved)')
+   expect(has('dispatch_abandon_keep: an abandon request for a quest without an abandon edge (quest) kept the quest'), 'the twin: one log line')
    expect(edge.ok and edge.removed and not edge.kept and edge.out_edge == 'abandoned' and edge.next == 1,
-          'V-547: a quest with an abandon edge: abandoned as stock (bulletin removed, the edge taken)')
-   expect(stonehearth_expanded_bugfix._dispatch_abandon_keep.kept == 1, 'V-547: counted')
+          'the twin: a quest with an abandon edge: abandoned as stock (bulletin removed, the edge taken)')
+   expect(stonehearth_expanded_bugfix._dispatch_abandon_keep.kept == 1, 'the twin: counted')
 end
 world({ config = { ['mods.stonehearth.stonehearth_expanded_dispatch_abandon_keep'] = 0 } })
 do
    local none = quest_case(nil)
    expect(has('dispatch_abandon_keep: NOT applied (off') and none.removed and not none.kept and none.next == 0,
-          'V-547: off with 0: stock deletes the quest (bulletin removed, the arc stays)')
+          'the twin: off with 0: stock deletes the quest (bulletin removed, the arc stays)')
 end
 world({ config = { ['mods.stonehearth.stonehearth_expanded_dispatch_abandon_keep'] = 'maybe' } })
 expect(has('dispatch_abandon_keep: applied') and has('mods.stonehearth.stonehearth_expanded_dispatch_abandon_keep = maybe is not a switch value'),
-       'V-547: a junk setting: the default (on) with one log line')
+       'the twin: a junk setting: the default (on) with one log line')
 do   -- a changed file: stands down
    local saved = SRC.DQ[3]
    SRC.DQ[3] = '\n' .. saved
    world()
-   expect(has('dispatch_abandon_keep: NOT applied (DispatchQuest:_on_abandon is not the stock one'), 'V-547: a changed file stands it down')
+   expect(has('dispatch_abandon_keep: NOT applied (DispatchQuest:_on_abandon is not the stock one'), 'the twin: a changed file stands it down')
    SRC.DQ[3] = saved
 end
+
+
+-- with the other mod (D.0, 2026-12-11): ours goes over the other mod's fix (and the twin, another bug) in either load order; with ACE at
+-- the first game loop. The other mod's functions are stand-ins of our own (one-line wrappers counting their calls, in chunks named
+-- like the other mod's patch files; nothing of the other mod's code).
+local function twin_like(file, inner, key)
+   return assert(loadstring('local inner, W, key = ...; return function(...) W.other_mod[key] = (W.other_mod[key] or 0) + 1; return inner(...) end',
+                            '@aoc/patches/' .. file))(inner, W, key)
+end
+local function abandon_pair(tag, keys)
+   W.other_mod = {}
+   local none = quest_case(nil)
+   local passed_none = 0
+   for _, k in ipairs(keys) do passed_none = passed_none + (W.other_mod[k] or 0) end
+   local edge = quest_case('abandoned')
+   expect(none.ok and none.kept and not none.removed and none.next == 0 and passed_none == 0,
+          tag .. ': a quest without an abandon edge: ours keeps it, the other mod\'s wrappers not reached')
+   local all = edge.ok and edge.removed and edge.out_edge == 'abandoned' and edge.next == 1
+   for _, k in ipairs(keys) do all = all and W.other_mod[k] == 1 end
+   expect(all, tag .. ': a quest with an abandon edge passes on through the other mod\'s wrappers to stock\'s')
+end
+world({ other_mod = {}, before_load = function() W.other_mod = {}; W.DQ._on_abandon = twin_like('v547_dispatch_abandon.lua', W.DQ._on_abandon, 'v547') end })
+expect(has('dispatch_abandon_keep: ours goes over the other mod\'s _on_abandon (v547_dispatch_abandon.lua)') and has('dispatch_abandon_keep: applied'),
+       'the twin the other mod first, no ACE: ours goes over the twin at apply')
+abandon_pair('the twin the other mod first, no ACE', { 'v547' })
+world({ other_mod = {} })
+expect(has('dispatch_abandon_keep: applied') and not has('goes over the other mod'), 'the twin ours first, no ACE: applied over stock (the twin\'s own check then skips)')
+local function ace_case(setup)
+   world({ other_mod = {}, ace = {} })
+   local stock = W.DQ._on_abandon
+   local at_apply = has('dispatch_abandon_keep: another mod is installed: decided at the first game loop') and not has('dispatch_abandon_keep: applied')
+         and W.DQ._on_abandon == stock
+   W.other_mod = {}
+   setup(stock)                                                       -- The other mod installs inside ACE's event
+   for _, fn in ipairs(W.loop) do fn() end
+   return at_apply
+end
+expect(ace_case(function(stock)
+   W.DQ._on_abandon = twin_like('v546_onceonly.lua', stock, 'v546')
+   W.DQ._on_abandon = twin_like('v547_dispatch_abandon.lua', W.DQ._on_abandon, 'v547')
+end), 'the twin with ACE: nothing at apply (the twin finds stock\'s at its install), decided at the first game loop')
+expect(has('dispatch_abandon_keep: ours goes over the other mod\'s _on_abandon (v547_dispatch_abandon.lua)')
+       and has('dispatch_abandon_keep: applied at the first game loop'), 'the twin with ACE: ours goes over the twin over the twin')
+abandon_pair('the twin with ACE', { 'v547', 'v546' })
+ace_case(function(stock) W.DQ._on_abandon = twin_like('v546_onceonly.lua', stock, 'v546') end)
+expect(has('dispatch_abandon_keep: ours goes over the other mod\'s _on_abandon (v546_onceonly.lua)'), 'the twin with ACE, the twin off: ours goes over the twin')
+abandon_pair('the twin with ACE, the twin off', { 'v546' })
+ace_case(function(stock) W.DQ._on_abandon = twin_like('../../other_mod/x.lua', stock, 'other') end)
+expect(has('dispatch_abandon_keep: NOT applied at the first game loop (_on_abandon is held by'), 'the twin with ACE, another mod in the slot: ours stays out')
 
 print(string.format('%d passed, %d failed', passes, fails))
 if fails > 0 then print('FAIL: ' .. fails .. (MUTATION and (' (mutation ' .. MUTATION .. ')') or '')) else print('PASS' .. (MUTATION and (' (mutation ' .. MUTATION .. ')') or '')) end

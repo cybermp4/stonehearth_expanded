@@ -1,0 +1,23 @@
+SHEXPDIFF 1
+base 33DD99C177B9D79034C6DFE2E635D00D924AF6CA810AB3560CD2CB5E0C661D07 120
+result 5E8D371E612E1D2F441942F07A81D25E060CD4B1CEBE5011CF1E1CACA4F4CF51 120
+@ 4 1 1
+local stonehearth_expanded_baked_ok, stonehearth_expanded_baked = pcall(require, 'stonehearth.stonehearth_expanded.baked'); stonehearth_expanded_baked_ok = stonehearth_expanded_baked_ok and type(stonehearth_expanded_baked) == 'table'   -- [stonehearth_expanded] base-game fixes baked into this file (baked.lua explains the lines)
+@ 12 1 1
+local stonehearth_expanded_waiting = setmetatable({}, { __mode = 'k' })   -- [stonehearth_expanded] path_renderer_lazy: renderers made while the path display was off (comment at :55)
+@ 14 1 1
+   SHOW_HEARTHLING_PATHS = radiant.util.get_config('show_hearthling_paths') if SHOW_HEARTHLING_PATHS or SHOW_NPC_PATHS then local stonehearth_expanded_list = {} for r in pairs(stonehearth_expanded_waiting) do stonehearth_expanded_list[#stonehearth_expanded_list + 1] = r end for _, r in ipairs(stonehearth_expanded_list) do stonehearth_expanded_waiting[r] = nil if r._stonehearth_expanded_follow then radiant.xpcall(r._stonehearth_expanded_follow) end end end   -- [stonehearth_expanded] path_renderer_lazy: the renderers waiting for the path display get their node and traces now
+@ 32 1 1
+   local stonehearth_expanded_lazy = stonehearth_expanded_baked_ok and not (SHOW_HEARTHLING_PATHS or SHOW_NPC_PATHS) and stonehearth_expanded_baked.on('path_renderer_lazy')   -- [stonehearth_expanded] path_renderer_lazy
+@ 34 1 1
+   if not stonehearth_expanded_lazy then self._path_node = RenderRootNode:add_debug_shapes_node('pathfinder for ' .. tostring(self._entity)) end   -- [stonehearth_expanded] path_renderer_lazy
+@ 39 1 1
+                              if self._path_node then self:_update_shape() end   -- [stonehearth_expanded] path_renderer_lazy: no node yet, nothing to draw
+@ 41 1 1
+   local function stonehearth_expanded_follow(later)   -- [stonehearth_expanded] path_renderer_lazy: stock's lines 43-50, run now or when the path display is turned on (later: no push, as stock draws nothing at that moment)
+@ 46 1 1
+               if not later then self._grid_location_trace:push_object_state() end   -- [stonehearth_expanded] path_renderer_lazy
+@ 50 1 1
+   end if stonehearth_expanded_lazy then self._stonehearth_expanded_follow = function() self._stonehearth_expanded_follow = nil if not self._path_trace then return end self._path_node = RenderRootNode:add_debug_shapes_node('pathfinder for ' .. tostring(self._entity)) self._path_node:create_buffers() stonehearth_expanded_follow(true) end stonehearth_expanded_waiting[self] = true stonehearth_expanded_baked.ran('path_renderer_lazy', 'a path renderer made while the path display is off: no node, grid trace or visible-volume listener until it is turned on') else stonehearth_expanded_follow(false) end   -- [stonehearth_expanded] path_renderer_lazy
+@ 54 1 1
+if stonehearth_expanded_baked_ok then stonehearth_expanded_baked.own('path_renderer_lazy', PathfinderRenderer, 'initialize', PathfinderRenderer.initialize, { 'v062_fix.lua' }) end   -- [stonehearth_expanded] path_renderer_lazy (exact, switch mods.stonehearth.stonehearth_expanded_path_renderer_lazy): while neither show_hearthling_paths nor show_npc_paths is on, stock still gave every hearthling's renderer a debug-shapes node (:35), a grid-location trace that ran _update_shape on every step it took (:43-47) and a visible-volume listener (:49-50), all to draw nothing (:99). Such a renderer now keeps only its path trace (:37-41, so the path it knows stays stock's) and its colour listener; when the setting is turned on in the game (on_config_changed :14-16, from settings_call_handler.lua:4-7), it gets the node, with the empty buffers stock's node has by then, and the trace and listener, which draw on the next step or path change, as stock's do. A renderer made while a setting is on is stock's. The switch off runs stock's code.

@@ -20,7 +20,7 @@
 --     different foods cannot change)
 --  S. stonehearth_expanded_bugfix's stock twin on the REAL stock eating_lib (no ACE): the same order / tie / 1.0 checks for stock's
 --     rater (quality 1-6, preference match or not); stands down with ACE loaded, with the switch false, and
---     for a moved stock function (AOC: applied)
+--     for a moved stock function (the other mod: applied)
 -- Usage: luarun.exe <lua dll> food_quality_first_test.lua <stock eating_lib.lua> <ACE ace_eating_lib.lua>
 --        <stonehearth_expanded_ace_server.lua> <stonehearth_expanded_bugfix_server.lua>
 local STOCK_PATH, ACE_PATH, MOD_PATH, BF_PATH = arg[1], arg[2], arg[3], arg[4]
@@ -278,10 +278,10 @@ local function load_stock(src)
    local S = assert(loadstring(src or STOCK_SRC, '@stonehearth/ai/lib/eating_lib.lua'))()
    return S
 end
-local function apply_bf(el, bf_switch, ace_loaded, aoc)
+local function apply_bf(el, bf_switch, ace_loaded, other_mod)
    W.log, W.bf_switch = {}, bf_switch
    EL = el
-   _G.stonehearth_expanded_bugfix, _G.aoc = nil, aoc and {} or nil
+   _G.stonehearth_expanded_bugfix, _G.aoc = nil, other_mod and {} or nil
    _G.stonehearth_ace = ace_loaded and {} or nil
    radiant.mods = { require = function(p) if p == 'stonehearth.ai.lib.eating_lib' then return EL end return nil end,
                     load_script = function(p) error('not stubbed ' .. p) end }
@@ -333,11 +333,11 @@ expect(has('BF food_quality_first: NOT applied (off (mods.stonehearth_expanded_b
 local SC = load_stock()
 local sc_fn = SC.make_food_rater
 apply_bf(SC, nil, false, true)
-expect(has('BF food_quality_first: applied') and SC.make_food_rater ~= sc_fn, 'S: AOC: applied (AOC has no fix of this bug)')
+expect(has('BF food_quality_first: applied') and SC.make_food_rater ~= sc_fn, 'S: the other mod: applied (the other mod has no fix of this bug)')
 local SM = load_stock('\n' .. STOCK_SRC)
 local sm_fn = SM.make_food_rater
 apply_bf(SM, nil, false, false)
 expect(has('BF food_quality_first: NOT applied (EatingLib.make_food_rater is not the stock one') and SM.make_food_rater == sm_fn, 'S: moved')
 _G.stonehearth_ace, _G.aoc = {}, nil
-print(string.format('S ok (stock twin: %d item pairs, %d ties by item quality, 1.0 stays 1.0; stands down with ACE / switch false / AOC / moved)', s_pairs, s_ties))
+print(string.format('S ok (stock twin: %d item pairs, %d ties by item quality, 1.0 stays 1.0; stands down with ACE / switch false / the other mod / moved)', s_pairs, s_ties))
 print('PASS')

@@ -4,7 +4,7 @@
 -- ace_drop_carrying_when_idle_action.lua (mixed in as radiant.mixin does), with the build_site_items_test world (so
 -- build_site_drops' wrapper of the maybe-drop run is there too).
 --  A. applied by default (stock game: both bugfix fixes; ACE game: wrong_material_backpack + PATCH 110, the bugfix's
---     idle fix sees ACE's run and stays off); each switch off, a changed stock function: not applied (AOC installed: applied)
+--     idle fix sees ACE's run and stays off); each switch off, a changed stock function: not applied (the other mod installed: applied)
 --  B. wrong_material_backpack: the wrong material with room in the backpack goes into it (thinking: CURRENT.carrying nil,
 --     CURRENT.storage holds it; run: out of the hands into the backpack, no putdown effect, nothing on the ground,
 --     counted); the think output otherwise as stock's; backpack full while thinking or by the run: into the backpack
@@ -230,7 +230,7 @@ local function world(opts)
    W.modules = { ['stonehearth.components.incapacitation.incapacitation_component'] = W.IC, ['stonehearth.components.ai.ai_component'] = W.AIC,
                  ['stonehearth.ai.actions.drop_carrying_when_idle_action'] = W.DCI,
                  ['stonehearth.lib.entity_forms.entity_forms_lib'] = { get_forms = function() return nil end, get_in_world_form = function() return nil end } }
-   _G.aoc = opts.aoc and {} or nil
+   _G.aoc = opts.other_mod and {} or nil
    _G.stonehearth_expanded_bugfix, _G.stonehearth_expanded_ace = nil, nil
    assert(loadstring(BF_SRC, '@stonehearth/stonehearth_expanded/bugfix_server.lua'))()
    if opts.ace then
@@ -331,10 +331,10 @@ for _, case in ipairs({ { opts = { cfg = { wrong_material_backpack = false } }, 
    world(case.opts)
    expect(has(case.line), 'A: ' .. case.line)
 end
-world({ aoc = true })
-expect(has('wrong_material_backpack: applied') and has('idle_drop_grace: applied'), 'A: AOC installed: both applied (AOC has no fix of these bugs)')
-world({ ace = true, aoc = true })
-expect(has('idle_drop_grace_ace: applied'), 'A: ACE + AOC: PATCH 110 applied (AOC has no fix of this bug)')
+world({ other_mod = true })
+expect(has('wrong_material_backpack: applied') and has('idle_drop_grace: applied'), 'A: the other mod installed: both applied (the other mod has no fix of these bugs)')
+world({ ace = true, other_mod = true })
+expect(has('idle_drop_grace_ace: applied'), 'A: ACE + the other mod: PATCH 110 applied (the other mod has no fix of this bug)')
 
 -- B ------------------------------------------------------------------------------------------------------------------
 -- open ground (no building): stock drops in front, (3,0,-1) for a citizen at (3,0,0) facing 0
@@ -435,7 +435,7 @@ for _, case in ipairs({ { what = 'stock game', opts = {}, want = B2, runs = 1 },
                         { what = 'ACE game, bugfix switch off', opts = { ace = true, cfg = { idle_drop_grace = false } }, want = B1, runs = 0 },
                         { what = 'ACE game, bugfix switch off, bugfix applied first', opts = { ace = true, monkey_between = true, cfg = { idle_drop_grace = false } }, want = B1, runs = 0 },
                         { what = 'ACE game, PATCH 110 off', opts = { ace = true, cfg = { stonehearth_expanded_idle_drop_grace_ace = 0 } }, want = B1, runs = 0 },
-                        { what = 'AOC (no AOC fix of this bug: ours as in the stock game)', opts = { aoc = true }, want = B2, runs = 1 } }) do
+                        { what = 'the other mod (no other mod fix of this bug: ours as in the stock game)', opts = { other_mod = true }, want = B2, runs = 1 } }) do
    world(case.opts)
    it = item('stone')
    c = builder(P3(3, 0, 0), it)

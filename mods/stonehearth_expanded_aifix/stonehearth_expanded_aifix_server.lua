@@ -1,6 +1,6 @@
 -- Stonehearth Expanded AI fixes (dev): exact runtime optimizations of the stock Stonehearth AI Lua (works with and without ACE).
 -- The game's files are not touched. Each fix replaces a stock function only if it is exactly the stock 1.1.0.949 one
--- (source file + line span) and meets AOC as AOCP below says (one fix per bug, the better one).
+-- (source file + line span); where another mod fixes the same bug, PAIRS below decides (one fix per bug, the better one).
 -- Every fix logs "applied" (or why not) at load, and once when its patched code first runs.
 -- Settings (user_settings.json, all optional):
 --   mods.stonehearth_expanded_aifix.ipf_lease_index = false   switch the fix off
@@ -12,7 +12,7 @@
 -- present, the first one loaded (the baked one) wins and the other does nothing.
 --   mods.stonehearth_expanded_aifix.task_listen_index = true  switch the task listener fix on (opt-in since 2026-11-20: exact, but
 --                                               tlioff_100 vs valid3_100 showed no measurable gain)
---   mods.stonehearth_expanded_aifix.task_wait_wake = true     (on by default, GAMEPLAY: timing; AOC list V-1110 + V-533, catalogue E1 + E2)
+--   mods.stonehearth_expanded_aifix.task_wait_wake = true     (on by default, GAMEPLAY: timing; catalogue E1 + E2)
 --                                               a task that a worker's TaskAction may not take now (another worker
 --                                               holds its only place) takes back that action's ready output and wakes
 --                                               it as soon as the place is free again
@@ -29,7 +29,7 @@
 --   door_frc_guard    (safety, 2026-11-19; mods.stonehearth_expanded_aifix.door_frc_guard = false switches it off) keeps the engine's
 --                     door_frc (hook) away from door filter caches while ACE is loaded without stonehearth_expanded_ace's shepherd
 --                     door refresh. Stock function only (ai_service.lua create_filter_result_cache); changes nothing
---                     about ACE. Applies with AOC too (a safety guard, not an optimization).
+--                     about ACE. Applies with other mods too (a safety guard, not an optimization).
 --   think_output_probe (diagnostic, logging only; mods.stonehearth_expanded_aifix.think_output_probe = true) counts the AI's
 --                     set_think_output / clear_think_output calls per calling Lua function, how many repeat the unit's
 --                     previous output, and the time inside them (a report every 5 min)
@@ -44,7 +44,7 @@
 --                     true) an item a hearthling walks past now reveals its preference for it, gives the like / love
 --                     thought bubble and becomes a conversation subject: stock walks the id-keyed item map with
 --                     ipairs, so none of that ever happened (docs\ai_churn.md sections 9 + 10)
---   appeal_sample_radius (on by default, BEHAVIOUR, needs a play test; user decision 2026-12-04, AOC 0.99.1 V-1328;
+--   appeal_sample_radius (on by default, BEHAVIOUR, needs a play test; user decision 2026-12-04;
 --                     mods.stonehearth_expanded_aifix.appeal_sample_radius = false to turn off) an item a hearthling saw
 --                     before counts toward its appeal sample only inside the sample radius, like a new item (stock: anywhere
 --                     in the sample cube, up to 1.7x the radius away)
@@ -66,11 +66,11 @@
 --                     making a new one (docs\timer_split_item26.md)
 --   space_ray_skip    (exact; OFF by default: the 405 verify run saw 0.01 % blocked starts, nothing to save; on:
 --                     mods.stonehearth_expanded_aifix.space_ray_skip = true) a hearthling's open-space sample whose first ray cannot start (blocked head point) no longer
---                     shoots the three other axis rays whose results stock never reads (docs\aoc_perf_items.md item 1)
+--                     shoots the three other axis rays whose results stock never reads
 --   recipe_listen_one (exact but for the order among hearthlings in one trigger; on by default; off:
 --                     mods.stonehearth_expanded_aifix.recipe_listen_one = false; needs its in-game verify run) the appeal
 --                     components' "recipe revealed" listeners (one per hearthling, never destroyed; every load triggers the
---                     event once per known recipe) are run by one engine listener (docs\aoc_perf_items.md item 3)
+--                     event once per known recipe) are run by one engine listener
 
 if rawget(_G, 'stonehearth_expanded_aifix') ~= nil then
    radiant.log.write_('stonehearth_expanded_aifix', 0, 'stonehearth_expanded_aifix: already loaded (baked copy), this copy does nothing')
@@ -78,6 +78,7 @@ if rawget(_G, 'stonehearth_expanded_aifix') ~= nil then
 end
 
 stonehearth_expanded_aifix = {}
+local OTHER_MOD = 'aoc'             -- the name the other mod uses: its global, its mod-list entry, its patch folder
 
 local function log(msg)
    -- write_ uses its third argument as a string.format format (radiant/modules/log.lua:28-38), so '%' is escaped: a
@@ -144,7 +145,7 @@ local function game_config(full_key)
 end
 stonehearth_expanded_aifix._config_rule = { config = config, number_config = number_config }   -- (offline test)
 
--- Version guard (as AOC and stonehearth_expanded_ace do it): replace a function only if it is exactly the stock one.
+-- Version guard (as stonehearth_expanded_ace does it): replace a function only if it is exactly the stock one.
 local function same_span(fn, file, first, last)
    if type(fn) ~= 'function' or not debug or not debug.getinfo then
       return false
@@ -154,93 +155,92 @@ local function same_span(fn, file, first, last)
          and info.linedefined == first and info.lastlinedefined == last
 end
 
--- AOC (All Of The Compute) fixes some of the same bugs: one fix per bug, the better one, in either load order
--- (docs\aoc_best_of.md; as AOCP in stonehearth_expanded_bugfix_server.lua, which explains the modes; only the path of the
--- file a function was defined in is read, nothing of AOC's code is used). pair: ours stands down only when the slot holds
--- AOC's function from its patch file for that bug (AOC went first); otherwise ours applies and AOC's own stock check
--- then skips AOC's. keep: ours stands down whenever AOC is installed (AOC's is better, or ours would make AOC skip more
--- fixes). ace: as keep in games with ACE (AOC installs its fix only there), else ours applies. A fix without a row has
--- no twin in AOC and applies with AOC too.
--- Two more since aoc-best-of-2 (the rule of 2026-12-05: a bug both mods fix -> ours runs, AOC's twin off, AOC's fixes
--- of other bugs kept; docs\aoc_best_of.md):
---   take   ours runs in both orders: ours first, AOC's own stock check skips its twin; AOC first, ours takes the slot from
---          AOC's twin (ours is a full copy of the stock function there; its stock fallback is the function it took).
---   later  with AOC installed the fix is decided at the first game loop (AOCP.later): AOC installs on
---          radiant:required_loaded (no ACE) or on ACE's event inside it, so by then AOC is always in place. Used where
---          ours going first would make an AOC install skip that also carries fixes of other bugs; the fix then takes only
---          what is AOC's twin of ours (or applies when AOC's patch of the slot is off) and leaves the rest of AOC's.
--- Kept as they are (docs\aoc_best_of.md 4.3): task_wait_wake and task_listen_index (AOC's V-160 n1 replaces
--- TaskAction:_start_stop_thinking without a stock check, over ours in either order, and carries V-054 / V-1301; under
--- it V-172 / V-533 / V-698 / V-1110 stack), recipe_listen_one (AOC's h3 copy of AppealComponent:activate replaces ours
--- without a check and carries V-1165 / V-1251 and a listener release), tracker_loop (taking TimeTracker:set_now from
--- AOC's V-702 would also drop V-984 and V-1324, which ours does not have).
-local AOCP = {
+-- Another mod fixes some of the same bugs: one fix per bug, the better one, in either load order (as PAIRS in
+-- stonehearth_expanded_bugfix_server.lua, which explains the modes; only the path of the file a function was defined in
+-- is read, nothing of the other mod's code is used). pair: ours stands down only when the slot holds the other mod's
+-- function from its patch file for that bug (it went first); otherwise ours applies and the other mod's own stock check
+-- then skips its fix. keep: ours stands down whenever the other mod is installed (its fix is better, or ours would make
+-- it skip more fixes). ace: as keep in games with ACE (the other mod installs its fix only there), else ours applies. A
+-- fix without a row has no twin in the other mod and applies with it too.
+-- Two more since 2026-12-05 (a bug both mods fix -> ours runs, the other mod's twin off, its fixes of other bugs kept):
+--   take   ours runs in both orders: ours first, the other mod's own stock check skips its twin; the other mod first,
+--          ours takes the slot from its twin (ours is a full copy of the stock function there; its stock fallback is the
+--          function it took).
+--   later  with the other mod installed the fix is decided at the first game loop (PAIRS.later): it installs on
+--          radiant:required_loaded (no ACE) or on ACE's event inside it, so by then it is always in place. Used where
+--          ours going first would make an install of the other mod skip that also carries fixes of other bugs; the fix
+--          then takes only what is the other mod's twin of ours (or applies when its patch of the slot is off) and leaves
+--          the rest of its fixes.
+-- Kept as they are: task_wait_wake and task_listen_index (the other mod replaces TaskAction:_start_stop_thinking without
+-- a stock check, over ours in either order, and carries fixes of other bugs; more of its fixes stack under it),
+-- recipe_listen_one (its copy of AppealComponent:activate replaces ours without a check and carries fixes of other bugs
+-- and a listener release), tracker_loop (taking TimeTracker:set_now from its fix would also drop two fixes of other
+-- bugs, which ours does not have).
+local PAIRS = {
    LATER = setmetatable({}, { __tostring = function() return 'decided at the first game loop' end }),
    ROWS = {
-      ai_position_check = { mode = 'pair', id = 'z20', slot = 'AIComponent:_on_position_changed / set_entity_state_is_stale',
+      ai_position_check = { mode = 'pair', slot = 'AIComponent:_on_position_changed / set_entity_state_is_stale',
                             files = { 'v340_wins.lua' } },
-      appeal_sample_radius = { mode = 'pair', id = 'V-1328', slot = 'AppealComponent:_get_surrounding_items', files = { 'v1326_recurring.lua' } },
-      appeal_seen_items = { mode = 'pair', id = 'V-278', slot = 'AppealComponent:_check_and_reveal_preferences', files = { 'v278_census.lua' } },
-      appeal_noop_mark = { mode = 'pair', id = 'V-873', slot = 'AppealComponent:_sample_environment', files = { 'v873_appealmark.lua' } },
-      space_ray_skip = { mode = 'pair', id = 'V-1326', slot = 'OpenSpaceObserver:_raycast_base', files = { 'v1326_recurring.lua' } },
-      tracker_loop = { mode = 'ace', id = 'V-702', slot = 'TimeTracker:set_now', files = { 'v702_dispatch.lua' } },
-      -- aoc-best-of-3: AOC's V-211 is the better fix (no listener at all, BFS searches too): keep, with the first-loop
-      -- check (AOC's V-073 / z28 census, v410_wins.lua, may wrap V-211's function: "held by another AOC patch")
-      ipf_lease_index = { mode = 'keep', id = 'V-211', slot = 'IpfSearch:_start_pathfinder', files = { 'v211_leases.lua' },
-                          get = function()   -- (AOCP is not in scope inside its own constructor)
-                             local ok, cls = pcall(radiant.mods.require, 'stonehearth.components.pathfinder.ipf_search')
-                             return ok and type(cls) == 'table' and rawget(cls, '_start_pathfinder') or nil
-                          end },
-      task_wait_wake = { mode = 'keep', id = 'V-1110 / V-533 (n1)', slot = 'the task wait', files = {} },
-      task_listen_index = { mode = 'keep', id = 'V-160 / V-172', slot = 'the task listeners', files = {} },
-      -- V-1141's FindPathToReachableEntity part lives inside V-784's replica (one install with about 13 other fixes)
-      path_tostring_cut = { mode = 'later', id = 'V-784 (its V-1141 part)', slot = 'FindPathToReachableEntity:start_thinking',
+      appeal_sample_radius = { mode = 'pair', slot = 'AppealComponent:_get_surrounding_items', files = { 'v1326_recurring.lua' } },
+      appeal_seen_items = { mode = 'pair', slot = 'AppealComponent:_check_and_reveal_preferences', files = { 'v278_census.lua' } },
+      appeal_noop_mark = { mode = 'pair', slot = 'AppealComponent:_sample_environment', files = { 'v873_appealmark.lua' } },
+      space_ray_skip = { mode = 'pair', slot = 'OpenSpaceObserver:_raycast_base', files = { 'v1326_recurring.lua' } },
+      tracker_loop = { mode = 'ace', slot = 'TimeTracker:set_now', files = { 'v702_dispatch.lua' } },
+      -- D.0 2026-12-12: ours covers what the other mod's fixes cover (BFS searches, ignore-leases searches) and runs with
+      -- it; the other mod first, ours takes the slots from these files (its fixes and its census wrappers, telemetry
+      -- only) over the stock functions captured when this file loaded
+      ipf_lease_index = { mode = 'take', slot = 'IpfSearch:_start_pathfinder / _stop_pathfinder, BfsSearch:_add_ai_lease_listener',
+                          files = { 'v211_leases.lua', 'v410_wins.lua', 'v073_broker_shadow.lua' } },
+      task_wait_wake = { mode = 'keep', slot = 'the task wait', files = {} },
+      task_listen_index = { mode = 'keep', slot = 'the task listeners', files = {} },
+      -- the other mod's FindPathToReachableEntity part lives inside a replica (one install with about 13 other fixes)
+      path_tostring_cut = { mode = 'later', slot = 'FindPathToReachableEntity:start_thinking',
                             files = { 'v784_reachbackoff.lua' } },
-      pet_friend_scan = { mode = 'take', id = 'V-1254', slot = 'pet_lib.get_friends_nearby', files = { 'v1254_petfriends.lua' } },
-      -- no twin: V-1379 is a memory fix of another bug in the same class (it pins add_subject, clear_subjects, ...)
-      subject_no_stream = { mode = 'later', id = 'V-1379 (another bug)', slot = 'SubjectMatterComponent', files = { 'v1379_subjects.lua' } },
-      recipe_listen_one = { mode = 'keep', id = 'h3', slot = 'the recipe listeners', files = {} },
+      pet_friend_scan = { mode = 'take', slot = 'pet_lib.get_friends_nearby', files = { 'v1254_petfriends.lua' } },
+      -- no twin: a memory fix of another bug in the same class (it pins add_subject, clear_subjects, ...)
+      subject_no_stream = { mode = 'later', slot = 'SubjectMatterComponent', files = { 'v1379_subjects.lua' } },
+      recipe_listen_one = { mode = 'keep', slot = 'the recipe listeners', files = {} },
    },
 }
-stonehearth_expanded_aifix._aocp = AOCP                                                 -- (offline test)
-function AOCP.holds(fn, file)
+stonehearth_expanded_aifix._pairs = PAIRS                                                 -- (offline test)
+function PAIRS.holds(fn, file)
    if type(fn) ~= 'function' or not debug or not debug.getinfo then
       return false
    end
    local info = debug.getinfo(fn, 'S')
    return info ~= nil and type(info.source) == 'string'
-         and (info.source:gsub('\\', '/')):find('aoc/patches/' .. file, 1, true) ~= nil
+         and (info.source:gsub('\\', '/')):find(OTHER_MOD .. '/patches/' .. file, 1, true) ~= nil
 end
-function AOCP.slot(path, name)                 -- a class's own function, or nil (for a check before the class check)
+function PAIRS.slot(path, name)                 -- a class's own function, or nil (for a check before the class check)
    local ok, cls = pcall(radiant.mods.require, path)
    return ok and type(cls) == 'table' and rawget(cls, name) or nil
 end
--- 'AOC is installed' for a keep row (an ace row: in a game with ACE) when AOC is installed, else nil. A row with get()
--- (a function that reads its slot) is checked at the first game loop (AOCP.check, registered in _apply).
-AOCP.watched, AOCP.order = {}, {}
-function AOCP.early(name)
-   local row = AOCP.ROWS[name]
-   if row == nil or rawget(_G, 'aoc') == nil then
+-- 'another mod is installed' for a keep row (an ace row: in a game with ACE) when the other mod is installed, else nil. A row with get()
+-- (a function that reads its slot) is checked at the first game loop (PAIRS.check, registered in _apply).
+PAIRS.watched, PAIRS.order = {}, {}
+function PAIRS.early(name)
+   local row = PAIRS.ROWS[name]
+   if row == nil or rawget(_G, OTHER_MOD) == nil then
       return nil
    end
    if row.mode == 'keep' or (row.mode == 'ace' and rawget(_G, 'stonehearth_ace') ~= nil) then
-      if row.get ~= nil and not AOCP.watched[name] then
-         AOCP.watched[name] = true
-         AOCP.order[#AOCP.order + 1] = name
+      if row.get ~= nil and not PAIRS.watched[name] then
+         PAIRS.watched[name] = true
+         PAIRS.order[#PAIRS.order + 1] = name
       end
-      return 'AOC is installed'
+      return 'another mod is installed'
    end
    return nil
 end
--- At the first game loop (as AOCP.check in stonehearth_expanded_bugfix): for each fix that stood down for "AOC is
--- installed" and has a slot to look at, is AOC's fix of the bug really there? (A WARNING: neither mod fixes it.)
-function AOCP.check()
-   for _, name in ipairs(AOCP.order) do
-      local row = AOCP.ROWS[name]
+-- At the first game loop (as PAIRS.check in stonehearth_expanded_bugfix): for each fix that stood down for "another mod
+-- is installed" and has a slot to look at, is the other mod's fix of the bug really there? (A WARNING: neither mod fixes it.)
+function PAIRS.check()
+   for _, name in ipairs(PAIRS.order) do
+      local row = PAIRS.ROWS[name]
       local ok, fn = pcall(row.get)
       local held
       for _, file in ipairs(row.files) do
-         if ok and AOCP.holds(fn, file) then
+         if ok and PAIRS.holds(fn, file) then
             held = file
             break
          end
@@ -249,50 +249,51 @@ function AOCP.check()
       local where = info and string.format('%s:%s-%s', (tostring(info.source):gsub('\\', '/'):gsub('^@', '')),
             tostring(info.linedefined), tostring(info.lastlinedefined)) or ('not found: ' .. tostring(fn))
       if held then
-         log(string.format('%s: AOC\'s %s fix holds %s (aoc/patches/%s)', name, row.id, row.slot, held))
-      elseif where:find('aoc/patches/', 1, true) then
-         log(string.format('%s: %s is held by another AOC patch (%s); AOC\'s %s fix may sit under it', name, row.slot, where, row.id))
+         log(string.format('%s: the other mod\'s fix holds %s (%s)', name, row.slot, held))
+      elseif where:find(OTHER_MOD .. '/patches/', 1, true) then
+         log(string.format('%s: %s is held by another patch of the other mod (%s); its fix may sit under it', name, row.slot,
+               (where:gsub('^.*' .. OTHER_MOD .. '/patches/', ''))))
       else
-         log(string.format('%s: WARNING: AOC\'s %s fix does not hold %s (%s): ours stood down, so neither mod fixes this bug in this game',
-               name, row.id, row.slot, where))
+         log(string.format('%s: WARNING: the other mod\'s fix does not hold %s (%s): ours stood down, so neither mod fixes this bug in this game',
+               name, row.slot, where))
       end
    end
 end
--- the row's AOC file that holds fn, or nil
-function AOCP.file(name, fn)
-   local row = AOCP.ROWS[name]
+-- the row's file of the other mod that holds fn, or nil
+function PAIRS.file(name, fn)
+   local row = PAIRS.ROWS[name]
    for _, file in ipairs(row and row.files or {}) do
-      if AOCP.holds(fn, file) then
+      if PAIRS.holds(fn, file) then
          return file
       end
    end
    return nil
 end
--- A 'later' row with AOC installed: decide() runs at the first game loop (after AOC's install, in either load order) and
--- returns nil (applied) or the reason; the fix returns AOCP.LATER, which _apply logs as such.
-function AOCP.later(name, decide)
-   radiant.on_game_loop_once('stonehearth_expanded_aifix ' .. name .. ' (after AOC)', function()
+-- A 'later' row with the other mod installed: decide() runs at the first game loop (after its install, in either load
+-- order) and returns nil (applied) or the reason; the fix returns PAIRS.LATER, which _apply logs as such.
+function PAIRS.later(name, decide)
+   radiant.on_game_loop_once('stonehearth_expanded_aifix ' .. name .. ' (after the other mod)', function()
       local ok, why = pcall(decide)
       if not ok then
          log(name .. ': NOT applied at the first game loop (error: ' .. tostring(why) .. ')')
       elseif why then
          log(name .. ': NOT applied at the first game loop (' .. tostring(why) .. ')')
       else
-         log(name .. ': applied at the first game loop (after AOC\'s install)')
+         log(name .. ': applied at the first game loop (after the other mod\'s install)')
       end
    end)
-   return AOCP.LATER
+   return PAIRS.LATER
 end
-function AOCP.pair(name, ...)                  -- the reason to stand down: AOC's fix of this bug holds a given slot function
-   local row = AOCP.ROWS[name]
+function PAIRS.pair(name, ...)                  -- the reason to stand down: the other mod's fix of this bug holds a given slot function
+   local row = PAIRS.ROWS[name]
    if row == nil or row.mode ~= 'pair' then
       return nil
    end
    for i = 1, select('#', ...) do
       local fn = select(i, ...)
       for _, file in ipairs(row.files) do
-         if AOCP.holds(fn, file) then
-            return string.format('AOC\'s %s fix of this bug holds %s (aoc/patches/%s)', row.id, row.slot, file)
+         if PAIRS.holds(fn, file) then
+            return string.format('another mod\'s fix of this bug holds %s (%s)', row.slot, file)
          end
       end
    end
@@ -316,32 +317,65 @@ end
 -- (verify=true counts any exception to that). The order among the searches called for one release is their start order;
 -- stock called them in the engine's listener-hash order (by a global listener counter), which is unspecified and
 -- already changes whenever any code anywhere creates a listener.
--- With AOC (docs\aoc_best_of.md; keep row in AOCP since aoc-best-of-3): AOC's V-211 (v211_leases.lua) is the better fix
--- of this bug. The stock listener body acts only when e.lease_name equals stonehearth.ai.RESERVATION_LEASE_NAME, which
--- the game never sets (nil; V-211 checks that at install and on a timer), so the listener can never act: V-211 removes
--- each new one right after stock's _start_pathfinder (no listener and no index at all; ours keeps one listener and an
--- index), and it also skips the same listeners in BfsSearch, which ours does not cover. Its check refuses any non-AOC
--- function in _start_pathfinder, so ours going first made the whole of V-211 skip; with AOC first, ours (aoc-best-of-2)
--- took the slot and dropped V-211's IpfSearch half and AOC's V-073 (v410_wins.lua, another bug) under it. So with AOC
--- installed ours stands down in either load order, and the first game loop logs whether V-211 holds the slot (a
--- WARNING when it does not). Without AOC: as before, at required_loaded.
+-- The listener CAN act while stonehearth.ai.RESERVATION_LEASE_NAME is nil (it always is: the game never sets that
+-- field): ChunkPermits:_maybe_trigger_reconsider (chunk_permits.lua:137-142) releases with lease_name =
+-- stonehearth.ai.RESERVATION_LEASE_NAME, i.e. nil, and nil == nil. The index keeps that case exactly.
+-- (D.0, 2026-12-12) Two more parts, the ones another mod's fix of this bug had over ours:
+--  * an ignore-leases search is never armed: its listener's only possible action is _on_leased_solution_ready's
+--    assert(not self._ignore_leases) (ipf_search.lua:234), an error with nothing done;
+--  * BfsSearch:_add_ai_lease_listener (bfs_search.lua:246-261) listens on each solution's own entity for
+--    'stonehearth:lease_released', which is only ever triggered on radiant (radiant events.trigger_lease_released, async;
+--    stock and ACE 0.9.6.23 trigger it nowhere else), so those listeners never fire: none is made (the other mod skips
+--    them only while the field is nil, ours always). verify=true makes them as stock and counts any firing.
+-- With the other mod (D.0; until 2026-12-12 ours stood down for it): ours runs in both load orders.
+-- Ours first: the other mod's checks see ours and skip. The other mod first: ours takes IpfSearch:_start_pathfinder /
+-- _stop_pathfinder and BfsSearch:_add_ai_lease_listener from its files of this bug (its fixes and its census
+-- wrappers, telemetry only), when the functions under them were stock's when this file loaded.
+-- The other mod removes each IPF listener right after stock makes it while the field is nil, so it also drops the chunk
+-- case above (no stock IPF search is known to hold a chunk as a solution: builders find chunks with the item finder).
 local IPF_FILE = 'stonehearth/components/pathfinder/ipf_search.lua'
+local BFS_FILE = 'stonehearth/components/pathfinder/bfs_search.lua'
+do   -- the stock functions, captured at file load (before any mod's install): with the other mod first, what is under its fix
+   local ok, I = pcall(function() return radiant.mods.require('stonehearth.components.pathfinder.ipf_search') end)
+   if ok and type(I) == 'table' then
+      stonehearth_expanded_aifix._ipf_stock = {
+         start = same_span(I._start_pathfinder, IPF_FILE, 109, 157),
+         stop = same_span(I._stop_pathfinder, IPF_FILE, 162, 172),
+         ready = same_span(I._on_leased_solution_ready, IPF_FILE, 233, 246) }
+   end
+   local okb, B = pcall(function() return radiant.mods.require('stonehearth.components.pathfinder.bfs_search') end)
+   if okb and type(B) == 'table' then
+      stonehearth_expanded_aifix._bfs_stock = same_span(B._add_ai_lease_listener, BFS_FILE, 246, 261)
+   end
+end
 
 local function fix_ipf_lease_index()
    if not config('ipf_lease_index', true) then
       return 'switched off (mods.stonehearth_expanded_aifix.ipf_lease_index = false)'
    end
-   local aoc_early = AOCP.early('ipf_lease_index')
-   if aoc_early then
-      return aoc_early
-   end
    local IpfSearch = radiant.mods.require('stonehearth.components.pathfinder.ipf_search')
    if type(IpfSearch) ~= 'table' then
       return 'IpfSearch not found'
    end
-   if not same_span(IpfSearch._start_pathfinder, IPF_FILE, 109, 157)
-         or not same_span(IpfSearch._stop_pathfinder, IPF_FILE, 162, 172)
-         or not same_span(IpfSearch._on_leased_solution_ready, IPF_FILE, 233, 246) then
+   -- each slot: stock's, or (the other mod installed) one of its files of this bug over the stock function captured at file load
+   local captured = rawget(stonehearth_expanded_aifix, '_ipf_stock') or {}
+   local took = {}
+   local function slot_ok(fn, first, last, was_stock, what)
+      if same_span(fn, IPF_FILE, first, last) then
+         return true
+      end
+      local file = rawget(_G, OTHER_MOD) ~= nil and was_stock and PAIRS.file('ipf_lease_index', fn)
+      if file then
+         if what then
+            took[#took + 1] = what .. ' (' .. file .. ')'
+         end
+         return true
+      end
+      return false
+   end
+   if not slot_ok(IpfSearch._start_pathfinder, 109, 157, captured.start, 'IpfSearch:_start_pathfinder')
+         or not slot_ok(IpfSearch._stop_pathfinder, 162, 172, captured.stop, 'IpfSearch:_stop_pathfinder')
+         or not slot_ok(IpfSearch._on_leased_solution_ready, 233, 246, captured.ready, nil) then   -- (called, not replaced)
       return 'IpfSearch is not the stock one (ipf_search.lua spans differ)'
    end
 
@@ -349,7 +383,8 @@ local function fix_ipf_lease_index()
    local by_entity = {}      -- entity id -> { [search] = true }: armed searches that stored a solution for that id
    local armed_all = {}      -- verify only: search -> true while it has a live arming
    local next_seq = 0
-   local stats = { events = 0, hits = 0, calls = 0, v_events = 0, v_missing = 0, v_extra = 0, v_late = 0 }
+   local stats = { events = 0, hits = 0, calls = 0, v_events = 0, v_missing = 0, v_extra = 0, v_late = 0,
+                   ignore_starts = 0, bfs_skipped = 0, bfs_fired = 0 }
    local ran = false
 
    local function arm(self)
@@ -546,7 +581,11 @@ local function fix_ipf_lease_index()
 
       self._solutions = {}
       self._already_solved = {}
-      arm(self)                                                           -- stonehearth_expanded_aifix (was: radiant.events.listen)
+      if self._ignore_leases then                                         -- stonehearth_expanded_aifix: its listener could only
+         stats.ignore_starts = stats.ignore_starts + 1                    -- assert (234); none (D.0)
+      else
+         arm(self)                                                        -- stonehearth_expanded_aifix (was: radiant.events.listen)
+      end
 
       self._search = self._pathfinder:add_query(self._description, self._filter_key)
                                           :set_solved_cb(solved)
@@ -571,8 +610,54 @@ local function fix_ipf_lease_index()
       end
    end
 
+   -- BfsSearch half (D.0): no per-solution listener on the solution's entity (see above); verify: made as stock, counted
+   local bfs_note
+   local okb, BfsSearch = pcall(radiant.mods.require, 'stonehearth.components.pathfinder.bfs_search')
+   if not okb or type(BfsSearch) ~= 'table' then
+      bfs_note = 'BfsSearch not found'
+   else
+      local fnb = BfsSearch._add_ai_lease_listener
+      local file = not same_span(fnb, BFS_FILE, 246, 261) and rawget(_G, OTHER_MOD) ~= nil
+            and rawget(stonehearth_expanded_aifix, '_bfs_stock') and PAIRS.file('ipf_lease_index', fnb)
+      if not same_span(fnb, BFS_FILE, 246, 261) and not file then
+         bfs_note = 'BfsSearch:_add_ai_lease_listener is not the stock one (bfs_search.lua:246-261)'
+      else
+         if file then
+            took[#took + 1] = 'BfsSearch:_add_ai_lease_listener (' .. file .. ')'
+         end
+         if verify then
+            function BfsSearch:_add_ai_lease_listener(solution)                  -- bfs_search.lua:246-261 + the count
+               local dst_id = solution.dst:get_id()
+               self._log:detail('_add_ai_lease_listener %s', solution.dst)
+               if not self._lease_listeners[dst_id] then
+                  self._log:detail('putting lease listener on %s', solution.dst)
+                  self._lease_listeners[dst_id] = radiant.events.listen(solution.dst, 'stonehearth:lease_released', function(e)
+                        stats.bfs_fired = stats.bfs_fired + 1
+                        if stats.bfs_fired <= 5 then
+                           log('ipf_lease_index VERIFY: a BfsSearch lease listener fired (entity ' .. tostring(dst_id) .. ')')
+                        end
+                        if e.lease_name == stonehearth.ai.RESERVATION_LEASE_NAME then
+                           self._log:detail('got lease released on %s', solution.dst)
+                           self:_on_leased_solution_ready(dst_id)
+                        end
+                     end)
+               end
+            end
+         else
+            function BfsSearch:_add_ai_lease_listener(solution)                  -- stonehearth_expanded_aifix: never fires
+               stats.bfs_skipped = stats.bfs_skipped + 1
+            end
+         end
+      end
+   end
+
    stonehearth_expanded_aifix._ipf_lease_listener = radiant.events.listen(radiant, 'stonehearth:lease_released', on_lease_released)
    stonehearth_expanded_aifix._ipf_lease_stats = stats
+   if #took > 0 then
+      log('ipf_lease_index: the other mod loaded first: ours took ' .. table.concat(took, ', ')
+            .. ' from its fix of this bug')
+   end
+   log('ipf_lease_index: BfsSearch half ' .. (bfs_note and ('NOT applied (' .. bfs_note .. ')') or (verify and 'in verify mode (listeners made as stock, firings counted)' or 'on')))
    if verify then
       log('ipf_lease_index: verify mode on')
    end
@@ -594,9 +679,9 @@ local function fix_ai_position_check()
       return 'off (mods.stonehearth_expanded_aifix.ai_position_check = false)'
    end
    local AIC = radiant.mods.require('stonehearth.components.ai.ai_component')
-   local aoc_why = AOCP.pair('ai_position_check', type(AIC) == 'table' and AIC._on_position_changed, type(AIC) == 'table' and AIC.set_entity_state_is_stale)
-   if aoc_why then
-      return aoc_why
+   local twin_why = PAIRS.pair('ai_position_check', type(AIC) == 'table' and AIC._on_position_changed, type(AIC) == 'table' and AIC.set_entity_state_is_stale)
+   if twin_why then
+      return twin_why
    end
    if type(AIC) ~= 'table' or not same_span(AIC._on_position_changed, AIC_FILE, 703, 715)
          or not same_span(AIC.set_entity_state_is_stale, AIC_FILE, 691, 697) then
@@ -755,7 +840,7 @@ local function build_start_stop_thinking(listen, wake)
 end
 
 -- FIX task_wait_wake (on by default, GAMEPLAY: timing) -------------------------------------------------------------------------
--- Catalogue E1 + E2 (AOC list V-1110, V-533; written from the stock task_action.lua / task.lua, in our words). A town
+-- Catalogue E1 + E2 (written from the stock task_action.lua / task.lua, in our words). A town
 -- task that only some workers can do at once (once() / times(n): lighting a fire, a single delivery) turns the other
 -- workers' TaskActions away while it is taken. Stock's TaskAction:_start_stop_thinking (task_action.lua:54-122) then
 --  - E1: stops the action thinking but leaves its ready output with the unit; the unit can still pick it, and
@@ -786,7 +871,7 @@ local function every_minute(tag, describe)   -- writes "<tag>: <describe()>" at 
 end
 
 local function task_wake_state()   -- the fix's counters when it is switched on (nil otherwise); made once
-   if rawget(_G, 'aoc') ~= nil or config('task_wait_wake', true) ~= true then
+   if rawget(_G, OTHER_MOD) ~= nil or config('task_wait_wake', true) ~= true then
       return nil
    end
    if stonehearth_expanded_aifix._task_wake == nil then
@@ -803,10 +888,10 @@ local function task_wake_state()   -- the fix's counters when it is switched on 
 end
 
 local function fix_task_wait_wake()
-   -- kept with AOC (stands down): AOC's V-160 n1 replaces _start_stop_thinking without a check, over ours in either order
-   local aoc_early = AOCP.early('task_wait_wake')
-   if aoc_early then
-      return aoc_early
+   -- kept with the other mod (stands down): it replaces _start_stop_thinking without a check, over ours in either order
+   local other_early = PAIRS.early('task_wait_wake')
+   if other_early then
+      return other_early
    end
    local wake = task_wake_state()
    if wake == nil then
@@ -826,7 +911,7 @@ local function fix_task_wait_wake()
 end
 
 -- FIX task_listen_index -------------------------------------------------------------------------------------------------
--- Written from the stock task_action.lua / task.lua only (no AOC code read for it; see docs\ai_cost.md).
+-- Written from the stock task_action.lua / task.lua only (no other mod's code read for it; see docs\ai_cost.md).
 -- Stock TaskAction:_start_stop_thinking (task_action.lua:54-122) creates, every time a worker's TaskAction starts thinking
 -- about a task, three engine listeners on the task ('started', 'stopped', 'work_availability_changed'), and destroys
 -- them every time it stops thinking (and in destroy()). A town task has one TaskAction per worker, so every
@@ -848,10 +933,10 @@ end
 -- With task_wait_wake on as well, the copy carries that fix (build_start_stop_thinking); a handler can then also start
 -- its own action thinking again, which changes no task state either, so the order still does not matter.
 local function fix_task_listen_index()
-   -- kept with AOC (stands down): AOC's V-160 n1 replaces _start_stop_thinking without a check and carries V-054 / V-1301
-   local aoc_early = AOCP.early('task_listen_index')
-   if aoc_early then
-      return aoc_early
+   -- kept with the other mod (stands down): it replaces _start_stop_thinking without a check and carries fixes of other bugs
+   local other_early = PAIRS.early('task_listen_index')
+   if other_early then
+      return other_early
    end
    if not config('task_listen_index', false) then
       return 'off (opt-in: mods.stonehearth_expanded_aifix.task_listen_index = true)'
@@ -1321,21 +1406,20 @@ end
 -- mod copy stands down. find_path_to_entity.lua:67-72 is not covered: its text also goes to ai:set_debug_progress,
 -- a native ExecutionUnit method that appears to log it (at DEBUG level, or for the AI debugger's entity). That it
 -- ignores the text was not shown.
--- With AOC (docs\aoc_best_of.md): AOC's twin is V-1141's FindPathToReachableEntity part, which lives inside V-784's
--- replica of start_thinking (one install with about 13 fixes of other bugs). Ours going first would make that install
--- skip, so with AOC installed the fix is decided at the first game loop (AOC has installed by then, in either order):
--- start_thinking still stock's (V-784 off or skipped) -> ours applies; V-784's replica in the slot -> ours stands down
--- and AOC's V-1141 part runs with V-784's other fixes.
+-- With another mod: its twin of this fix lives inside its replica of start_thinking (one install with about 13 fixes of
+-- other bugs). Ours going first would make that install skip, so with the other mod installed the fix is decided at the
+-- first game loop (it has installed by then, in either order): start_thinking still stock's (its replica off or skipped)
+-- -> ours applies; its replica in the slot -> ours stands down and its twin runs with its other fixes.
 local FPTRE_FILE = 'stonehearth/ai/actions/find_path_to_reachable_entity.lua'
 local FPTRE_CATEGORY = 'stonehearth.find_path_to_reachable_entity'
 
-local function ptc_install(after_aoc)
+local function ptc_install(after_other)
    local okl, FPTRE = pcall(radiant.mods.load_script, FPTRE_FILE)
    if not okl or type(FPTRE) ~= 'table' or not same_span(FPTRE.start_thinking, FPTRE_FILE, 20, 85) then
-      local held = after_aoc and okl and type(FPTRE) == 'table' and AOCP.file('path_tostring_cut', FPTRE.start_thinking)
+      local held = after_other and okl and type(FPTRE) == 'table' and PAIRS.file('path_tostring_cut', FPTRE.start_thinking)
       if held then
-         return 'AOC\'s V-784 holds FindPathToReachableEntity:start_thinking (aoc/patches/' .. held
-               .. '): its V-1141 part makes the same cut and stays, with V-784\'s fixes of other bugs'
+         return 'another mod\'s fix holds FindPathToReachableEntity:start_thinking (' .. held
+               .. '): it makes the same cut and stays, with its fixes of other bugs'
       end
       return 'FindPathToReachableEntity is not the stock one (' .. FPTRE_FILE .. ':20-85)'
    end
@@ -1416,8 +1500,8 @@ local function fix_path_tostring_cut()
    if config('path_tostring_cut', true) ~= true then
       return 'off (mods.stonehearth_expanded_aifix.path_tostring_cut = false; default true)'
    end
-   if rawget(_G, 'aoc') ~= nil then
-      return AOCP.later('path_tostring_cut', function() return ptc_install(true) end)
+   if rawget(_G, OTHER_MOD) ~= nil then
+      return PAIRS.later('path_tostring_cut', function() return ptc_install(true) end)
    end
    return ptc_install(false)
 end
@@ -1529,8 +1613,7 @@ local function appeal_sample_environment(self)
    end
 end
 
--- FIX appeal_sample_radius (BEHAVIOUR, needs a play test; on by default; the user's decision 2026-12-04, AOC 0.99.1 list
--- V-1328) ---------------------------------------------------------------------------------------------------------------
+-- FIX appeal_sample_radius (BEHAVIOUR, needs a play test; on by default; the user's decision 2026-12-04) -----------------
 -- A hearthling's appeal sample takes the items in a cube around it (_get_surrounding_items, appeal_component.lua:480-513;
 -- the cube's half side is the sample radius, :55). A new item counts only inside the radius (:499-505, distance from the
 -- raycast origin squared <= MAX_SQUARED_RADIUS), but an item already in the hearthling's cache (seen in an earlier sample,
@@ -1538,15 +1621,15 @@ end
 -- its corners: the sample depends on what the hearthling saw before. Now a cached item counts only inside the radius too
 -- (the same test, one mob location read per cached item); everything else is the stock function line for line. Fewer far
 -- items count, so appeal values and thoughts can change. Applies only if the class's functions are exactly the stock 21;
--- runs before appeal_seen_items and appeal_noop_mark, which accept its function (appeal_class). With AOC: AOCP (pair, V-1328).
+-- runs before appeal_seen_items and appeal_noop_mark, which accept its function (appeal_class). With another mod's fix: PAIRS (pair).
 -- Counts samples and cached items left out in stonehearth_expanded_aifix._appeal_sample_radius, logged every 50,000 samples.
 local function fix_appeal_sample_radius()
    if config('appeal_sample_radius', true) ~= true then
       return 'off (mods.stonehearth_expanded_aifix.appeal_sample_radius = false; default true)'
    end
-   local aoc_why = AOCP.pair('appeal_sample_radius', AOCP.slot('stonehearth.components.appeal.appeal_component', '_get_surrounding_items'))
-   if aoc_why then
-      return aoc_why
+   local twin_why = PAIRS.pair('appeal_sample_radius', PAIRS.slot('stonehearth.components.appeal.appeal_component', '_get_surrounding_items'))
+   if twin_why then
+      return twin_why
    end
    local cls, why = appeal_class(nil)
    if not cls then
@@ -1641,16 +1724,16 @@ end
 -- (samples, subjects added, samples with a new item, preferences revealed by sight, samples with a liked / loved item
 -- in view), logged every 50,000 samples.
 -- Applies only if the class's functions are exactly the stock 21 (or appeal_sample_radius' _get_surrounding_items);
--- stands down otherwise; with AOC: AOCP (pair, V-278). Runs before appeal_noop_mark (ORDER), which accepts these two functions.
+-- stands down otherwise; with another mod's fix: PAIRS (pair). Runs before appeal_noop_mark (ORDER), which accepts these two functions.
 local SEEN_RANK = { love = 2, like = 1, dislike = 0 }   -- stock DISPLAY_RANKING_BY_PREFERENCE (appeal_component.lua:24-28)
 
 local function fix_appeal_seen_items()
    if config('appeal_seen_items', true) ~= true then
       return 'off (mods.stonehearth_expanded_aifix.appeal_seen_items = false; default true)'
    end
-   local aoc_why = AOCP.pair('appeal_seen_items', AOCP.slot('stonehearth.components.appeal.appeal_component', '_check_and_reveal_preferences'))
-   if aoc_why then
-      return aoc_why
+   local twin_why = PAIRS.pair('appeal_seen_items', PAIRS.slot('stonehearth.components.appeal.appeal_component', '_check_and_reveal_preferences'))
+   if twin_why then
+      return twin_why
    end
    local cls, why = appeal_class(nil)
    if not cls then
@@ -1731,7 +1814,7 @@ end
 -- With appeal_seen_items on, the same holds: its sample reveals only through _reveal_item_preference (a marking writer,
 -- so (b) is cleared before the mark decision) and adds subjects to the subject_matter component (another datastore).
 -- Applies only if the class's functions are exactly the stock 21 (names and line spans of appeal_component.lua), or
--- appeal_seen_items' two, or appeal_sample_radius' one; stands down otherwise; with AOC: AOCP (pair, V-873). Counts samples / skipped marks / pending marks in
+-- appeal_seen_items' two, or appeal_sample_radius' one; stands down otherwise; with another mod's fix: PAIRS (pair). Counts samples / skipped marks / pending marks in
 -- stonehearth_expanded_aifix._appeal_noop_mark and logs them every 50,000 samples.
 local AP_WRITERS = { 'initialize', 'destroy', 'activate', 'generate_item_preferences', 'set_item_preferences',
                      'mark_item_preferences_seen_command', '_reveal_item_preference', '_update_effective_appeal' }
@@ -1741,9 +1824,9 @@ local function fix_appeal_noop_mark()
    if config('appeal_noop_mark', true) ~= true then
       return 'off (mods.stonehearth_expanded_aifix.appeal_noop_mark = false; default true)'
    end
-   local aoc_why = AOCP.pair('appeal_noop_mark', AOCP.slot('stonehearth.components.appeal.appeal_component', '_sample_environment'))
-   if aoc_why then
-      return aoc_why
+   local twin_why = PAIRS.pair('appeal_noop_mark', PAIRS.slot('stonehearth.components.appeal.appeal_component', '_sample_environment'))
+   if twin_why then
+      return twin_why
    end
    local cls, why = appeal_class(appeal_seen_fns)   -- appeal_seen_items' two functions (when it is on), no one else's
    if not cls then
@@ -2040,16 +2123,16 @@ local PF_WRITERS = {
      destroy = { PF_ACE_BUFFS_FILE, 72, 75 }, restore = { PF_ACE_BUFFS_FILE, 18, 22 } },
 }
 
--- With AOC (docs\aoc_best_of.md; AOC's twin is V-1254, installed in ACE games only, on ACE's event): ours runs in either
--- order. Ours first: V-1254's own stock check skips it. AOC first: the slot holds V-1254's function; ours is a full copy of
+-- With another mod (its twin of this fix is installed in ACE games only, on ACE's event): ours runs in either order.
+-- Ours first: the twin's own stock check skips it. The other mod first: the slot holds its twin; ours is a full copy of
 -- the stock function and never calls the slot's function except for check_if_busy (no caller) and after a stand-down, so
 -- ours takes the slot; stock pet_lib.lua is then proven by its two other functions (get_talk_to_friend_weight 56-63,
--- is_owner 65-68). V-1334's pet part (squared distance by the engine, the twin of our pet_dist_sq) lives inside V-1254's
--- function and installs only after it, so it is off with V-1254 in both orders. In the buffs class AOC's functions of
--- other bugs may hold add_buff (V-240 / V-1279, ACE games) or remove_buff (i1, z29, z45): they write ref_counts only for
--- the call's uri inside the call (or through the slot's remove_buff), so ours wraps them as it wraps stock's / ACE's;
--- destroy, restore and has_buff must still be stock's or ACE's (they tell which class is under AOC's functions).
-local PF_AOC_WRITERS = { add_buff = { 'v240_buffs.lua' }, remove_buff = { 'invisible_wins.lua', 'v410_wins.lua', 'v530_wins.lua' } }
+-- is_owner 65-68). Its pet distance part (squared distance by the engine, the twin of our pet_dist_sq) lives inside the
+-- twin's function and installs only after it, so it is off with the twin in both orders. In the buffs class its functions
+-- of other bugs may hold add_buff (ACE games) or remove_buff: they write ref_counts only for the call's uri inside the
+-- call (or through the slot's remove_buff), so ours wraps them as it wraps stock's / ACE's; destroy, restore and
+-- has_buff must still be stock's or ACE's (they tell which class is under the other mod's functions).
+local PF_OTHER_WRITERS = { add_buff = { 'v240_buffs.lua' }, remove_buff = { 'invisible_wins.lua', 'v410_wins.lua', 'v530_wins.lua' } }
 
 local function fix_pet_friend_scan()
    if config('pet_friend_scan', true) == false then
@@ -2059,13 +2142,13 @@ local function fix_pet_friend_scan()
    if not okp or type(pet_lib) ~= 'table' then
       return 'pet_lib not found'
    end
-   local stock = pet_lib.get_friends_nearby       -- stock's function, or AOC's V-1254 that ours takes (the fallback then)
+   local stock = pet_lib.get_friends_nearby       -- stock's function, or the other mod's twin that ours takes (the fallback then)
    local took = nil
    if not same_span(stock, PF_PET_LIB_FILE, 4, 54) then
-      took = AOCP.file('pet_friend_scan', stock)
+      took = PAIRS.file('pet_friend_scan', stock)
       if not took or not same_span(pet_lib.get_talk_to_friend_weight, PF_PET_LIB_FILE, 56, 63)
             or not same_span(pet_lib.is_owner, PF_PET_LIB_FILE, 65, 68) then
-         return 'pet_lib.get_friends_nearby is not the stock one' .. (took and ' (AOC\'s V-1254 holds it, but pet_lib.lua is not the stock file)' or '')
+         return 'pet_lib.get_friends_nearby is not the stock one' .. (took and ' (another mod\'s fix of this bug holds it, but pet_lib.lua is not the stock file)' or '')
       end
    end
    local E = radiant.entities
@@ -2084,7 +2167,7 @@ local function fix_pet_friend_scan()
    local state = 'pending'                -- 'pending' (class not wrapped yet), 'on', 'off' (stock from now on)
    local BC, BC_HAS, destroy_field
    local W = {}                           -- field -> our wrapper
-   local aoc_over = {}                    -- AOC's writer functions (other bugs) that ours wraps
+   local other_over = {}                    -- The other mod's writer functions (other bugs) that ours wraps
 
    -- inside a wrapped writer (busy > 0) answers are neither remembered nor taken from the memory: a think started
    -- synchronously from inside it (a buff script, an AI reconsider) asks stock. A writer that raises leaves busy > 0,
@@ -2112,8 +2195,8 @@ local function fix_pet_friend_scan()
          if same_span(fn, spec[1], spec[2], spec[3]) then
             return true
          end
-         for _, file in ipairs(PF_AOC_WRITERS[field]) do
-            if AOCP.holds(fn, file) then
+         for _, file in ipairs(PF_OTHER_WRITERS[field]) do
+            if PAIRS.holds(fn, file) then
                held[#held + 1] = field .. ' ' .. file
                return true
             end
@@ -2126,7 +2209,7 @@ local function fix_pet_friend_scan()
                and same_span(rawget(cls, dfield), v.destroy[1], v.destroy[2], v.destroy[3])
                and same_span(rawget(cls, 'restore'), v.restore[1], v.restore[2], v.restore[3]) then
             known = true
-            aoc_over = held
+            other_over = held
          end
       end
       if not known then
@@ -2210,7 +2293,7 @@ local function fix_pet_friend_scan()
                log(string.format('pet_friend_scan: patched code is running (buffs class wrapped: add_buff, remove_buff, %s, restore%s%s%s%s)',
                      destroy_field, MR.cache and '; mob objects reused' or '', dist_sq and '; distance_to_squared' or '',
                      verify and '; verify on' or '',
-                     #aoc_over > 0 and ('; over AOC\'s ' .. table.concat(aoc_over, ', ') .. ' (other bugs)') or ''))
+                     #other_over > 0 and ('; over the other mod\'s ' .. table.concat(other_over, ', ') .. ' (other bugs)') or ''))
             end
          end
          if state ~= 'on' then
@@ -2313,8 +2396,8 @@ local function fix_pet_friend_scan()
       return friends, num_friends
    end
    if took then
-      log('pet_friend_scan: AOC loaded first: ours took pet_lib.get_friends_nearby from AOC\'s V-1254 (aoc/patches/' .. took
-            .. '); V-1334\'s pet part inside it is off with it')
+      log('pet_friend_scan: the other mod loaded first: ours took pet_lib.get_friends_nearby from its fix of this bug (' .. took
+            .. '); its pet distance part inside it is off with it')
    end
 end
 
@@ -2338,7 +2421,7 @@ end
 --  - mark_changed on a destroyed datastore is already a silent no-op (DataStore::mark_changed 0x1686460 modifies only
 --    when its weak reference still locks), so a write after a destroy does not differ either.
 -- Applies only if the class's functions are exactly the stock 34 (names and line spans); stands down otherwise (with
--- AOC: below). Error texts raised by the replacements' own lines name this file.
+-- another mod: below). Error texts raised by the replacements' own lines name this file.
 local SM_FILE = 'stonehearth/components/subject_matter/subject_matter_component.lua'
 local SM_SPANS = {   -- every function of the stock 1.1.0.949 SubjectMatterComponent
    initialize = { 5, 15 }, create = { 17, 20 }, activate = { 22, 32 }, destroy = { 34, 55 }, add_subject = { 57, 84 },
@@ -2354,17 +2437,18 @@ local SM_SPANS = {   -- every function of the stock 1.1.0.949 SubjectMatterCompo
    _update_existing_entry = { 349, 359 }, _update_overridden_subject = { 361, 369 },
 }
 
--- With AOC (docs\aoc_best_of.md): AOC has no twin of this fix. Its V-1379 (a memory fix of another bug, both install
--- lists) pins 14 stock bodies of this class, add_subject and clear_subjects among them, and wraps activate,
--- _start_new_subject and set_sentiment_transform_fn; ours going first would make it skip. So with AOC installed the fix
--- is decided at the first game loop (AOC has installed by then, in either order): V-1379 in place -> ours accepts its
--- three functions (the other 31 stock spans prove the file) and replaces only add_subject, clear_subjects,
--- clear_overrides and unset_sentiment_transform_fn (V-1379 does not wrap those; entries written by our add_subject
--- go through V-1379's entry metatable as stock's would); set_sentiment_transform_fn stays V-1379's (over stock's, so
--- that rare writer still marks). V-1379 off or skipped -> all five, as without AOC.
+-- With another mod: it has no twin of this fix. Its memory fix of another bug (both install lists) pins 14 stock bodies
+-- of this class, add_subject and clear_subjects among them, and wraps activate, _start_new_subject and
+-- set_sentiment_transform_fn; ours going first would make it skip. So with the other mod installed the fix is decided
+-- at the first game loop (it has installed by then, in either order): its fix in place -> ours accepts its three
+-- functions (the other 31 stock spans prove the file) and replaces only add_subject, clear_subjects, clear_overrides and
+-- unset_sentiment_transform_fn (its fix does not wrap those; entries written by our add_subject go through its entry
+-- metatable as stock's would); set_sentiment_transform_fn stays the other mod's (over stock's, so that rare writer
+-- still marks).
+-- Its fix off or skipped -> all five, as without it.
 local SM_V1379 = { activate = true, _start_new_subject = true, set_sentiment_transform_fn = true }
 
-local function sm_install(after_aoc)
+local function sm_install(after_other)
    local okr, cls = pcall(radiant.mods.require, 'stonehearth.components.subject_matter.subject_matter_component')
    if not okr or type(cls) ~= 'table' then
       return 'SubjectMatterComponent not found'
@@ -2373,11 +2457,11 @@ local function sm_install(after_aoc)
    for name, span in pairs(SM_SPANS) do
       local fn = rawget(cls, name)
       if not same_span(fn, SM_FILE, span[1], span[2]) then
-         if after_aoc and SM_V1379[name] and AOCP.file('subject_no_stream', fn) then
+         if after_other and SM_V1379[name] and PAIRS.file('subject_no_stream', fn) then
             v1379[name] = true
          else
             return 'SubjectMatterComponent:' .. name .. ' is not the stock one (' .. SM_FILE .. ':' .. span[1] .. '-' .. span[2] .. ')'
-                  .. (after_aoc and '; AOC\'s V-1379 accepted in activate, _start_new_subject, set_sentiment_transform_fn' or '')
+                  .. (after_other and '; the other mod\'s fix accepted in activate, _start_new_subject, set_sentiment_transform_fn' or '')
          end
       end
    end
@@ -2439,7 +2523,7 @@ local function sm_install(after_aoc)
       wrote()
    end
 
-   -- stock :138-146 without the mark of :145 (not while AOC's V-1379 holds the slot)
+   -- stock :138-146 without the mark of :145 (not while the other mod's fix holds the slot)
    if not v1379.set_sentiment_transform_fn then
       function cls:set_sentiment_transform_fn(fn)
          self._sv.sentiment_transform_fn = fn
@@ -2458,8 +2542,8 @@ local function sm_install(after_aoc)
       wrote()
    end
    if next(v1379) ~= nil then
-      log('subject_no_stream: over AOC\'s V-1379 (another bug; it holds activate, _start_new_subject, set_sentiment_transform_fn): '
-            .. 'ours replaced add_subject, clear_subjects, clear_overrides, unset_sentiment_transform_fn; set_sentiment_transform_fn stays V-1379\'s')
+      log('subject_no_stream: over the other mod\'s fix (another bug; it holds activate, _start_new_subject, set_sentiment_transform_fn): '
+            .. 'ours replaced add_subject, clear_subjects, clear_overrides, unset_sentiment_transform_fn; set_sentiment_transform_fn stays the other mod\'s')
    end
 end
 
@@ -2467,8 +2551,8 @@ local function fix_subject_no_stream()
    if config('subject_no_stream', true) == false then
       return 'off (mods.stonehearth_expanded_aifix.subject_no_stream = false)'
    end
-   if rawget(_G, 'aoc') ~= nil then
-      return AOCP.later('subject_no_stream', function() return sm_install(true) end)
+   if rawget(_G, OTHER_MOD) ~= nil then
+      return PAIRS.later('subject_no_stream', function() return sm_install(true) end)
    end
    return sm_install(false)
 end
@@ -2537,10 +2621,10 @@ local TL_TRACKER_FILE = 'radiant/controllers/time_tracker_controller.lua'
 local TL_COMMONS_FILE = 'radiant/modules/commons.lua'
 
 local function fix_tracker_loop()
-   -- kept with AOC in ACE games (stands down): taking set_now from AOC's V-702 would also drop its V-984 and V-1324
-   local aoc_early = AOCP.early('tracker_loop')
-   if aoc_early then
-      return aoc_early
+   -- kept with the other mod in ACE games (stands down): taking set_now from its fix would also drop two fixes of other bugs
+   local other_early = PAIRS.early('tracker_loop')
+   if other_early then
+      return other_early
    end
    if config('tracker_loop', true) == false then          -- on by default again since 2026-12-03 19:40 (verify run, see above)
       return 'off (mods.stonehearth_expanded_aifix.tracker_loop = false)'
@@ -2760,8 +2844,8 @@ end
 
 -- FIX space_ray_skip (exact; OFF by default since the 405 verify run 2026-12-04: 19 of 200,000 samples had a blocked start, so
 -- it saves nothing; on: mods.stonehearth_expanded_aifix.space_ray_skip = true) ---------------------------------------------------
--- docs\aoc_perf_items.md item 1. AOC's list names the idea ("fewer space rays when the first cannot start", v1326); this is
--- written from the stock file only (no AOC code read). Stock OpenSpaceObserver (ai/observers/open_space_observer.lua)
+-- Another mod's list names the idea ("fewer space rays when the first cannot start"); this is written from the stock
+-- file only (none of its code read). Stock OpenSpaceObserver (ai/observers/open_space_observer.lua)
 -- samples every hearthling every 5-10 game minutes: our #1 timer callback on the 405 town (12.2 fires and 0.89 ms per game
 -- tick, 9 engine rays per sample; docs\timer_split_item26.md). _raycast_base (129-198) shoots the four axis rays from the
 -- head point (133-136) and only then tests the first one (138-141): when it is nil, it returns nil and the other three
@@ -2791,9 +2875,9 @@ local function fix_space_ray_skip()
       return 'OpenSpaceObserver not found'
    end
    local stock = cls._raycast_base
-   local aoc_why = AOCP.pair('space_ray_skip', stock)
-   if aoc_why then
-      return aoc_why
+   local twin_why = PAIRS.pair('space_ray_skip', stock)
+   if twin_why then
+      return twin_why
    end
    if not same_span(stock, OS_FILE, 129, 198) then
       return 'OpenSpaceObserver._raycast_base is not the stock one (' .. OS_FILE .. ':129-198)'
@@ -2924,8 +3008,8 @@ end
 
 -- FIX recipe_listen_one (exact but for the order among the hearthlings; on by default; off:
 -- mods.stonehearth_expanded_aifix.recipe_listen_one = false) ---------------------------------------------------------------------
--- docs\aoc_perf_items.md item 3. AOC's list names the idea ("one recipe listener for all hearthlings", 923k calls per load,
--- v1384); written from the stock files only (no AOC code read). Stock AppealComponent:activate (appeal_component.lua:107-164)
+-- Another mod's list names the idea ("one recipe listener for all hearthlings", 923k calls per load); written from the
+-- stock files only (none of its code read). Stock AppealComponent:activate (appeal_component.lua:107-164)
 -- ends with an engine listener per hearthling on radiant 'radiant:crafting:recipe_revealed' (159-163) that is never
 -- destroyed. Every JobInfoController's post_activate (job_info_controller.lua:135-141; ACE keeps it) triggers that event
 -- once per available recipe at every load, so a load costs (recipes x hearthlings) protected engine -> Lua calls, nearly all
@@ -2957,10 +3041,10 @@ end
 local RL_EVENT = 'radiant:crafting:recipe_revealed'
 
 local function fix_recipe_listen_one()
-   -- kept with AOC (stands down): AOC's h3 copy of AppealComponent:activate replaces ours without a check (V-1165 / V-1251)
-   local aoc_early = AOCP.early('recipe_listen_one')
-   if aoc_early then
-      return aoc_early
+   -- kept with the other mod (stands down): its copy of AppealComponent:activate replaces ours without a check
+   local other_early = PAIRS.early('recipe_listen_one')
+   if other_early then
+      return other_early
    end
    if config('recipe_listen_one', true) == false then
       return 'off (mods.stonehearth_expanded_aifix.recipe_listen_one = false)'
@@ -3188,11 +3272,65 @@ local function fix_reconsider_probe()
    end)
 end
 
+-- FIX reconsider_skip_aoc (with another mod only; on unless mods.stonehearth_expanded_aifix.reconsider_skip_aoc = false) ----
+-- Our reconsider_skip (base-game performance, exact, on by default; RC 3, the user 2026-12-12) is in the game's own file:
+-- the patched stock AiService:_call_reconsider_callbacks (stonehearth/services/server/ai/ai_service.lua:129-133 and :164,
+-- every line number kept) asks stonehearth/stonehearth_expanded/reconsider_skip.lua, which explains it, and returns at once
+-- from a round with nothing reconsidered. Another mod deals with the same rounds in two installs: its fix proper
+-- checks for stock's body of the function and stays out for the patched one; its separate empty-round wrapper goes on
+-- top of any function in the slot. One fix per problem, ours (D.0): at the first game loop, after the other mod's install
+-- (it installs on radiant:required_loaded or on ACE's event inside it), when that wrapper holds the slot, the patched
+-- function captured when this file loaded goes back in (the wrapper is then never called). Only the path of the file
+-- the slot's function was defined in is read.
+local AI_SERVICE_FILE = 'stonehearth/services/server/ai/ai_service.lua'
+do   -- the patched stock function, captured at file load (before any mod's install)
+   local ok, AS = pcall(function() return radiant.mods.require('stonehearth.services.server.ai.ai_service') end)
+   local okh, RS = pcall(function() return radiant.mods.require('stonehearth.stonehearth_expanded.reconsider_skip') end)
+   local fn = ok and type(AS) == 'table' and rawget(AS, '_call_reconsider_callbacks')
+   -- the patched file names its function in the helper (ai_service.lua:164); a stock or another mod's file does not
+   stonehearth_expanded_aifix._reconsider_patched = okh and type(RS) == 'table' and type(RS.skip) == 'function'
+         and type(fn) == 'function' and rawget(RS, 'patched') == fn and same_span(fn, AI_SERVICE_FILE, 130, 163) and fn or false
+end
+
+local function fix_reconsider_skip_aoc()
+   if rawget(_G, OTHER_MOD) == nil then
+      return 'the other mod is not installed (nothing to take back)'
+   end
+   if not config('reconsider_skip_aoc', true) then
+      return 'switched off (mods.stonehearth_expanded_aifix.reconsider_skip_aoc = false)'
+   end
+   local ours = rawget(stonehearth_expanded_aifix, '_reconsider_patched')
+   if type(ours) ~= 'function' then
+      return 'the patched AiService:_call_reconsider_callbacks (' .. AI_SERVICE_FILE .. ':130-163 with '
+            .. 'stonehearth/stonehearth_expanded/reconsider_skip.lua) was not there when this file loaded'
+   end
+   if type(radiant.on_game_loop_once) ~= 'function' then
+      return 'radiant.on_game_loop_once not found'
+   end
+   radiant.on_game_loop_once('stonehearth_expanded_aifix reconsider_skip_aoc', function()
+      local ok, AS = pcall(radiant.mods.require, 'stonehearth.services.server.ai.ai_service')
+      local now = ok and type(AS) == 'table' and rawget(AS, '_call_reconsider_callbacks') or nil
+      if now == ours then
+         log('reconsider_skip_aoc: the patched AiService:_call_reconsider_callbacks is in its slot (no wrapper of the other mod over it)')
+      elseif PAIRS.holds(now, 'lua_optimizations.lua') then
+         AS._call_reconsider_callbacks = ours
+         stonehearth_expanded_aifix._reconsider_took = true                -- (offline test)
+         log('reconsider_skip_aoc: took AiService:_call_reconsider_callbacks back from another mod\'s empty-round wrapper '
+               .. '(lua_optimizations.lua): ours runs')
+      else
+         local info = type(now) == 'function' and debug and debug.getinfo and debug.getinfo(now, 'S')
+         log('reconsider_skip_aoc: AiService:_call_reconsider_callbacks is held by '
+               .. (info and string.format('%s:%s-%s', (tostring(info.source):gsub('\\', '/'):gsub('^@', ''):gsub('^.*' .. OTHER_MOD .. '/patches/', '')),
+                     tostring(info.linedefined), tostring(info.lastlinedefined)) or tostring(now)) .. '; left as it is')
+      end
+   end)
+end
+
 -- -----------------------------------------------------------------------------------------------------------------------
 local ORDER = { 'ipf_lease_index', 'ai_position_check', 'task_listen_index', 'task_wait_wake', 'door_frc_guard',
                 'think_output_probe', 'path_tostring_cut', 'appeal_sample_radius', 'appeal_seen_items', 'appeal_noop_mark',
                 'recipe_listen_one',
-                'mob_reuse', 'pet_friend_scan', 'subject_no_stream', 'tracker_loop', 'space_ray_skip', 'reconsider_probe' }   -- task_wait_wake after task_listen_index (it uses that copy when it is on); appeal_noop_mark after appeal_seen_items (it accepts that one's functions); both after appeal_sample_radius (they accept its function); recipe_listen_one after appeal_noop_mark (it wraps that one's activate wrapper)
+                'mob_reuse', 'pet_friend_scan', 'subject_no_stream', 'tracker_loop', 'space_ray_skip', 'reconsider_probe', 'reconsider_skip_aoc' }   -- task_wait_wake after task_listen_index (it uses that copy when it is on); appeal_noop_mark after appeal_seen_items (it accepts that one's functions); both after appeal_sample_radius (they accept its function); recipe_listen_one after appeal_noop_mark (it wraps that one's activate wrapper)
 local APPLY = {
    ipf_lease_index = fix_ipf_lease_index,
    ai_position_check = fix_ai_position_check,
@@ -3211,6 +3349,7 @@ local APPLY = {
    tracker_loop = fix_tracker_loop,
    space_ray_skip = fix_space_ray_skip,
    reconsider_probe = fix_reconsider_probe,
+   reconsider_skip_aoc = fix_reconsider_skip_aoc,
 }
 stonehearth_expanded_aifix._fixes = APPLY
 
@@ -3219,18 +3358,18 @@ function stonehearth_expanded_aifix:_apply()
       local ok, err = pcall(APPLY[name])
       if not ok then
          log(name .. ': NOT applied (error: ' .. tostring(err) .. ')')
-      elseif err == AOCP.LATER then
-         log(name .. ': AOC is installed: decided at the first game loop, after AOC\'s install')
+      elseif err == PAIRS.LATER then
+         log(name .. ': another mod is installed: decided at the first game loop, after its install')
       elseif err then
          log(name .. ': NOT applied (' .. tostring(err) .. ')')
       else
          log(name .. ': applied')
       end
    end
-   -- the fixes that stood down for "AOC is installed" (aoc-best-of-3: ipf_lease_index): is AOC's fix in the slot once
-   -- everything is installed (AOC installs on required_loaded or on ACE's event inside it: before the first game loop)?
-   if #AOCP.order > 0 and type(radiant.on_game_loop_once) == 'function' then
-      radiant.on_game_loop_once('stonehearth_expanded_aifix aoc check', AOCP.check)
+   -- the fixes that stood down for "another mod is installed": is the other mod's fix in the slot once everything is
+   -- installed (it installs on required_loaded or on ACE's event inside it: before the first game loop)?
+   if #PAIRS.order > 0 and type(radiant.on_game_loop_once) == 'function' then
+      radiant.on_game_loop_once('stonehearth_expanded_aifix slot check', PAIRS.check)
    end
 end
 

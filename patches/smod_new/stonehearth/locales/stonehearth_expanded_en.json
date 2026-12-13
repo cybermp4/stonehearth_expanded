@@ -68,6 +68,12 @@
          "value": "__n__ FPS"
       },
       "heading": "Stonehearth Expanded",
+      "lod0": {
+         "full": "Full",
+         "game_default": "Game default",
+         "label": "Distant detail (full shapes far away, no switch to simpler models)",
+         "note": "changes the look far away; Game default = as the game draws it"
+      },
       "off": "Off",
       "particles": {
          "full": "Full",
@@ -116,6 +122,15 @@
       "ok": "OK",
       "text": "The multiplayer game ended: the host left, removed you, or the connection was lost.",
       "title": "Multiplayer game ended"
+   },
+   "reload_button": {
+      "failed": "Reload failed",
+      "label": "Reload",
+      "loading": "Loading...",
+      "players": "Other players are in this game",
+      "save_name": "Reload (modding)",
+      "saving": "Saving...",
+      "tooltip": "Saves this game into its own slot and loads it again, so changed mod files are read again."
    },
    "settings": {
       "after_restart": "after a restart",
@@ -243,6 +258,14 @@
       },
       "processor": "Processor",
       "ram_lower": "RAM",
+      "reload_button": {
+         "label": "Reload button (modding)",
+         "off": "Off",
+         "off_text": "Base game: no Reload button.",
+         "on": "On",
+         "on_text": "Saves into its own slot and loads it again: changed mod files are read again.",
+         "text": "For modders: a Reload button in the Escape menu. Single player only. This PC only."
+      },
       "restart_dialog": {
          "message": "Game requires restart to apply changes:",
          "title": "Restart required"

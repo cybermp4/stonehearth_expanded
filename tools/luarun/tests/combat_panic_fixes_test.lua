@@ -1,5 +1,5 @@
--- Offline test for stonehearth_expanded_bugfix combat_shuffle_level (D6 V-180), combat_keep_backpack (D6 V-839) and
--- panic_second_threat (D7 V-1057); all on by default. Loads the real stock 1.1.0.949 files under their real names (and ACE's
+-- Offline test for stonehearth_expanded_bugfix combat_shuffle_level (D6 the twin), combat_keep_backpack (D6 the twin) and
+-- panic_second_threat (D7 the twin); all on by default. Loads the real stock 1.1.0.949 files under their real names (and ACE's
 -- mixins of the shuffle and idle-drop actions, as the game has them under ACE), then stonehearth_expanded_bugfix:
 --  A. shuffle: a spot 2+ blocks up or down is not used, the next direction is tried; level / 1-block spots unchanged
 --  B. backpack: with a live primary target the drop action only drops the carried item and the idle drop does not offer
@@ -49,7 +49,7 @@ local function rec(s) W.calls[#W.calls + 1] = s end
 local function world(opts)
    opts = opts or {}
    W = { log = {}, listen = {}, calls = {}, config = opts.config or {}, classes = {} }
-   _G.stonehearth_expanded_bugfix, _G.aoc = nil, opts.aoc
+   _G.stonehearth_expanded_bugfix, _G.aoc = nil, opts.other_mod
    _G._radiant = { om = { Entity = 'Entity' }, csg = { Point3 = vec, Cube3 = function(a, b) return { a, b } end },
                    math = { get_default_rng = function() return { get_int = function(_, lo, hi) return lo end } end } }
    _G.radiant = {
@@ -203,8 +203,8 @@ expect(has('combat_shuffle_level: NOT applied (off (mods.stonehearth_expanded_bu
 world({ config = ON, src = { stop = '\n' .. SRC.stop, idle = '\n' .. SRC.idle, shuffle = '\n' .. SRC.shuffle } })
 expect(has('combat_shuffle_level: NOT applied (CombatIdleShuffle is not the stock one') and has('combat_keep_backpack: NOT applied (the backpack')
        and has('panic_second_threat: NOT applied (the panic actions'), 'D: moved spans stand down')
-world({ config = ON, aoc = {} })
-expect(has('combat_shuffle_level: applied') and has('panic_second_threat: applied') and has('combat_keep_backpack: NOT applied (AOC is installed)'),
-       'D: AOC installed: shuffle / panic apply while AOC\'s V-180 / V-1057 are not in their slots; combat_keep_backpack stands down for AOC\'s V-839')
+world({ config = ON, other_mod = {} })
+expect(has('combat_shuffle_level: applied') and has('panic_second_threat: applied') and has('combat_keep_backpack: NOT applied (another mod is installed)'),
+       'D: the other mod installed: shuffle / panic apply while the other mod\'s fixes are not in their slots; combat_keep_backpack stands down for the other mod\'s fix')
 
 if fails > 0 then print('FAIL: ' .. fails .. (MUTATION and (' (mutation ' .. MUTATION .. ')') or '')) else print('PASS' .. (MUTATION and (' (mutation ' .. MUTATION .. ')') or '')) end

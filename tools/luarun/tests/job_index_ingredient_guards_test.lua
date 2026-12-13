@@ -1,5 +1,5 @@
 -- Offline test for stonehearth_expanded_ace job_index_not_entity (PATCH 32) and ingredient_no_conversation (PATCH 33),
--- both error path only (AOC list V-1188 / V-1148, catalogue E16). Loads the real ACE 0.9.6.21b
+-- both error path only (the twin, catalogue E16). Loads the real ACE 0.9.6.21b
 -- monkey_patches/ace_player_service.lua (mixed into a fake stock PlayerService) and ai/actions/collect_ingredient.lua (its
 -- compound action factory, with a fake ai builder), then:
 --  A. get_job_index: a live entity (with and without a population override) and no entity give ACE's answers; a
@@ -8,6 +8,8 @@
 --     events and calls as ACE, in the same order; a crafter without one: ACE raises, patched acts as "not talking"
 --     (at the root: both events + clear_think_output; mounted: nothing); one log line
 --  C. moved functions: not applied
+--  D. another mod loaded first (the twin stand-in): ours over it, nothing reaches it; another mod's function: not applied
+--  E. another mod loaded first (the twin stand-in): ours over it, nothing without the component reaches it; another mod: not applied
 -- Usage: luarun.exe <lua dll> job_index_ingredient_guards_test.lua <ACE ace_player_service.lua> <ACE collect_ingredient.lua>
 --        <stonehearth_expanded_ace_server.lua>
 local PS_PATH, CI_PATH, MOD_PATH = arg[1], arg[2], arg[3]
@@ -90,6 +92,7 @@ local function world(opts)
    W.factory = assert(loadstring(opts.ci_src or CI_SRC, '@stonehearth_ace/ai/actions/collect_ingredient.lua'))()
    W.CI = W.factory._base_action
    W.ace_stop = W.CI._stop_searching
+   if opts.pre then opts.pre(PS) end
    assert(loadstring(MOD_SRC, '@stonehearth_expanded_ace/stonehearth_expanded_ace_server.lua'))()
    for _, l in ipairs(W.listen) do if l.ev == 'stonehearth_ace:server:required_loaded' then l.fn() end end
    W.svc = setmetatable({}, { __index = PS })
@@ -158,5 +161,52 @@ world({ ps_src = '\n' .. PS_SRC, ci_src = '\n' .. CI_SRC })
 expect(has('job_index_not_entity: NOT applied (get_job_index is not the ACE 0.9.6.21b one'), 'C: job index moved')
 expect(has('ingredient_no_conversation: NOT applied (CollectIngredient is not the ACE 0.9.6.21b one'), 'C: collect moved')
 expect(W.PS.get_job_index == W.ace_get and W.CI._stop_searching == W.ace_stop, 'C: untouched')
+
+-- D (2026-12-12): another mod loaded first holds get_job_index with its fix (a stand-in: our own pass-through in a chunk named
+-- like the other mod's file, counting the non-entity values that reach it): ours goes over it, so nothing bad reaches it; another
+-- mod's function there: not applied
+local reached = 0
+world({ pre = function(PS)
+   PS.get_job_index = assert(loadstring('local f, note = ...; return function(self, session, response, entity, ...) '
+         .. 'if entity ~= nil and type(entity) ~= "userdata" then note() end; return f(self, session, response, entity, ...) end',
+         '@aoc/patches/v1186_guards3.lua'))(PS.get_job_index, function() reached = reached + 1 end)
+   W.other_get = PS.get_job_index
+end })
+expect(has('job_index_not_entity: applied') and W.PS.get_job_index ~= W.other_get
+       and has('job_index_not_entity: another mod loaded first: its guard (v1186_guards3.lua) stays under ours'), 'D: applied over the twin')
+for _, bad in ipairs({ new_entity('dead2', {}, false), 'object://game/123', { id = 5 } }) do
+   expect(W.PS.get_job_index(W.svc, SESSION, {}, bad).job_index == 'index:player_1:nil', 'D: own index for ' .. type(bad))
+end
+expect(W.PS.get_job_index(W.svc, SESSION, {}, live).job_index == 'index:player_1:rayyas', 'D: a live entity as before')
+expect(reached == 0, 'D: nothing that is not an entity reached the twin (' .. reached .. ')')
+world({ pre = function(PS)
+   PS.get_job_index = assert(loadstring('local f = ...; return function(...) return f(...) end', '@other_mod/player.lua'))(PS.get_job_index)
+end })
+expect(has('job_index_not_entity: NOT applied (get_job_index is not the ACE 0.9.6.21b one'), 'D: another mod: not applied')
+
+-- E (2026-12-12): another mod loaded first holds _stop_searching with its fix (a stand-in: our own pass-through in a chunk named
+-- like the other mod's file, counting the crafters without a conversation component that reach it): ours goes over it; nothing
+-- without the component reaches it, the calls with it go through it unchanged; another mod's function: not applied
+local v1148_bare, v1148_calls = 0, 0
+world({ pre = function()
+   W.CI._stop_searching = assert(loadstring('local f, note = ...; return function(self, ...) note(self); return f(self, ...) end',
+         '@aoc/patches/v1145_dashguards2.lua'))(W.CI._stop_searching, function(self)
+            v1148_calls = v1148_calls + 1
+            if self._entity:get_component('stonehearth:conversation') == nil then v1148_bare = v1148_bare + 1 end
+         end)
+end })
+expect(has('ingredient_no_conversation: applied') and has('ingredient_no_conversation: another mod loaded first: its guard (v1145_dashguards2.lua) stays under ours'), 'E: applied over the twin')
+do
+   local crafter = new_entity('crafter', { ['stonehearth:conversation'] = { get_target = function() return nil end } })
+   local ok1, _, c1 = stop(W.ace_stop, crafter, true)
+   local ok2, _, c2 = stop(W.CI._stop_searching, crafter, true)
+   expect(ok1 and ok2 and c1 == c2 and v1148_calls == 1, 'E: with the component: as ACE, through the twin (' .. v1148_calls .. ')')
+   local ok3, err3, c3 = stop(W.CI._stop_searching, new_entity('golem', {}), true)
+   expect(ok3 and c3:find('clear_think_output', 1, true) and v1148_bare == 0, 'E: without it: ours answers, the twin not reached (' .. v1148_bare .. ') ' .. tostring(err3))
+end
+world({ pre = function()
+   W.CI._stop_searching = assert(loadstring('local f = ...; return function(...) return f(...) end', '@other_mod/collect.lua'))(W.CI._stop_searching)
+end })
+expect(has('ingredient_no_conversation: NOT applied (CollectIngredient is not the ACE 0.9.6.21b one'), 'E: another mod: not applied')
 
 print('PASS')

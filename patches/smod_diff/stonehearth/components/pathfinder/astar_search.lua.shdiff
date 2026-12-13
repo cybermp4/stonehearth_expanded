@@ -1,0 +1,13 @@
+SHEXPDIFF 1
+base E83E005613D18B5CD0332BC42878F478033C1384D3D5260FD30F32A7C675B16D 185
+result 7A9D627B37D53834DB9C92B22090CA512892CE79F1ED9DD8D10CC27B4EC98E58 185
+@ 1 1 1
+local stonehearth_expanded_baked_ok, stonehearth_expanded_baked = pcall(require, 'stonehearth.stonehearth_expanded.baked'); stonehearth_expanded_baked_ok = stonehearth_expanded_baked_ok and type(stonehearth_expanded_baked) == 'table'   -- [stonehearth_expanded] round 3 base-game fixes (that file explains them)
+@ 39 1 1
+   self._log:info("adding %s to search (solved_cb:%s)", dst, solved_cb == nil and 'nil' or solved_cb)   -- [stonehearth_expanded] astar_log_args: stock called tostring on both before the call, also while the info level is off (the logger's info is then an empty function, radiant log.lua:169-178); the logger converts them itself when it writes (Log.format, log.lua:53-63): the same text. A nil last argument goes in as the text 'nil' (what tostring gave), so Log.format's {...} keeps every value (a trailing nil would cut #args short and fail the format)
+@ 61 1 1
+if stonehearth_expanded_baked_ok then stonehearth_expanded_baked.own('astar_log_args', AStarSearch, 'add_destination', AStarSearch.add_destination, nil, { switch = false }) end   -- [stonehearth_expanded] the slot check of astar_log_args (baked.lua)
+@ 68 1 1
+   self._log:info("removing entity %d from search (solved_cb:%s)", id, solved_cb == nil and 'nil' or solved_cb)   -- [stonehearth_expanded] astar_log_args: as :40
+@ 88 1 1
+if stonehearth_expanded_baked_ok then stonehearth_expanded_baked.own('astar_log_args', AStarSearch, 'remove_destination', AStarSearch.remove_destination, { 'v326_logargs.lua' }, { switch = false }) end   -- [stonehearth_expanded] the slot check of astar_log_args (baked.lua)

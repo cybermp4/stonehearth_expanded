@@ -1,0 +1,13 @@
+SHEXPDIFF 1
+base FB2155B88E90DFBD3D13744802107640288A31FC2AF3104B295BE1BE85954D76 302
+result B4CF8E6493F192DF29A88DDE1008CF304464543881B418A6E4685FD90042D6C5 302
+@ 10 1 1
+local stonehearth_expanded_baked_ok, stonehearth_expanded_baked = pcall(require, 'stonehearth.stonehearth_expanded.baked'); stonehearth_expanded_baked_ok = stonehearth_expanded_baked_ok and type(stonehearth_expanded_baked) == 'table'   -- [stonehearth_expanded] (that file explains it)
+@ 12 1 1
+local stonehearth_expanded_anim, stonehearth_expanded_told = {}, nil   -- [stonehearth_expanded] effect_anim_memo: animation path -> { duration, reposition } of an animation that loaded (both are fixed by the animation file); a missing animation is never kept
+@ 54 1 1
+         local stonehearth_expanded_meta = stonehearth_expanded_anim[animation_path] local animation = stonehearth_expanded_meta or load_animation(animation_path)   -- [stonehearth_expanded] effect_anim_memo: stock asked the engine for the animation (here), its duration (:74) and its reposition (:79) for every animation track of every effect it started; ours asks once per animation path
+@ 73 1 1
+            local stonehearth_expanded_dur = stonehearth_expanded_meta and stonehearth_expanded_meta[1] or animation:get_duration() track_duration = (start_time or 0) + stonehearth_expanded_dur / speed
+@ 78 1 1
+            if stonehearth_expanded_meta then self._reposition = stonehearth_expanded_meta[2] if stonehearth_expanded_told == nil and stonehearth_expanded_baked_ok then stonehearth_expanded_told = true stonehearth_expanded_baked.ran('effect_anim_memo', 'an effect took its animation duration and reposition from the memo') end else self._reposition = animation:get_reposition() stonehearth_expanded_anim[animation_path] = { stonehearth_expanded_dur, self._reposition } end   -- [stonehearth_expanded] the one reposition Point3 per path is shared: its only reader, run_effect_action.lua:79-89, compares it and passes it to Quaternion:rotate, which returns a new point

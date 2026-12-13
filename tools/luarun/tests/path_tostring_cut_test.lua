@@ -7,7 +7,7 @@
 --     suspended, solved twice) and for log levels 0 / INFO / SPAM: the ai calls, the think output, the cleanup and every
 --     log line are the same as stock's; Path / Point3 __tostring: stock 1 + 1 per solution at every level, fixed 0 below
 --     SPAM and 1 + 1 at SPAM (the logger's own tostring, same text)
---  C. stand-downs: a moved stock file, AOC, and the dev mod copy (logger category 'stonehearth_expanded_aifix.*' is not stock's)
+--  C. stand-downs: a moved stock file, the other mod, and the dev mod copy (logger category 'stonehearth_expanded_aifix.*' is not stock's)
 -- Usage: luarun.exe <lua dll> path_tostring_cut_test.lua <log.lua> <stock find_path_to_reachable_entity.lua>
 --        <stonehearth_expanded_aifix_server.lua>
 local LOG_PATH, FP_PATH, MOD_PATH = arg[1], arg[2], arg[3]
@@ -71,9 +71,9 @@ end
 local function dest() return setmetatable({ name = 'chair', valid = true }, { __tostring = function() return 'chair' end }) end
 
 local function load_fp(src) return assert(loadstring(src or FP_SRC, '@stonehearth/ai/actions/find_path_to_reachable_entity.lua'))() end
-local function apply(FP, cfg, aoc, chunk)
+local function apply(FP, cfg, other_mod, chunk)
    W.modlog, W.cfg, W.loop = {}, cfg or {}, {}
-   _G.aoc = aoc and {} or nil
+   _G.aoc = other_mod and {} or nil
    _G.stonehearth_expanded_aifix = nil
    radiant.mods = { load_script = function(p) if p == 'stonehearth/ai/actions/find_path_to_reachable_entity.lua' then return FP end error('not stubbed ' .. p) end,
                     require = function() return nil end }
@@ -157,18 +157,18 @@ do
    local Fa = load_fp()
    local sa = Fa.start_thinking
    apply(Fa, { ['mods.stonehearth_expanded_aifix.path_tostring_cut'] = true }, true)
-   -- aoc-best-of-2: with AOC the fix is decided at the first game loop (after AOC's install, in either load order)
-   expect(has('path_tostring_cut: AOC is installed: decided at the first game loop') and Fa.start_thinking == sa and #W.loop == 1, 'C: AOC -> decided at the first game loop')
+   -- best-of-2: with the other mod the fix is decided at the first game loop (after the other mod's install, in either load order)
+   expect(has('path_tostring_cut: another mod is installed: decided at the first game loop') and Fa.start_thinking == sa and #W.loop == 1, 'C: the other mod -> decided at the first game loop')
    W.loop[1]()
-   expect(has('path_tostring_cut: applied at the first game loop') and Fa.start_thinking ~= sa, 'C: AOC, its V-784 not in the slot -> ours at the first game loop')
+   expect(has('path_tostring_cut: applied at the first game loop') and Fa.start_thinking ~= sa, 'C: the other mod, its fix not in the slot -> ours at the first game loop')
    new_log()
    local Fv = load_fp()
    apply(Fv, { ['mods.stonehearth_expanded_aifix.path_tostring_cut'] = true }, true)
    local v784 = assert(loadstring('return function() end', '@aoc/patches/v784_reachbackoff.lua'))()
    Fv.start_thinking = v784
    W.loop[1]()
-   expect(has("path_tostring_cut: NOT applied at the first game loop (AOC's V-784 holds FindPathToReachableEntity:start_thinking (aoc/patches/v784_reachbackoff.lua)")
-          and Fv.start_thinking == v784, 'C: AOC, its V-784 in the slot -> ours stands down, V-784 stays')
+   expect(has("path_tostring_cut: NOT applied at the first game loop (another mod's fix holds FindPathToReachableEntity:start_thinking (v784_reachbackoff.lua)")
+          and Fv.start_thinking == v784, 'C: the other mod, its fix in the slot -> ours stands down, the twin stays')
    new_log()
    local Fo = load_fp()
    apply(Fo, { ['mods.stonehearth_expanded_aifix.path_tostring_cut'] = true }, true)
@@ -176,7 +176,7 @@ do
    Fo.start_thinking = other
    W.loop[1]()
    expect(has('path_tostring_cut: NOT applied at the first game loop (FindPathToReachableEntity is not the stock one') and Fo.start_thinking == other,
-          'C: AOC, another AOC file in the slot -> not the stock one')
+          'C: the other mod, another file of the other mod in the slot -> not the stock one')
    new_log()
    local Fd = load_fp()
    local sd = Fd.start_thinking

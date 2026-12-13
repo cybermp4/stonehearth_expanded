@@ -438,6 +438,49 @@ Hook `hook\src\gfx.h` (features.ini `gfx=1`, on by default since 2026-11-18) plu
   fixed flags, so they are compiled in the first frame.
 - **Frame limiter**: `SwapBuffers` in the engine's GDI32 import table. The cap waits before the swap on a
   high-resolution waitable timer and spins only the last ~0.6 ms. More than one frame late = no catch-up burst.
+- **Title / loading screen cap** (`menu_fps`, default 60, 0 = off; user 2026-12-12, RC 3): the same wait, but only while
+  the engine's own UI screen (Client+0x5FC, set by SetUIScreen 0x180238D90; names at 0x1823F30F8: 0 title, 1 game,
+  2 loading, 3 mod sync) is not the game screen. The Client pointer comes from the UI request dispatcher (brand.h). The
+  player's own lower limit wins; unknown screen or another engine build = no cap. Every screen change is logged with the
+  frames and seconds of the screen before (`gfx: UI screen ...`). Check: tools\menu_fps_game_test.ps1 (60 vs 0 starts,
+  load times compared). 2026-12-12 (runs 20261212_111851 / 112045 / 112238 / 112431, gfx_frames.tsv): title screen
+  p50 16.67 ms / p95 16.8 ms with the cap (60 FPS) vs ~2,000 FPS without; the screen-change line's average (16-17 FPS)
+  includes the ~8 s start-up stall that both modes have (max frame 8.0-8.2 s). Load not slower (server 18.07 vs 18.98 s).
+- **Distant detail** (`lod0`: 0 = Game default, 1 = Full; a look change, so off by default; user 2026-12-12, RC 3): the
+  game draws far voxel models at LOD 1 (simpler shapes). Horde's drawGeometry (0x12935D0) turns a pipeline stage's
+  `forceLodLevel` -1 / -3 into two passes: LOD 0 on the slice up to 41 % of the view depth, LOD 1 from 39 %, with the
+  lodLevels uniform (setter 0x12A1B90: +0x448 band far edge, +0x44C near edge, +0x450 width) telling the shaders where
+  to fade; the albedo stages (DEFERRED_ALBEDO_LOD / BUILDING_ALBEDO_LOD) add a cross-fade pass. With Full, the hook
+  (client_perf.h hk_draw_geo + hk_lod_levels) makes such a call ONE LOD 0 pass over the whole slice (lod -1 keeps its
+  depth offset at +0x480/+0x484, reset after), skips the cross-fade pass and moves the band to 1e6 / 2e6 so every
+  shader sees "LOD 0, in front of the band". Shadows (drawRenderables at LOD 1) and the forward DEPTH pass (LOD 0) are
+  not touched. `gfx_lod0=0` in features.ini: neither hook installed and the Settings row hidden; `gfx_lod0=1` forces
+  Full for scripted runs. 2026-12-12 (run 20261212_121241, 200 save, 2560x1440, two rounds each): only far models
+  change (1.6 % of the pixels, all in the upper 40 % of the picture), no missing or black geometry; paused 170 -> 238 FPS,
+  GPU 4.3 -> 3.1 ms per frame (one geometry pass instead of two plus the cross-fade); running at 1x the game is CPU-bound
+  (96-98 FPS with Full, 74-105 without), GPU 3.7-4.5 -> 3.2 ms per frame; VRAM the same (939 / 973 MB).
+- **Distance fog as one screen pass** (`gfx_fog_screen=1` in features.ini, on; no Settings row; RC 3, user 2026-12-12):
+  the high-quality pipeline's `Fog` stage draws every opaque object with a FOG context a second time in the far part of
+  the view (`DrawGeometry class="~Translucent" context="FOG" frustum_start="0.7"`: a scene query over the grid cells and
+  one batch per object; pass_cull already skips what cannot change a pixel, 0.45 -> 0.17 ms per frame,
+  docs\section_a_fps_load.md). gfx.h (fog_quad) turns that draw into one full-screen pass,
+  shaders/stonehearth_expanded/fog_screen: the game's own formula (utilityLib/fog.glsl calcFogFac with the farPlane
+  uniform), the same sky colour (SkyTemp at the same coordinates) and the same blend state, with the depth of each
+  pixel's visible surface read from the G-buffer (colour buffer 0 .r = -viewPos.z; 0 = nothing drawn, no fog). One
+  difference: buildings (building.material.json has no FOG context) now fade into the fog like the terrain beside them.
+  The stage keeps its id, so AOC's LOD 0 mode, which switches the stock Fog stage off for its own pass, switches ours off
+  with it (no double fog). The fallback renderer keeps the game's pass; a shader that does not compile falls back to the
+  stock pipeline. Test-only gfx command key `q`: 0 = the game's pass, 1 = the screen pass, 2 = no distance fog.
+  2026-12-12, 200 save, 2560x1440, paused, two rounds each (runs 20261212_124421, _125243, _125929 with Draw distance
+  250): the game's pass, the screen pass and no distance fog at all (q2) give the same picture (0.001-0.004 % of the
+  pixels differ, all in the bottom strip where two shots of the same mode differ too), so at the game's cameras the
+  distance fog never shows: it starts at farPlane / sqrt 2 of the CAMERA's far plane (camera +0x330, the frustum slice
+  code at 0x12A5420 lerps +0x32c near / +0x330 far), and the Draw distance setting cuts the terrain off well before it
+  (at 250 the terrain just ends, with no fade, in all three modes). The screen pass could therefore not be compared
+  where fog shows; its far plane is the same general uniform from the same camera as the game's pass (createShaderComb
+  0x12905D0 looks up frameBufSize, nearPlane, farPlane, camProjMat ... once for every shader combination, ours included). Paused FPS, the
+  paired rounds: 207.6 -> 210.3, 211.0 -> 211.2, 285.5 -> 288.0 (+0.1 to +1.3 %); GPU ms per frame the same; running
+  at 1x too noisy to tell. Shader compiled, 8 pipeline reloads OK.
 - **VSync**: the hook reads the game's own `renderer.enable_vsync` and sets `wglSwapIntervalEXT(0 / 1)` on the render
   thread when it changes, and logs what the driver reports back. The game's own `wglSwapIntervalEXT` calls (through
   the `wglGetProcAddress` import) are wrapped and logged. **Only once the player has changed the box**: OK saves a
@@ -457,9 +500,9 @@ Hook `hook\src\gfx.h` (features.ini `gfx=1`, on by default since 2026-11-18) plu
   probability (100 / 50 / 25 / 0 %). Live particles are untouched, so effects fade out naturally and no emitter
   state is changed; mods' effects are covered too. Fewer particles = less CPU simulation and smaller instance
   uploads, not only less GPU work.
-- **Settings**: user_settings.json `"stonehearth_expanded_gfx": { render_scale, fps_limit, particles, ao_quality, anim_mode, vsync_managed }` plus the
+- **Settings**: user_settings.json `"stonehearth_expanded_gfx": { render_scale, fps_limit, particles, ao_quality, anim_mode, lod0, vsync_managed }` plus the
   game's own `renderer.enable_vsync`. The settings screen saves them with `radiant:set_config`. It also sends them
-  straight to the hook as `GET /stonehearth/ui/stonehearth_expanded_hook/gfx/s<scale>_f<fps>_v<vsync>_p<particles>_a<ao>_m<anim>`
+  straight to the hook as `GET /stonehearth/ui/stonehearth_expanded_hook/gfx/s<scale>_f<fps>_v<vsync>_p<particles>_a<ao>_m<anim>_l<lod0>`
   (brand.h dispatcher hook, same trick as the logo); the copy it sends at startup is marked `.../gfx/sync_s...`. The
   hook re-reads the file when it changes; a re-read without our block is ignored, so an engine rewrite of the file
   cannot switch options off. `gfx_scale` / `gfx_fps` / `gfx_vsync` / `gfx_particles` / `gfx_ao` in features.ini override both

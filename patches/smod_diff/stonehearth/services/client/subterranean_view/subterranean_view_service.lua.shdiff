@@ -1,8 +1,8 @@
 SHEXPDIFF 1
 base CC766AE06145EBBB42A1D75082AA3EECA9744685383D0400CB14B7DAACAF2ED2 753
-result B2D9597F76EF30A2E8A2BCF9DF04D0C576000082C3C1D2B8C0A9B6B5EDFEBB67 798
+result 08DB02F660576BE58B63FC01D3D651599848C89033844A0FE939901A87C6D9DE 798
 @ 569 0 14
--- Stonehearth Expanded (Stonehearth Expanded; AOC list V-1111, catalogue B8 in docs\aoc_vanilla_bugs.md, our words): in slice / x-ray
+-- Stonehearth Expanded (Stonehearth Expanded; catalogue B8 in our notes, our words): in slice / x-ray
 -- mode an entity whose parent is not the terrain gets its parent's visibility, asked with a fresh search (no
 -- ignore_entities); an entity on the terrain is also visible when a support entity under it is. An entity standing on
 -- one of its own children (a solid or platform child under its feet) closed a loop: entity -> its child as a support ->

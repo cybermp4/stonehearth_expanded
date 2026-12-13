@@ -115,7 +115,7 @@ banner; 2 launches per set (run-to-run spread on this PC ~10 %); daytime + one n
 |---|---|---|---|
 | A | base game | off / Ultra | `bench_run -Vanilla -FrameClock` (the save's own camera; frame_clock only) |
 | B | Expanded player set + probes | off / Ultra | `client_probe_test.ps1 -Extra frame_clock=1,client_phases=1` (views + labels) and `bench_run -FrameClock -Set client_phases=1` |
-| C | base game + AOC 0.97.9 defaults | off / Ultra (AOC shadows) | AOC copy as in `aoc_with_expanded_test.ps1`, `frame_clock` only (AOC is never patched by us) |
+| C | base game + AOC 0.97.9 defaults | off / Ultra (AOC shadows) | AOC copy as in `other_with_expanded_test.ps1`, `frame_clock` only (AOC is never patched by us) |
 | D | Expanded + AOC | Ultra | `frame_clock` only |
 | E | B + each candidate switch (C1-C5) as it is built | Ultra | as B |
 

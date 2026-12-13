@@ -6,9 +6,13 @@
 -- argument (hook switch lua_noarg). After every operation both worlds must have made the same engine calls
 -- (add_component / get_world_grid_location / trace_transform / on_changed) and the same callback calls with the same
 -- arguments; the returned objects must have the same class and fields.
--- Usage: luarun.exe <lua dll> grid_trace_test.lua <commons.lua> <filtered_trace.lua> <entities.lua> <stonehearth_expanded_tracefix_server.lua> [seeds] [steps]
+-- With a 7th argument (the stock radiant/modules/client_entities.lua) the same runs are repeated for the CLIENT's
+-- radiant.entities (client_entities.lua:101-112 get_world_grid_location + 140-156 trace_grid_location at their real
+-- lines; entity 1 plays the root entity, whose location is a new Point3(0, 0, 0) on every call).
+-- Usage: luarun.exe <lua dll> grid_trace_test.lua <commons.lua> <filtered_trace.lua> <entities.lua> <stonehearth_expanded_tracefix_server.lua> [seeds] [steps] [client_entities.lua]
 local COMMONS, FT, ENT, MOD = arg[1], arg[2], arg[3], arg[4]
 local SEEDS, STEPS = tonumber(arg[5] or '300'), tonumber(arg[6] or '3000')
+local CENT = arg[7]
 local function read(p) local f = assert(io.open(p, 'rb')); local s = f:read('*a'); f:close(); return s end
 local function span(path, first, last, prefix)
    local lines = {}
@@ -24,7 +28,32 @@ local COMMONS_SRC = span(COMMONS, 7, 43)
 local FT_SRC = read(FT)
 -- entities.lua: the file-level local FilteredTrace + the function at its real lines
 local ENT_SRC = span(ENT, 1315, 1332, 'local FilteredTrace, entities = ...; ')
+-- client_entities.lua: its file-level locals FilteredTrace, client_entities and Point3 + the two functions at their real lines
+local CENT_SRC
+if CENT then
+   local a, b = span(CENT, 101, 112), span(CENT, 140, 156)
+   local la, lb = {}, {}
+   for l in (a .. '\n'):gmatch('([^\n]*)\n') do la[#la + 1] = l end
+   for l in (b .. '\n'):gmatch('([^\n]*)\n') do lb[#lb + 1] = l end
+   for i = #la + 1, 156 do la[i] = lb[i] end           -- lines 113-139 blank (lb has them blank), 140-156 the function
+   la[1] = 'local FilteredTrace, client_entities, Point3 = ...; '
+   CENT_SRC = table.concat(la, '\n')
+end
 local MSRC = read(MOD)
+-- loads the stock entities module of the server (entities.lua) or the client (client_entities.lua) into `entities`
+local function load_entities(entities, FilteredTrace, client, Point3)
+   if client then
+      assert(loadstring(CENT_SRC, '@radiant/modules/client_entities.lua'))(FilteredTrace, entities, Point3)
+   else
+      assert(loadstring(ENT_SRC, '@radiant/modules/entities.lua'))(FilteredTrace, entities)
+   end
+end
+local function stand_in_check()
+   return { is_entity = function(obj)                     -- radiant/lib/check.lua:3-9
+               local result = obj and obj.get_type_name and obj:get_type_name() == 'class radiant::om::Entity' and obj:is_valid()
+               if not result then assert(false) end
+            end }
+end
 -- The game's Lua sandbox (radiant/lib/check_sandbox.lua asserts these are nil in game): the mod must work without them
 -- (2026-11-18: the first grid_trace looked FilteredTrace up with debug.getupvalue and stood down in game).
 for _, k in ipairs({ 'debug', 'getfenv', 'gethook', 'getregistry', 'getmetatable', 'getupvalue', 'setfenv', 'sethook',
@@ -42,7 +71,7 @@ local P3MT = {}
 P3MT.__eq = function(a, b) return a.x == b.x and a.y == b.y and a.z == b.z end
 local function P3(x, y, z) return setmetatable({ x = x, y = y, z = z }, P3MT) end
 
-local function world(patched)
+local function world(patched, client)
    local W = { log = {}, n = 0 }
    local function L(s) W.n = W.n + 1; W.log[W.n] = s end
    _G.radiant = {
@@ -52,18 +81,22 @@ local function world(patched)
       resources = { get_mod_list = function() return { 'stonehearth', 'stonehearth_ace' } end,
                     load_manifest = function(n) return { info = { namespace = n } } end },
       mixin = function() error('mixin not expected') end,
+      check = stand_in_check(),
+      _root_entity_id = 1,
    }
    assert(loadstring(COMMONS_SRC, '@radiant/modules/commons.lua'))()
    local FilteredTrace = assert(loadstring(FT_SRC, '@radiant/modules/filtered_trace.lua'))()
    local entities = {}
-   assert(loadstring(ENT_SRC, '@radiant/modules/entities.lua'))(FilteredTrace, entities)
+   load_entities(entities, FilteredTrace, client, P3)
    radiant.entities = entities
    W.FilteredTrace = FilteredTrace
    if patched then
       _G.stonehearth_expanded_tracefix = nil
       local stock = entities.trace_grid_location
+      local stock_ggl = entities.get_world_grid_location
       assert(loadstring(MSRC, '@stonehearth_expanded_tracefix_server.lua'))()
-      assert(entities.trace_grid_location ~= stock, 'grid_trace not applied at load')
+      assert(entities.trace_grid_location ~= stock, 'grid_trace not applied at load: ' .. tostring(W.modlog))
+      assert(entities.get_world_grid_location == stock_ggl, 'get_world_grid_location not restored after the probe')
       W.required_loaded()
       assert(W.modlog and W.modlog:find('grid_trace: applied', 1, true), 'grid_trace not applied: ' .. tostring(W.modlog))
       assert(entities.trace_grid_location ~= stonehearth_expanded_tracefix._stock_trace_grid_location, 'not replaced')
@@ -73,6 +106,11 @@ local function world(patched)
    for i = 1, 4 do
       local e = { id = i, pos = { x = 0.5, y = 0, z = 0.5 } }
       local mob = {}
+      -- the client's get_world_grid_location asks the entity itself first (is_entity, get_id, get_component)
+      function e.get_type_name(self) L('gtn' .. i); return 'class radiant::om::Entity' end
+      function e.is_valid(self) L('iv' .. i); return true end
+      function e.get_id(self) L('gid' .. i); return self.id end
+      function e.get_component(self, name) L('gc' .. i .. name); return mob end
       function mob.get_world_grid_location(m)
          L('ggl' .. i)
          if not e.pos then return nil end
@@ -113,9 +151,10 @@ local function shape(obj, FT)
    return tostring(getmetatable(obj) == FT) .. ':' .. table.concat(keys, ',')
 end
 
+local function run_variant(client)
 local ops, fires, cbcalls = 0, 0, 0
 for seed = 1, SEEDS do
-   local W = { world(false), world(true) }
+   local W = { world(false, client), world(true, client) }
    local rnd = { make_rng(seed), make_rng(seed) }
    local with_arg = seed % 2 == 0                          -- even seeds: engine passes the Transform (lua_noarg off)
    for step = 1, STEPS do
@@ -164,11 +203,14 @@ for seed = 1, SEEDS do
       ops = ops + 1
    end
 end
-print(string.format('%d seeds x %d steps (%d operations, %d entity moves fired, %d callback calls): identical engine calls, callbacks and objects',
-   SEEDS, STEPS, ops, fires, cbcalls))
+print(string.format('%s%d seeds x %d steps (%d operations, %d entity moves fired, %d callback calls): identical engine calls, callbacks and objects',
+   client and 'client: ' or 'server: ', SEEDS, STEPS, ops, fires, cbcalls))
+end
+run_variant(false)
+if CENT then run_variant(true) end
 
--- When the fix applies: at load (mod list readable, no AOC), at radiant:required_loaded (mod list unreadable), never
--- (AOC listed by name or namespace; switched off), or applied at load and put back (AOC appears without being listed).
+-- When the fix applies: at load (mod list readable, no other mod), at radiant:required_loaded (mod list unreadable), never
+-- (the other mod listed by name or namespace; switched off), or applied at load and put back (the other mod appears without being listed).
 local function apply_case(c)
    local log = ''
    local rl
@@ -183,13 +225,18 @@ local function apply_case(c)
    assert(loadstring(COMMONS_SRC, '@radiant/modules/commons.lua'))()
    local FilteredTrace = assert(loadstring(FT_SRC, '@radiant/modules/filtered_trace.lua'))()
    local entities = {}
-   assert(loadstring(ENT_SRC, '@radiant/modules/entities.lua'))(FilteredTrace, entities)
+   load_entities(entities, FilteredTrace, c.client, P3)
+   if c.copy then                                         -- radiant.entities a copy, not the module table the stock code uses
+      local t = {}
+      for k, v in pairs(entities) do t[k] = v end
+      entities = t
+   end
    radiant.entities = entities
    local stock = entities.trace_grid_location
-   if c.services then _G.stonehearth = { swimming = {} } end
+   if c.services then _G.stonehearth = c.client and { subterranean_view = {} } or { swimming = {} } end
    assert(loadstring(MSRC, '@stonehearth_expanded_tracefix_server.lua'))()
    local at_load = entities.trace_grid_location ~= stock
-   if c.aoc then _G.aoc = {} end
+   if c.other_mod then _G.aoc = {} end
    rl()
    local final = entities.trace_grid_location ~= stock
    _G.aoc, _G.stonehearth = nil, nil
@@ -198,12 +245,25 @@ end
 local cases = {
    { name = 'normal', mods = { 'stonehearth', 'stonehearth_ace' }, load = true, final = true, log = 'grid_trace: applied at load (before the stonehearth services)' },
    { name = 'mod list unreadable', mods = nil, load = false, final = true, log = 'grid_trace: applied [mod list not readable at load]' },
-   { name = 'AOC listed by name', mods = { 'stonehearth', 'aoc' }, aoc = true, load = false, final = false, log = 'grid_trace: AOC is installed' },
-   { name = 'AOC listed by namespace', mods = { 'stonehearth', 'x' }, ns = { x = 'aoc' }, aoc = true, load = false, final = false, log = 'grid_trace: AOC is installed' },
-   { name = 'AOC not listed', mods = { 'stonehearth' }, aoc = true, load = true, final = false, log = 'stock function restored' },
+   -- D.0 (2026-12-11): the other mod's twin (the twin) installs only in games with ACE: ours stands down only for the other mod + ACE
+   { name = 'the other mod listed by name, no ACE', mods = { 'stonehearth', 'aoc' }, other_mod = true, load = true, final = true, log = 'another mod is installed without ACE' },
+   { name = 'the other mod listed by namespace, no ACE', mods = { 'stonehearth', 'x' }, ns = { x = 'aoc' }, other_mod = true, load = true, final = true, log = 'another mod is installed without ACE' },
+   { name = 'the other mod not listed, no ACE', mods = { 'stonehearth' }, other_mod = true, load = true, final = true, log = 'another mod is installed without ACE' },
+   { name = 'the other mod + ACE listed', mods = { 'stonehearth', 'stonehearth_ace', 'aoc' }, other_mod = true, load = false, final = false, log = 'grid_trace: another mod is installed with ACE' },
+   { name = 'the other mod (namespace) + ACE listed', mods = { 'stonehearth', 'stonehearth_ace', 'x' }, ns = { x = 'aoc' }, other_mod = true, load = false, final = false, log = 'grid_trace: another mod is installed with ACE' },
+   { name = 'the other mod not listed, ACE', mods = { 'stonehearth', 'stonehearth_ace' }, other_mod = true, load = true, final = false, log = 'stock function restored' },
    { name = 'services already there', mods = { 'stonehearth' }, services = true, load = true, final = true, log = 'applied at load (late:' },
    { name = 'switched off', mods = { 'stonehearth' }, config = false, load = false, final = false, log = 'grid_trace: off' },
 }
+if CENT then
+   cases[#cases + 1] = { name = 'client normal', client = true, mods = { 'stonehearth', 'stonehearth_ace' }, load = true, final = true, log = 'grid_trace: applied at load (before the stonehearth services)' }
+   cases[#cases + 1] = { name = 'client services already there', client = true, mods = { 'stonehearth' }, services = true, load = true, final = true, log = 'applied at load (late:' }
+   cases[#cases + 1] = { name = 'client the other mod listed, no ACE', client = true, mods = { 'stonehearth', 'aoc' }, other_mod = true, load = true, final = true, log = 'another mod is installed without ACE' }
+   cases[#cases + 1] = { name = 'client the other mod + ACE listed', client = true, mods = { 'stonehearth', 'stonehearth_ace', 'aoc' }, other_mod = true, load = false, final = false, log = 'grid_trace: another mod is installed with ACE' }
+   cases[#cases + 1] = { name = 'client the other mod not listed, ACE', client = true, mods = { 'stonehearth', 'stonehearth_ace' }, other_mod = true, load = true, final = false, log = 'stock function restored' }
+   cases[#cases + 1] = { name = 'client mod list unreadable', client = true, mods = nil, load = false, final = true, log = 'grid_trace: applied [mod list not readable at load]' }
+   cases[#cases + 1] = { name = 'client entities copied', client = true, copy = true, mods = { 'stonehearth' }, load = false, final = false, log = 'FilteredTrace not found (probe call failed' }
+end
 for _, c in ipairs(cases) do
    if c.config == nil then c.config = true end
    local at_load, final, log = apply_case(c)
@@ -211,5 +271,5 @@ for _, c in ipairs(cases) do
       string.format('apply case "%s": at load %s (want %s), after required_loaded %s (want %s), log: %s', c.name,
          tostring(at_load), tostring(c.load), tostring(final), tostring(c.final), log))
 end
-print(string.format('%d apply cases (at load / at required_loaded / AOC / switched off): as expected', #cases))
+print(string.format('%d apply cases (at load / at required_loaded / the other mod / switched off): as expected', #cases))
 print('PASS')

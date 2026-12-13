@@ -1,4 +1,4 @@
--- Offline test for stonehearth_expanded_ace building_leftovers (PATCH 36, opt-in, gameplay; AOC list V-908, catalogue F5).
+-- Offline test for stonehearth_expanded_ace building_leftovers (PATCH 36, opt-in, gameplay; catalogue F5).
 -- Loads the real ACE 0.9.6.21b monkey_patches/ace_building.lua (try_bank_resource, spend_banked_resource,
 -- get_resource_delivery_entity, _calculate_remaining_resource_cost and _on_plan_complete run as they are; the stock
 -- functions ACE calls back are faked), then stonehearth_expanded_ace with PATCH 6 (building_cost_cache, on by default)
@@ -15,6 +15,13 @@
 --  D. moved: not applied
 --  E. Building Expansion's wrapper (cy_build_expansion's edit / shell-first file) in the slot first: applied, leftovers
 --     back; another file's wrapper: not applied; the mod's wrapper over ours: leftovers back
+--  F. another mod loaded first (D.0, 2026-12-12): stand-ins of ours in the other mod's file names (v908_bankreturn.lua: notes
+--     each delivery in _sv._aoc_v908 and gives the noted stacks back at plan completion, then clears the notes;
+--     v679_release_signal.lua: another bug's wrapper of the plan completion). Ours takes try_bank_resource back (ACE's
+--     own function from ACE's module, under PATCH 6's writer: the order), goes over the twin's / the twin's completion wrapper,
+--     which still runs; the stacks left come back once: all from ours on a new building, the twin's notes from an old save
+--     through the twin and only the rest through ours, all through ours when the twin does not run; ACE's try_bank_resource
+--     moved in ACE's module: NOT applied, the twin keeps both slots
 -- Usage: luarun.exe <lua dll> building_leftovers_test.lua <ACE ace_building.lua> <stonehearth_expanded_ace_server.lua>
 local ACE_PATH, MOD_PATH = arg[1], arg[2]
 local function read(p) local f = assert(io.open(p, 'rb')); local s = f:read('*a'); f:close(); return (s:gsub('\r', '')) end
@@ -89,6 +96,7 @@ local function world(opts)
       terrain = { get_standable_point = function(p) return 'standable(' .. tostring(p) .. ')' end },
       mods = { require = function(p)
          if p == 'stonehearth.components.building2.building' then return B end
+         if p == 'stonehearth_ace.monkey_patches.ace_building' then return W.AceMod end
          return nil
       end },
    }
@@ -110,9 +118,51 @@ local function world(opts)
    function B:get_building_quality() return 2 end
    function B:_destroy_resource_delivery_entity() rec('destroy_delivery'); self._sv._resource_delivery_entity = nil end
    W.ace_complete = B._on_plan_complete
+   W.Ace, W.AceMod = Ace, Ace                             -- ACE's module as radiant.mods.require gives it
+   if opts.ace_bank_moved then                            -- (part F) ACE's try_bank_resource not at its lines in ACE's module
+      W.AceMod = {}
+      for k, v in pairs(Ace) do W.AceMod[k] = v end
+      W.AceMod.try_bank_resource = assert(loadstring('return function() end', '@stonehearth_ace/monkey_patches/ace_building.lua'))()
+   end
    if opts.pre_wrap then                                  -- a mod's wrapper in the slot before ours applies (part E)
       W.wrap(opts.pre_wrap)
    end
+   -- (part F) another mod loaded first: stand-ins of ours defined in the other mod's file names (only the file name is read by the fix)
+   if opts.v908 then
+      assert(loadstring([[
+local B, W, rec = ...
+local old_bank, old_done = B.try_bank_resource, B._on_plan_complete
+B.try_bank_resource = function(self, item, material)
+   local r = old_bank(self, item, material)
+   if r then
+      local sc = item:get_component('stonehearth:stacks')
+      local all = self._sv._aoc_v908 or {}
+      self._sv._aoc_v908 = all
+      all[material] = all[material] or {}
+      table.insert(all[material], { uri = 'noted', stacks = sc and sc:get_stacks() or 1, quality = 1 })
+   end
+   return r
+end
+B._on_plan_complete = function(self)
+   rec('v908_complete')
+   if not W.v908_off then
+      for m, list in pairs(self._sv._aoc_v908 or {}) do
+         local s = 0
+         for _, n in ipairs(list) do s = s + n.stacks end
+         local b = self._sv._banked_resources[m]
+         local back = math.min(math.floor(b and b.count or 0), s)
+         if back > 0 then W.v908_back = W.v908_back + back end
+      end
+      self._sv._aoc_v908 = nil
+   end
+   return old_done(self)
+end]], '@aoc/patches/v908_bankreturn.lua'))(B, W, rec)
+   end
+   if opts.v679 then
+      assert(loadstring('local B, rec = ...\nlocal old = B._on_plan_complete\nB._on_plan_complete = function(self) rec("v679_complete"); return old(self) end',
+            '@aoc/patches/v679_release_signal.lua'))(B, rec)
+   end
+   W.v908_back, W.v908_off = 0, false
    assert(loadstring(MOD_SRC, '@stonehearth_expanded_ace/stonehearth_expanded_ace_server.lua'))()
    for _, l in ipairs(W.listen) do if l.ev == 'stonehearth_ace:server:required_loaded' then l.fn() end end
 end
@@ -264,5 +314,48 @@ world({ config = ON })
 expect(has('building_leftovers: applied') and not has('over Building Expansion'), 'E: ACE\'s own function: the usual line')
 W.wrap('cy_build_expansion/scripts/cy_building_edit_server.lua')
 wood_round('E (the mod after ours)')
+
+-- F. another mod loaded first
+local function f_round(label, pre_noted, want_ours, want_v908)
+   W.calls, W.spilled, W.v908_back = {}, {}, 0
+   local bf = building({ wood = 100 }, true)
+   if pre_noted then bf._sv._aoc_v908 = { wood = { { uri = 'noted', stacks = pre_noted, quality = 1 } } } end
+   expect(deliver(bf, 'wood') == 120, label .. ': 2 items of 60 delivered')
+   bf:spend_banked_resource('wood', 50)                        -- 70 left
+   W.B._on_plan_complete(bf)
+   local calls = table.concat(W.calls, '|')
+   expect(calls:find('stock_on_plan_complete', 1, true), label .. ': ACE\'s function ran: ' .. calls)
+   local back = 0
+   for _, s in ipairs(W.spilled) do for _, it in ipairs(s.items) do back = back + it._stacks end end
+   expect(back == want_ours and W.v908_back == want_v908,
+         string.format('%s: ours dropped %d (want %d), the twin gave back %d (want %d)', label, back, want_ours, W.v908_back, want_v908))
+   return calls, bf
+end
+world({ config = ON, v908 = true })
+expect(has('building_leftovers: applied') and has('another mod loaded first: ours took Building:try_bank_resource from its fix of the same bug (v908_bankreturn.lua)')
+      and has('over another mod\'s plan completion wrapper (v908_bankreturn.lua), which runs under ours'), 'F: applied over the twin, the take logged')
+expect(has('building_cost_cache: applied'), 'F: PATCH 6 applied after it')
+expect(_G.stonehearth_expanded_ace._building_cost_under.try_bank_resource == W.Ace.try_bank_resource,
+      'F: PATCH 6\'s writer wraps ACE\'s own try_bank_resource (ours put it back first: the order)')
+local cf = f_round('F (new building)', nil, 70, 0)
+expect(cf:find('v908_complete', 1, true), 'F: the twin\'s completion wrapper still ran (under ours)')
+local _, bold = f_round('F (old save, the twin noted 60)', 60, 10, 60)
+expect(bold._sv._aoc_v908 == nil and has('stacks noted by another mod\'s fix before this boot came back through that fix; ours drops the other 10'),
+      'F: old notes: the twin gave 60 back, ours the other 10, one log line')
+f_round('F (old save, the twin noted 200 > left)', 200, 0, 70)
+W.v908_off = true
+f_round('F (old save, the twin not running)', 60, 70, 0)
+W.v908_off = false
+world({ config = ON, v679 = true })
+expect(has('building_leftovers: applied') and has('over another mod\'s plan completion wrapper (v679_release_signal.lua)')
+      and not has('ours took'), 'F: over the twin alone (the twin off): applied, nothing taken')
+local c679 = f_round('F (the twin under ours)', nil, 70, 0)
+expect(c679:find('v679_complete', 1, true), 'F: the twin\'s wrapper still ran')
+world({ config = ON, v908 = true, ace_bank_moved = true })
+expect(has('building_leftovers: NOT applied (another mod\'s fix of this bug holds try_bank_resource and ACE\'s function is not ace_building.lua:180-224: that fix is the one used)'),
+      'F: ACE\'s try_bank_resource moved: NOT applied, the twin does the fix')
+local gi = debug.getinfo(W.B._on_plan_complete, 'S')
+expect(gi.source:find('v908_bankreturn', 1, true), 'F: the twin keeps the plan completion slot')
+f_round('F (refused: the twin alone)', nil, 0, 70)
 
 print(string.format('PASS (%d of 500 buildings had leftovers; %d partial items)', with_leftovers, partials))

@@ -1,4 +1,4 @@
--- Offline test for five stonehearth_expanded_bugfix guards of AOC batch 2 on the real stock 1.1.0.949 files (loaded under their real
+-- Offline test for five stonehearth_expanded_bugfix guards of the other mod batch 2 on the real stock 1.1.0.949 files (loaded under their real
 -- names, so the span checks see stock code):
 --  A. permit_earliest_expiry (E7, on)       lib/worker/worker_permit_manager.lua: with two released permits the project
 --     frees a place when the first one ends (stock: the last); a project still full at the timer is re-armed
@@ -9,7 +9,7 @@
 --     order stock's answers (with social_value_missing, on by default, in the chain)
 --  D. opinion_keep_extreme (E11, on)        data/traits/opinionated/opinionated_trait.lua through the real
 --     subject_matter_component.lua _transform_sentiment: extreme opinions stay, the others are pushed to an end
---  E. nearby_items_early_end (C11 V-878, on) ai/actions/get_nearby_items_action.lua with the real item_finder.lua and
+--  E. nearby_items_early_end (C11 the twin, on) ai/actions/get_nearby_items_action.lua with the real item_finder.lua and
 --     item_search.lua: a search that ends during the synchronous replay of a shared search no longer raises and leaves
 --     no callbacks behind; a search that does not end early makes the same calls as stock
 --  F. all five on by default; set false / moved spans: not applied
@@ -23,6 +23,7 @@ local FILES = {
    safety = 'ai/actions/town_alert/run_to_safety_action.lua',
    conv = 'components/conversation/conversation_component.lua',
    initiate = 'ai/actions/conversation/conversation_initiate_action.lua',
+   service = 'services/server/conversation/conversation_service.lua',
    opinion = 'data/traits/opinionated/opinionated_trait.lua',
    subject = 'components/subject_matter/subject_matter_component.lua',
    nearby = 'ai/actions/get_nearby_items_action.lua',
@@ -38,6 +39,9 @@ local function mutate(from, to)
    MOD_SRC = MOD_SRC:sub(1, s - 1) .. to .. MOD_SRC:sub(e + 1)
 end
 if MUTATION == 'latest' then mutate('if first == nil or d < first then first = d end', 'if first == nil or d > first then first = d end')
+elseif MUTATION == 'later_noace' then mutate("   if PAIRS.installed() and PAIRS.ace() then\n      return PAIRS.later('permit_earliest_expiry'", "   if false then\n      return PAIRS.later('permit_earliest_expiry'")
+elseif MUTATION == 'take' then mutate("local took = PAIRS.file('permit_earliest_expiry', WPM._start_expire_timer)", 'local took = nil')
+elseif MUTATION == 'v622' then mutate(" or PAIRS.holds(WPM._expire_work_permits, 'v622_permitwake.lua')", '')
 elseif MUTATION == 'noguard' then
    mutate("      if rawget(self, '_results') == nil then\n         note('ran out')\n         return\n      end\n", '')
 elseif MUTATION then error('unknown mutation') end
@@ -69,8 +73,9 @@ local W
 local function world(opts)
    opts = opts or {}
    W = { log = {}, listen = {}, config = opts.config or {}, modules = {}, now = 0, timers = {}, calls = {}, commands = {},
-         lease_free = {}, entities = {} }
-   _G.stonehearth_expanded_bugfix, _G.aoc = nil, opts.aoc
+         lease_free = {}, entities = {}, loop = {} }
+   _G.stonehearth_expanded_bugfix, _G.aoc = nil, opts.other_mod
+   _G.stonehearth_ace = opts.ace
    _G.class = class
    _G._radiant = { om = { Entity = 'Entity' }, csg = { Point3 = function() return {} end, Cube3 = function() return {} end }, math = { get_default_rng = function() return { get_int = function(_, a) return a end } end },
                    sim = { create_item_finder = function(entity, tag, desc, key) return W.new_native(desc, key) end } }
@@ -81,6 +86,7 @@ local function world(opts)
       util = { get_global_config = function(k, d) local v = W.config[k]; if v == nil then return d end return v end,
                random_bool = function() random_flip = not random_flip; return random_flip end },
       get_realtime = function() return 0 end,
+      on_game_loop_once = function(_, fn) W.loop[#W.loop + 1] = fn; return { destroy = function() end } end,
       shallow_copy = function(t) local c = {} for k, v in pairs(t) do c[k] = v end return c end,
       array_to_map = function(list, fn) local m = {} for _, v in ipairs(list) do m[v] = fn(v) end return m end,
       events = {
@@ -137,6 +143,8 @@ local function world(opts)
    W.RTS = load('safety');        W.modules['stonehearth/ai/actions/town_alert/run_to_safety_action.lua'] = W.RTS
    W.CC = load('conv');           W.modules['stonehearth.components.conversation.conversation_component'] = W.CC
    W.IC = load('initiate');       W.modules['stonehearth/ai/actions/conversation/conversation_initiate_action.lua'] = W.IC
+   W.CS = load('service');        W.modules['stonehearth.services.server.conversation.conversation_service'] = W.CS
+   stonehearth.conversation = setmetatable({ _is_in_range = function() return true end }, W.CS)   -- (the service instance)
    W.OT = load('opinion');        W.modules['stonehearth.data.traits.opinionated.opinionated_trait'] = W.OT
    W.SMC = load('subject')
    W.ItemSearch = load('search')
@@ -238,12 +246,22 @@ local function unit(name, ai_idle)
    local e = ent(name)
    local comps = {
       ['stonehearth:ai'] = { is_any_activity_active = function() return ai_idle end },
-      ['stonehearth:social'] = { get_talk_threshold = function() return 50 end, get_citizen_to_talk_to = function() return ent('friend') end },
+      ['stonehearth:social'] = { get_talk_threshold = function() return 50 end,
+            get_citizen_to_talk_to = function()   -- as stock social_component.lua:131: a citizen it can talk to, through the service
+               if stonehearth.conversation:can_talk_to_entity(e, W.friend) then return W.friend end
+            end },
       ['stonehearth:conversation'] = { is_in_conversation = function() return false end },
       ['stonehearth:expendable_resources'] = { get_value = function() return 20 end, get_min_value = function() return 0 end },
    }
    function e:get_component(n) return comps[n] end
    return e
+end
+local function friend()             -- an idle citizen with the real conversation component
+   local f = ent('friend')
+   local comps = { ['stonehearth:ai'] = { is_any_activity_active = function() return true end } }
+   comps['stonehearth:conversation'] = setmetatable({ _entity = f, _in_conversation = false }, W.CC)
+   function f:get_component(n) return comps[n] end
+   return f
 end
 local function talk_ai(log)
    return { set_think_output = function() log[#log + 1] = 'set' end, clear_think_output = function() log[#log + 1] = 'clear' end,
@@ -257,21 +275,63 @@ local function initiate(e, ready)
    return table.concat(log, ',')
 end
 world({ config = OFF })
+W.friend = friend()
 local soldier = unit('soldier', true)
 local stock_avail, stock_init = available(soldier), initiate(soldier, false)
 world({ config = ON })
-expect(has('talk_under_orders: applied') and has('social_value_missing: applied'), 'C: applied after social_value_missing')
+W.friend = friend()
+expect(has('talk_under_orders: applied') and has('social_value_missing: applied'), 'C: applied (with social_value_missing)')
+expect(W.IC._on_social_attr_changed ~= nil and stonehearth_expanded_bugfix._social_attr_wrapper == W.IC._on_social_attr_changed,
+       'C: the talk action\'s _on_social_attr_changed is social_value_missing\'s alone (talk_under_orders moved off that slot)')
 soldier = unit('soldier', true)
 expect(available(soldier) == stock_avail and stock_avail == true, 'C: no order: available as stock')
 expect(initiate(soldier, false) == stock_init and stock_init == 'set,utility', 'C: no order: starts a talk as stock (' .. stock_init .. ')')
 W.commands[soldier] = { { type = 'hold' }, nil }
 expect(available(soldier) == false, 'C: individual order: not available')
-expect(initiate(soldier, false) == '', 'C: individual order: does not start a talk')
-expect(initiate(soldier, true) == 'clear', 'C: individual order: a ready talk is taken back')
+expect(initiate(soldier, false) == 'utility', 'C: individual order: does not start a talk (stock still sets its utility)')
+expect(initiate(soldier, true) == 'clear,utility', 'C: individual order: a ready talk is taken back')
 W.commands[soldier] = { nil, { type = 'party_hold' } }
-expect(available(soldier) == false and initiate(soldier, false) == '', 'C: party order: same')
+expect(available(soldier) == false and initiate(soldier, false) == 'utility', 'C: party order: same')
 W.commands[soldier] = nil
 expect(available(soldier) == true and initiate(soldier, false) == 'set,utility', 'C: order over: stock again')
+-- the partner under an order: refused by the service (its is_available); the one asking under an order: refused, not counted
+-- for an invalid target (stock's nil answer kept)
+W.commands[W.friend] = { { type = 'defend' }, nil }
+expect(initiate(soldier, false) == 'utility', 'C: the partner under an order: no talk')
+W.commands[W.friend] = nil
+W.commands[soldier] = { { type = 'hold' }, nil }
+local gone = ent('gone'); function gone:is_valid() return false end
+expect(stonehearth.conversation:can_talk_to_entity(soldier, gone) == nil, 'C: an invalid target: stock\'s nil answer')
+expect(stonehearth.conversation:can_talk_to_entity(soldier, nil) == nil, 'C: no target: stock\'s nil answer')
+W.commands[soldier] = nil
+expect(stonehearth_expanded_bugfix._talk_under_orders.held >= 3 and stonehearth_expanded_bugfix._talk_under_orders.refused >= 2,
+       'C: counted (' .. stonehearth_expanded_bugfix._talk_under_orders.held .. ' as the one starting, '
+       .. stonehearth_expanded_bugfix._talk_under_orders.refused .. ' as a partner)')
+-- The other mod installed: decided at the first game loop. The twin in the slot (a stand-in: our own pass-through in a chunk named like
+-- the other mod's file, put there before the first loop): ours takes the slot and wraps the stock one captured at file load
+local function other_world(slot_src, slot_chunk)
+   world({ config = ON, other_mod = {} })
+   W.friend = friend()
+   expect(has('talk_under_orders: another mod is installed: decided at the first game loop'), 'C/the other mod: decided at the first game loop')
+   local stock = W.CS.can_talk_to_entity
+   if slot_src then
+      W.CS.can_talk_to_entity = assert(loadstring(slot_src, slot_chunk))(stock)
+   end
+   for _, fn in ipairs(W.loop) do fn() end
+   return stock
+end
+local stock_ct = other_world('local f = ...; return function(self, e, t) V923_CALLS = (V923_CALLS or 0) + 1; return f(self, e, t) end', '@aoc/patches/v923_ordertalk.lua')
+expect(has('talk_under_orders: took can_talk_to_entity from the other mod\'s fix (v923_ordertalk.lua)'), 'C/the other mod: the twin taken out of the slot')
+soldier = unit('soldier', true)
+W.commands[soldier] = { { type = 'hold' }, nil }
+expect(initiate(soldier, false) == 'utility' and available(soldier) == false, 'C/the other mod: under an order: no talk, not available')
+W.commands[soldier] = nil
+expect(initiate(soldier, false) == 'set,utility', 'C/the other mod: no order: stock')
+expect(rawget(_G, 'V923_CALLS') == nil, 'C/the other mod: the twin stand-in is out of the call chain (' .. tostring(rawget(_G, 'V923_CALLS')) .. ' calls)')
+other_world(nil)
+expect(has('talk_under_orders: applied at the first game loop'), 'C/the other mod: stock slot (the twin off): applied at the first game loop')
+other_world('local f = ...; return function(self, e, t) return f(self, e, t) end', '@other_mod/conversation.lua')
+expect(has('talk_under_orders: NOT applied at the first game loop (can_talk_to_entity is held by'), 'C/the other mod: another mod in the slot: ours stays out')
 
 -- D. opinions -------------------------------------------------------------------------------------------------------------
 local function opinions(config)
@@ -385,7 +445,57 @@ world({ config = ON, src = moved })
 for _, name in ipairs({ 'permit_earliest_expiry', 'safety_point_shared', 'talk_under_orders', 'opinion_keep_extreme', 'nearby_items_early_end' }) do
    expect(has(name .. ': NOT applied (') and not has(name .. ': applied'), 'F: ' .. name .. ' stands down on moved code')
 end
-world({ config = ON, aoc = {} })
-expect(has('permit_earliest_expiry: applied'), 'F: AOC without ACE: applied (AOC installs its V-973 in ACE games only)')
+world({ config = ON, other_mod = {} })
+expect(has('permit_earliest_expiry: applied'), 'F: the other mod without ACE: applied (the other mod installs its fix in ACE games only)')
+
+-- G. The other mod and ACE (D.0, 2026-12-11): decided at the first game loop; ours takes _start_expire_timer from the other mod's fix and
+-- keeps the other mod's fix (another bug) in _expire_work_permits / is_work_available. The other mod's functions are stand-ins of our own
+-- (one-line wrappers of stock's in chunks named like the other mod's patch files; nothing of the other mod's code), counting their calls.
+local function twin_like(file, fn, key)
+   return assert(loadstring('local fn, W, key = ...; return function(...) W.other_mod[key] = (W.other_mod[key] or 0) + 1; return fn(...) end',
+                            '@aoc/patches/' .. file))(fn, W, key)
+end
+local function scenario()
+   local m = W.WPM(ent('zone'), 2)
+   local w1, w2 = ent('w1'), ent('w2')
+   m:begin_working(w1); m:begin_working(w2)
+   W.calls = {}
+   W.now = 0; m:end_working(w1)
+   W.now = 3.5; m:end_working(w2)
+   run_timers(20)
+   return table.concat(W.calls, ', ')
+end
+local function other_ace(o)
+   world({ config = ON, other_mod = {}, ace = {} })
+   W.other_mod = {}
+   local apply_kept_stock = W.WPM._start_expire_timer
+   local stock_sweep, stock_start = W.WPM._expire_work_permits, W.WPM._start_expire_timer
+   if o.v622 ~= false then                                         -- The other mod installs after our apply (ACE's event)
+      W.WPM._expire_work_permits = twin_like('v622_permitwake.lua', stock_sweep, 'v622_sweep')
+      W.WPM.is_work_available = twin_like('v622_permitwake.lua', W.WPM.is_work_available, 'v622_query')
+   end
+   if o.v973 ~= false then W.WPM._start_expire_timer = twin_like(o.v973_file or 'v973_permitearly.lua', stock_start, 'v973') end
+   if o.sweep_other then W.WPM._expire_work_permits = twin_like('../../other_mod/x.lua', stock_sweep, 'other') end
+   local decided = has('permit_earliest_expiry: another mod is installed: decided at the first game loop') and not has('permit_earliest_expiry: applied')
+         and apply_kept_stock == stock_start
+   for _, fn in ipairs(W.loop) do fn() end
+   return decided
+end
+expect(other_ace({}), 'G: the other mod and ACE: nothing at apply, decided at the first game loop (stock left for the other mod\'s install)')
+expect(has('permit_earliest_expiry: took WorkerPermitManager:_start_expire_timer from the other mod\'s fix (v973_permitearly.lua)')
+       and has('permit_earliest_expiry: applied at the first game loop'), 'G1: took the slot from the twin')
+local g1 = scenario()
+expect(g1 == 'reconsider work is now available at 5' and (W.other_mod.v973 or 0) == 0 and (W.other_mod.v622_sweep or 0) > 0,
+       'G1: ours frees the place at the first permit, the twin out of the chain, the twin\'s sweep runs: ' .. g1 .. ' / v973 '
+       .. tostring(W.other_mod.v973) .. ' / v622 ' .. tostring(W.other_mod.v622_sweep))
+other_ace({ v973 = false })
+expect(has('permit_earliest_expiry: applied at the first game loop') and not has('took WorkerPermitManager'), 'G2: the twin off: ours over stock')
+expect(scenario() == 'reconsider work is now available at 5', 'G2: ours runs')
+other_ace({ v973_file = '../../other_mod/y.lua' })
+expect(has('permit_earliest_expiry: NOT applied at the first game loop (_start_expire_timer is held by'), 'G3: another mod in the slot: ours stays out')
+other_ace({ v622 = false, sweep_other = true })
+expect(has('permit_earliest_expiry: NOT applied at the first game loop (WorkerPermitManager _expire_work_permits / end_working'), 'G4: sweep not stock nor the twin: stays out')
+world({ config = OFF, other_mod = {}, ace = {} })
+expect(has('permit_earliest_expiry: NOT applied (off') and not has('permit_earliest_expiry: another mod is installed'), 'G5: off: nothing deferred')
 
 if fails > 0 then print('FAIL: ' .. fails .. (MUTATION and (' (mutation ' .. MUTATION .. ')') or '')) else print('PASS' .. (MUTATION and (' (mutation ' .. MUTATION .. ')') or '')) end

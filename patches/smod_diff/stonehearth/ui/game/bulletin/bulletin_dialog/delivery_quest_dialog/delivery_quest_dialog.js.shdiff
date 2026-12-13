@@ -1,8 +1,8 @@
 SHEXPDIFF 1
 base DC16E3A9B653613282064B8A036FE00757A5B578B041D488F4DA2F6025B3C1E4 357
-result F727EE282844F435403A35E6F12F0F0F8CB4271AB914D3F24B9F30FBA70B362A 380
+result 786D4B0F20AFD76FF98C6FFC39BADAE7B59C5079EAD5E037CBC21414770BE6F2 380
 @ 0 0 19
-// Stonehearth Expanded delivery_traces_once (AOC list V-1062, our words; on by default): _startTraces (an observer of the
+// Stonehearth Expanded delivery_traces_once (our words; on by default): _startTraces (an observer of the
 // quest's requirements) took "already started" from the number of traces, and most traces are added only when their
 // server call answers: a second update of the quest before that started every trace again, and each change was then
 // handled twice while the window was open. The traces are now started once per window. The switch

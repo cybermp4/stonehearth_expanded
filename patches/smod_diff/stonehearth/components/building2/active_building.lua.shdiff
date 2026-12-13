@@ -1,0 +1,11 @@
+SHEXPDIFF 1
+base 3E9C232E04E466E425B9163EBF590D45628AD8EF6241BCBEAC8A3B928316F839 47
+result 41B9510B2D8EF8B6DC05A4A57D7F31E545DC4ED5560B9B1020CB573C70883E4B 47
+@ 9 1 1
+local stonehearth_expanded_baked_ok, stonehearth_expanded_baked = pcall(require, 'stonehearth.stonehearth_expanded.baked'); stonehearth_expanded_baked_ok = stonehearth_expanded_baked_ok and type(stonehearth_expanded_baked) == 'table'   -- [stonehearth_expanded] base-game fixes baked into this file (baked.lua explains the lines)
+@ 18 1 1
+-- [stonehearth_expanded] active_building_same (exact, no switch): ClientBuilding:set_widgets_visible (client_building.lua:106-115) calls set_active for every building on every switch into or out of build mode, and stock marked the datastore changed even when the value was the same; ActiveBuildingRenderer:_update_shape (active_building_renderer.lua:44-101) then looked up the player colour and compared the region and colour for nothing. Same value: return, as set_building_status (:30-35) and set_player_id (:37-42) already do.
+@ 20 1 1
+   if self._sv.is_active == active then if stonehearth_expanded_baked_ok then stonehearth_expanded_baked.ran('active_building_same', 'set_active with the value it already has: no datastore change') end return end self._sv.is_active = active   -- [stonehearth_expanded] active_building_same
+@ 23 1 1
+if stonehearth_expanded_baked_ok then stonehearth_expanded_baked.own('active_building_same', ActiveBuilding, 'set_active', ActiveBuilding.set_active, { 'v1387_activebuilding.lua' }, { switch = false }) end

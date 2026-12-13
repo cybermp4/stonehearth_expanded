@@ -1,8 +1,8 @@
 SHEXPDIFF 1
 base 5334FF82E59A1B7365266C100BEC67204BADC30F886EFA0AA2F6FD9C655D1D86 684
-result 9DED9E9B355B11FF97E232DF966AEF8C4B0E5E068E4234B172B279CFDDCDAB3C 915
+result 741B13E11DE4F7942300A8FFFD6A320D03F99110BA42116F63A8B03697CCB3D5 915
 @ 4 0 141
-   // Stonehearth Expanded trace fixes (B2 + B3: AOC list batch 3; early_events: blank storage windows, 2026-12-06), on by default
+   // Stonehearth Expanded trace fixes (B2 + B3; early_events: blank storage windows, 2026-12-06), on by default
    // (user 2026-11-22: every fix on; = 0 turns one off). Each switch is read from the settings once at load (near the end of
    // this file) and checked at each use, so until its answer comes, and with the switch off, the stock code runs. A test
    // can flip radiant._shexpTraceFix.<name> live in the page.
@@ -23,7 +23,7 @@ result 9DED9E9B355B11FF97E232DF966AEF8C4B0E5E068E4234B172B279CFDDCDAB3C 915
    //    trace the page removed itself are late, not early: they are dropped, as before. So are the events of an unknown
    //    id that gets more than 32 (early_max_events): that is a stream the page did not make (e.g. the traces of the page
    //    before a reload), not a first value.
-   // Also mods.stonehearth.stonehearth_expanded_is_material_guard (AOC list V-1272): see radiant.isMaterial below.
+   // Also mods.stonehearth.stonehearth_expanded_is_material_guard: see radiant.isMaterial below.
    var shexpTraceFix = { remove_pending: false, replay_once: false, early_events: false, early_max_ms: 10000, early_max_ids: 2000,
                          early_max_events: 32, counts: {} };
    var shexpCount = function (what, n) { shexpTraceFix.counts[what] = (shexpTraceFix.counts[what] || 0) + (n || 1); };
@@ -204,7 +204,7 @@ result 9DED9E9B355B11FF97E232DF966AEF8C4B0E5E068E4234B172B279CFDDCDAB3C 915
 @ 259 0 1
    radiant._shexpTraceFix = shexpTraceFix;   // Stonehearth Expanded B2 / B3 / early_events: switches + counts, for the in-game check
 @ 524 0 9
-   // Stonehearth Expanded is_material_guard (AOC list V-1272, our words; error path only, on by default): an item without materials
+   // Stonehearth Expanded is_material_guard (our words; error path only, on by default): an item without materials
    // (one of another mod, say: its catalog entry has no "materials") passed as the first argument made the code below
    // read .length of undefined, a TypeError in the caller (ACE's shop "special rates" click selected nothing). Such an
    // item now answers false: it has none of the target materials. Every other argument is handled as before. The switch

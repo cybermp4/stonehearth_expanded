@@ -1,8 +1,8 @@
 SHEXPDIFF 1
 base C6C6DDB7FA0BA6BF8DCAFE8D3B1EED44118523E66CC907B767979241E52AA079 262
-result 12D1355D82E1D87B36D899B3D4EC6816139B62B933E1A8DACB8F8DA53BC5BF1C 298
+result 1CB0BB815DCA973862B30D5F9F164481BE71052AC515E511F32965AAA690F646 298
 @ 0 0 27
-// Stonehearth Expanded party_rows_unbind (AOC list V-1356, our words; a leak, on by default): each party row (the party's
+// Stonehearth Expanded party_rows_unbind (our words; a leak, on by default): each party row (the party's
 // members and the "add a member" rows) binds a click handler directly on its .selectable_party_row element and never
 // unbinds it. Ember takes a view's elements out of the page without jQuery, so jQuery's data store kept that handler,
 // the element and (through the handler) the closed row view for the rest of the session. The handler is now unbound

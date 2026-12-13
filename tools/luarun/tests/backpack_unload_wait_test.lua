@@ -1,4 +1,4 @@
--- Offline test for stonehearth_expanded_ace backpack_unload_wait (PATCH 35, opt-in, gameplay; AOC list V-838, catalogue
+-- Offline test for stonehearth_expanded_ace backpack_unload_wait (PATCH 35, opt-in, gameplay; catalogue
 -- C5). Builds the real ACE 0.9.6.21b ai/actions/fill_storage_from_backpack_action.lua with the real stock 1.1.0.949
 -- services/server/ai/compound_action_factory.lua (the loop parameters are the table stock loop_action.lua reads at every
 -- start_thinking, :153), then:
@@ -12,14 +12,18 @@
 -- Usage: luarun.exe <lua dll> backpack_unload_wait_test.lua <ACE fill_storage_from_backpack_action.lua>
 --        <stock compound_action_factory.lua> <stonehearth_expanded_ace_server.lua> <stock loop_action.lua>
 --        <stock pickup_item_type_from_backpack_action.lua> <stock placeholders.lua> [mutation]
---   mutations (each must FAIL): nofit, nofilterarg, fitalways
+--   mutations (each must FAIL): nofit, nofilterarg, fitalways, v838_over (with the other mod, the other mod's fix makes our loop 30 s
+--   again), v838_later (with the other mod, applied at once: another mod loaded first keeps its 30 s)
 local ACE_PATH, CAF_PATH, MOD_PATH, LOOP_PATH, PICK_PATH, PH_PATH, MUTATION = arg[1], arg[2], arg[3], arg[4], arg[5], arg[6], arg[7]
 local function read(p) local f = assert(io.open(p, 'rb')); local s = f:read('*a'); f:close(); return (s:gsub('\r', '')) end
 local ACE_SRC, CAF_SRC, MOD_SRC = read(ACE_PATH), read(CAF_PATH), read(MOD_PATH)
 local MUT = {
-   nofit = { '      return ace_condition(ai, entity, args) or none_fit(ai, args)\n', '      return ace_condition(ai, entity, args)\n' },
-   nofilterarg = { '      if okp and ph ~= nil then params[FILTER] = ph end\n', '' },
-   fitalways = { '         if not okf or fits then\n            return false\n         end\n      end\n      n.none_fit', '         if false then\n            return false\n         end\n      end\n      n.none_fit' },
+   nofit = { '         return ace_condition(ai, entity, args) or none_fit(ai, args)\n', '         return ace_condition(ai, entity, args)\n' },
+   nofilterarg = { '         if okp and ph ~= nil then params[FILTER] = ph end\n', '' },
+   fitalways = { '            if not okf or fits then\n               return false\n            end\n         end\n         n.none_fit', '            if false then\n               return false\n            end\n         end\n         n.none_fit' },
+   v838_over = { "args.name == 'empty backpack' and args.break_timeout == wait_ms then", 'false then' },
+   v838_later = { "   if rawget(_G, OTHER_MOD) ~= nil and type(radiant.on_game_loop_once) == 'function' then\n      radiant.on_game_loop_once('stonehearth_expanded_ace backpack_unload_wait",
+                  "   if false then\n      radiant.on_game_loop_once('stonehearth_expanded_ace backpack_unload_wait" },
 }
 if MUTATION then
    local m = assert(MUT[MUTATION], 'unknown mutation ' .. tostring(MUTATION))
@@ -112,8 +116,9 @@ local function class()
 end
 local function world(opts)
    opts = opts or {}
-   W = { log = {}, listen = {}, config = opts.config or {} }
+   W = { log = {}, listen = {}, config = opts.config or {}, loop = {} }
    _G.stonehearth_expanded_ace = nil
+   _G.aoc = opts.other_mod
    _G.class = class
    _G._radiant = { om = { Entity = 'Entity' } }
    local placeholder = setmetatable({}, { __index = function(t, k) return t end })
@@ -134,9 +139,11 @@ local function world(opts)
          error('unexpected load_script ' .. tostring(p))
       end, require = function(p)
          if p == 'stonehearth.services.server.inventory.restock_director' then return W.RD end
+         if p == 'stonehearth.ai.actions.loop_action' then return opts.la end
          return nil
       end },
       get_realtime = function() return 0 end,
+      on_game_loop_once = function(_, fn) W.loop[#W.loop + 1] = fn; return { destroy = function() end } end,
    }
    local CAF = assert(loadstring(CAF_SRC, '@stonehearth/services/server/ai/compound_action_factory.lua'))()
    stonehearth.ai.create_compound_action = function(_, cls) return CAF(cls) end
@@ -147,6 +154,7 @@ local function world(opts)
    W.cond = W.params.break_condition
    W.marked = ''
    W.RD = { mark_errand_failed = function(self, id) W.marked = (W.marked == '' and '' or (W.marked .. ',')) .. tostring(id) end }
+   if opts.before_load then opts.before_load() end
    assert(loadstring(MOD_SRC, '@stonehearth_expanded_ace/stonehearth_expanded_ace_server.lua'))()
    for _, l in ipairs(W.listen) do if l.ev == 'stonehearth_ace:server:required_loaded' then l.fn() end end
 end
@@ -209,6 +217,70 @@ do
    world({ real_placeholders = true, config = { ['mods.stonehearth.stonehearth_expanded_backpack_unload_wait'] = 0 } })
    R = run_loop(W.factory, WOOD, { 'wood', 'stone', 'wood' })
    expect(not R.done and R.timer and R.timer.ms == 2000, 'D: off: ACE waits out its 2 s for the leftover')
+end
+
+-- E: D.0 (the user 2026-12-11: our 5 s replaces the other mod's 30 s). With the other mod installed PATCH 35 goes in at the first game loop,
+-- over the other mod's fix on LooperAction:get_break_timeout, for our loop only. The class is the real stock loop_action.lua; the
+-- stand-in is our own one-line raise to 30 s for "empty backpack" loops, in a chunk named like the other mod's file.
+do
+   local LA, raised
+   local function stock_la()
+      radiant.class = class
+      LA = assert(loadstring(LOOP_RUN.loop_src, '@stonehearth/ai/actions/loop_action.lua'))()
+      raised = { n = 0 }
+   end
+   local function v838()
+      LA.get_break_timeout = assert(loadstring('local inner, c = ...\nreturn function(self, ...) local t = inner(self, ...) if self._args.name == "empty backpack" and t < 30000 then c.n = c.n + 1 return 30000 end return t end',
+                                               '@aoc/patches/v838_backpackloop.lua'))(LA.get_break_timeout, raised)
+   end
+   local function timeout(args) return LA.get_break_timeout(setmetatable({ _args = args }, LA)) end
+   local function loops() for _, fn in ipairs(W.loop) do fn() end end
+   local function cases(label)
+      expect(W.params.break_timeout == 5000 and timeout(W.params) == 5000 and raised.n == 0,
+             label .. ': our loop keeps our 5 s over the twin (' .. tostring(timeout(W.params)) .. ', the twin raised ' .. raised.n .. ')')
+      expect(timeout({ name = 'empty backpack', break_timeout = 2000 }) == 30000 and timeout({ name = 'other', break_timeout = 1000 }) == 1000,
+             label .. ': another "empty backpack" loop still goes to the twin, other loops unchanged')
+   end
+   -- E1 another mod loaded first
+   stock_la()
+   local opts = { other_mod = {}, before_load = v838 }
+   opts.la = LA
+   world(opts)
+   local rd_mark = W.RD.mark_errand_failed
+   expect(has('backpack_unload_wait: on (another mod is installed: ours goes in at the first game loop') and W.params.break_timeout == 2000,
+          'E1: the other mod installed: nothing before the first game loop (' .. tostring(W.params.break_timeout) .. ')')
+   loops()
+   cases('E1 the other mod first')
+   expect(has('; ours goes over another mod\'s fix (v838_backpackloop.lua), which would make it 30 s') and has('restock errand failures not counted (another mod)')
+          and W.RD.mark_errand_failed == rd_mark, 'E1: the over line, no counting wrapper with the other mod')
+   -- E2 ours first: the other mod installs the twin after our file, before the first game loop
+   stock_la()
+   opts = { other_mod = {} }
+   opts.la = LA
+   world(opts)
+   v838()
+   loops()
+   cases('E2 ours first')
+   -- E3 the other mod without the twin (its kill switch): applied, get_break_timeout left stock's
+   stock_la()
+   local stock_fn = LA.get_break_timeout
+   opts = { other_mod = {} }
+   opts.la = LA
+   world(opts)
+   loops()
+   expect(W.params.break_timeout == 5000 and LA.get_break_timeout == stock_fn and not has('ours goes over another mod\'s fix (v838_backpackloop.lua)'),
+          'E3: the twin off: applied, get_break_timeout untouched')
+   -- E4 switch off with the other mod: the twin left alone
+   stock_la()
+   v838()
+   local v838_fn = LA.get_break_timeout
+   opts = { other_mod = {}, config = { ['mods.stonehearth.stonehearth_expanded_backpack_unload_wait'] = 0 } }
+   opts.la = LA
+   world(opts)
+   loops()
+   expect(W.params.break_timeout == 2000 and LA.get_break_timeout == v838_fn and has('backpack_unload_wait: NOT applied (off'),
+          'E4: switch off with the other mod: the twin left alone')
+   _G.aoc = nil
 end
 
 print('PASS' .. (MUTATION and (' [mutation ' .. MUTATION .. ']') or ''))

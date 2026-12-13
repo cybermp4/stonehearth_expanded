@@ -15,6 +15,8 @@
 --  E. with PATCH 44 best_item_consistent on too (both on by default): both apply (44 on top of this patch's functions);
 --     the re-think offer still comes at once at 4x; and 44's own fix still works: a better item found after the search
 --     ran out stays the published one when the search runs out again (ACE re-publishes the old item at the new rating)
+--  G. The other mod installed: the twin (stand-ins) before or after our load: this patch stays out, PATCH 44 over the twin; no the twin:
+--     both apply at the first game loop
 --  F. the rating changed since the memo (meal time / weather): the offer comes at today's rating; the search then picks
 --     today's best (alone and with PATCH 44); a confirmed offer keeps today's rating; the storage branch too
 --     (fails on the code before 2026-11-22, which offered the stored rating)
@@ -275,4 +277,57 @@ for _, both in ipairs({ false, true }) do
 end
 W.bic = nil
 print('F ok (the remembered pick is offered at today\'s rating: a meal-time change lets the search pick today\'s best, with and without PATCH 44)')
+-- G (2026-12-12): the other mod installed. Its fix (stand-ins: our own counting pass-throughs in a chunk named like the other mod's file)
+-- holds start_thinking / _set_result, installed before our load or after it (ours waits for the first game loop, so
+-- the other mod's install still finds ACE's functions): this patch stays out (the twin's fixes of other bugs kept), PATCH 44 goes over
+-- and its fix works, the twin runs under it. Without the twin in the slots: both apply at the first game loop.
+do
+   W.bic = 'default'
+   local mk = assert(loadstring('local f, note = ...; return function(...) note(); return f(...) end', '@aoc/patches/v599_handoff.lua'))
+   for _, order in ipairs({ 'other_first', 'ours_first' }) do
+      local PG = load_fb()
+      local v599 = 0
+      local function install_v599()
+         PG.start_thinking = mk(PG.start_thinking, function() v599 = v599 + 1 end)
+         PG._set_result = mk(PG._set_result, function() v599 = v599 + 1 end)
+      end
+      _G.aoc = {}
+      if order == 'other_first' then install_v599() end
+      apply(PG, nil)
+      local deferred = has('food_choice_memory: on (another mod is installed') and has('best_item_consistent: on (another mod is installed')
+      local ace_at_other = true
+      if order == 'ours_first' then
+         ace_at_other = debug.getinfo(PG.start_thinking, 'S').source == '@stonehearth_ace/monkey_patches/ace_find_best_reachable_entity_by_type.lua'
+         install_v599()
+      end
+      loops()
+      _G.aoc = nil
+      expect(deferred and ace_at_other and has('food_choice_memory: with another mod\'s fix present: NOT applied at the first game loop (another mod\'s fix holds start_thinking / _set_result')
+             and has('best_item_consistent: with another mod\'s fix present: applied at the first game loop, over another mod\'s handoff fix'),
+             'G (' .. order .. '): food_choice_memory stays out, best_item_consistent over the twin')
+      W.speed = 1
+      local ep = hearthling()
+      local ox, oz = item(0.6), item(0.9)
+      local ap, _, cp = think(PG, ep, args(), { ox, 'exhaust', oz, 'exhaust' })
+      expect(ap._result == oz and cp:sub(-#('set:' .. oz.id .. ',util:0.900')) == 'set:' .. oz.id .. ',util:0.900' and v599 > 0,
+             'G (' .. order .. '): the better item stays published over the twin, which runs under ours (' .. cp .. ', ' .. v599 .. ')')
+   end
+   local PH = load_fb()
+   _G.aoc = {}
+   apply(PH, nil)
+   loops()
+   _G.aoc = nil
+   expect(has('food_choice_memory: with another mod\'s fix present: applied at the first game loop (the slots are still ACE\'s)')
+          and has('best_item_consistent: with another mod\'s fix present: applied at the first game loop') and not has('over another mod\'s handoff fix'), 'G2: the other mod without the twin: both apply at the first game loop')
+   W.speed = 4
+   local eg = hearthling()
+   local gx, gy = item(0.6), item(0.4)
+   think(PH, eg, args(), { gx, gy, 'exhaust' })
+   local _, _, cg2, earlyg2 = think(PH, eg, args(), { gx, gy, 'exhaust' })
+   expect(earlyg2 == 'set:' .. gx.id .. ',util:0.600' and cg2 == earlyg2, 'G2: the re-think offer at once: ' .. cg2)
+   W.speed = 1
+   W.bic = nil
+   print('G ok (the other mod: the twin kept, PATCH 44 over it; without the twin both apply at the first game loop)')
+end
+
 print('PASS')

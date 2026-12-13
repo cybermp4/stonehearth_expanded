@@ -108,6 +108,7 @@ typedef char (*cullbox_t)(const void* frustum, const float* box);
 static pose_t g_poseOrig;
 static render_t g_renderOrig;
 static shadow_t g_shadowOrig;
+static shadow_t g_scShadow;                                   // pass_cull.h shadow_cull: wraps the shadow pass (calls g_shadowOrig)
 static setmat_t g_setMatOrig;
 static settrs_t g_setTrsOrig;
 
@@ -245,6 +246,11 @@ static int64_t g_dbSet, g_dbNone;
 // light_water_skip (below): features.ini; light_probe's light_ctl.req "water_skip=0|1" switches it at run time
 typedef void (*drawgeo_t)(void* r, uint64_t cls, void* ctx, float fs, float fe, int64_t lod, uint64_t p7, uint64_t p8);
 static drawgeo_t g_drawGeoOrig;
+// draw_probe.h (measurement only): set by dprobe::install; called around every drawGeometry (level 0) and LOD pass (level 1)
+static void (*g_dpBegin)(int level, const void* ctx, float fs, float fe, int lod);
+static void (*g_dpEnd)(int level);
+// pass_cull.h: draws a DEFERRED_ALBEDO_LOD band / FOG pass itself (true) or leaves it to the caller (false)
+static bool (*g_pcDraw)(void* r, uint64_t cls, void* ctx, float fs, float fe, int64_t lod, uint64_t p7, uint64_t p8);
 static bool g_lwOn, g_lwVerify;
 static int64_t g_lwVerTot[3];            // light_water_verify since switched on: compared, changed, not checkable
 static std::vector<uint8_t> g_lwBufA, g_lwBufB;   // light_water_verify read-backs (freed when it is switched off)
@@ -449,9 +455,67 @@ struct LwStats { int64_t loops, skipped, offDrawn, dir, ambient, noDir, verified
 static LwStats g_lw;
 static int64_t g_lwLoopN, g_lwStatT;
 
+// ---------------------------------------------------------------- lod0: distant detail "Full" (gfx.h Opt.lod0)
+// Stock: drawGeometry 0x12935D0 with a negative LOD (-1 is the pipeline's default forceLodLevel, -3 the G-buffer passes)
+// draws the scene twice through 0x1294070: a LOD 0 pass on frustum slice [max(start, 0), min(end, 0.41)] and a LOD 1
+// pass on [max(start, 0.39), min(end, 1)]. -1 sets a polygon offset (Renderer +0x480 = 0, +0x484 = -2.0f) for both
+// passes, -3 for the LOD 1 pass only; +0x480 is 0 again afterwards. 0x1294070 sets the lodLevels uniform with 0x12A1B90
+// (Renderer +0x444 = the LOD, +0x448 = the band's far edge at 0.41, +0x44C = its near edge at 0.39, both as view depth
+// between the camera's near and far planes, +0x450 = far - near). The voxel shaders gate on it (stock and ACE 0.9.6.23's
+// ports, the same expressions): deferred_attributes(_darkened) at LOD 0 writes black albedo beyond the near edge and at
+// LOD 1 discards fragments nearer than the far edge; deferred_albedo_lod(_darkened) adds the cross-fade inside the band
+// (voxel/add.state: blend ONE, ONE); dir_lighting_f(_darkened) weights each LOD's light by the same distance.
+// lod0 on: a negative LOD draws ONE LOD 0 pass on [max(start, 0), min(end, 1)] (-1 keeps its polygon offset, as stock
+// sets it for its LOD 0 pass too), and after 0x12A1B90 the band edges are put far beyond any view depth (near 1e6, far
+// 2e6, width 1e6): every shader then sees "LOD 0, in front of the band" - full albedo, full light weight. The cross-fade
+// passes (contexts DEFERRED_ALBEDO_LOD, BUILDING_ALBEDO_LOD) would add exactly 0 there (apart from the _darkened
+// shader's grid-line term, which stock adds a second time inside the band) and are not drawn. Passes with a fixed LOD
+// (forceLodLevel="0": emissive, water, sky, translucent, ...) draw as before; shadow maps draw LOD 1 through
+// drawRenderables (0x1295250, not this path), as in stock. FOG (the default -1) draws LOD 0 against the LOD 0 depth it
+// is tested against. A look change: distant objects keep their full voxel shapes (no LOD 1 simplification, no band).
+static const Site kSiteLodLevels = { 0x12A1B90, {0x48,0x89,0x5C,0x24,0x08,0x57,0x48,0x83,0xEC,0x50,0x48,0x8B,0xF9,0x0F,0x29,0x74}, 5,
+                                     "Horde lodLevels uniform (lod0)" };
+typedef void (*lodlev_t)(void* r, int lod, float farFrac, float nearFrac);
+static lodlev_t g_lodLevOrig;
+static int64_t g_lod0Draws, g_lod0Band;  // render thread: negative-LOD draws made one LOD 0 pass / cross-fade passes not drawn
+static void hk_lod_levels(void* r, int lod, float farFrac, float nearFrac) {
+    g_lodLevOrig(r, lod, farFrac, nearFrac);
+    if (gfx::lod0_active()) {
+        float* u = (float*)((uint8_t*)r + 0x448);           // far edge, near edge, width (view depth)
+        u[0] = 2.0e6f; u[1] = 1.0e6f; u[2] = 1.0e6f;
+    }
+}
+static bool lod0_band_pass(const void* ctx) {             // the cross-fade contexts (MSVC std::string, 19 chars: heap buffer)
+    __try {
+        const uint8_t* s = (const uint8_t*)ctx;
+        if (!s) return false;
+        uint64_t size = *(const uint64_t*)(s + 0x10), capa = *(const uint64_t*)(s + 0x18);
+        if (size != 19 || capa < size) return false;
+        const char* p = capa > 15 ? *(const char* const*)s : (const char*)s;
+        return p && (!memcmp(p, "DEFERRED_ALBEDO_LOD", 19) || !memcmp(p, "BUILDING_ALBEDO_LOD", 19));
+    } __except (EXCEPTION_EXECUTE_HANDLER) { return false; }
+}
+
 static void hk_draw_geo(void* r, uint64_t cls, void* ctx, float fs, float fe, int64_t lod, uint64_t p7, uint64_t p8) {
     if (g_lwDropDraw) { g_lwDropDraw = false; return; }
-    g_drawGeoOrig(r, cls, ctx, fs, fe, lod, p7, p8);
+    bool lod0 = false;
+    if ((int)lod < 0 && gfx::lod0_active()) {              // lod0 (above): one LOD 0 pass
+        uint8_t* rb = (uint8_t*)r;
+        if (lod0_band_pass(ctx)) {
+            if (++g_lod0Band == 1) logf("lod0: first cross-fade pass not drawn (distant detail full)");
+            *(uint64_t*)(rb + 0x480) = 0; return;
+        }
+        if (fs < 0.0f) fs = 0.0f;
+        if (fe > 1.0f) fe = 1.0f;
+        if (!(fs < fe)) { *(uint64_t*)(rb + 0x480) = 0; return; }
+        if ((int)lod == -1) { *(uint32_t*)(rb + 0x480) = 0; *(uint32_t*)(rb + 0x484) = 0xC0000000u; }   // -2.0f
+        lod = 0; lod0 = true;
+        if (++g_lod0Draws == 1) logf("lod0: first two-LOD draw made one LOD 0 pass (slice %.2f..%.2f)", fs, fe);
+    }
+    if (g_dpBegin) g_dpBegin(0, ctx, fs, fe, (int)lod);
+    if (!g_pcDraw || !g_pcDraw(r, cls, ctx, fs, fe, lod, p7, p8)) g_drawGeoOrig(r, cls, ctx, fs, fe, lod, p7, p8);
+    if (g_dpBegin) g_dpEnd(0);
+    if (lod0) *(uint64_t*)((uint8_t*)r + 0x480) = 0;       // as stock's negative branch ends
 }
 // the forward lambda's capture: [0] renderer, [1] class, [2] const std::string* suffix (the pipeline command's attribute;
 // MSVC layout: SSO buffer or heap pointer at +0, size +0x10, capacity +0x18). Read every call (a few loads): a pipeline
@@ -506,8 +570,10 @@ static bool lo_before_light(void* cap, const uint8_t* light) {
 }
 static void hk_geo_queue(void* r, uint32_t cls, void* ctx, uint32_t ctxId, float fs, float fe, int lod, uint8_t p8, void* p9) {
     if (g_loInLight) lo_clear_stencil();
+    if (g_dpBegin) { g_dpBegin(1, ctx, fs, fe, lod); g_geoQOrig(r, cls, ctx, ctxId, fs, fe, lod, p8, p9); g_dpEnd(1); return; }
     g_geoQOrig(r, cls, ctx, ctxId, fs, fe, lod, p8, p9);
 }
+static bool g_cpDrawHooked() { return g_drawGeoOrig && g_geoQOrig; }   // draw_probe.h: both sites hooked
 static bool lw_suffix_is_water(void* cap) {
     const uint8_t* s = cap ? ((const uint8_t**)cap)[2] : nullptr;
     if (!s) return false;
@@ -662,9 +728,97 @@ static void hk_light_fwd_body(void* cap, uint8_t* light, float x, float y, float
     if (g_lpMain) g_ls.fwdSkipped++;
 }
 
+// ---------------------------------------------------------------- sel_empty_skip (RC 3, user 2026-12-12)
+// The high-quality pipeline's "Selected" stage (stock data/horde/pipelines/forward_postprocess.pipeline.xml:114-129) runs on
+// every frame: it clears a full-resolution RGBA32F target (RGBA8_DepthAlias_Temp, colour only), runs DrawSelected over the
+// renderer's selected list (r+0x3B0..+0x3B8, 16 bytes per node; executor 0x1297240 draws nothing for an empty list) and
+// draws two full-screen quads: the T-junction fix (shaders/tjunctionfix.shader, a copy of a neighbour or of the pixel) into
+// RGBA8_Temp, then the outliner into Final (shaders/voxel/selected_screenspace.shader -> utilityLib/outline.glsl, which
+// discards every pixel whose alpha is 0). With nothing selected every pixel stays 0, so Final is unchanged; the two temps
+// are cleared or wholly written before any later read (FSAA clears RGBA8_DepthAlias_Temp's colour; nothing after reads
+// RGBA8_Temp; Water reads only the shared depth, which the stage never clears). So for a render call with an empty list
+// the stage's enabled flag (stage+0x60, the one the stage loop tests: Horde3D__Renderer.c:2344-2354; set by parseStage
+// 0x12C42D0 from enabled="..." and by Lua's set_pipeline_stage_enabled) is cleared around the original and put back
+// right after. The client main thread is the render thread and runs the client Lua, so nothing else changes the flag
+// inside the call. A stage someone turned off (flag 0) is left alone; a stage named "Selected" that is not the stock one
+// (a mod's own commands) is never touched. Layout (parseStage, Horde3D__PipelineResource.c:1340-1600): pipeline+0x98 /
+// +0xA0 = the stage vector (16 bytes per entry, the stage pointer first); stage+0x00 = its id (MSVC std::string: size at
+// +0x10, capacity at +0x18, inline when capacity <= 15), stage+0x20 = "render stage " + the lower-case id (the profile
+// scope), stage+0x48 / +0x50 = the command vector (32 bytes per command, the command number first: SwitchTarget 0,
+// BindBuffer 1, UnbindBuffers 2, ClearTarget 3, DrawQuad 6, DrawSelected 12).
+// The stage is looked up on every call (about 25 stages, two short string compares: well under a microsecond), so a
+// pipeline reload (new stage objects, perhaps in the same vector) never leaves a stale pointer to write through.
+static const int kSelCmds[] = { 0, 3, 12, 0, 1, 6, 2, 0, 1, 6, 2 };
+static void* g_selPipe;              // the pipeline resource of the last call
+static int g_selWhy = -1;            // the lookup's result for it (kWhy index)
+static int64_t g_selSkipped, g_selRan, g_selOff, g_selStatT;   // per minute: calls skipped / run with a selection / stage off
+static int64_t g_selTotSkipped, g_selTotRan;
+static bool sel_str_is(const uint8_t* s, const char* want, size_t n) {   // an MSVC std::string at s equals want[0..n)
+    uint64_t size = *(const uint64_t*)(s + 0x10), cap = *(const uint64_t*)(s + 0x18);
+    if (size != n || cap < size) return false;
+    const char* p = cap > 15 ? *(const char* const*)s : (const char*)s;
+    return p != nullptr && memcmp(p, want, n) == 0;
+}
+static uint8_t* sel_find_seh(uint8_t* pipe, int* why) {   // no C++ objects here (__try)
+    __try {
+        uintptr_t b = *(uintptr_t*)(pipe + 0x98), e = *(uintptr_t*)(pipe + 0xA0);
+        if (b == 0 || e < b || (e - b) % 16 != 0 || (e - b) / 16 > 256) { *why = 1; return nullptr; }
+        for (uintptr_t it = b; it < e; it += 16) {
+            uint8_t* st = *(uint8_t**)it;
+            if (!st || !sel_str_is(st, "Selected", 8)) continue;
+            if (!sel_str_is(st + 0x20, "render stage selected", 21)) { *why = 2; return nullptr; }
+            uintptr_t cb = *(uintptr_t*)(st + 0x48), ce = *(uintptr_t*)(st + 0x50);
+            if (ce < cb || (ce - cb) != sizeof(kSelCmds) / sizeof(kSelCmds[0]) * 32) { *why = 3; return nullptr; }
+            for (int i = 0; i < (int)(sizeof(kSelCmds) / sizeof(kSelCmds[0])); i++)
+                if (*(int*)(cb + (uintptr_t)i * 32) != kSelCmds[i]) { *why = 3; return nullptr; }
+            *why = 0;
+            return st;
+        }
+        *why = 4;
+        return nullptr;
+    } __except (EXCEPTION_EXECUTE_HANDLER) { *why = 5; return nullptr; }
+}
+// the stage to clear for this call, or null (run the call unchanged)
+static uint8_t* sel_stage_to_skip(uint8_t* r, uint8_t* pipe) {
+    if (!pipe || !r) return nullptr;
+    int why = 5;
+    uint8_t* st = sel_find_seh(pipe, &why);
+    if (pipe != g_selPipe || why != g_selWhy) {                // a pipeline / result not seen before: one line each
+        static const char* kWhy[] = { "found", "no stage list", "its profile name differs", "its commands are not the stock ones",
+                                      "no stage named Selected (another pipeline)", "the lookup faulted" };
+        static struct { void* p; int w; } s_seen[16];
+        static int s_nSeen;
+        bool seen = false;
+        for (int i = 0; i < s_nSeen; i++) if (s_seen[i].p == pipe && s_seen[i].w == why) { seen = true; break; }
+        if (!seen && s_nSeen < 16) {
+            s_seen[s_nSeen].p = pipe; s_seen[s_nSeen].w = why; s_nSeen++;
+            logf("sel_empty_skip: pipeline %p: Selected stage %s%s", pipe, kWhy[why < 0 || why > 5 ? 5 : why],
+                 st ? " (stock: skipped on frames with nothing selected)" : " (the stage runs as in the game)");
+        }
+        g_selPipe = pipe; g_selWhy = why;
+    }
+    if (!st) return nullptr;
+    if (*(volatile uint8_t*)(st + 0x60) == 0) { g_selOff++; return nullptr; }          // off already (a mod or the game)
+    if (*(uintptr_t*)(r + 0x3B0) != *(uintptr_t*)(r + 0x3B8)) { g_selRan++; return nullptr; }   // something is selected
+    return st;
+}
+static void sel_minute(int64_t now) {
+    if (g_selStatT == 0) { g_selStatT = now; return; }
+    if (now - g_selStatT < 60 * g_qpf.QuadPart) return;
+    g_selTotSkipped += g_selSkipped; g_selTotRan += g_selRan;
+    logf("sel_empty_skip: last minute %lld render calls with nothing selected skipped the Selected stage, %lld ran it (something "
+         "selected), %lld found it off; since start %lld skipped, %lld ran", g_selSkipped, g_selRan, g_selOff, g_selTotSkipped, g_selTotRan);
+    g_selSkipped = g_selRan = g_selOff = 0;
+    g_selStatT = now;
+}
+
 static void hk_render(void* r, uint8_t* cam, void* pipe) {
     bool lp = g_feat.lightProbe && lp_frame_begin(pipe);
+    uint8_t* selSkip = g_feat.selEmptySkip ? sel_stage_to_skip((uint8_t*)r, (uint8_t*)pipe) : nullptr;
+    if (selSkip) { *(volatile uint8_t*)(selSkip + 0x60) = 0; g_selSkipped++; }
     g_renderOrig(r, cam, pipe);
+    if (selSkip && *(volatile uint8_t*)(selSkip + 0x60) == 0) *(volatile uint8_t*)(selSkip + 0x60) = 1;
+    if (g_feat.selEmptySkip) sel_minute(now_qpc());
     if (lp) lp_frame_end();
     g_renderSeq++;
     if (g_feat.terrainRecolorOnce && g_feat.gfxDiag) check_remesh_request(now_qpc());
@@ -689,13 +843,13 @@ static int64_t g_shadowCalls;
 static void hk_shadow(void* r, uint8_t* light, void* p3, float f4, float f5, int i6) {
     if (g_lpMain) {                                               // light_probe: shadow passes of the main view
         int64_t t0 = now_qpc();
-        g_shadowOrig(r, light, p3, f4, f5, i6);
+        (g_scShadow ? g_scShadow : g_shadowOrig)(r, light, p3, f4, f5, i6);
         g_ls.shCpu += now_qpc() - t0;
         g_ls.shPasses++;
         if (light && *(uint8_t*)(light + 0x984)) g_ls.shSun++;
         if (light != g_lpShLast) { g_ls.shLights++; g_lpShLast = light; }
     } else {
-        g_shadowOrig(r, light, p3, f4, f5, i6);
+        (g_scShadow ? g_scShadow : g_shadowOrig)(r, light, p3, f4, f5, i6);
     }
     g_shadowCalls++;
     if (!light || !*(uint8_t*)(light + 0x984)) return;            // directional light (the sun) only
@@ -789,7 +943,14 @@ static void gp_end(uint8_t* ctrl, int64_t now) {
         g_gp = GpuProbe{}; g_gp.t = now;
     }
 }
-static void hk_setmat(uint8_t* node, const float* m) { if (g_cur || g_probeCtrl) note_set(node); gp_note(node); g_setMatOrig(node, m); }
+static bool g_stVer;                                                   // anim_still_skip=2: inside a pose the skip would have left out
+static void st_ver_note(const uint8_t* node, const float* m);          // (anim_still_skip, below)
+static void hk_setmat(uint8_t* node, const float* m) {
+    if (g_cur || g_probeCtrl) note_set(node);
+    gp_note(node);
+    if (g_stVer) st_ver_note(node, m);
+    g_setMatOrig(node, m);
+}
 static void hk_settrs(uint8_t* node, const float* t, const float* r, const float* s) { if (g_cur || g_probeCtrl) note_set(node); gp_note(node); g_setTrsOrig(node, t, r, s); }
 
 // From the moved bone node up: the highest of it and its first 12 ancestors whose box is valid, not empty and at most
@@ -983,13 +1144,59 @@ static signal_t g_signalOrig;
 static setxf_t g_setXfOrig;
 static bonenew_t g_boneNewOrig;
 
-struct XfRec { void* self; float m[16]; };
+struct XfRec { void* self; float m[16]; void* node; };   // node: anim_xf_direct, the Horde SceneNode looked up on a worker (else null)
+// Horde handle -> SceneNode lookup (0x12787b0, the first step of h3dSetNodeTransMat; scene vector + binary search) and the
+// markDirty millisecond stamp (0x7a5b00); resolved for anim_xf_probe=2 and anim_xf_direct (install, byte-checked)
+typedef void* (*axlook_t)(void* mgr, uint32_t handle);
+typedef uint64_t (*axstamp_t)();
+static axlook_t g_axLook;
+static void* const* g_axMgr;
+static axstamp_t g_axStamp;
+static void (*g_setMatEntry)(uint8_t* node, const float* m);   // SceneNode::setTransform(mat) entry 0x1279B80 (through any hook on it)
+static int g_axDirectOn;                  // anim_xf_direct 1 = on, 2 = on + re-check every looked-up node at replay
+static bool g_axDirectBatch;              // this batch: workers look nodes up (set by am_flush before the workers start)
+static int64_t g_axdDirect, g_axdStock, g_axdChecked, g_axdWrong;   // per minute
+static int64_t g_axdTotDirect, g_axdTotStock, g_axdTotChecked, g_axdTotWrong;
+// anim_xf_probe=1 (measurement only, 1.1 B.3): how many replayed bone set_transform calls set the same 16 floats the
+// same node got last time (per node, the last replayed matrix; cleared every minute), and how many whole poses do so for
+// every bone. set_transform = h3dSetNodeTransMat (0x873920): _relTrans = m, markDirty; nothing in the engine reads the
+// node's transformed flag (h3dCheckNodeTransFlag has no caller), so an identical call only re-dirties the node.
+struct AxLast { float m[16]; };
+static std::unordered_map<void*, AxLast>* g_axLast;
+static int64_t g_axAll, g_axSame, g_axNew, g_axJobs, g_axJobsSame;
+static int64_t g_axTotAll, g_axTotSame, g_axTotJobs, g_axTotJobsSame;   // whole run (summed at each minute's log)
+static int64_t g_axLkSeq, g_axLkBatches, g_axLkCalls, g_axLkTicks, g_axLkMiss, g_axStTicks, g_axStCalls;   // anim_xf_probe=2 (below)
+static void ax_summary(FILE* f) {
+    if (g_axDirectOn)
+        fprintf(f, "axd_direct\t%lld\naxd_stock\t%lld\naxd_checked\t%lld\naxd_wrong\t%lld\n", g_axdTotDirect + g_axdDirect,
+                g_axdTotStock + g_axdStock, g_axdTotChecked + g_axdChecked, g_axdTotWrong + g_axdWrong);
+    if (!g_feat.animXfProbe) return;
+    const int64_t a = g_axTotAll + g_axAll, s = g_axTotSame + g_axSame, j = g_axTotJobs + g_axJobs, js = g_axTotJobsSame + g_axJobsSame;
+    fprintf(f, "ax_replayed\t%lld\nax_same\t%lld\nax_same_pct\t%.1f\nax_poses\t%lld\nax_poses_all_same\t%lld\nax_poses_all_same_pct\t%.1f\n",
+            a, s, a ? 100.0 * s / a : 0.0, j, js, j ? 100.0 * js / j : 0.0);
+    if (g_axLkCalls) fprintf(f, "ax_lookup_ns\t%.1f\nax_lookup_ms_per_batch\t%.3f\nax_lookup_missing\t%lld\n", g_axLkTicks * 1e9 / g_qpf.QuadPart / g_axLkCalls,
+                             g_axLkTicks * 1000.0 / g_qpf.QuadPart / g_axLkBatches, g_axLkMiss);
+    if (g_axStCalls) fprintf(f, "ax_stamp_ns\t%.1f\n", g_axStTicks * 1e9 / g_qpf.QuadPart / g_axStCalls);
+}
+static inline bool ax_note(const XfRec& x) {   // true = the same matrix as this node's last replayed one
+    if (!g_axLast) { g_axLast = new std::unordered_map<void*, AxLast>(); g_axLast->reserve(1 << 15); }
+    g_axAll++;
+    auto it = g_axLast->find(x.self);
+    if (it == g_axLast->end()) { AxLast a; memcpy(a.m, x.m, sizeof a.m); g_axLast->emplace(x.self, a); g_axNew++; return false; }
+    if (!memcmp(it->second.m, x.m, sizeof x.m)) { g_axSame++; return true; }
+    memcpy(it->second.m, x.m, sizeof x.m);
+    return false;
+}
+// anim_still_skip (below): what one pose step of a controller reads, ok = a candidate (animation on, no blend, no bone offsets)
+struct StCand { const uint8_t* res; uint8_t* cb; const uint8_t* skel; uint32_t scale; bool ok; };
 struct AmJob {
     uint8_t* ctrl;
     bool gp;                            // anim_gpu_probe: classify this one at replay
     int64_t fn[8];                      // the moved std::function (MSVC: 0x38 bytes storage, impl pointer at [7])
     int64_t fnCopy[8];                  // verify mode: a copy, to pose the controller a second time on the render thread
     bool verify;
+    bool stFn;                          // anim_still_skip: the frame update's own lambda bound to this controller (checked at queue time)
+    StCand stBefore;                    // anim_still_skip: the controller's state at queue time
     CtrlSeen* seen;                     // anim_offscreen_skip bookkeeping (bone handle noted at replay)
     std::vector<XfRec> rec;
     volatile LONG failed;
@@ -1011,7 +1218,7 @@ static HANDLE g_amStart[4], g_amDone;
 static volatile LONG g_amNext, g_amBusy;
 static thread_local std::vector<XfRec>* t_amRec;
 static SRWLOCK g_amHordeLock = SRWLOCK_INIT;
-struct AmStats { int64_t frames, batches, jobs, inlineJobs, sync, xf, created, batchTicks, workTicks, verified, mismatch; };
+struct AmStats { int64_t frames, batches, jobs, inlineJobs, sync, xf, created, batchTicks, workTicks, verified, mismatch, waitTicks, replayTicks; };
 static int64_t g_amBoneNewCount;        // bone creations on the render thread (a pose that created bones is not a model for the workers)
 static std::vector<XfRec> g_amVerifyRec;
 static int64_t g_amVerifySeq;
@@ -1066,8 +1273,11 @@ static void hk_setxf(void* self, const float* m) {
 }
 // bone creation: never expected inside a queued pose (see above); if it happens anyway, one thread at a time, and the
 // mode switches off after this frame
+static void st_bone_new(const void* skel);   // anim_still_skip (below): a new bone node on this skeleton
+static volatile LONG g_stDropAll;           // anim_still_skip: a bone was created on a worker - every record is dropped
 static void* hk_bone_new(void* skel, void* out, void* name, uint64_t a4) {
-    if (!t_amRec) { g_amBoneNewCount++; return g_boneNewOrig(skel, out, name, a4); }
+    if (!t_amRec) { g_amBoneNewCount++; st_bone_new(skel); return g_boneNewOrig(skel, out, name, a4); }
+    InterlockedExchange(&g_stDropAll, 1);
     InterlockedExchange(&g_amOff, 1);
     InterlockedIncrement64(&g_amSt.created);
     AcquireSRWLockExclusive(&g_amHordeLock);
@@ -1088,6 +1298,15 @@ static void am_run_jobs() {
         t_amRec = &j.rec;
         if (!am_run_seh(&j)) { j.failed = 1; InterlockedExchange(&g_amOff, 1); }
         t_amRec = nullptr;
+        // anim_xf_direct: look the bones' Horde nodes up here, in parallel, instead of in the render thread's replay. Shared
+        // Horde lock: a bone created on another worker (exclusive, hk_bone_new) never runs during a lookup. Nodes are not
+        // removed during the batch or its replay, and an insertion moves no node, so the pointer stays the replay's own.
+        if (g_axDirectBatch && !j.failed && !j.rec.empty()) {
+            AcquireSRWLockShared(&g_amHordeLock);
+            if (void* const mgr = *g_axMgr)
+                for (XfRec& x : j.rec) x.node = g_axLook(mgr, *(const uint32_t*)((const uint8_t*)x.self - 0x10));
+            ReleaseSRWLockShared(&g_amHordeLock);
+        }
     }
 }
 static DWORD WINAPI am_worker(LPVOID p) {
@@ -1133,7 +1352,7 @@ static bool am_try_queue(uint8_t* ctrl, int64_t* fn, CtrlSeen* seen) {
     c.last = now_qpc();
     if (g_amN == (int)g_amJobs.size()) g_amJobs.emplace_back(new AmJob());
     AmJob& j = *g_amJobs[g_amN++];
-    j.ctrl = ctrl; j.seen = seen; j.failed = 0;
+    j.ctrl = ctrl; j.seen = seen; j.failed = 0; j.stFn = false; j.stBefore = StCand{};
     j.gp = g_feat.animGpuProbe && (++g_gpSeq % 7) == 0;
     j.verify = g_feat.animMtVerify && (++g_amVerifySeq % 50) == 0;
     memset(j.fnCopy, 0, sizeof(j.fnCopy));
@@ -1150,32 +1369,385 @@ static void am_after_sync(uint8_t* ctrl, int64_t now) {    // a pose on the rend
     c.ok = c.anim && g_amBoneNewCount == g_amCreatedBefore;
     g_amSt.sync++;
 }
+
+// ---- anim_still_skip (1.1 RC 3) ------------------------------------------------------------------------------------------
+// The pose step (0xBC1630 -> MoveNodes 0x742D70 -> 0x741510) lerps every named bone between its floor and ceil keyframe
+// records (10 floats at h + frame * bones * 0x28 + h[+0x14], h = the clip header at resource +0x20: position times the
+// skeleton scale at +0x88, rotation, scale) and hands the result to the frame update's lambda (built by 0xBC52D0, bound to
+// the controller; _Do_call 0xBC5AB0), which applies the bone offset map (ctrl+0x100) and sets the bone node's transform.
+// A clip whose records are the same bytes in every frame (a still clip: closed doors, idle furniture, banners) gives the
+// same transforms at every clock value, so once one full pose of it has run, the next ones only set what the nodes hold
+// already (SceneNode::setTransform 0x1279B80 then changes nothing). Such a pose step is skipped while everything it reads is
+// as it was at that full pose: the same clip (a reference is held, so the address never becomes another clip), no blend
+// (lambda 0xBBFA00: ctrl+0xB0 set and +0xFC >= 1), no bone offsets, the same skeleton, scale and bone-node map size (+0x18),
+// no bone created on that skeleton since (0xBC7780 hook), no second controller on it, and the stock lambda bound to this
+// controller. Only the pose step is left out: the clock, loop count and end of the clip still run (0xBC52D0). The rotation
+// slerp (0x36fd60) of two equal quaternions can come out a rounding step away from them, so the stock pose may re-set a
+// bone of a still clip with float rounding noise; =2 (verify) runs every pose the skip would leave out and counts the
+// bones it changed and by how much. Render thread only: the pose hook, the batch replay, bone creation outside a batch.
+static const uint32_t kRvaStillDoCall = 0xBC5AB0;
+static const uint8_t kStillDoCall[9] = {0x48,0x83,0xC1,0x08,0xE9,0xAC,0x13,0x44,0xFF};   // add rcx, 8; jmp (to 0xBBFBB0)
+struct StCtrl {
+    const uint8_t* res;     // the clip of the last full pose (a reference held on it: cb)
+    uint8_t* cb;
+    const uint8_t* skel;    // its skeleton (counted in g_stSkel)
+    uint64_t boneN;         // armed: the skeleton's bone-node map size after that pose
+    uint32_t scale;         // armed: the skeleton scale bits then
+    bool still;             // res is a still clip
+    bool armed;             // the next pose step may be skipped
+    int64_t last;
+};
+struct StSkel { int ctrls; uint8_t* armed; };
+struct StRes { uint8_t* cb; bool still; int64_t last; };
+static std::unordered_map<uint8_t*, StCtrl> g_stCtrl;
+static std::unordered_map<const uint8_t*, StSkel> g_stSkel;
+static std::unordered_map<const uint8_t*, StRes> g_stRes;
+static int g_stOn;                      // in effect: 0 off, 1 on, 2 verify (features.ini anim_still_skip, hooks in place)
+static int64_t g_stPurgeT, g_stStatT;
+static int64_t g_stSkipped, g_stFull, g_stArmed, g_stShared, g_stNewBone, g_stDrops;   // per minute
+static int64_t g_stTotSkipped, g_stTotFull;
+static int64_t g_stVerPoses, g_stVerBones, g_stVerChanged, g_stVerPosesChanged, g_stVerBig;   // per minute (=2)
+static int64_t g_stTotVerPoses, g_stTotVerBones, g_stTotVerChanged, g_stTotVerPosesChanged, g_stTotVerBig;
+static float g_stVerMax, g_stTotVerMax;
+static bool g_stVerPoseHit;
+static uint8_t* g_stVerCtrl;
+// why a full pose did not arm (per minute): 0 not the stock lambda, 1 blend / offsets before it, 2 blend / offsets after
+// it, 3 not a still clip, 4 clip / skeleton / scale changed by it, 5 a second controller on the skeleton, 6 no clip
+static int64_t g_stRej[7];
+// clips scanned (since start): 0 still, 1 no header, 2 under two frames / no bones / bad offset, 3 outside the resource
+// size, 4 bone names, 5 frames differ: 5 by at most 1e-6, 6 by at most 1e-4, 7 by more, 8 an exception
+static int64_t g_stScan[9];
+static int g_stFnLog, g_stScanLog;
+
+static void sp_addref(uint8_t* cb) { InterlockedIncrement((volatile LONG*)(cb + 8)); }
+// a still clip: every frame's records the same bytes as frame 0's, two frames or more (MoveNodes poses nothing with one), and
+// the layout 0x741510 reads: bone names from h+0x30 up to an empty one, no more names than records per frame, all inside
+// the size at resource +0x28 (0x741510's own bound)
+static int st_scan_seh(const uint8_t* res, uint32_t* info) {   // 0 = still, else the g_stScan reason; info: bones, frames, off, size
+    __try {
+        const uint8_t* const h = *(const uint8_t* const*)(res + 0x20);
+        if (!h) return 1;
+        const int64_t size = *(const int32_t*)(res + 0x28);
+        const uint32_t bones = *(const uint32_t*)(h + 8);
+        const int32_t frames = *(const int32_t*)(h + 0xC);
+        const uint32_t off = *(const uint32_t*)(h + 0x14);
+        info[0] = bones; info[1] = (uint32_t)frames; info[2] = off; info[3] = (uint32_t)size;
+        if (frames < 2 || bones == 0 || bones > 4096 || off <= 0x30) return 2;
+        const uint64_t stride = (uint64_t)bones * 0x28;
+        if (size <= 0 || (uint64_t)off + stride * (uint64_t)frames > (uint64_t)size) return 3;
+        const uint8_t* p = h + 0x30;
+        const uint8_t* const e = h + off;
+        uint32_t names = 0;
+        while (p < e && *p) { while (p < e && *p) p++; if (p >= e) return 4; p++; names++; }
+        if (p >= e || names == 0 || names > bones) return 4;
+        const uint8_t* const f0 = h + off;
+        int32_t f = 1;
+        while (f < frames && !memcmp(f0 + (uint64_t)f * stride, f0, (size_t)stride)) f++;
+        if (f == frames) return 0;
+        float worst = 0.0f;   // diagnostics: how far from still (the largest record difference to frame 0)
+        const float* const r0 = (const float*)f0;
+        for (; f < frames; f++) {
+            const float* const r = (const float*)(f0 + (uint64_t)f * stride);
+            for (uint64_t k = 0; k < stride / 4; k++) { const float d = fabsf(r[k] - r0[k]); if (!(d <= worst)) worst = d; }
+        }
+        return worst <= 1e-6f ? 5 : worst <= 1e-4f ? 6 : 7;
+    } __except (EXCEPTION_EXECUTE_HANDLER) { return 8; }
+}
+static bool st_res_still(const uint8_t* res, uint8_t* cb, int64_t now) {
+    auto it = g_stRes.find(res);
+    if (it == g_stRes.end()) {
+        sp_addref(cb);
+        uint32_t info[4] = {};
+        const int why = st_scan_seh(res, info);
+        g_stScan[why]++;
+        if (g_stScanLog < 12 && why != 7) {
+            g_stScanLog++;
+            logf("anim_still_skip: clip %p scanned: %s (%u bones, %u frames, records at +0x%x, size %u)", res,
+                 why == 0 ? "still" : why == 1 ? "no header" : why == 2 ? "under two frames / no bones / bad offset" :
+                 why == 3 ? "records outside the size" : why == 4 ? "bone names" : why == 5 ? "frames differ by at most 1e-6" :
+                 why == 6 ? "frames differ by at most 1e-4" : "exception", info[0], info[1], info[2], info[3]);
+        }
+        it = g_stRes.emplace(res, StRes{ cb, why == 0, now }).first;
+    }
+    it->second.last = now;
+    return it->second.still;
+}
+static StCand st_cand(uint8_t* ctrl) {
+    StCand c{};
+    if (!*(const int64_t*)(ctrl + 0xA8)) return c;                       // no animation: the step only destroys its argument
+    const uint8_t* const holder = *(const uint8_t* const*)(ctrl + 0xA0);
+    const uint8_t* const inst = holder ? *(const uint8_t* const*)(holder + 8) : nullptr;
+    if (!inst) return c;
+    c.res = *(const uint8_t* const*)(inst + 0x18);                        // shared_ptr: object, control block
+    c.cb = *(uint8_t* const*)(inst + 0x20);
+    c.skel = *(const uint8_t* const*)(ctrl + 8);
+    if (!c.res || !c.cb || !c.skel) return c;
+    c.scale = *(const uint32_t*)(c.skel + 0x88);
+    c.ok = !(*(const uint8_t*)(ctrl + 0xB0) && *(const int32_t*)(ctrl + 0xFC) >= 1)   // not blending
+        && !*(const uint8_t*)(ctrl + 0x100);                                         // no bone offsets
+    return c;
+}
+// The vtable's _Do_call entry is a jump stub (the engine links with jump thunks: in game 12-12 vt[2] = engine+0x55a42),
+// so the entry is followed through up to three jmp rel32 / rel8 to _Do_call 0xBC5AB0; the entry found that way is kept.
+static const void* g_stDoCallVia;
+static bool st_leads_to_docall(const uint8_t* p) {
+    const uint8_t* const want = g_eng + kRvaStillDoCall;
+    __try {
+        for (int hop = 0; hop < 3 && p != want; hop++) {
+            if (p[0] == 0xE9) p = p + 5 + *(const int32_t*)(p + 1);
+            else if (p[0] == 0xEB) p = p + 2 + (int8_t)p[1];
+            else return false;
+        }
+        return p == want;
+    } __except (EXCEPTION_EXECUTE_HANDLER) { return false; }
+}
+static bool st_fn_stock(uint8_t* ctrl, const int64_t* fn) {   // the frame update's lambda, bound to this controller
+    const int64_t* const impl = (const int64_t*)fn[7];
+    if (!impl) return false;
+    void* const* const vt = *(void* const* const*)impl;
+    const void* const call = vt[2];
+    bool isDo = call == g_stDoCallVia;
+    if (!isDo && st_leads_to_docall((const uint8_t*)call)) {
+        g_stDoCallVia = call; isDo = true;
+        if (g_stFnLog < 8 && ++g_stFnLog) logf("anim_still_skip: the frame update's _Do_call is reached through engine+0x%llx", (unsigned long long)((uintptr_t)call - (uintptr_t)g_eng));
+    }
+    const bool ok = isDo && *(uint8_t* const*)(impl + 1) == ctrl;
+    if (!ok && g_stFnLog < 8) {
+        g_stFnLog++;
+        logf("anim_still_skip: controller %p: frame update function not the stock lambda: impl %p, vt[2] = engine+0x%llx, "
+             "impl[1] = %p, impl[2] = %p, fn[0] = %p", ctrl, impl, (unsigned long long)((uintptr_t)call - (uintptr_t)g_eng),
+             (void*)impl[1], (void*)impl[2], (void*)fn[0]);
+    }
+    return ok;
+}
+static void st_unarm_skel(StSkel& s) {
+    if (!s.armed) return;
+    auto o = g_stCtrl.find(s.armed);
+    if (o != g_stCtrl.end()) o->second.armed = false;
+    s.armed = nullptr;
+}
+static void st_skel_del(const uint8_t* skel, uint8_t* ctrl) {
+    auto sk = g_stSkel.find(skel);
+    if (sk == g_stSkel.end()) return;
+    if (sk->second.armed == ctrl) sk->second.armed = nullptr;
+    if (--sk->second.ctrls <= 0) g_stSkel.erase(sk);
+}
+static void st_bone_new(const void* skel) {   // a bone node is being created on this skeleton: its record is void
+    if (!g_stOn || g_stSkel.empty()) return;
+    auto sk = g_stSkel.find((const uint8_t*)skel);
+    if (sk == g_stSkel.end() || !sk->second.armed) return;
+    st_unarm_skel(sk->second);
+    g_stNewBone++;
+}
+static void st_drop_all() {
+    InterlockedExchange(&g_stDropAll, 0);
+    for (auto& kv : g_stCtrl) kv.second.armed = false;
+    for (auto& kv : g_stSkel) kv.second.armed = nullptr;
+    g_stDrops++;
+}
+static void st_purge(int64_t now) {
+    if (now - g_stPurgeT < 10 * g_qpf.QuadPart) return;
+    g_stPurgeT = now;
+    for (auto it = g_stCtrl.begin(); it != g_stCtrl.end();) {
+        if (now - it->second.last <= 30 * g_qpf.QuadPart) { ++it; continue; }
+        if (it->second.skel) st_skel_del(it->second.skel, it->first);
+        if (it->second.cb) sp_release(it->second.cb);
+        it = g_stCtrl.erase(it);
+    }
+    for (auto it = g_stRes.begin(); it != g_stRes.end();) {
+        if (now - it->second.last <= 120 * g_qpf.QuadPart) { ++it; continue; }
+        sp_release(it->second.cb);
+        it = g_stRes.erase(it);
+    }
+}
+// the pose step about to run would set what its last full pose set: c = st_cand(ctrl) now, fnStock = st_fn_stock(ctrl, fn)
+static bool st_same(const StCtrl* e, const StCand& c, bool fnStock) {
+    return e && e->armed && fnStock && c.ok && c.res == e->res && c.skel == e->skel && c.scale == e->scale
+        && *(const uint64_t*)(c.skel + 0x18) == e->boneN;
+}
+// after a full pose step of ctrl (right after it, or at its batch's replay), with its state before it: arm or not
+static void st_after(uint8_t* ctrl, StCtrl* e, bool fnStock, const StCand& before, int64_t now) {
+    if (g_stDropAll) st_drop_all();
+    g_stFull++;
+    const StCand c = st_cand(ctrl);
+    if (!e) {
+        if (!c.skel) return;
+        e = &g_stCtrl.emplace(ctrl, StCtrl{}).first->second;
+    }
+    if (e->armed) {
+        e->armed = false;
+        auto sk = g_stSkel.find(e->skel);
+        if (sk != g_stSkel.end() && sk->second.armed == ctrl) sk->second.armed = nullptr;
+    }
+    e->last = now;
+    if (c.skel != e->skel) {
+        if (e->skel) st_skel_del(e->skel, ctrl);
+        e->skel = c.skel;
+        if (e->skel) {
+            StSkel& s = g_stSkel[e->skel];
+            if (++s.ctrls > 1 && s.armed) { st_unarm_skel(s); g_stShared++; }   // a second controller on one skeleton
+        }
+    }
+    if (c.res != e->res) {
+        if (e->cb) sp_release(e->cb);
+        e->res = c.res; e->cb = c.res ? c.cb : nullptr;
+        if (e->cb) sp_addref(e->cb);
+        e->still = c.res && c.cb && st_res_still(c.res, c.cb, now);
+    }
+    const int rej = !c.res ? 6 : !fnStock ? 0 : !before.ok ? 1 : !c.ok ? 2 : !e->still ? 3
+                  : before.res != c.res || before.skel != c.skel || before.scale != c.scale ? 4 : -1;
+    if (rej >= 0) { g_stRej[rej]++; return; }
+    auto sk = g_stSkel.find(e->skel);
+    if (sk == g_stSkel.end() || sk->second.ctrls != 1) { g_stRej[5]++; return; }
+    e->scale = c.scale;
+    e->boneN = *(const uint64_t*)(e->skel + 0x18);
+    e->armed = true;
+    sk->second.armed = ctrl;
+    g_stArmed++;
+}
+// =2: a bone set by a pose the skip would have left out - did it change? (SceneNode::_relTrans at +8: the 16 floats
+// setTransform compares)
+static void st_ver_note(const uint8_t* node, const float* m) {
+    const float* const cur = (const float*)(node + 8);
+    g_stVerBones++;
+    float worst = 0.0f;
+    bool diff = false;
+    for (int i = 0; i < 16; i++) {
+        if (cur[i] == m[i]) continue;
+        diff = true;
+        const float d = fabsf(cur[i] - m[i]);
+        if (!(d <= worst)) worst = d;
+    }
+    if (!diff) return;
+    g_stVerChanged++;
+    g_stVerPoseHit = true;
+    if (!(worst <= g_stVerMax)) g_stVerMax = worst;
+    if (!(worst <= 1e-4f) && ++g_stVerBig + g_stTotVerBig <= 5)
+        logf("anim_still_skip verify: a pose the skip would leave out moved a bone of controller %p by %g (node %p)", g_stVerCtrl, worst, node);
+}
+static void st_minute(int64_t now) {
+    if (!g_stStatT) { g_stStatT = now; return; }
+    if (now - g_stStatT < 60 * g_qpf.QuadPart) return;
+    g_stStatT = now;
+    g_stTotSkipped += g_stSkipped; g_stTotFull += g_stFull;
+    logf("anim_still_skip: last minute %lld pose steps skipped (a still clip, nothing they read changed), %lld full pose steps, %lld "
+         "armed after one; %zu controllers, %zu skeletons, %zu clips remembered; %lld records dropped for a new bone, %lld for a "
+         "second controller on a skeleton, %lld all at once (bone made on a worker); since start %lld skipped, %lld full",
+         g_stSkipped, g_stFull, g_stArmed, g_stCtrl.size(), g_stSkel.size(), g_stRes.size(), g_stNewBone, g_stShared, g_stDrops,
+         g_stTotSkipped, g_stTotFull);
+    logf("anim_still_skip: last minute not armed: %lld not the stock lambda, %lld blend / offsets before, %lld after, %lld not a "
+         "still clip, %lld clip / skeleton / scale changed, %lld skeleton shared, %lld no clip; clips scanned since start: %lld "
+         "still, %lld no header, %lld bad layout, %lld outside size, %lld names, frames differ %lld <= 1e-6 / %lld <= 1e-4 / "
+         "%lld more, %lld exceptions", g_stRej[0], g_stRej[1], g_stRej[2], g_stRej[3], g_stRej[4], g_stRej[5], g_stRej[6],
+         g_stScan[0], g_stScan[1], g_stScan[2], g_stScan[3], g_stScan[4], g_stScan[5], g_stScan[6], g_stScan[7], g_stScan[8]);
+    memset(g_stRej, 0, sizeof(g_stRej));
+    if (g_stOn == 2) {
+        g_stTotVerPoses += g_stVerPoses; g_stTotVerBones += g_stVerBones; g_stTotVerChanged += g_stVerChanged;
+        g_stTotVerPosesChanged += g_stVerPosesChanged; g_stTotVerBig += g_stVerBig;
+        if (!(g_stVerMax <= g_stTotVerMax)) g_stTotVerMax = g_stVerMax;
+        logf("anim_still_skip verify: last minute %lld pose steps the skip would leave out were run: %lld bones set, %lld of them changed "
+             "(%lld pose steps with a change), largest change %g, %lld over 1e-4; since start %lld poses, %lld of %lld bones changed, "
+             "largest %g", g_stVerPoses, g_stVerBones, g_stVerChanged, g_stVerPosesChanged, (double)g_stVerMax, g_stVerBig,
+             g_stTotVerPoses, g_stTotVerChanged, g_stTotVerBones, (double)g_stTotVerMax);
+        g_stVerPoses = g_stVerBones = g_stVerChanged = g_stVerPosesChanged = g_stVerBig = 0;
+        g_stVerMax = 0.0f;
+    }
+    g_stSkipped = g_stFull = g_stArmed = g_stNewBone = g_stShared = g_stDrops = 0;
+}
+static void st_summary(FILE* f) {
+    if (!g_feat.animStillSkip) return;
+    fprintf(f, "anim_still_skip\t%d\nstill_skipped\t%lld\nstill_full\t%lld\n", g_stOn, g_stTotSkipped + g_stSkipped, g_stTotFull + g_stFull);
+    if (g_stOn == 2) {
+        const float mx = g_stVerMax > g_stTotVerMax ? g_stVerMax : g_stTotVerMax;
+        fprintf(f, "still_verify_poses\t%lld\nstill_verify_bones\t%lld\nstill_verify_changed\t%lld\nstill_verify_poses_changed\t%lld\n"
+                   "still_verify_over_1e4\t%lld\nstill_verify_max\t%g\n", g_stTotVerPoses + g_stVerPoses, g_stTotVerBones + g_stVerBones,
+                g_stTotVerChanged + g_stVerChanged, g_stTotVerPosesChanged + g_stVerPosesChanged, g_stTotVerBig + g_stVerBig, (double)mx);
+    }
+}
+// anim_xf_probe=2 also times, every 64th batch, Horde's handle -> SceneNode lookup alone (0x12787b0, the first step of
+// h3dSetNodeTransMat) over the batch's bones, and once a minute 4096 calls of the markDirty timestamp (0x7a5b00:
+// QueryPerformanceCounter + divide + ceil, once per changed bone): the two parts a lookup cache could save. Read only.
+static volatile uintptr_t g_axSink;
+static void ax_lookup_pass() {
+    if (!g_axLook || (++g_axLkSeq & 63)) return;
+    void* const mgr = *g_axMgr;
+    if (!mgr) return;
+    uintptr_t acc = 0; int64_t n = 0;
+    const int64_t t0 = now_qpc();
+    for (int i = 0; i < g_amN; i++)
+        for (const XfRec& x : g_amJobs[i]->rec) {
+            void* const p = g_axLook(mgr, *(const uint32_t*)((const uint8_t*)x.self - 0x10));
+            if (!p) g_axLkMiss++;
+            acc ^= (uintptr_t)p; n++;
+        }
+    g_axLkTicks += now_qpc() - t0; g_axLkCalls += n; g_axLkBatches++; g_axSink ^= acc;
+}
+static void ax_stamp_bench() {
+    if (!g_axStamp) return;
+    uint64_t a = 0;
+    const int64_t t0 = now_qpc();
+    for (int i = 0; i < 4096; i++) a += g_axStamp();
+    g_axStTicks += now_qpc() - t0; g_axStCalls += 4096; g_axSink ^= (uintptr_t)a;
+}
+
 static void am_flush() {                // render thread, right after the "render frame start" signal
     if (!g_amN) return;
     int64_t t0 = now_qpc();
     g_amNext = 0;
     bool par = g_amWorkers > 0 && g_amN >= kAmInlineBelow && !g_amOff;
+    g_axDirectBatch = par && g_axDirectOn && !g_feat.animXfProbe;   // (set before the workers start: SetEvent orders it)
     if (par) {
         g_amBusy = g_amWorkers;
         for (int i = 0; i < g_amWorkers; i++) SetEvent(g_amStart[i]);
         int64_t w0 = now_qpc();
         am_run_jobs();
         g_amSt.workTicks += now_qpc() - w0;
+        const int64_t wt0 = now_qpc();
         WaitForSingleObject(g_amDone, INFINITE);
+        g_amSt.waitTicks += now_qpc() - wt0;
         g_amSt.batches++;
     } else {
         am_run_jobs();
         g_amSt.inlineJobs += g_amN;
     }
+    if (g_feat.animXfProbe == 2) ax_lookup_pass();
+    const int64_t rp0 = now_qpc();
+    const XfRec* lastDirect = nullptr;    // anim_xf_direct: the last call so far was a direct one
     // replay in queue order (anim_offscreen_skip: the first bone moved names the entity's node, as in a stock pose)
     for (int i = 0; i < g_amN; i++) {
         AmJob& j = *g_amJobs[i];
         if (j.seen) { j.seen->boneH = 0; g_cur = j.seen; }
         if (j.gp) { g_gpOn = true; g_gpAttach = false; }
+        if (g_feat.animXfProbe) {
+            bool all = !j.rec.empty();
+            for (const XfRec& x : j.rec) { if (!ax_note(x)) all = false; g_setXfOrig(x.self, x.m); }
+            g_axJobs++; if (all) g_axJobsSame++;
+        } else if (g_axDirectBatch) {
+            // anim_xf_direct: SceneNode::setTransform(mat) with the worker's node = what h3dSetNodeTransMat does after its
+            // lookup (it copies the matrix into its scratch buffer first: the last call below is the stock one, so that
+            // buffer ends as stock). No node: the stock call (same lookup, same failure log).
+            const bool check = g_axDirectOn == 2;
+            void* const mgr = check ? *g_axMgr : nullptr;
+            for (const XfRec& x : j.rec) {
+                if (x.node) {
+                    if (check) {
+                        g_axdChecked++;
+                        if (g_axLook(mgr, *(const uint32_t*)((const uint8_t*)x.self - 0x10)) != x.node) {
+                            g_axdWrong++; g_setXfOrig(x.self, x.m); lastDirect = nullptr; continue;
+                        }
+                    }
+                    g_setMatEntry((uint8_t*)x.node, x.m); g_axdDirect++; lastDirect = &x;
+                } else { g_setXfOrig(x.self, x.m); g_axdStock++; lastDirect = nullptr; }
+            }
+        } else
         for (const XfRec& x : j.rec) g_setXfOrig(x.self, x.m);
         g_cur = nullptr;
         if (j.gp) gp_end(j.ctrl, now_qpc());
         g_amSt.xf += (int64_t)j.rec.size();
+        if (g_stOn) {                   // anim_still_skip: this pose is on the nodes now - arm or not (a pose that threw: not)
+            auto it = g_stCtrl.find(j.ctrl);
+            st_after(j.ctrl, it != g_stCtrl.end() ? &it->second : nullptr, j.stFn && !j.failed, j.stBefore, rp0);
+        }
         if (j.verify) {                 // the same pose again on the render thread, recorded only: must give the same calls
             g_amVerifyRec.clear();
             t_amRec = &g_amVerifyRec;
@@ -1188,6 +1760,8 @@ static void am_flush() {                // render thread, right after the "rende
             if (!same) { g_amSt.mismatch++; if (g_amSt.mismatch <= 5) logf("anim_mode verify: MISMATCH for controller %p (%zu vs %zu set_transform calls)", j.ctrl, j.rec.size(), g_amVerifyRec.size()); }
         }
     }
+    if (lastDirect) g_setXfOrig(lastDirect->self, lastDirect->m);   // stock again: same matrix = no change, scratch buffer as stock
+    g_amSt.replayTicks += now_qpc() - rp0;
     g_amSt.jobs += g_amN;
     g_amN = 0;
     g_amSt.batchTicks += now_qpc() - t0;
@@ -1213,10 +1787,31 @@ static void hk_signal(void* slot, void* info) {
             const AmStats& s = g_amSt;
             logf("anim_mode multi-threaded: last minute %lld frames, %lld poses on workers in %lld batches + %lld inline, %lld on the render "
                  "thread (first pose of a skeleton / animation), %lld set_transform replayed, batch %.3f ms per frame (render thread's "
-                 "own share %.3f ms), %lld bone creations on a worker%s",
+                 "own share %.3f ms, waiting for the workers %.3f ms, replay %.3f ms), %lld bone creations on a worker%s",
                  s.frames, s.jobs - s.inlineJobs, s.batches, s.inlineJobs, s.sync, s.xf, s.frames ? s.batchTicks * 1000.0 / g_qpf.QuadPart / s.frames : 0.0,
-                 s.frames ? s.workTicks * 1000.0 / g_qpf.QuadPart / s.frames : 0.0, s.created, g_amOff ? " - MODE OFF for this session" : "");
+                 s.frames ? s.workTicks * 1000.0 / g_qpf.QuadPart / s.frames : 0.0,
+                 s.frames ? s.waitTicks * 1000.0 / g_qpf.QuadPart / s.frames : 0.0, s.frames ? s.replayTicks * 1000.0 / g_qpf.QuadPart / s.frames : 0.0,
+                 s.created, g_amOff ? " - MODE OFF for this session" : "");
             if (s.verified) logf("anim_mode verify: %lld queued poses posed again on the render thread, %lld mismatches", s.verified, s.mismatch);
+            if (g_axDirectOn) {
+                logf("anim_xf_direct: last minute %lld bones set with the worker's node, %lld the stock way%s", g_axdDirect, g_axdStock,
+                     g_axDirectOn == 2 ? "" : " (no re-check)");
+                if (g_axDirectOn == 2) logf("anim_xf_direct check: %lld worker nodes looked up again at replay, %lld different", g_axdChecked, g_axdWrong);
+                g_axdTotDirect += g_axdDirect; g_axdTotStock += g_axdStock; g_axdTotChecked += g_axdChecked; g_axdTotWrong += g_axdWrong;
+                g_axdDirect = g_axdStock = g_axdChecked = g_axdWrong = 0;
+            }
+            if (g_feat.animXfProbe && g_axAll) {
+                logf("anim_xf_probe: last minute %lld bone set_transform replayed, %lld (%.1f %%) the same matrix as the node's last, "
+                     "%lld first seen; %lld poses, %lld (%.1f %%) with every bone the same", g_axAll, g_axSame, 100.0 * g_axSame / g_axAll,
+                     g_axNew, g_axJobs, g_axJobsSame, g_axJobs ? 100.0 * g_axJobsSame / g_axJobs : 0.0);
+                g_axTotAll += g_axAll; g_axTotSame += g_axSame; g_axTotJobs += g_axJobs; g_axTotJobsSame += g_axJobsSame;
+                if (g_feat.animXfProbe == 2) ax_stamp_bench();
+                if (g_axLkCalls && g_axStCalls) logf("anim_xf_probe: so far Horde node lookup %.1f ns per bone (%.3f ms per batch, %lld batches timed, %lld not found), "
+                     "markDirty timestamp %.1f ns per call", g_axLkTicks * 1e9 / g_qpf.QuadPart / g_axLkCalls, g_axLkTicks * 1000.0 / g_qpf.QuadPart / g_axLkBatches,
+                     g_axLkBatches, g_axLkMiss, g_axStTicks * 1e9 / g_qpf.QuadPart / g_axStCalls);
+                g_axAll = g_axSame = g_axNew = g_axJobs = g_axJobsSame = 0;
+                if (g_axLast) g_axLast->clear();   // (nodes come and go: a stale address must not count as the same node)
+            }
             g_amSt = AmStats{}; g_amStatT = now;
         }
     }
@@ -1250,13 +1845,40 @@ static void hk_pose(uint8_t* ctrl, int64_t* fn) {
         g_poseOrig(ctrl, fn);
         return;
     }
+    // anim_still_skip: a still clip posed in full since nothing it reads changed - skipped (=2: run and compared)
+    StCtrl* st = nullptr;
+    StCand stc{};
+    bool stFn = false;
+    if (g_stOn) {
+        st_minute(now);
+        st_purge(now);
+        if (g_stDropAll) st_drop_all();
+        if (!g_stCtrl.empty()) {
+            auto it = g_stCtrl.find(ctrl);
+            if (it != g_stCtrl.end()) st = &it->second;
+        }
+        stc = st_cand(ctrl);
+        stFn = stc.ok && st_fn_stock(ctrl, fn);
+        if (st_same(st, stc, stFn)) {
+            st->last = now;
+            if (g_stOn == 1) { g_stSkipped++; destroy_fn(fn); return; }
+            g_stVerPoses++; g_stVerPoseHit = false; g_stVerCtrl = ctrl;
+            g_stVer = true;
+            g_poseOrig(ctrl, fn);
+            g_stVer = false;
+            if (g_stVerPoseHit) g_stVerPosesChanged++;
+            st_after(ctrl, st, stFn, stc, now);
+            return;
+        }
+    }
     if (!g_feat.animSkip) {
-        if (am_try_queue(ctrl, fn, nullptr)) return;
+        if (am_try_queue(ctrl, fn, nullptr)) { if (g_stOn) { AmJob& j = *g_amJobs[g_amN - 1]; j.stFn = stFn; j.stBefore = stc; } return; }
         bool track = g_amMode && g_amInSignal, gp = gp_begin();
         if (track) am_before_sync();
         g_poseOrig(ctrl, fn);
         if (gp) gp_end(ctrl, now);
         if (track) am_after_sync(ctrl, now);
+        if (g_stOn) st_after(ctrl, st, stFn, stc, now);
         return;
     }
     if (!g_statT) { g_statT = now; g_poses = 0; }
@@ -1275,7 +1897,10 @@ static void hk_pose(uint8_t* ctrl, int64_t* fn) {
         if (!n) g_noNode++;
         else if (!someone_sees(n, now)) { g_skips++; destroy_fn(fn); return; }
     }
-    if (am_try_queue(ctrl, fn, &s)) return;                    // anim_mode=1: the batch poses it (boneH noted at replay)
+    if (am_try_queue(ctrl, fn, &s)) {                          // anim_mode=1: the batch poses it (boneH noted at replay)
+        if (g_stOn) { AmJob& j = *g_amJobs[g_amN - 1]; j.stFn = stFn; j.stBefore = stc; }
+        return;
+    }
     bool track = g_amMode && g_amInSignal, gp = gp_begin();
     if (track) am_before_sync();
     s.boneH = 0;
@@ -1284,6 +1909,7 @@ static void hk_pose(uint8_t* ctrl, int64_t* fn) {
     g_cur = nullptr;
     if (gp) gp_end(ctrl, now);
     if (track) am_after_sync(ctrl, now);
+    if (g_stOn) st_after(ctrl, st, stFn, stc, now);
 }
 
 static int am_wanted_mode() {          // render thread, once per frame
@@ -1304,8 +1930,11 @@ static void install(uint8_t* eng) {
     }
     if (g_feat.terrainRecolorOnce || g_feat.clientProbe)
         install_hook(eng + kSiteTerrPalette.rva, kSiteTerrPalette.expect, kSiteTerrPalette.stolen, (void*)hk_terr_palette, kSiteTerrPalette.name, (void**)&g_paletteOrig);
-    if (g_feat.animSkip || g_feat.animProbe || g_feat.lightProbe || (g_feat.terrainRecolorOnce && g_feat.gfxDiag))
+    if (g_feat.animSkip || g_feat.animProbe || g_feat.lightProbe || (g_feat.terrainRecolorOnce && g_feat.gfxDiag) || g_feat.selEmptySkip)
         install_hook(eng + kSiteRender.rva, kSiteRender.expect, kSiteRender.stolen, (void*)hk_render, kSiteRender.name, (void**)&g_renderOrig);
+    if (g_feat.selEmptySkip)
+        logf("sel_empty_skip (the high-quality renderer's Selected stage is skipped on frames with nothing selected; exact): %s",
+             g_renderOrig ? "ON" : "OFF (hook failed)");
     g_dbOn = g_feat.lightDepthBounds;
     if (g_feat.lightProbe || g_feat.lightDepthBounds)
         install_hook(eng + kSiteLightDeferred.rva, kSiteLightDeferred.expect, kSiteLightDeferred.stolen, (void*)hk_light_def, kSiteLightDeferred.name,
@@ -1343,6 +1972,24 @@ static void install(uint8_t* eng) {
         logf("gfx_light_once: %s (state hooks %s, LOD queue %s, forward light draw %s)", gfx::light_once_on() && g_geoQOrig && g_lightFwdOrig ? "ON" : "OFF",
              gfx::light_once_on() ? "installed" : "NOT installed (needs gfx=1)", g_geoQOrig ? "hooked" : "NOT hooked", g_lightFwdOrig ? "hooked" : "NOT hooked");
     }
+    if (g_feat.passCull && !g_drawGeoOrig)                 // pass_cull.h: drawGeometry, whatever else is on
+        install_hook(eng + kSiteDrawGeo.rva, kSiteDrawGeo.expect, kSiteDrawGeo.stolen, (void*)hk_draw_geo, kSiteDrawGeo.name, (void**)&g_drawGeoOrig);
+    if (gfx::lod0_wanted()) {                              // lod0 (distant detail): drawGeometry + the lodLevels setter
+        if (!g_drawGeoOrig)
+            install_hook(eng + kSiteDrawGeo.rva, kSiteDrawGeo.expect, kSiteDrawGeo.stolen, (void*)hk_draw_geo, kSiteDrawGeo.name, (void**)&g_drawGeoOrig);
+        if (!g_lodLevOrig)
+            install_hook(eng + kSiteLodLevels.rva, kSiteLodLevels.expect, kSiteLodLevels.stolen, (void*)hk_lod_levels, kSiteLodLevels.name,
+                         (void**)&g_lodLevOrig);
+        gfx::g_lod0Hooked = g_drawGeoOrig && g_lodLevOrig;
+        logf("lod0 (distant detail): %s (drawGeometry %s, lodLevels %s)", gfx::g_lod0Hooked ? "available, the Settings row decides" : "not available",
+             g_drawGeoOrig ? "hooked" : "NOT hooked", g_lodLevOrig ? "hooked" : "NOT hooked");
+    }
+    if (g_feat.drawProbe) {                                // draw_probe.h: both sites, whatever else is on (measurement only)
+        if (!g_drawGeoOrig)
+            install_hook(eng + kSiteDrawGeo.rva, kSiteDrawGeo.expect, kSiteDrawGeo.stolen, (void*)hk_draw_geo, kSiteDrawGeo.name, (void**)&g_drawGeoOrig);
+        if (!g_geoQOrig)
+            install_hook(eng + kSiteGeoQueue.rva, kSiteGeoQueue.expect, kSiteGeoQueue.stolen, (void*)hk_geo_queue, kSiteGeoQueue.name, (void**)&g_geoQOrig);
+    }
     if (g_feat.lightProbe || g_feat.lightDepthBounds)
         logf("light_probe %s (loop %s, collect %s, deferred draw %s, forward draw %s), light_depth_bounds %s", g_feat.lightProbe ? "on" : "off",
              g_lightLoopOrig ? "hooked" : "-", g_lightCollectOrig ? "hooked" : "-", g_lightDefOrig ? "hooked" : "NOT hooked", g_lightFwdOrig ? "hooked" : "-",
@@ -1358,6 +2005,29 @@ static void install(uint8_t* eng) {
         logf("anim_offscreen_skip %s, anim_probe %s (pose step 0xBC1630 %s; level %d, margin %d blocks, shadow map area [%.0f, %.0f])",
              g_feat.animSkip ? "on" : "off", g_feat.animProbe ? "on" : "off", g_poseOrig ? "hooked" : "NOT hooked",
              g_feat.animSkipLevel, g_feat.animSkipMargin, g_shadowLo, g_shadowHi);
+    }
+    if (g_feat.animXfProbe == 2 || g_feat.animXfDirect) {   // lookup + timestamp targets, each checked against the engine's bytes first
+        static const uint8_t kLook[8] = {0x40,0x53,0x48,0x83,0xEC,0x20,0x8B,0xDA};          // 0x12787b0 node lookup (mgr, handle)
+        static const uint8_t kSetMat[14] = {0x40,0x53,0x48,0x83,0xEC,0x20,0x48,0x8B,0xDA,0x8B,0xD1,0x48,0x8B,0x0D};   // 0x12354e0 h3dSetNodeTransMat
+        static const uint8_t kStamp[8] = {0x48,0x83,0xEC,0x28,0x80,0x3D,0xC6,0x49};          // 0x7a5b00 markDirty timestamp
+        const uint8_t* const look = (const uint8_t*)(eng + 0x12787b0);
+        const uint8_t* const setmat = (const uint8_t*)(eng + 0x12354e0);
+        const uint8_t* const stamp = (const uint8_t*)(eng + 0x7a5b00);
+        if (!memcmp(look, kLook, 8) && !memcmp(setmat, kSetMat, 14) && !memcmp(stamp, kStamp, 8)) {
+            g_axMgr = (void* const*)(setmat + 18 + *(const int32_t*)(setmat + 14));   // mov rcx, [rip+disp32]: the scene manager
+            g_axLook = (axlook_t)look; g_axStamp = (axstamp_t)stamp;
+            logf("anim_xf_probe=2 / anim_xf_direct: Horde node lookup found (manager at +0x%llx)", (unsigned long long)((const uint8_t*)g_axMgr - (const uint8_t*)eng));
+        } else logf("anim_xf_probe=2 / anim_xf_direct: engine bytes differ - lookup OFF");
+        // SceneNode::setTransform(mat): hooked by anim_offscreen_skip above (bytes checked there), else check them here
+        const uint8_t* const setEntry = (const uint8_t*)(eng + kSiteSetMat.rva);
+        const bool entryOk = g_setMatOrig || !memcmp(setEntry, kSiteSetMat.expect, sizeof kSiteSetMat.expect);
+        if (g_feat.animXfDirect && g_axLook && entryOk) {
+            g_setMatEntry = (void (*)(uint8_t*, const float*))setEntry;
+            g_axDirectOn = g_feat.animXfDirect;
+        }
+        if (g_feat.animXfDirect)
+            logf("anim_xf_direct=%d: %s", g_feat.animXfDirect, g_axDirectOn ? (g_axDirectOn == 2 ? "on, every node looked up again at replay (check)" : "on") :
+                 "OFF (engine bytes differ)");
     }
     if (g_feat.animMode == 1 || (g_feat.animMode < 0 && g_feat.gfx)) {   // features.ini anim_mode, or the settings screen's "Animation"
         install_hook(eng + kSiteSetXf.rva, kSiteSetXf.expect, kSiteSetXf.stolen, (void*)hk_setxf, kSiteSetXf.name, (void**)&g_setXfOrig);
@@ -1377,6 +2047,20 @@ static void install(uint8_t* eng) {
         if (g_feat.animGpuProbe && !g_setMatOrig) logf("anim_gpu_probe: needs anim_offscreen_skip or anim_probe (setTransform hooks) - things on joints are not counted");
         logf("anim_mode (Animation: CPU multi-threaded) %s%s: %s", g_feat.animMode == 1 ? "forced on by features.ini" : "chosen in the settings screen",
              g_feat.animMtVerify ? ", verify on" : "", g_amReady ? "ready" : "NOT available (a hook failed)");
+    }
+    if (g_feat.animStillSkip) {          // needs the pose hook, bone creation, the lambda's bytes (=2: setTransform too)
+        const bool thunkOk = !memcmp(eng + kRvaStillDoCall, kStillDoCall, sizeof kStillDoCall);
+        if (thunkOk && !g_boneNewOrig)
+            install_hook(eng + kSiteBoneNew.rva, kSiteBoneNew.expect, kSiteBoneNew.stolen, (void*)hk_bone_new, kSiteBoneNew.name, (void**)&g_boneNewOrig);
+        if (thunkOk && g_feat.animStillSkip == 2 && !g_setMatOrig)
+            install_hook(eng + kSiteSetMat.rva, kSiteSetMat.expect, kSiteSetMat.stolen, (void*)hk_setmat, kSiteSetMat.name, (void**)&g_setMatOrig);
+        if (thunkOk && g_boneNewOrig && !g_poseOrig && !(g_feat.animSkip || g_feat.animProbe))
+            install_hook(eng + kSitePose.rva, kSitePose.expect, kSitePose.stolen, (void*)hk_pose, kSitePose.name, (void**)&g_poseOrig);
+        const bool ok = thunkOk && g_boneNewOrig && g_poseOrig && !g_feat.animProbe && (g_feat.animStillSkip == 1 || g_setMatOrig);
+        g_stOn = ok ? g_feat.animStillSkip : 0;
+        logf("anim_still_skip (a pose step of a still clip is skipped while nothing it reads changed)%s: %s",
+             g_feat.animStillSkip == 2 ? ", verify (every such pose runs and is compared)" : "",
+             ok ? "ON" : !thunkOk ? "OFF (engine bytes differ)" : g_feat.animProbe ? "OFF (anim_probe is on)" : "OFF (a hook failed)");
     }
 }
 

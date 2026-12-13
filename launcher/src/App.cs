@@ -98,6 +98,7 @@ public class AppContext_ {
                 return StartOutcome.Ready;
             }
 #endif
+            GameStarter.KeepPreviousLog(m.Game);   // stonehearth.log -> stonehearth_prev.log (1.1 log limits)
             try { using (GameStarter.StartNoInherit(root, args, dir, env)) { } }
             catch (Exception e) when (GameStarter.Win32Code(e) == GameStarter.ErrorElevationRequired) {
                 // GitHub issue 9: Windows is set to run Stonehearth.exe as administrator (the player's compatibility setting,

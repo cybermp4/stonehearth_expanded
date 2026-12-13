@@ -1,4 +1,4 @@
--- Offline test for stonehearth_expanded_bugfix social_value_missing (error path only; AOC list V-1123, catalogue E16).
+-- Offline test for stonehearth_expanded_bugfix social_value_missing (error path only; catalogue E16).
 -- Loads the real stock 1.1.0.949 ai/actions/conversation/conversation_initiate_action.lua (start_thinking, stop_thinking,
 -- _on_social_attr_changed run as they are) with fake entities, components and ai, then:
 --  A. 1,500 random entities with the value (social or animal_social, in a conversation or not, a target or not, values
@@ -8,7 +8,7 @@
 --     raises at the first think; patched: debug progress "dead", no think output, nothing else; one that had its think
 --     output set and then lost the value gets it cleared; one log line the first time, not the second
 --  C. an entity with no social component: the same as stock (stock's own "dead" answer)
---  D. off / AOC / moved: not applied
+--  D. off / the other mod / moved: not applied
 -- Usage: luarun.exe <lua dll> social_value_missing_test.lua <stock conversation_initiate_action.lua> <stonehearth_expanded_bugfix_server.lua>
 local STOCK_PATH, MOD_PATH = arg[1], arg[2]
 local function read(p) local f = assert(io.open(p, 'rb')); local s = f:read('*a'); f:close(); return (s:gsub('\r', '')) end
@@ -22,9 +22,9 @@ local function rec(...) local t = {} for i = 1, select('#', ...) do t[i] = tostr
 
 local function world(opts)
    opts = opts or {}
-   W = { log = {}, listen = {}, calls = {}, config = opts.config or {}, listeners = {}, timers = {} }
+   W = { log = {}, listen = {}, calls = {}, config = opts.config or {}, listeners = {}, timers = {}, loop = {} }
    _G.stonehearth_expanded_bugfix = nil
-   _G.aoc = opts.aoc
+   _G.aoc = opts.other_mod
    _G.class = class
    _G._radiant = { om = { Entity = 'Entity' } }
    _G.stonehearth = {
@@ -49,6 +49,7 @@ local function world(opts)
          rec('listen', ev)
          return l
       end },
+      on_game_loop_once = function(_, fn) W.loop[#W.loop + 1] = fn; return { destroy = function() end } end,
       mods = { load_script = function(p) assert(p == FILE, 'unexpected load_script ' .. tostring(p)); return W.IC end, require = function() return nil end },
    }
    W.IC = assert(loadstring(opts.src or STOCK_SRC, '@' .. FILE))()
@@ -162,9 +163,51 @@ expect(stonehearth_expanded_bugfix._social_value_missing == 1, 'B: counted')
 -- D
 world({ config = { ['mods.stonehearth_expanded_bugfix.social_value_missing'] = false } })
 expect(W.IC._on_social_attr_changed == W.stock_changed and has('social_value_missing: NOT applied (off'), 'D: off')
-world({ aoc = {} })
-expect(W.IC._on_social_attr_changed == W.stock_changed and has('social_value_missing: NOT applied (AOC'), 'D: AOC')
+world({ other_mod = {} })
+expect(W.IC._on_social_attr_changed == W.stock_changed and has('social_value_missing: another mod is installed: decided at the first game loop')
+       and not has('social_value_missing: applied') and #W.loop >= 1, 'D: the other mod: nothing at apply (the other mod\'s fix finds stock\'s at its install)')
 world({ src = '\n' .. STOCK_SRC })
 expect(W.IC._on_social_attr_changed == W.stock_changed and has('social_value_missing: NOT applied (InitiateConversation is not the stock one'), 'D: moved')
+
+-- E. with the other mod (D.0, 2026-12-11): at the first game loop ours goes over the other mod's fix (the twin) and the twin (another bug).
+-- The other mod's functions are stand-ins of our own (one-line wrappers counting their calls, in chunks named like the other mod's patch
+-- files; nothing of the other mod's code).
+local function twin_like(file, inner, key)
+   return assert(loadstring('local inner, W, key = ...; return function(...) W.other_mod[key] = (W.other_mod[key] or 0) + 1; return inner(...) end',
+                            '@aoc/patches/' .. file))(inner, W, key)
+end
+local function other_world(setup)
+   world({ other_mod = {} })
+   W.other_mod = {}
+   setup(W.stock_changed)                                            -- The other mod installs after our apply
+   for _, fn in ipairs(W.loop) do fn() end
+end
+local VALUE = { kind = 'social', res = 'value', value = 10, threshold = 40, conversation = false, target = { _name = 'friend' } }
+local function copy(t) local c = {} for k, v in pairs(t) do c[k] = v end return c end
+world()
+W.IC._on_social_attr_changed = W.stock_changed
+local _, _, stock_value = life(copy(VALUE), { { value = 0 }, {} })
+other_world(function(stock)
+   W.IC._on_social_attr_changed = twin_like('v971_lonelyretry.lua', stock, 'v971')
+   W.IC._on_social_attr_changed = twin_like('v1120_dashguards.lua', W.IC._on_social_attr_changed, 'v1123')
+end)
+expect(has('social_value_missing: ours goes over the other mod\'s _on_social_attr_changed (v1120_dashguards.lua)')
+       and has('social_value_missing: applied at the first game loop'), 'E1: ours goes over the twin over the twin')
+local ok1, e1, c1 = life({ kind = 'social', res = 'no_value', threshold = 40, conversation = false, target = { _name = 'friend' } }, { {} })
+expect(ok1 and c1 == 'listen stonehearth:expendable_resource_changed:social_satisfaction|progress dead: no social_satisfaction resource.|'
+       .. 'progress dead: no social_satisfaction resource.|listener_destroy' and (W.other_mod.v1123 or 0) == 0 and (W.other_mod.v971 or 0) == 0,
+       'E1: a creature without the resource: ours answers, the other mod\'s wrappers not reached: ' .. tostring(e1) .. ' ' .. c1)
+local ok2, e2, c2 = life(copy(VALUE), { { value = 0 }, {} })
+expect(ok2 and c2 == stock_value and W.other_mod.v1123 == 3 and W.other_mod.v971 == 3,
+       'E1: a creature with the value passes on through the twins to stock\'s: ' .. tostring(e2) .. '\n stock: ' .. stock_value .. '\n ours:  ' .. c2
+       .. ' (' .. tostring(W.other_mod.v1123) .. '/' .. tostring(W.other_mod.v971) .. ')')
+other_world(function() end)
+expect(has('social_value_missing: applied at the first game loop') and not has('ours goes over the other mod'), 'E2: the other mod\'s off: ours over stock\'s')
+other_world(function(stock) W.IC._on_social_attr_changed = twin_like('v971_lonelyretry.lua', stock, 'v971') end)
+expect(has('social_value_missing: ours goes over the other mod\'s _on_social_attr_changed (v971_lonelyretry.lua)'), 'E3: the twin off: ours over the twin')
+other_world(function(stock) W.IC._on_social_attr_changed = twin_like('../../other_mod/x.lua', stock, 'other') end)
+expect(has('social_value_missing: NOT applied at the first game loop (_on_social_attr_changed / start_thinking held by'), 'E4: another mod: ours stays out')
+world({ other_mod = {}, config = { ['mods.stonehearth_expanded_bugfix.social_value_missing'] = false } })
+expect(has('social_value_missing: NOT applied (off') and not has('social_value_missing: another mod is installed'), 'E5: off with the other mod: nothing deferred')
 
 print('PASS')

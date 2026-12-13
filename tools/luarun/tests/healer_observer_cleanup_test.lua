@@ -10,7 +10,7 @@
 --     nothing; a second _initialize_running does not double the work-order listener; a healer without a location scores
 --     a patient 0 (stock: throws); with a location every score is the same as stock's
 --  C. composes with heal_score_gone (both applied, heal_score_gone's _update_target_score kept); a moved stock file and
---     AOC -> not applied
+--     the other mod -> not applied
 -- With ACE 0.9.6.22's mixin (it brings its own _calculate_target_cost_benefit, which handles a healer without a
 -- location) the "stock+ACE" runs check the 'ace' variant: the trace / listener parts as above, ACE's scoring function
 -- left as it is (no throw there in stock+ACE either), and a moved ACE function -> not applied.
@@ -123,9 +123,9 @@ local function load_obs(with_ace, src, ace_src)
    _G.require = real_require
    return FHT
 end
-local function apply(FHT, cfg, aoc)
+local function apply(FHT, cfg, other_mod)
    W.log, W.cfg = {}, cfg or {}
-   _G.aoc = aoc and {} or nil
+   _G.aoc = other_mod and {} or nil
    _G.stonehearth_expanded_bugfix = nil
    radiant.mods = { load_script = function(p) error('not stubbed ' .. tostring(p)) end,
                     require = function(p) if p == 'stonehearth.ai.observers.find_healable_target_observer' then return FHT end return nil end }
@@ -272,7 +272,7 @@ for _, with_ace in ipairs({ false, true }) do
       local Fa = load_obs(with_ace)
       local ra = Fa._remove_all_entities_traces
       apply(Fa, { ['mods.stonehearth_expanded_bugfix.healer_observer_cleanup'] = true }, true)
-      expect(has('healer_observer_cleanup: NOT applied (AOC is installed)') and Fa._remove_all_entities_traces == ra, tag .. ' C: AOC -> not applied')
+      expect(has('healer_observer_cleanup: NOT applied (another mod is installed)') and Fa._remove_all_entities_traces == ra, tag .. ' C: the other mod -> not applied')
       if ace_score then   -- ACE's scoring function moved: neither variant matches
          local Fx = load_obs(true, nil, '\n' .. ACE_SRC)
          local rx = Fx._remove_all_entities_traces

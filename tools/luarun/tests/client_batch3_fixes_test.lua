@@ -1,5 +1,5 @@
--- Offline test for the client fix of AOC batch 3 (on by default since 2026-11-22; the stock worlds set it off):
---  B4 V-729  stonehearth_expanded_bugfix_client party_outline_release on the real stock party_renderer.lua + party_editor_service.lua
+-- Offline test for the client fix of the other mod batch 3 (on by default since 2026-11-22; the stock worlds set it off):
+--  B4 the twin  stonehearth_expanded_bugfix_client party_outline_release on the real stock party_renderer.lua + party_editor_service.lua
 --            (a counting stand-in for stonehearth.hilight: an outline is on while its request count is above 0):
 --            a party removed while selected keeps its members' outlines in stock until the selection next changes, and
 --            the editor still holds the removed renderer; with the switch on the outlines go at the removal, _selected is

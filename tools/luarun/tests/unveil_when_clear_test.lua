@@ -1,5 +1,5 @@
--- Offline test for stonehearth_expanded_buildfix unveil_when_clear and unveil_once (both on by default since 2026-11-22, GAMEPLAY; AOC list V-904 partly,
--- V-934, catalogue F4). Loads the real stock 1.1.0.949 components/building2/building_completion_job.lua (start, restore,
+-- Offline test for stonehearth_expanded_buildfix unveil_when_clear and unveil_once (both on by default since 2026-11-22, GAMEPLAY; partly,
+-- catalogue F4). Loads the real stock 1.1.0.949 components/building2/building_completion_job.lua (start, restore,
 -- _start_run_to_root_activity, _start_unveil, _poof_next_supports, _finish_unveil, destroy run as they are) with a fake
 -- town, building, AI task groups (their callbacks stop once the celebration AI is removed), terrain and a real-time
 -- clock (ms steps), then:
@@ -18,7 +18,7 @@
 --  C. (unveil_when_clear alone, and both) destroyed while waiting: the wait stops, no unveil afterwards; saved while
 --     waiting and loaded (timer handles come back as plain data, no live timers): destroy works, restore drops the dead
 --     wait and finishes the unveil as stock, destroy after it works
---  D. AOC / moved: not applied
+--  D. The other mod / moved: not applied
 -- Usage: luarun.exe <lua dll> unveil_when_clear_test.lua <stock building_completion_job.lua> <stonehearth_expanded_buildfix_server.lua>
 local STOCK_PATH, MOD_PATH = arg[1], arg[2]
 local function read(p) local f = assert(io.open(p, 'rb')); local s = f:read('*a'); f:close(); return (s:gsub('\r', '')) end
@@ -59,7 +59,7 @@ local function world(opts)
    W = { log = {}, listen = {}, config = opts.config or {}, ms = 0, timers = {}, acts = {}, loc = {}, cells = {}, next_id = 100,
          notify = {} }
    _G.stonehearth_expanded_buildfix = nil
-   _G.aoc = opts.aoc
+   _G.aoc = opts.other_mod
    _G.class = class
    _G._radiant = { csg = { Point3 = setmetatable({ unit_y = P(0, 1, 0) }, { __call = function(_, x, y, z) return P(x, y, z) end }) },
                    math = { get_default_rng = function() return {} end },
@@ -368,8 +368,8 @@ for _, config in ipairs({ CLEAR, BOTH }) do
 end
 
 -- D
-world({ config = BOTH, aoc = {} })
-expect(W.BCJ._start_unveil == W.stock_unveil and has('unveil_when_clear: NOT applied (AOC') and has('unveil_once: NOT applied (AOC'), 'D: AOC')
+world({ config = BOTH, other_mod = {} })
+expect(W.BCJ._start_unveil == W.stock_unveil and has('unveil_when_clear: NOT applied (another mod is installed') and has('unveil_once: NOT applied (another mod is installed'), 'D: the other mod')
 world({ config = BOTH, src = '\n' .. STOCK_SRC })
 expect(W.BCJ._start_unveil == W.stock_unveil and has('unveil_when_clear: NOT applied (BuildingCompletionJob is not the stock one')
       and has('unveil_once: NOT applied (BuildingCompletionJob is not the stock one'), 'D: moved')

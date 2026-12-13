@@ -17,6 +17,13 @@
 //   (default 10): their keys are erased with the engine's own erase-by-key 0x73B040 (what remove_from_json_cache calls)
 //   while we hold the mutex - no path resolution, no disk access. A later request simply re-reads and re-parses the file
 //   ("reloads" in the log = the price of eviction).
+// json_cache=3: census (as 1, no eviction) + the catalog first-load probe (roadmap 1.1 C.1, measurement only): the dev-only
+//   mod tools\probe_mods\shexp_catalog_probe brackets every catalog_lib.load_catalog call with two marker files
+//   (shexp_catalog_probe/data/begin.json / end.json, loaded uncached so each call reaches the engine). Per thread we know
+//   whether a request comes from a catalog build. Per path: when it was first loaded, from which build (0 = none), how long
+//   that first (cold) get-or-load took, and how often it was asked for again outside a catalog build. Written to
+//   json_first_loads.tsv in the run folder once a minute + one hook.log line. Lua's own json cache (radiant
+//   resources.lua cached_json) hides repeated Lua requests from us; the probe mod logs those itself.
 namespace jcache {
 
 static const Site kSiteGet = { 0x723D40, {0x48,0x89,0x54,0x24,0x10,0x53,0x56,0x57,0x41,0x56,0x41,0x57,0x48,0x81,0xEC,0xC0}, 5,
@@ -30,7 +37,13 @@ static get_t g_getOrig;
 static mtx_t g_lock, g_unlock;
 static erase_t g_erase;
 static volatile uintptr_t g_rm;
-struct Use { double lastMs; uint64_t calls; };
+struct Use {
+    double lastMs = 0; uint64_t calls = 0;
+    // json_cache=3 (catalog first-load probe)
+    double firstMs = -1, firstOutMs = -1; double coldMs = 0; int firstBuild = 0; uint32_t outCalls = 0;
+};
+static thread_local int t_inCat, t_catBuild;                 // json_cache=3: this thread is inside catalog build #t_catBuild
+static volatile LONG g_catBuilds;
 static SRWLOCK g_useLock = SRWLOCK_INIT;
 static std::unordered_map<std::string, Use>* g_use;
 static std::unordered_set<std::string>* g_evicted;          // keys we erased, to count re-reads
@@ -50,12 +63,66 @@ static uintptr_t hk_get(uintptr_t rm, const uint8_t* path) {
     if (rm == g_rm && read_key(path, &p, &n)) {
         std::string k(p, n);
         double now = ms_since_start();
+        if (g_feat.jsonCache == 3 && k.find("shexp_catalog_probe/data/") != std::string::npos) {   // build markers
+            if (k.find("/begin") != std::string::npos) {
+                if (t_inCat++ == 0) t_catBuild = (int)InterlockedIncrement(&g_catBuilds);
+                logf("catalog probe: build %d begins on thread %lu at %.1f ms", t_catBuild, GetCurrentThreadId(), now);
+            } else if (k.find("/end") != std::string::npos && t_inCat > 0) {
+                if (--t_inCat == 0) logf("catalog probe: build %d ends on thread %lu at %.1f ms", t_catBuild, GetCurrentThreadId(), now);
+            }
+            return g_getOrig(rm, path);
+        }
+        bool first = false;
         AcquireSRWLockExclusive(&g_useLock);
         Use& u = (*g_use)[k]; u.lastMs = now; u.calls++;
+        if (g_feat.jsonCache == 3) {
+            if (u.firstMs < 0) { u.firstMs = now; u.firstBuild = t_inCat ? t_catBuild : 0; first = true; }
+            else if (!t_inCat) { if (!u.outCalls) u.firstOutMs = now; u.outCalls++; }
+        }
         if (!g_evicted->empty() && g_evicted->erase(k)) InterlockedIncrement64(&g_reloads);
         ReleaseSRWLockExclusive(&g_useLock);
+        if (first) {                                         // time the first (cold) get-or-load of this path
+            LARGE_INTEGER a, b; QueryPerformanceCounter(&a);
+            uintptr_t r = g_getOrig(rm, path);
+            QueryPerformanceCounter(&b);
+            AcquireSRWLockExclusive(&g_useLock);
+            (*g_use)[k].coldMs = ticks_to_ms(b.QuadPart - a.QuadPart);
+            ReleaseSRWLockExclusive(&g_useLock);
+            return r;
+        }
     }
     return g_getOrig(rm, path);
+}
+
+// json_cache=3: per path first load / build / cold ms / later requests -> json_first_loads.tsv + one summary line
+static void write_first_loads() {
+    struct Row { std::string key; Use u; };
+    std::vector<Row> rows;
+    AcquireSRWLockShared(&g_useLock);
+    rows.reserve(g_use->size());
+    for (auto& e : *g_use) rows.push_back(Row{ e.first, e.second });
+    ReleaseSRWLockShared(&g_useLock);
+    std::sort(rows.begin(), rows.end(), [](const Row& x, const Row& y) { return x.u.firstMs < y.u.firstMs; });
+    const int kB = 9; double coldIn[kB] = {}, coldInLater[kB] = {}; int pathsIn[kB] = {}, pathsInLater[kB] = {};
+    FILE* t = open_run_file(L"json_first_loads.tsv", L"w");
+    if (t) fprintf(t, "path\tfirst_ms\tfirst_build\tcold_ms\tcalls\tcalls_outside_builds\tfirst_outside_ms\n");
+    for (const Row& r : rows) {
+        int b = r.u.firstBuild < 0 ? 0 : (r.u.firstBuild >= kB ? kB - 1 : r.u.firstBuild);
+        coldIn[b] += r.u.coldMs; pathsIn[b]++;
+        if (r.u.outCalls) { coldInLater[b] += r.u.coldMs; pathsInLater[b]++; }
+        if (t) fprintf(t, "%s\t%.1f\t%d\t%.3f\t%llu\t%u\t%.1f\n", r.key.c_str(), r.u.firstMs, r.u.firstBuild, r.u.coldMs,
+                       (unsigned long long)r.u.calls, r.u.outCalls, r.u.firstOutMs);
+    }
+    if (t) fclose(t);
+    std::string per;
+    for (int b = 0; b < kB; b++) {
+        if (!pathsIn[b]) continue;
+        char s[200];
+        sprintf_s(s, "%s%s: %d paths %.0f ms cold, %d of them (%.0f ms) asked for again outside a build", per.empty() ? "" : "; ",
+                  b ? ("build " + std::to_string(b)).c_str() : "outside builds", pathsIn[b], coldIn[b], pathsInLater[b], coldInLater[b]);
+        per += s;
+    }
+    logf("catalog probe: first loads by build (engine requests only) - %s", per.c_str());
 }
 
 struct Ent { const char* key; size_t klen; uintptr_t node; uintptr_t ctrl; int uses; };
@@ -127,7 +194,7 @@ static void tick() {                                         // server thread, f
             int bin = age < 0 ? 5 : age < 60000 ? 0 : age < 300000 ? 1 : age < 600000 ? 2 : age < 1800000 ? 3 : 4;
             ageHist[bin]++;
             double sinceUse = t.last < 0 ? now - g_installMs : now - t.last;
-            if (g_feat.jsonCache >= 2 && only && sinceUse >= evictMs) victims.push_back(t.firstKey);
+            if (g_feat.jsonCache == 2 && only && sinceUse >= evictMs) victims.push_back(t.firstKey);
         }
         if (!victims.empty()) {                              // erase every key of each victim tree (still under the mutex)
             std::unordered_set<uintptr_t> victimNodes;
@@ -155,6 +222,7 @@ static void tick() {                                         // server thread, f
          (unsigned long long)ageHist[2], (unsigned long long)ageHist[3], (unsigned long long)ageHist[4], (unsigned long long)ageHist[5],
          (long long)g_calls, distinctPaths, evictNodes, evictKeys, eraseFail ? " (erase FAILED for some)" : "", (long long)g_evictedNodes,
          (long long)g_reloads, ticks_to_ms(b.QuadPart - a.QuadPart));
+    if (g_feat.jsonCache == 3) write_first_loads();
 }
 
 static bool install(uint8_t* eng) {

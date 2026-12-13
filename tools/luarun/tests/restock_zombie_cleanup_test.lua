@@ -221,13 +221,89 @@ local RDm = load_rd('\n' .. RD_SRC)
 local dm = RDm.destroy
 apply(RDm, 1)
 expect(has('restock_zombie_cleanup: NOT applied (RestockDirector is not the ACE 0.9.6.21b one') and RDm.destroy == dm, 'E: moved')
+expect(has('differs: destroy, _on_storage_added, _on_storage_removed, _ensure_stopped, _mark_ready_to_generate_new_errands)'), 'E: the moved functions named')
 print('E ok')
+
+-- E2 (2026-12-12): another mod loaded first holds _on_storage_removed with the twin (a stand-in: our own pass-through in a chunk
+-- named like the other mod's file): accepted; another mod's function there: not applied, named
+do
+   local RDa = load_rd()
+   RDa._on_storage_removed = assert(loadstring('local f = ...; return function(self, ...) return f(self, ...) end',
+         '@aoc/patches/v1021_wins.lua'))(RDa._on_storage_removed)
+   local da = RDa.destroy
+   apply(RDa, 1)
+   expect(has('restock_zombie_cleanup: applied') and RDa.destroy ~= da
+          and has('restock_zombie_cleanup: _on_storage_removed is another mod\'s copy (v1021_wins.lua): accepted'), 'E2: the twin accepted')
+   local before = live_listeners('stonehearth:storage:fullness_changed')
+   local dir3 = RDa(inventory, false, predicate)
+   expect(live_listeners('stonehearth:storage:fullness_changed') == before + 3, 'E2: 3 fullness listeners')
+   dir3:destroy()
+   expect(live_listeners('stonehearth:storage:fullness_changed') == before, 'E2: no errands -> freed at once, over the twin')
+   local RDx = load_rd()
+   RDx._on_storage_removed = assert(loadstring('local f = ...; return function(self, ...) return f(self, ...) end',
+         '@other_mod/restock.lua'))(RDx._on_storage_removed)
+   local dx = RDx.destroy
+   apply(RDx, 1)
+   expect(has('NOT applied (RestockDirector is not the ACE 0.9.6.21b one (restock_director.lua:113-135, 366-401, 438-527; differs: _on_storage_removed)')
+          and RDx.destroy == dx, 'E2: another mod\'s _on_storage_removed: not applied')
+   for _, l in ipairs(W.listeners) do l:destroy() end
+end
+print('E2 ok')
+
+-- E3 (2026-12-12): the other mod's game-session set: the twin on destroy (a stand-in: our own pass-through in a chunk named like the other mod's
+-- file) and the twin on _on_storage_removed: applied; an idle old director is freed through the twin's destroy, and no
+-- fast-call FRC is emptied (the twin hands the predicate to the next director); without the twin one is
+do
+   W.shared = 0                                                   -- PATCH 17 off: its shared key would skip the FRC anyway
+   local RDa = load_rd()
+   local mk = 'local f = ...; return function(self, ...) return f(self, ...) end'
+   RDa.destroy = assert(loadstring(mk, '@aoc/patches/v167_share.lua'))(RDa.destroy)
+   RDa._on_storage_removed = assert(loadstring(mk, '@aoc/patches/v1021_wins.lua'))(RDa._on_storage_removed)
+   apply(RDa, 1)
+   expect(has('restock_zombie_cleanup: applied') and has('restock_zombie_cleanup: destroy is another mod\'s wrapper (v167_share.lua): accepted'), 'E3: applied over the twins')
+   local before, cleared = live_listeners('stonehearth:storage:fullness_changed'), W.cleared or 0
+   local d = RDa(inventory, false, predicate)
+   d:destroy()
+   expect(live_listeners('stonehearth:storage:fullness_changed') == before and (W.cleared or 0) == cleared, 'E3: freed, no FRC emptied ('
+          .. tostring((W.cleared or 0) - cleared) .. ')')
+   local RDb = load_rd()
+   apply(RDb, 1)
+   local d2 = RDb(inventory, false, predicate)
+   d2:destroy()
+   expect((W.cleared or 0) == cleared + 1, 'E3: without the twin the old predicate\'s FRC is emptied (' .. tostring((W.cleared or 0) - cleared) .. ')')
+   for _, l in ipairs(W.listeners) do l:destroy() end
+   W.shared = nil
+end
+print('E3 ok')
+
+-- E4 (2026-12-12; in game 04:04 with the other mod first the twin's destroy wrapper made PATCH 11 stand down): the other mod's fix (another
+-- bug, stand-in) outermost on destroy over the twins on _on_storage_removed: applied; an idle old director is freed
+-- through both wrappers; no fast-call FRC is emptied (the twin may sit under the twin)
+do
+   W.shared = 0
+   local RDa = load_rd()
+   local mk = 'local f = ...; return function(self, ...) return f(self, ...) end'
+   RDa.destroy = assert(loadstring(mk, '@aoc/patches/v167_share.lua'))(RDa.destroy)
+   RDa.destroy = assert(loadstring(mk, '@aoc/patches/v439_handoff.lua'))(RDa.destroy)
+   RDa._on_storage_removed = assert(loadstring(mk, '@aoc/patches/v1021_wins.lua'))(RDa._on_storage_removed)
+   apply(RDa, 1)
+   expect(has('restock_zombie_cleanup: applied') and has('restock_zombie_cleanup: destroy is another mod\'s wrapper (v439_handoff.lua'), 'E4: applied over the twins')
+   local before, cleared = live_listeners('stonehearth:storage:fullness_changed'), W.cleared or 0
+   local d = RDa(inventory, false, predicate)
+   d:destroy()
+   expect(live_listeners('stonehearth:storage:fullness_changed') == before and (W.cleared or 0) == cleared, 'E4: freed, no FRC emptied ('
+          .. tostring((W.cleared or 0) - cleared) .. ')')
+   for _, l in ipairs(W.listeners) do l:destroy() end
+   W.shared = nil
+end
+print('E4 ok')
 
 -- F: PATCH 17 restock_shared_cache. Off: every director (a reboot = a new one) registers its own predicate and native
 -- cache. On: directors of one (player, inventory, type) share one predicate and cache; RESTOCK and INPUT_BIN differ;
 -- PATCH 11 does not empty a shared predicate's fast-call FRC (the live director uses it)
-local function reboots(shared, n)
+local function reboots(shared, n, pre)
    local R = load_rd()
+   if pre then pre(R) end
    W.shared, W.filters, W.caches, W.n_caches, W.cleared = shared, {}, {}, 0, 0
    apply(R, 1)
    local preds = {}
@@ -251,4 +327,35 @@ expect(p_on[1] == p_on[2] and p_on[2] == p_on[4] and b_on ~= p_on[1], 'F on: one
 expect(W.n_caches == 2, 'F on: 2 native caches (RESTOCK, INPUT_BIN) instead of 5: ' .. tostring(W.n_caches))
 expect(W.cleared == 0, 'F on: shared FRC not emptied by PATCH 11')
 print('F ok (off: a cache per reboot; on: one shared cache per type, FRC kept)')
+-- F2 (2026-12-12): another mod loaded first: its fix wraps __init and destroy (stand-ins: our own pass-throughs in a chunk named
+-- like the other mod's file): PATCH 17 applied (accepted), one predicate per type as above; another mod's __init: not applied
+do
+   local mk = 'local f = ...; return function(self, ...) return f(self, ...) end'
+   local p_v, b_v = reboots(1, 4, function(R)
+      R.__init = assert(loadstring(mk, '@aoc/patches/v167_share.lua'))(R.__init)
+      R.destroy = assert(loadstring(mk, '@aoc/patches/v167_share.lua'))(R.destroy)
+   end)
+   expect(has('restock_shared_cache: applied') and has('restock_shared_cache: on (another mod loaded first: its fix of the same bug wraps RestockDirector.__init'), 'F2: applied over the twin')
+   expect(p_v[1] == p_v[2] and p_v[2] == p_v[4] and b_v ~= p_v[1] and W.n_caches == 2, 'F2: one predicate per type, 2 caches (' .. tostring(W.n_caches) .. ')')
+   reboots(1, 1, function(R) R.__init = assert(loadstring(mk, '@other_mod/rd.lua'))(R.__init) end)
+   expect(has('restock_shared_cache: NOT applied (RestockDirector is not the ACE'), 'F2: another mod\'s __init: not applied')
+end
+print('F2 ok (over the other mod\'s fix)')
+-- F3 (2026-12-12; in game 04:04 with the other mod first the twin's __init wrapper made PATCH 17 stand down): the other mod's fix handoff or
+-- its fix rating cache (bugfixes.lua), each another bug (stand-ins), outermost on __init over the twin: applied, one predicate
+-- per type as above
+do
+   local mk = 'local f = ...; return function(self, ...) return f(self, ...) end'
+   for _, outer in ipairs({ { 'v439_handoff.lua', 'handoff (v439_handoff.lua)' }, { 'bugfixes.lua', 'rating cache (bugfixes.lua)' } }) do
+      local p_v, b_v = reboots(1, 4, function(R)
+         R.__init = assert(loadstring(mk, '@aoc/patches/v167_share.lua'))(R.__init)
+         R.__init = assert(loadstring(mk, '@aoc/patches/' .. outer[1]))(R.__init)
+         R.destroy = assert(loadstring(mk, '@aoc/patches/v439_handoff.lua'))(R.destroy)
+      end)
+      expect(has('restock_shared_cache: applied') and has('restock_shared_cache: on (another mod loaded first: its ' .. outer[2]), 'F3: applied over ' .. outer[1])
+      expect(p_v[1] == p_v[2] and p_v[2] == p_v[4] and b_v ~= p_v[1] and W.n_caches == 2, 'F3: ' .. outer[1] .. ': one predicate per type, 2 caches ('
+             .. tostring(W.n_caches) .. ')')
+   end
+end
+print('F3 ok (over the other mod\'s fixes on __init)')
 print('PASS')

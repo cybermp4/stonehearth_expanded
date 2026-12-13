@@ -142,3 +142,36 @@ engine's own C function on every call):
 - `index_key` / `index_class`: whether a class-lookup memo (survey #7) has a small hot key set (top 10 keys >= ~80 % of
   lookups) - the cost per lookup comes from the 0x10DA2C0 native row / `index_class` count.
 - `luaL_ref` / `luaL_unref` by caller: the gameplay share of fast_ref's path (0x1E3060 / 0x1E2FC0 callers).
+
+## 9. Runs and what came of them
+- **12-03** `runs\20261203_144114` (`docs\probe_check_20261203.md`): the first run. Decisions: step 2 `cpcall_reuse` GO and
+  the `==` fast path `eq_fast` GO; both built, verified in game and ON by default since 12-03.
+- **12-05** `runs\20261205_051853` (night runner, `night_queue_20261205.md` item 14): refresh with both on.
+- **12-11 13:31** `runs\20261211_133146` (main 3258bb0f + ACE 0.9.6.23, copy of the 200 save, 4x, 900 s, -Playtest
+  -SegmentHeap, `native_prof=2,ln_probe=1,lb_census=1,discord=0`): refresh on the 1.1 main. Valid: `lb_census (...): ON`
+  with all 8 sites, 14,404 census ticks, 0 asserts. 15.61 t/s with the census (4.55 ms/t of it) and the sampler: not a
+  timing number.
+
+| per server tick (measure window) | 12-03 | 12-05 | 12-11 |
+|---|---|---|---|
+| lua_cpcall | 1,877 | 1,863 | 1,999 (two callers: 1,388 + 611) |
+| operators (dispatch_operator) | 1,315 | 1,161 | 1,266 |
+| `__eq` Entity / Point3 | 454 / 303 | 290 / 322 | 359 / 337 |
+| objrep_new (Entity, Point3, AIContext) | 9,045 | 8,684 | 9,066 (2,255, 1,746, 940) |
+| index_class (top key Entity.get_component) | 19,429 | 18,375 | 19,269 (3,295) |
+| luaL_ref / luaL_unref | 78,633 / - | 60,284 / - | 64,857 / 64,692 |
+| dispatch_operator 0x10DA030 inclusive | 1.95 % | 1.75 % | 1.77 % |
+
+Read with section 8 (12-11):
+- cpcall: 1,999/tick, still step 2 territory, and step 2 is on: `cpcall_reused` 27.0 M in the run. Nothing new to build.
+- `==`: eq_fast answered 2.74 M of 10.07 M `==` / `~=` fast (27 %); **7.34 M (73 %) went "after a GC step"** (12-05: 75 %).
+  At ~0.9 us per operator call (1.77 % of the server thread / 1,266 calls per tick) that is still ~0.2-0.3 ms/t at 4x:
+  the open item from 12-05 stays (can the continuation after a GC step stay exact on the fast path?).
+- index_key: the top 10 keys are 58 % of the lookups (rule: >= 80 %): no small hot key set, the class-lookup memo
+  (survey #7) stays dropped.
+- luaL_ref: 87 % from 10 callers, 63 % from the 0x1E2FC0-0x1E30CC region (fast_ref's path).
+- ln_probe's top row: `time_tracker_controller.lua:set_now` 84.5 s inclusive over the run (42,921 calls, ~2 ms each;
+  probe time included), then events.lua:listen 17.2 s, item_search _call_found_cb 17.8 s, pet_lib get_friends_nearby
+  12.1 s (1.8 ms a call). For the "next after these" list.
+- **Worth it:** as a refresh, yes (cheap, confirms both built decisions hold on 1.1 and ACE 0.9.6.23). No new build
+  follows from it; the eq_fast GC-step share is the one open lead.

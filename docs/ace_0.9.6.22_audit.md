@@ -188,7 +188,7 @@ Every fix below works on both versions: a player on 0.9.6.21b keeps beta 2's beh
   reported: `docs\ace_discord_0.9.6.22` items 66, 67 with PATCH 82).
 
 ## In game on ACE 0.9.6.22 (main ac79dfb = 25e1437's game code, 2026-11-26 18:10-18:22): all checks PASS
-`tools\ace22_load_check.ps1` (made from `beta3_aoc_load_test.ps1`), output `runs\_ace22_load\20261126_181002`, run
+`tools\ace22_load_check.ps1` (made from `beta3_other_load_test.ps1`), output `runs\_ace22_load\20261126_181002`, run
 `runs\20261126_181017`.
 - Setup: main's `stonehearth_expanded_ace` mirrored, smods rebaked (`-Restore`, `-Build -Apply`, `-Check` passed), one
   bench_run on a copy of the 200 save at 4x, 10 minutes, `-Playtest -SegmentHeap` + every `features.player.ini` key,
@@ -224,7 +224,7 @@ fixed it"): ACE 0.9.6.22 and later fix the same bugs itself, so they are gone fr
 - UI (`ui/expanded_ace_ui.js`): PATCH 85 is_material_guard (ACE's half), and PATCH 56 component_panel_traces' 0.9.6.21b
   variant (both halves, with its own `_destroyTraces`); the 0.9.6.22 variant stays.
 - Their offline test parts and mutations (`ace_batch2` / `3` / `4` / `5` tests, `ace_ui_fixes_test.html`) and the
-  expectations in the game-test tools (`ace22_load_check`, `ace22_ui_game_test`, `aoc0979_game_test`,
-  `aoc_fixes_game_test`, `beta3_aoc_load_test`, `playtest`).
+  expectations in the game-test tools (`ace22_load_check`, `ace22_ui_game_test`, `other0979_game_test`,
+  `other_fixes_game_test`, `beta3_other_load_test`, `playtest`).
 - Kept: `ace_version` / `compare_versions` (PATCH 207's version check), PATCH 100 egg_hunt_nil_spot, the stock
   `object.js` is_material_guard and its switch, `stonehearth_expanded_bugfix` party_attack_hostile_only.

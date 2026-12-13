@@ -1,0 +1,9 @@
+SHEXPDIFF 1
+base 0FA16143BEAC15DC5910D82C9588CD721BE74A539A8F79157DDE54AD882DE9AE 70
+result DEBDF959C079DDB886FAAC53DA798FEC23C235B5B3D4905F25EE286B1E282FE6 70
+@ 9 1 1
+local stonehearth_expanded_baked_ok, stonehearth_expanded_baked = pcall(require, 'stonehearth.stonehearth_expanded.baked'); stonehearth_expanded_baked_ok = stonehearth_expanded_baked_ok and type(stonehearth_expanded_baked) == 'table'   -- [stonehearth_expanded] base-game fixes baked into this file (stonehearth_expanded/baked.lua explains them)
+@ 65 1 1
+   if stonehearth_expanded_baked_ok and stonehearth_expanded_baked.on('expendable_wait_resignal') then self._signaled = false stonehearth_expanded_baked.ran('expendable_wait_resignal', 'a wait cleared its think output: it can signal again') end   -- [stonehearth_expanded] expendable_wait_resignal: start_thinking (:16) and _signal (:53-60) keep _signaled in step with the think output; stock cleared the output below but left _signaled true, so the next crossing of the threshold never signalled
+@ 68 1 1
+if stonehearth_expanded_baked_ok then stonehearth_expanded_baked.own('expendable_wait_resignal', WaitForExpendableResourceAbovePercentage, '_clear_signal', WaitForExpendableResourceAbovePercentage._clear_signal, { 'v316_waiters.lua' }) end   -- [stonehearth_expanded]

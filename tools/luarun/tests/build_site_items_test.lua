@@ -1,6 +1,6 @@
 -- Offline test for stonehearth_expanded_bugfix build_site_drops + sleep_off_build_site and stonehearth_expanded_ace PATCH 108
 -- pass_out_off_build_site + PATCH 109 drop_equipment_off_build_site (user request 2026-11-26: no items dropped or left
--- on an ongoing build; AOC list E13: exhausted citizens walk off a build site before lying down). Runs the REAL stock
+-- on an ongoing build; : exhausted citizens walk off a build site before lying down). Runs the REAL stock
 -- 1.1.0.949 and Workshop ACE texts at their own lines (so the span guards are the game's): drop_carrying_now_action.lua,
 -- maybe_drop_carrying_now.lua, incapacitation_component.lua:159-189 / 209-228, ai_component.lua:244-253,
 -- radiant/modules/entities.lua:1007-1021, compound_action_factory.lua, sleep_when_exhausted_action.lua, ACE's
@@ -19,14 +19,17 @@
 --  G. ACE's _drop_equipment (PATCH 109): placed outside; switched off: where ACE drops it
 --  H. the sleep step: stock and ACE compounds get it between the wait and the posture; an entity given the stock (or
 --     ACE) exhausted-sleep action gets the step's action once; the step walks a citizen on a site to the spot outside
---     when the topology connects it, else does nothing (counted); off a site nothing; ACE's apply before the bugfix's: the
---     hook is installed once and both compounds get the step
+--     when the topology connects it, else does nothing (counted); off a site nothing; one walk per exhaustion (1.1): a
+--     walk that fails, is given up (no move for NO_PATH, or still for STILL after moving: pathfinder time, 4x = 4 x the
+--     game time; the AI aborted, counted) or stopped: the runs within FORGET lie down there; one that arrives is
+--     forgotten; the watchdog ends with the run or the stop; ACE's apply before the bugfix's: the hook is installed once
+--     and both compounds get the step
 --  I. 500 random drops on random sites: the item ends where stock puts it unless that is inside a box; then at the spot
 --     a re-typed reference picks (nearest outside column ring, standable, not in any box), or where stock put it if none
 -- Usage: luarun.exe <lua dll> build_site_items_test.lua <stock stonehearth dir> <radiant dir> <ACE dir>
 --          <stonehearth_expanded_bugfix_server.lua> <stonehearth_expanded_ace_server.lua> [mutation]
 --   mutations (each must FAIL): no_status_filter, no_grow, no_relocate_run, creature_moved, no_backpack, no_insert,
---   no_once, no_connected, no_outside_check, ace_no_relocate, no_equipment
+--   no_once, no_connected, no_outside_check, ace_no_relocate, no_equipment, walk_again, no_walk_limit, forget_at_start
 local K, R, A, BF_PATH, EA_PATH, MUTATION = arg[1], arg[2], arg[3], arg[4], arg[5], arg[6]
 local function read(p) local f = assert(io.open(p, 'rb'), 'cannot open ' .. p); local s = f:read('*a'); f:close(); return (s:gsub('\r', '')) end
 local BF_SRC, EA_SRC = read(BF_PATH), read(EA_PATH)
@@ -43,6 +46,9 @@ local MUT = {
    no_outside_check = { 'bf', "      if ok and s and s.y < b.y1 and radiant.terrain.is_standable(entity, s) and not site_at(s, boxes) then", "      if ok and s and s.y < b.y1 and radiant.terrain.is_standable(entity, s) then" },
    ace_no_relocate = { 'ea', "      for _, item in ipairs(held) do site.relocate(item) end\n", "" },
    no_equipment = { 'bf', "         local r = stock_equip(self, ...)\n         for _, item in ipairs(held) do relocate_off_site(item) end\n", "         local r = stock_equip(self, ...)\n" },
+   walk_again = { 'bf', "      if LEAVE_SITE.walked_recently(eid, now) then\n", "      if false then\n" },
+   no_walk_limit = { 'bf', "         pcall(ai.abort, ai, 'stonehearth_expanded: no way off the build site; lying down here')\n", "" },
+   forget_at_start = { 'bf', "         LEAVE_SITE.remember(entity:get_id(), now)   -- FORGET from the give-up (a long walk may outlast it)\n", "" },
 }
 if MUTATION then
    local m = assert(MUT[MUTATION], 'unknown mutation ' .. tostring(MUTATION))
@@ -89,7 +95,7 @@ end
 local W
 local function world(opts)
    opts = opts or {}
-   W = { solid = {}, log = {}, cfg = opts.cfg or {}, buildings = {}, trace = {}, executed = {}, connected = true, next_id = 0,
+   W = { solid = {}, log = {}, intervals = {}, cfg = opts.cfg or {}, buildings = {}, trace = {}, executed = {}, connected = true, next_id = 0,
          custom_added = {} }
    local function k(x, y, z) return x .. ',' .. y .. ',' .. z end
    function W.set(x, y, z, v) W.solid[k(x, y, z)] = v and true or nil end
@@ -180,7 +186,8 @@ local function world(opts)
       ai = { create_activity = function(_, name, args) return { name = name, args = args or {} } end,
              reconsider_entity = function() end },
       town = { get_town = function() return { get_landing_location = function() return P3(0, 0, 0) end } end },
-      calendar = { parse_duration = function() return 1000 end, get_elapsed_time = function() return 0 end, debug_game_seconds_to_realtime = function(_, s) return s end },
+      calendar = { parse_duration = function() return 1000 end, get_elapsed_time = function() return W.now or 0 end, debug_game_seconds_to_realtime = function(_, s) return s end,
+                   set_interval = function(_, name, d, fn) local h = { fn = fn, name = name }; h.destroy = function() h.dead = true end; W.intervals[#W.intervals + 1] = h; return h end },
       combat = {},
    }
    -- the compound factory (stock) and the two exhausted-sleep compounds (stock, ACE)
@@ -219,7 +226,7 @@ local function world(opts)
                  ['stonehearth_ace/ai/actions/sleeping/pass_out_when_exhausted_action.lua'] = W.pass_out_factory,
                  ['stonehearth_ace:actions:pass_out_when_exhausted'] = W.pass_out_factory }
    W.modules = { ['stonehearth.components.incapacitation.incapacitation_component'] = W.IC, ['stonehearth.components.ai.ai_component'] = W.AIC }
-   _G.aoc = opts.aoc and {} or nil
+   _G.aoc = opts.other_mod and {} or nil
    _G.stonehearth_expanded_bugfix, _G.stonehearth_expanded_ace = nil, nil
    assert(loadstring(BF_SRC, '@stonehearth/stonehearth_expanded/bugfix_server.lua'))()
    if opts.ace then
@@ -238,7 +245,8 @@ local function citizen(loc, carrying)
    return c
 end
 local function item(material) local i = W.entity('item', nil); i.material = material; return i end
-local AI = { execute = function(_, name, args) W.executed[#W.executed + 1] = { name = name, args = args } end, set_think_output = function() W.think = (W.think or 0) + 1 end }
+local AI = { execute = function(_, name, args) W.executed[#W.executed + 1] = { name = name, args = args }; if W.on_execute then W.on_execute(name, args) end end,
+            abort = function(_, msg) W.aborted = msg end, set_think_output = function() W.think = (W.think or 0) + 1 end }
 local function run_dcn(c) local a = setmetatable({}, W.DCN); return a:run(AI, c, {}) end
 
 -- a site: building bounds (0,0,0)-(6,5,6) BUILDING, a scaffold platform at y 3 along z = 0..1 (x 0..6), walls x 0..6 z 2..6
@@ -268,8 +276,8 @@ for _, case in ipairs({ { opts = { cfg = { build_site_drops = false } }, line = 
    world(case.opts)
    expect(has(case.line), 'A: ' .. case.line)
 end
-world({ aoc = true })
-expect(has('build_site_drops: applied') and has('sleep_off_build_site: applied'), 'A: AOC installed: both applied (AOC has no fix of these bugs)')
+world({ other_mod = true })
+expect(has('build_site_drops: applied') and has('sleep_off_build_site: applied'), 'A: the other mod installed: both applied (the other mod has no fix of these bugs)')
 world({ cfg = { sleep_off_build_site = false } })
 expect(#W.sleep_factory._activity_sequence == 3, 'A: sleep off: the stock compound keeps its 3 steps')
 world({ changed_dcn = true })
@@ -405,6 +413,69 @@ W.executed = {}; W.connected = true
 c.loc = P3(3, 0, -5)
 step:run(AI, c, {})
 expect(#W.executed == 0, 'H: off a site: nothing')
+-- one walk per exhaustion (1.1, player report 2026-12-10 / GitHub issue #12: a walk with no way off failed or waited for a
+-- path forever, again and again; the citizen never lay down). Durations here: 1000 game seconds each (the mock calendar).
+local LS = stonehearth_expanded_bugfix._leave_site
+local function live() local n = 0; for _, h in ipairs(W.intervals) do if not h.dead then n = n + 1 end end return n end
+local function fire(n, dt, move)
+   for k = 1, n do
+      W.now = (W.now or 0) + dt
+      if move then c.loc = c.loc + P3(0, 0, -1) end   -- (one block per check, still on the site's box at first)
+      for _, h in ipairs(W.intervals) do if not h.dead then h.fn() end end
+      if W.aborted then return k end
+   end
+   return nil
+end
+local function walk(on_execute)
+   W.executed, W.aborted, W.on_execute = {}, nil, on_execute
+   local okr, err = pcall(step.run, step, AI, c, {})
+   if step.stop then step:stop(AI, c, {}) end   -- (the engine stops an action after its run)
+   W.on_execute = nil
+   return okr, err
+end
+c = citizen(P3(3, 4, 1)); W.connected = true; W.now = 0; W.intervals = {}
+local w0, g0, a0 = LS.walked, LS.gave_up, LS.again
+-- the walk fails (the engine raises out of execute): the next run lies down there, until FORGET has passed
+local okr = walk(function() error('the walk failed', 0) end)
+expect(not okr and #W.executed == 1 and LS.walked == w0 + 1 and live() == 0, 'H: a walk that fails: walked once, watchdog ended')
+W.now = 500
+okr = walk()
+expect(okr and #W.executed == 0 and LS.again == a0 + 1, 'H: a walk that failed: the next run lies down where it stands')
+W.now = 999
+okr = walk()
+expect(okr and #W.executed == 0 and LS.again == a0 + 2, 'H: within FORGET: lies down where it stands again')
+W.now = 1000
+okr = walk()
+expect(okr and #W.executed == 1 and LS.walked == w0 + 2 and live() == 0, 'H: after FORGET: walks again; it arrives, watchdog ended')
+okr = walk()
+expect(okr and #W.executed == 1 and LS.walked == w0 + 3, 'H: a walk that arrived is forgotten: the next exhaustion walks')
+-- no path: the citizen does not move for NO_PATH of pathfinder time -> the AI aborted; then it lies down there
+W.now = 5000
+local at
+okr = walk(function() at = fire(30, 100, false); if W.aborted then error('aborted', 0) end end)
+expect(not okr and at == 10 and W.aborted and W.aborted:find('no way off the build site', 1, true) and LS.gave_up == g0 + 1 and live() == 0,
+       'H: no path: aborted after NO_PATH (' .. tostring(at) .. ' checks), counted, watchdog ended')
+W.now = W.now + 10
+okr = walk()
+expect(okr and #W.executed == 0 and LS.again == a0 + 3, 'H: no path: the next run lies down where it stands')
+-- walking: no abort while it moves; it arrives
+W.now = W.now + 2000; c.loc = P3(3, 4, 1)
+okr = walk(function() at = fire(30, 100, true) end)
+expect(okr and at == nil and LS.gave_up == g0 + 1 and live() == 0 and LS.tried[c:get_id()] == nil, 'H: walking: no abort; arrived, forgotten')
+-- moved, then stands still for STILL: aborted
+W.now = W.now + 2000; c.loc = P3(3, 4, 1)
+okr = walk(function() fire(3, 100, true); at = fire(30, 100, false); if W.aborted then error('aborted', 0) end end)
+expect(not okr and at == 10 and LS.gave_up == g0 + 2, 'H: moved, then still: aborted after STILL (' .. tostring(at) .. ')')
+-- at 4x: pathfinder time (game time / 4): NO_PATH takes 4 x the game time
+stonehearth.game_speed = { get_game_speed = function() return 4 end }
+W.now = W.now + 2000; c.loc = P3(3, 4, 1)
+okr = walk(function() at = fire(60, 100, false); if W.aborted then error('aborted', 0) end end)
+expect(not okr and at == 40 and LS.gave_up == g0 + 3, 'H: 4x: aborted after 4 x NO_PATH of game time (' .. tostring(at) .. ')')
+stonehearth.game_speed = nil
+-- the action's stop ends the watchdog (the engine stops the run on its own: a fight, a higher priority)
+W.now = W.now + 2000; c.loc = P3(3, 4, 1)
+okr = walk(function() if step.stop then step:stop(AI, c, {}) end; at = fire(30, 100, false) end)
+expect(at == nil and live() == 0 and LS.gave_up == g0 + 3, 'H: stopped from outside: watchdog ended, no abort')
 site_world({ ace = true, ace_first = true })
 expect(has('pass_out_off_build_site: applied') and has('sleep_off_build_site: applied'), 'H: ACE applies first: both applied')
 x = aic(); x:add_action('stonehearth:actions:sleep_when_exhausted')

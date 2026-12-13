@@ -2,8 +2,8 @@
 -- ours lives in stonehearth_expanded_ace, so disabling this mod leaves no ACE change active). ACE's files are not touched.
 --   event_menu_music  PATCH 25 (audio; on by default, off: mods.stonehearth.stonehearth_expanded_event_menu_music = 0, or an event name to preview
 --                     it: candledark / frostfeast / firstbloom; user request 2026-11-20, rule redone 2026-11-21): while
---                     the installed ACE (with its add-ons) has one of its season events switched on, the main menu plays
---                     that event's music instead of the game's title track. User decisions 2026-11-21: the menu follows
+--                     the installed ACE has one of its season events switched on itself, the main menu plays that
+--                     event's music instead of the game's title track. User decisions 2026-11-21: the menu follows
 --                     the installed Workshop ACE, not a save ("it should prioritize the ace workshop not based on the
 --                     save"), and when more than one event is on, ACE's own event comes first ("ACE's own first").
 --                     ACE has no date or season trigger: each event is a once-per-save campaign that starts on town
@@ -11,22 +11,23 @@
 --                     - "switched on" = the event's campaign is listed under "campaigns" in the game-master index the
 --                       game uses (stonehearth:data:gm_index = stock's index + ACE's + every add-on's mixinto) and its
 --                       start file does not hold ACE's "off" value, a town-tier requirement of 99 (OFF_TIER);
---                     - "ACE's own" = also listed in ACE's own index (stonehearth_ace:data:gm_index, which add-ons do
---                       not mix into); an event that only an add-on lists counts as the add-on's;
---                     - ACE's own switched-on event plays first, else an add-on's; within a group the order of EVENTS
---                       below; none switched on: the game's title track stays.
---                     Workshop ACE 0.9.6.21b: Firstbloom is ACE's own (on), Candledark is "inactive" with tier 99 and only
---                     the "[ACE Mod] Candledark" add-on (Workshop 3101043217) lists it and lowers the tier to 2,
---                     Frostfeast is "inactive" with tier 99 and no add-on here turns it on (it can play only once ACE or
---                     an add-on lists it and lowers its tier). So today the menu plays Firstbloom, with or without the
---                     Candledark add-on. The tracks are the ones ACE has for the event (data/sounds/sound_constants.json):
+--                     - "ACE's own" = also listed in ACE's own index (stonehearth_ace:data:gm_index) and no other
+--                       enabled mod puts it there (a mixinto aimed at ACE's own file that lists it, or an override of
+--                       that file); every ACE from 0.9.6.21b to 0.9.6.23 lists exactly the events it switches on there;
+--                     - only ACE's own switched-on events count (user 2026-12-08: an add-on that switches an event on
+--                       no longer changes the menu music; until then an add-on's event played when ACE had none on),
+--                       the order of EVENTS below decides; none: the game's title track stays.
+--                     Workshop ACE 0.9.6.23: Frostfeast is ACE's own (on, tier 2); Candledark and Firstbloom are
+--                     "inactive" with tier 99, and the "[ACE Mod] Candledark" add-on (Workshop 3101043217) lists
+--                     Candledark in the stock index and lowers its tier to 2. So the menu plays Frostfeast, with or
+--                     without the add-on (0.9.6.21b: Firstbloom; 0.9.6.22b / c: none of ACE's own, the title track). The tracks are the ones ACE has for the event (data/sounds/sound_constants.json):
 --                     Candledark its night list, Frostfeast its day list (both also ACE's "Game Soundtrack Override"
 --                     lists), Firstbloom the egg-hunt song (music key firstbloom_egg_hunt, lvlmusic_festival_02; ACE has
 --                     no other Firstbloom music). Title screen only; the in-game music is untouched.
 --                     Settings > Sound "Restore default main menu music" (1.1 item 1, ui/expanded_ace_ui.js) is this
 --                     switch: On saves 0, Off saves 1; OK applies it at once (set_menu_music, below).
 --   combat_music_hold_ace  PATCH 27 (audio; on by default, off: mods.stonehearth.stonehearth_expanded_combat_music_hold = 0, or the hold in seconds;
---                     our catalogue B11, AOC README V-804; docs\music_bugs.md): ACE's AceSound:recommend_combat_music
+--                     our catalogue B11; docs\music_bugs.md): ACE's AceSound:recommend_combat_music
 --                     (ace_sound_service.lua:70-104) faded the combat music out the moment the threat level dropped to
 --                     0.11 or less, so every short pause in a raid (the last visible raider dead, the next group not seen
 --                     yet) ended the music and the next sighting started the track again from the top (each start
@@ -115,7 +116,65 @@ local function start_tier(load, e)
    return type(tier) == 'number' and tier or nil
 end
 
--- the switched-on event to play and whose it is ('ACE' / 'add-on'), plus notes for the log; nil event if none is on.
+-- the campaigns other enabled mods put into ACE's own index: a mixinto aimed at ACE's own file (by alias or path) whose
+-- file lists campaigns; an override of that file, or a mixinto file that does not read, = every campaign ('*'). The
+-- Candledark add-on aims at the stock index instead, like every add-on known so far. Returns { campaign = mod }.
+local ACE_INDEX_FILE = 'stonehearth_ace/data/gm/gm_index.json'
+local function plain_path(p)
+   local ok, c = pcall(radiant.resources.convert_to_canonical_path, p)
+   p = (ok and type(c) == 'string') and c or p
+   p = p:gsub('\\', '/')
+   p = p:gsub('^/+', '')
+   return p:lower()
+end
+local function mixin_uris(mod, value)
+   local uris = {}
+   for _, v in ipairs(type(value) == 'table' and value or { value }) do
+      if type(v) == 'string' then
+         local rel = v:match('^file%((.-)%)$')
+         local uri = rel and (mod .. '/' .. rel) or v
+         uri = uri:gsub('^/+', '')
+         uris[#uris + 1] = uri
+      end
+   end
+   return uris
+end
+local function others_in_ace_index(load)
+   local mods = radiant.resources.get_mod_list()
+   if type(mods) ~= 'table' then
+      error('no mod list', 0)
+   end
+   local mine = { [plain_path(ACE_INDEX)] = true, [ACE_INDEX_FILE] = true }
+   local others = {}
+   for _, mod in ipairs(mods) do
+      local ok, m = pcall(radiant.resources.load_manifest, mod)
+      if mod ~= 'stonehearth_ace' and ok and type(m) == 'table' then
+         for kind, list in pairs({ mixintos = m.mixintos, overrides = m.overrides }) do
+            for target, value in pairs(type(list) == 'table' and list or {}) do
+               if type(target) == 'string' and mine[plain_path(target)] then
+                  local uris = kind == 'mixintos' and mixin_uris(mod, value) or {}
+                  if #uris == 0 then
+                     others['*'] = others['*'] or mod
+                  end
+                  for _, uri in ipairs(uris) do
+                     local okj, data = pcall(load, uri)
+                     if not okj or type(data) ~= 'table' then
+                        others['*'] = others['*'] or mod
+                     elseif type(data.campaigns) == 'table' then
+                        for campaign in pairs(data.campaigns) do
+                           others[campaign] = others[campaign] or mod
+                        end
+                     end
+                  end
+               end
+            end
+         end
+      end
+   end
+   return others
+end
+
+-- the switched-on event ACE itself switched on (whose = 'ACE'), plus notes for the log; nil event if none is on.
 -- load(uri) is radiant.resources.load_json (mixintos applied, as the game master sees the data).
 local function active_event(load)
    local ok, merged = pcall(load, MERGED_INDEX)
@@ -125,24 +184,26 @@ local function active_event(load)
    local notes = {}
    local ok_own, own = pcall(load, ACE_INDEX)
    if not ok_own or type(own) ~= 'table' then
-      own = nil
-      notes[#notes + 1] = "ACE's own index not readable, every switched-on event counts as an add-on's"
+      return nil, nil, nil, "ACE's own game-master index not readable"
    end
-   local addon
+   local ok_o, others = pcall(others_in_ace_index, load)
+   if not ok_o or type(others) ~= 'table' then
+      notes[#notes + 1] = "other mods' mixintos into ACE's own index not checked (" .. tostring(others) .. ')'
+      others = {}
+   end
    for _, e in ipairs(EVENTS) do
       if listed(merged, e.campaign) then
          local tier = start_tier(load, e)
+         local by = others[e.campaign] or others['*']
          if tier and tier >= OFF_TIER then
             notes[#notes + 1] = string.format('%s is listed but kept off (town tier %s)', e.name, tostring(tier))
-         elseif listed(own, e.campaign) then
+         elseif listed(own, e.campaign) and not by then
             return e, 'ACE', notes
-         elseif not addon then
-            addon = e
+         else
+            notes[#notes + 1] = string.format('%s is switched on by %s, not by ACE (only the events ACE itself switches on change the title music)',
+                  e.name, by and ('the mod ' .. by) or 'an add-on')
          end
       end
-   end
-   if addon then
-      return addon, 'add-on', notes
    end
    return nil, nil, notes
 end
@@ -197,7 +258,7 @@ function stonehearth_expanded_ace_client.event_menu_music(mode_now)   -- (mode_n
    end
    sound:recommend_music(REQUESTOR, 'title_screen', 'music', info)
    local tracks = type(info.track) == 'table' and table.concat(info.track, ', ') or tostring(info.track)
-   local why = whose == 'ACE' and ' (switched on by ACE)' or whose and ' (switched on by an add-on)' or ' (preview)'
+   local why = whose == 'ACE' and ' (switched on by ACE)' or ' (preview)'
    log(string.format('event_menu_music: applied; %s%s -> title screen plays %s%s', e.name, why, tracks, notes or ''))
 end
 

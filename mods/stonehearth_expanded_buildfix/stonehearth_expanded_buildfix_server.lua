@@ -4,7 +4,7 @@
 -- stonehearth/stonehearth_expanded/buildfix_server.lua (patches\smod_add.txt, loaded by the patched stonehearth_server.lua); this
 -- file in mods\stonehearth_expanded_buildfix stays the single source, and a deployed dev copy next to the baked one does nothing.
 -- Each fix replaces a stock function only if it is exactly the stock 1.1.0.949 one (source file + line span) and stands
--- down if AOC is installed (AOC 0.97.1 has its own version: V-929).
+-- down if another mod with its own version is installed.
 -- Settings (user_settings.json, optional): mods.stonehearth_expanded_buildfix.<fix> = false switches a fix off; ladder_keep,
 -- builder_cap, chunk_batch, path_restart_scaled, unveil_once, unveil_when_clear and unveil_rescue are on by default (user 2026-11-22: every fix on;
 -- = false switches one off; builder_cap also takes a number). ladder_keep stays opt-in (parked).
@@ -23,12 +23,14 @@
 --                   downwards itself; any worker can build it from the ground). Once it has left (or after a game
 --                   day) the ladder request is released and the ladder is taken down. Saved with the game. Counted in
 --                   game time (a pause is no standing still); a rescue ladder of its own has the stock "Remove ladder"
---                   command; a session with the fix off (or AOC) releases the rescues saved earlier at load.
+--                   command; a session with the fix off (or with another mod's version) releases the rescues saved earlier at load.
 --   permit_reap   chunk_permits.lua: a builder who steps off a building chunk keeps its spot for 0.75 s (so it can carry
 --                 on). Stock uses ONE timer per chunk, re-created by every release, and frees all stepped-off spots
 --                 together when it fires: while builders keep stepping off a busy chunk, spots freed long ago stay
 --                 blocked and the builders waiting for them are refused. Now each spot is freed 0.75 s after its own
 --                 release; everything else (caps, the same builder taking its spot back, reconsider events) as stock.
+--                 Only release is replaced (since 2026-12-12); with another mod's fix of this bug installed ours goes in
+--                 at the first game loop, over that fix, and the other mod's fix of another bug in the same class keeps running.
 --   ladder_keep   (opt-in, parked) scaffolding keeps a ladder that still reaches its section instead of re-placing all.
 --   builder_cap   (on by default, user 2026-11-19 "Raise builder cap", play test) chunk.lua: a building piece takes one builder
 --                 per 8 blocks left in its current layer band (mostly 1-2 on walls); builder_cap = N makes it one per
@@ -40,7 +42,7 @@
 --   path_restart_scaled (on by default, GAMEPLAY above 1x, 4x play-test candidate, 2026-11-19) find_path_to_entity.lua: a running
 --                 path search restarts when the searcher has moved more than 2 cells; at speed s it now restarts past
 --                 2 x s cells, so at 4x searches get the same A* time between restarts as at 1x (hunger at 4x).
---   unveil_when_clear (on by default, GAMEPLAY; AOC list V-904 partly, V-934, catalogue F4) building_completion_job.lua: a
+--   unveil_when_clear (on by default, GAMEPLAY; catalogue F4) building_completion_job.lua: a
 --                 finished building's scaffolding and ladders came down after 30 s when nobody was around, and on that
 --                 timer whoever still stood on them; now after 1 s when nobody is around, and only once no citizen
 --                 stands on a scaffolding block or ladder in the box (up to 30 s more). A builder on the finished roof
@@ -48,7 +50,7 @@
 --   unveil_once   (on by default, GAMEPLAY; catalogue F4) building_completion_job.lua: the unveil ran a second time when the
 --                 last citizen reached the root point after the timer had started it (celebration and resource
 --                 collection again, a leaked 0.1 s timer); now once.
---   unveil_rescue (on by default, GAMEPLAY, un-stranding only; AOC list V-904 rest, V-146, V-919; catalogue F4, E13)
+--   unveil_rescue (on by default, GAMEPLAY, un-stranding only; catalogue F4, E13)
 --                 building.lua _unveil_done: once a finished building's supports are down, a citizen of the player left up
 --                 on it with no way down (a roof builder whose way down was a support ladder; a sleeper who lay down on
 --                 the scaffolding, a ladder or the unfinished roof and slept through the call down) gets a trapped_ladder
@@ -60,6 +62,7 @@ if rawget(_G, 'stonehearth_expanded_buildfix') ~= nil then
 end
 
 stonehearth_expanded_buildfix = {}
+local OTHER_MOD = 'aoc'             -- the name the other mod uses: its global, its mod-list entry, its patch folder
 
 -- Baked copy (stonehearth.smod) or deployed dev mod? Decides where trapped_ladder keeps its saved data.
 local BAKED = false
@@ -172,72 +175,91 @@ end
 
 local PERMITS_FILE = 'stonehearth/components/building2/plan/chunk_permits.lua'
 local PERMIT_REAP_TIMEOUT = 750       -- as stock chunk_permits.lua:5
+local LATER = {}                      -- a fix's result: decided at the first game loop, after the other mod's install (logged then)
 
-local function fix_permit_reap()
-   if rawget(_G, 'aoc') ~= nil then
-      return 'AOC is installed (its V-929 does this)'
+-- the other mod installed: its global (set when its server script loaded), or in the mod list
+local function other_installed()
+   if rawget(_G, OTHER_MOD) ~= nil then
+      return true
    end
-   if not config('permit_reap', true) then
-      return 'switched off (mods.stonehearth_expanded_buildfix.permit_reap = false)'
+   local ok, mods = pcall(function() return radiant.resources.get_mod_list() end)
+   if ok and type(mods) == 'table' then
+      for _, name in ipairs(mods) do
+         if name == OTHER_MOD then
+            return true
+         end
+      end
    end
-   local CP = radiant.mods.require('stonehearth.components.building2.plan.chunk_permits')
-   if type(CP) ~= 'table' then
-      return 'ChunkPermits not found'
+   return false
+end
+-- fn was defined in the other mod's patch file twin_file
+local function twin_holds(fn, twin_file)
+   if type(fn) ~= 'function' or not debug or not debug.getinfo then
+      return false
    end
-   if not same_span(CP.destroy, PERMITS_FILE, 15, 20) or not same_span(CP.release, PERMITS_FILE, 75, 83)
-         or not same_span(CP.revoke, PERMITS_FILE, 85, 90) or not same_span(CP.acquire, PERMITS_FILE, 92, 122)
-         or not same_span(CP._reap_permits, PERMITS_FILE, 124, 135) then
-      return 'ChunkPermits is not the stock one (chunk_permits.lua spans differ)'
+   local info = debug.getinfo(fn, 'S')
+   return info ~= nil and type(info.source) == 'string'
+         and (info.source:gsub('\\', '/')):find(OTHER_MOD .. '/patches/' .. twin_file, 1, true) ~= nil
+end
+
+-- D.0 (roadmap 1.1, 2026-12-12): ours runs in games with another mod's fix of this bug too. Only ChunkPermits.release is
+-- replaced; each builder's timer lives in a handle kept in stock's own self._reap_timer field. Stock code only tests that
+-- field and calls :destroy() on it (acquire, when the last stepped-off builder takes its spot back; destroy, when the
+-- chunk goes), and the handle's destroy cancels every builder's timer, as stock's cancels its one shared timer. So
+-- stock's acquire, revoke and destroy run unchanged, and the other mod's fix of another bug (acquire /
+-- can_acquire_permit: room made by the farthest builder) installs over them in either load order. With the other mod
+-- installed ours goes in at the first game loop, after its install, over its fix of this bug (single player only); its
+-- settings are not touched.
+local function install_permit_reap(CP, with_other)
+   if not (same_span(CP.release, PERMITS_FILE, 75, 83) or (with_other and twin_holds(CP.release, 'v929_permitreap.lua'))) then
+      return 'ChunkPermits.release is not the stock one (chunk_permits.lua:75-83)' .. (with_other and ' nor the other mod\'s fix of this bug' or '')
+   end
+   if not same_span(CP.destroy, PERMITS_FILE, 15, 20) then
+      return 'ChunkPermits.destroy is not the stock one (chunk_permits.lua:15-20)'
+   end
+   if not (same_span(CP.acquire, PERMITS_FILE, 92, 122) or (with_other and twin_holds(CP.acquire, 'v907_permits.lua'))) then
+      return 'ChunkPermits.acquire is not the stock one (chunk_permits.lua:92-122)' .. (with_other and ' nor the other mod\'s acquire fix' or '')
+   end
+   if not same_span(CP._reap_permits, PERMITS_FILE, 124, 135) then
+      return 'ChunkPermits._reap_permits is not the stock one (chunk_permits.lua:124-135)'
    end
    local plog = radiant.log.create_logger('chunk_permits')
    local ran = false
 
    -- The 0.75 s hold stays in real time at every game speed: it covers the builder's re-think after a piece (chunk
-   -- search + A* path, which run no faster at 4x). Scaling it with stonehearth_expanded_ace's speed_scaled_waits switch was tried
+   -- search + A* path, which run no faster at 4x). Scaling it (stonehearth_expanded_ace PATCH 8, removed in 1.1) was tried
    -- and dropped on 2026-11-19 (probe4x_waits_200, docs\builders_idle.md).
 
-   local function timers_of(self)
-      local t = rawget(self, '_stonehearth_expanded_reap')
-      if t == nil then
-         t = {}
-         self._stonehearth_expanded_reap = t
-      end
-      return t
-   end
-
-   local function cancel(self, id)
-      local t = rawget(self, '_stonehearth_expanded_reap')
-      local timer = t and t[id]
-      if timer then
+   local handle_methods = {}
+   local handle_mt = { __index = handle_methods }
+   function handle_methods.destroy(h)
+      for id, timer in pairs(h.timers) do
          timer:destroy()
-         t[id] = nil
+         h.timers[id] = nil
       end
    end
+   local function is_handle(x)
+      return type(x) == 'table' and getmetatable(x) == handle_mt
+   end
 
-   -- timers of builders whose spot is no longer stepped-off (revoked meanwhile) only carry stock's "reconsider when the
-   -- shared timer fires"; a new release or the set emptying replaces / cancels stock's shared timer, so drop them then
-   local function cancel_stale(self)
-      local t = rawget(self, '_stonehearth_expanded_reap')
-      if t then
-         for id, timer in pairs(t) do
-            if not self._released_permits[id] then
-               timer:destroy()
-               t[id] = nil
+   local function arm(self, h, id)
+      local timer
+      timer = radiant.set_realtime_timer('chunk permit reap', PERMIT_REAP_TIMEOUT, function()
+            if h.timers[id] ~= timer or self._reap_timer ~= h then
+               return
             end
-         end
-      end
-   end
-
-   local stock_destroy = CP.destroy
-   function CP:destroy()
-      local t = rawget(self, '_stonehearth_expanded_reap')
-      if t then
-         for id, timer in pairs(t) do
-            timer:destroy()
-         end
-         self._stonehearth_expanded_reap = nil
-      end
-      stock_destroy(self)                -- the shared stock timer, if one was set before this fix was installed
+            h.timers[id] = nil
+            if self._released_permits[id] then  -- not taken back meanwhile: free this one spot (stock: all at once)
+               plog:info('%s reaps %s', self._chunk, id)
+               self._released_permits[id] = nil
+               self._workers[id] = nil
+            end
+            if next(h.timers) == nil then      -- as stock _reap_permits: no timer left, the field is empty again
+               self._reap_timer = nil
+            end
+            self:_maybe_trigger_reconsider()     -- as stock _reap_permits: also after a revoke emptied the set
+         end)
+      h.timers[id] = timer
    end
 
    function CP:release(worker)
@@ -246,85 +268,72 @@ local function fix_permit_reap()
          log('permit_reap: patched code is running')
       end
       local id = worker:get_id()
-      local timers = timers_of(self)
-      cancel(self, id)
-      cancel_stale(self)
-      local timer
-      timer = radiant.set_realtime_timer('chunk permit reap', PERMIT_REAP_TIMEOUT, function()
-            if timers[id] ~= timer then
-               return
+      local h = self._reap_timer
+      if not is_handle(h) then
+         -- none, or a timer armed before this fix (stock's shared one, or the other mod's): every other builder it covers gets a
+         -- timer of its own, 0.75 s from now, then the old one is cancelled
+         local old = h
+         h = setmetatable({ timers = {} }, handle_mt)
+         self._reap_timer = h
+         if old then
+            for other in pairs(self._released_permits) do
+               if other ~= id then
+                  arm(self, h, other)
+               end
             end
-            timers[id] = nil
-            if self._released_permits[id] then  -- not taken back meanwhile: free this one spot (stock: all at once)
-               plog:info('%s reaps %s', self._chunk, id)
-               self._released_permits[id] = nil
-               self._workers[id] = nil
-            end
-            self:_maybe_trigger_reconsider()     -- as stock _reap_permits: also after a revoke emptied the set
-         end)
-      timers[id] = timer
+            old:destroy()
+         end
+      end
+      -- this builder's earlier timer, and those of builders no longer stepped off (taken back or revoked: they only carry
+      -- stock's "reconsider when the shared timer fires", and stock's release replaces that timer here)
+      for other, timer in pairs(h.timers) do
+         if other == id or not self._released_permits[other] then
+            timer:destroy()
+            h.timers[other] = nil
+         end
+      end
+      arm(self, h, id)
       self._released_permits[id] = true
-   end
-
-   function CP:revoke(worker)                 -- stock body; the builder's reap timer keeps running, as stock's does
-      local id = worker:get_id()
-      self._released_permits[id] = nil
-      self._workers[id] = nil
-      self:_maybe_trigger_reconsider()
-   end
-
-   -- chunk_permits.lua:92-122 verbatim except the marked block
-   function CP:acquire(worker, cost)
-      local id = worker:get_id()
-
-      if radiant.size(self._workers) >= self._max_workers and not self._workers[id] then
-         -- Let's try to evict.
-         local best = 9999999
-         local best_id = nil
-         for other_id, other_cost in pairs(self._workers) do
-            if other_cost < best then
-               best_id = other_id
-               best = other_cost
-            end
-         end
-
-         if cost < best * 0.5 then
-            plog:info('%s beats %s; revoking %s', cost, best, best_id)
-            radiant.events.trigger_async(self._chunk, 'stonehearth:build2:permit_revoked', best_id)
-         end
-      end
-
-      if self._released_permits[id] then
-         self._released_permits[id] = nil
-         cancel(self, id)                                            -- stonehearth_expanded_buildfix: this builder's own timer
-         if radiant.empty(self._released_permits) then
-            cancel_stale(self)                                       -- stonehearth_expanded_buildfix: as stock drops its timer here
-            if self._reap_timer then                                 -- stock timer armed before the fix
-               self._reap_timer:destroy()
-               self._reap_timer = nil
-            end
-         end
-      end
-
-      self._workers[id] = cost
    end
 end
 
+local function fix_permit_reap()
+   if not config('permit_reap', true) then
+      return 'switched off (mods.stonehearth_expanded_buildfix.permit_reap = false)'
+   end
+   local CP = radiant.mods.require('stonehearth.components.building2.plan.chunk_permits')
+   if type(CP) ~= 'table' then
+      return 'ChunkPermits not found'
+   end
+   if other_installed() and type(radiant.on_game_loop_once) == 'function' then
+      radiant.on_game_loop_once('stonehearth_expanded_buildfix permit_reap (after the other mod)', function()
+         local ok, why = pcall(install_permit_reap, CP, true)
+         log('permit_reap: ' .. (not ok and ('NOT applied at the first game loop (error: ' .. tostring(why) .. ')')
+               or why and ('NOT applied at the first game loop (' .. tostring(why) .. ')')
+               or 'applied at the first game loop (after the other mod\'s install; its fix of this bug steps aside, its fix of another bug kept)'))
+      end)
+      return LATER
+   end
+   return install_permit_reap(CP, false)
+end
+
 -- FIX ladder_keep ---------------------------------------------------------------------------------------------------------
--- scaffolding.lua:290-345 Scaffolding:_update_required_ladders runs after every change of the scaffolding's shape (every
--- block placed on it). Stock drops ALL of the scaffolding's ladder requests and requests a ladder at the low corner of
--- each top section that needs one. Scaffolding rises separately for each piece of a wall (a window splits a wall into
--- pieces that finish at different heights: a U-shaped dip in front of the window), so section corners keep moving: the
--- ladder in use loses its request and is torn down, a new one is ordered a block or two away, and a builder up in the dip
--- is stranded until it stands. Now: a section that needs a ladder keeps an existing ladder that still reaches its top
--- (same top height, inside the section's footprint); only a section without one gets a new ladder at its corner (as
--- stock), and only ladders that no longer serve any section are dropped. Unchanged ladders are not dropped and
--- re-requested any more (stock flipped them to teardown and back on every change).
+-- Scaffolding:_update_required_ladders (scaffolding.lua:290-344) runs each time the scaffolding's shape changes, i.e. for
+-- every block put on it. Stock first throws away every ladder request the scaffolding holds (_clear_ladders, :335), then
+-- asks again for one ladder per top section that needs one, at the min corner of the section's last top block
+-- (:336-343). A wall's scaffolding grows piece by piece (a window splits the wall into parts that reach full height at
+-- different times, leaving a U-shaped gap in front of the window), so the sections and their corners shift as the work
+-- goes on: the ladder being climbed loses its request and is taken down, a replacement is ordered a block or two away,
+-- and a builder up in the gap is stuck until the new one stands. Now an existing ladder is kept for a section that needs
+-- one when it still serves it: it climbs to the section's top height and stands within the footprint of one of the
+-- section's top blocks. Only a section that has no such ladder gets a new request at its corner, placed as stock places
+-- it, and only ladders that serve no section any more are released. Ladders that still fit are no longer dropped and
+-- requested again on every change (stock sent them to teardown and back each time).
 local SCAFFOLDING_FILE = 'stonehearth/components/building2/scaffolding/scaffolding.lua'
 
 local function fix_ladder_keep()
-   if rawget(_G, 'aoc') ~= nil then
-      return 'AOC is installed (its V-913 does this)'
+   if rawget(_G, OTHER_MOD) ~= nil then
+      return 'another mod is installed (its own fix does this)'
    end
    if not config('ladder_keep', false) then   -- parked: not what the user asked for; opt-in only
       return 'off (opt-in: mods.stonehearth_expanded_buildfix.ladder_keep = true)'
@@ -461,7 +470,7 @@ end
 --  - a rescue on a fresh ladder (no other request at its base) is a user extension (user_removable), so the stock
 --    "Remove ladder" command can take it down, also in a game without this fix; the player removing it is respected
 --    (no new ladder for that hearthling until it has moved);
---  - when this session does not run the fix (switched off, AOC installed, a stock API missing), the rescues saved by an
+--  - when this session does not run the fix (switched off, another mod's version installed, a stock API missing), the rescues saved by an
 --    earlier session are released once the game is loaded, so their ladders do not stay for good.
 local TRAP_CHECK_MS = 10000      -- interval of the check, game state time (= real time at 1x; stops while paused)
 local TRAP_MAX_AREA = 12         -- walkable spots reachable from where it stands (step up / down at most one block)
@@ -537,9 +546,9 @@ end
 stonehearth_expanded_buildfix._release_ladder_request = release_ladder_request      -- (offline test)
 
 local function fix_trapped_ladder()
-   if rawget(_G, 'aoc') ~= nil then
-      pcall(release_saved_rescues_at_load, 'AOC is installed')
-      return 'AOC is installed (its V-906 rescue ladder)'
+   if rawget(_G, OTHER_MOD) ~= nil then
+      pcall(release_saved_rescues_at_load, 'another mod is installed')
+      return 'another mod is installed (its own rescue ladder)'
    end
    if not config('trapped_ladder', true) then
       pcall(release_saved_rescues_at_load, 'trapped_ladder is switched off')
@@ -1273,7 +1282,7 @@ local function fix_path_restart_scaled()
 end
 
 -- FIX unveil_once and unveil_when_clear (both on by default, GAMEPLAY: a finished building's unveil) ---------------------------
--- AOC list V-904, V-934, catalogue F4 (our words). Stock building_completion_job.lua: start (31-57) sends the citizens
+-- Catalogue F4 (our words). Stock building_completion_job.lua: start (31-57) sends the citizens
 -- standing in the building's box (its bounds grown by 2) to its root point and starts the 30 s real-time "congregate"
 -- timer; _start_unveil (90-127) runs when all of them got there (the congregate task's notify_completed, 74-80), or when
 -- the timer fires, and takes every ladder and scaffolding of the building down (0.1 s steps).
@@ -1287,8 +1296,8 @@ end
 --    player stands on a support inside the box (a scaffolding block or ladder in its cell or the cell below; any such
 --    entity counts, also ladders a player or trapped_ladder placed, not only this building's), it waits, checking every
 --    second, until nobody does, at most 30 s more (then as stock). Only citizens ON a support are seen: a builder on the
---    finished upper floor or roof whose way down is one of the support ladders is not, and can still be left up there
---    (V-904 partly). Once it starts, stock's unveil runs unchanged (and again on a later call, unless unveil_once is on).
+--    finished upper floor or roof whose way down is one of the support ladders is not, and can still be left up there.
+--    Once it starts, stock's unveil runs unchanged (and again on a later call, unless unveil_once is on).
 -- The job is saved with the building (building.lua:931) and restored on load (:102-104), timers and all: every handle is
 -- destroyed only if it still has a destroy method (as stock's destroy does), and a wait that was running when the game
 -- was saved is dropped at restore (stock's restore then finishes the unveil at once).
@@ -1314,8 +1323,8 @@ local function load_completion_job()
 end
 
 local function fix_unveil_once()
-   if rawget(_G, 'aoc') ~= nil then
-      return 'AOC is installed'
+   if rawget(_G, OTHER_MOD) ~= nil then
+      return 'another mod is installed'
    end
    if config('unveil_once', true) ~= true then
       return 'off (mods.stonehearth_expanded_buildfix.unveil_once = false; default true)'
@@ -1346,8 +1355,8 @@ local function fix_unveil_once()
 end
 
 local function fix_unveil_when_clear()
-   if rawget(_G, 'aoc') ~= nil then
-      return 'AOC is installed'
+   if rawget(_G, OTHER_MOD) ~= nil then
+      return 'another mod is installed'
    end
    if config('unveil_when_clear', true) ~= true then
       return 'off (mods.stonehearth_expanded_buildfix.unveil_when_clear = false; default true)'
@@ -1484,7 +1493,7 @@ local function fix_unveil_when_clear()
          .. UNVEIL_WAIT_CAP_S .. ' s for anyone standing on them)')
 end
 
--- FIX unveil_rescue (on by default, GAMEPLAY, un-stranding only; AOC list V-904 rest, V-146, V-919; catalogue F4, E13) -------
+-- FIX unveil_rescue (on by default, GAMEPLAY, un-stranding only; catalogue F4, E13) ----------------------------------------
 -- When a finished building's unveil is done, stock building.lua:950-973 Building:_unveil_done has the last of its supports
 -- taken down (the scaffolding set and the "reachability" ladders; the completion job poofed the support ladders and
 -- scaffolding before). Whoever of the player is still up on the building then has no way down: a builder on the roof or
@@ -1507,8 +1516,8 @@ local RESCUE_CHECKS_MS = { 5000, 20000 }   -- game state time after _unveil_done
 local RESCUE_MAX_SPOTS = 2048
 
 local function fix_unveil_rescue()
-   if rawget(_G, 'aoc') ~= nil then
-      return 'AOC is installed'
+   if rawget(_G, OTHER_MOD) ~= nil then
+      return 'another mod is installed'
    end
    if config('unveil_rescue', true) ~= true then
       return 'off (mods.stonehearth_expanded_buildfix.unveil_rescue = false; default true)'
@@ -2167,6 +2176,8 @@ function stonehearth_expanded_buildfix:_apply()
       local ok, err = pcall(APPLY[name])
       if not ok then
          log(name .. ': NOT applied (error: ' .. tostring(err) .. ')')
+      elseif err == LATER then
+         log(name .. ': waits for the first game loop (another mod is installed; decided after its install)')
       elseif err then
          log(name .. ': NOT applied (' .. tostring(err) .. ')')
       else

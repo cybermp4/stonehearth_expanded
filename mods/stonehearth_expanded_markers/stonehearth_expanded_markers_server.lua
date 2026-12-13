@@ -29,6 +29,7 @@ if rawget(_G, 'stonehearth_expanded_markers') ~= nil then
 end
 
 stonehearth_expanded_markers = {}
+local OTHER_MOD = 'aoc'             -- the name the other mod uses: its global, its mod-list entry, its patch folder
 
 local ATTENTION_EFFECT = 'stonehearth:effects:attention_effect'
 local NEEDS_MATERIALS_EFFECT = '/stonehearth/data/effects/attention_effect/needs_materials_effect.json'
@@ -100,16 +101,16 @@ local function same_span(fn, file, first, last)
    return info ~= nil and type(info.source) == 'string' and info.source:find(file, 1, true) ~= nil
          and info.linedefined == first and info.lastlinedefined == last
 end
--- true when fn was defined in AOC's (Workshop 3783969029) file aoc/patches/<file>; only the path is read (docs\aoc_best_of.md)
-local function aoc_holds(fn, file)
+-- true when fn was defined in the given patch file of another mod; only the path is read
+local function twin_holds(fn, file)
    if type(fn) ~= 'function' or not debug or not debug.getinfo then
       return false
    end
    local info = debug.getinfo(fn, 'S')
    return info ~= nil and type(info.source) == 'string'
-         and (info.source:gsub('\\', '/')):find('aoc/patches/' .. file, 1, true) ~= nil
+         and (info.source:gsub('\\', '/')):find(OTHER_MOD .. '/patches/' .. file, 1, true) ~= nil
 end
-stonehearth_expanded_markers._aoc_holds = aoc_holds                                  -- (offline test)
+stonehearth_expanded_markers._twin_holds = twin_holds                                  -- (offline test)
 
 -- needs_materials ------------------------------------------------------------------------------------------------------
 local wrappers = setmetatable({}, { __mode = 'k' })   -- functions made by wrap (so a second wrap returns the same one)
@@ -185,25 +186,45 @@ local function fix_needs_materials()
    else
       table.insert(skipped, 'building_monitor (not the stock _update_material_status, building_monitor.lua:144-164)')
    end
-   -- With AOC (docs\aoc_best_of.md): AOC has no fix of this bug. Its V-442 (ACE games: no material check for the
-   -- "no material" sentinel, another bug; aoc/patches/v442_nomaterial.lua) wraps this function: for the sentinel it
-   -- returns at once, otherwise it calls the function under it with the same arguments. When AOC loaded first, ours goes
-   -- over it (the sentinel makes no "!" either way; a real material still gets the hammer sign), and four sibling methods
-   -- that neither ACE nor AOC replace check town.lua. When ours loaded first, V-442's own check refuses ours (as before).
-   local okt, Town = pcall(radiant.mods.require, 'stonehearth.services.server.town.town')
-   local town_check = okt and type(Town) == 'table' and Town._check_inventory_has_building_material
-   local over_v442 = false
-   if okt and type(Town) == 'table' and aoc_holds(town_check, 'v442_nomaterial.lua') then
-      over_v442 = same_span(Town._update_build_mode_for_entity, TOWN_FILE, 1182, 1210)
-            and same_span(Town._update_build_tasks, TOWN_FILE, 1213, 1217)
-            and same_span(Town._start_new_build_tasks, TOWN_FILE, 1283, 1321)
-            and same_span(Town.set_requested_build_task, TOWN_FILE, 1397, 1411)
+   -- With another mod: it has no fix of this bug. Its fix of another bug (ACE games: no material check for the
+   -- "no material" sentinel; v442_nomaterial.lua) wraps this function: for the sentinel it returns at once, otherwise it
+   -- calls the function under it with the same arguments. When the other mod loaded first, ours goes over it (the
+   -- sentinel makes no "!" either way; a real material still gets the hammer sign), and four sibling methods that
+   -- neither ACE nor the other mod replace check town.lua. When ours loaded first, that fix's own check refused ours and
+   -- it was lost. (2026-12-12, D.0) So with the other mod loaded in an ACE game this part waits for its install (below).
+   local function town_part()                                    -- its done / skipped entry, and whether it is done
+      local okt, Town = pcall(radiant.mods.require, 'stonehearth.services.server.town.town')
+      local town_check = okt and type(Town) == 'table' and Town._check_inventory_has_building_material
+      local over_v442 = false
+      if okt and type(Town) == 'table' and twin_holds(town_check, 'v442_nomaterial.lua') then
+         over_v442 = same_span(Town._update_build_mode_for_entity, TOWN_FILE, 1182, 1210)
+               and same_span(Town._update_build_tasks, TOWN_FILE, 1213, 1217)
+               and same_span(Town._start_new_build_tasks, TOWN_FILE, 1283, 1321)
+               and same_span(Town.set_requested_build_task, TOWN_FILE, 1397, 1411)
+      end
+      if over_v442 or (okt and type(Town) == 'table' and same_span(town_check, TOWN_FILE, 1323, 1390)) then
+         Town._check_inventory_has_building_material = stonehearth_expanded_markers.wrap(town_check)
+         return over_v442 and 'town (over another mod\'s pass-through, v442_nomaterial.lua)' or 'town', true
+      end
+      return 'town (not the stock _check_inventory_has_building_material, town.lua:1323-1390)', false
    end
-   if over_v442 or (okt and type(Town) == 'table' and same_span(town_check, TOWN_FILE, 1323, 1390)) then
-      Town._check_inventory_has_building_material = stonehearth_expanded_markers.wrap(town_check)
-      table.insert(done, over_v442 and 'town (over AOC\'s V-442 pass-through, aoc/patches/v442_nomaterial.lua)' or 'town')
+   -- This file applies at radiant:required_loaded, in no fixed order with ACE's listener of it, inside which the other
+   -- mod installs (in game 12-12 05:51: the title-screen session after it, the game session before it). With the other
+   -- mod loaded in an ACE game the Town part therefore runs right after stonehearth_expanded_ace's apply, which waits for
+   -- its install in every boot (its apply_after_aoc); stonehearth_expanded_ace.queue_after_our_apply returns false once
+   -- that apply has run (the other mod installed): then at once, as before.
+   local sea = rawget(_G, 'stonehearth_expanded_ace')
+   if rawget(_G, OTHER_MOD) ~= nil and rawget(_G, 'stonehearth_ace') ~= nil and type(sea) == 'table'
+         and type(sea.queue_after_our_apply) == 'function'
+         and sea.queue_after_our_apply(function()
+               local entry, ok = town_part()
+               log('needs_materials: ' .. (ok and 'hammer sign for ' or 'left as stock: ') .. entry
+                     .. ' (another mod is loaded: this part waited for its install)')
+            end) then
+      table.insert(done, 'town (later: another mod is loaded, this part waits for its install)')
    else
-      table.insert(skipped, 'town (not the stock _check_inventory_has_building_material, town.lua:1323-1390)')
+      local entry, ok = town_part()
+      table.insert(ok and done or skipped, entry)
    end
    if #done == 0 then
       return 'nothing to patch: ' .. table.concat(skipped, '; ')

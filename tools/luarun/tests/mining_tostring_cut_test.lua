@@ -5,7 +5,7 @@
 -- put into fake stock classes as ACE's mixin does) and the REAL stonehearth_expanded_ace_server.lua. A fake world digs
 -- blocks: _mine_block -> mine_point (landmark or not, strength bonus) -> the mining service's roll_loot -> loot tables
 -- (each_of / some_of entries, items, spawns, nested bags, a bag that holds itself: ACE's log:error line).
---  A. off by default / 0 / a bad value; on with 1 and 2; AOC; one ACE file moved (that function left as ACE's, the
+--  A. off by default / 0 / a bad value; on with 1 and 2; the other mod; one ACE file moved (that function left as ACE's, the
 --     others patched); all moved; table_tostring not stock's at the load: stand-downs
 --  B. for five log-level settings (all lines off; only the DEBUG line; all on; loot table on / mining off; mining on /
 --     loot table off), every other category at the other level, 40 seeds x 25 digs each: ACE's functions and the
@@ -232,7 +232,7 @@ local function world(opts)
    W.cfg, W.modlog, W.lines, W.trace = opts.cfg or {}, {}, {}, {}
    W.level, W.cat_levels = opts.level or 3, opts.cat_levels or {}
    W.tts.n = 0
-   _G.aoc = opts.aoc and {} or nil
+   _G.aoc = opts.other_mod and {} or nil
    _G.stonehearth_expanded_ace = nil
    _G.class = function() return {} end
    W.landmark_lib = { get_loot_from_region = function(inter, types)
@@ -374,8 +374,8 @@ expect(has('mining_tostring_cut: applied') and has('mining_tostring_cut: on (rol
 expect(patched_count() == 4 and W.MTC.mode == 1, 'A: 1 -> four patched')
 world({ cfg = VERIFY })
 expect(has('mining_tostring_cut: applied') and has('VERIFY: skipped pretty-prints made anyway') and W.MTC.mode == 2, 'A: 2 -> verify')
-world({ cfg = ON, aoc = true })
-expect(has('mining_tostring_cut: NOT applied (AOC is installed)') and patched_count() == 0, 'A: AOC')
+world({ cfg = ON, other_mod = true })
+expect(has('mining_tostring_cut: NOT applied (another mod is installed)') and patched_count() == 0, 'A: the other mod')
 world({ cfg = ON, moved = { lt = true } })
 expect(has('mining_tostring_cut: applied') and has('left as they are: roll_loot (stonehearth_ace/monkey_patches/ace_loot_table.lua:232-358)'),
        'A: loot table moved -> left: ' .. table.concat(W.modlog, ' / '))

@@ -1,5 +1,5 @@
 -- Offline test for combat_music_hold (stonehearth_expanded_bugfix client, stock games) and combat_music_hold_ace (stonehearth_expanded_ace client
--- PATCH 27, ACE games); opt-in, audio; catalogue B11 / AOC README V-804. Loads the REAL stock client sound_service.lua
+-- PATCH 27, ACE games); opt-in, audio; catalogue B11 / . Loads the REAL stock client sound_service.lua
 -- (1.1.0.949) and the REAL ACE 0.9.6.21b ace_sound_service.lua, with the game's real sound constants (stock JSON, plus
 -- ACE's mixinto for the ACE runs); _radiant.audio is recorded, frames (_change_music) and real time are driven by hand.
 --  A. stock, a raid with a 5 s pause (last visible raider dead, the next group engages): stock fades the combat music

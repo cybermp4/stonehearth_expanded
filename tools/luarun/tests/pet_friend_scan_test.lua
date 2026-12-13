@@ -3,7 +3,7 @@
 -- same order, the same count (or the same error). The suspended check is the REAL radiant entities.lua code (its two
 -- functions at their own lines) and the REAL BuffsComponent (stock alone with stock's class library, and stock + ACE
 -- 0.9.6.21b's ace_buffs_component mixed in with ACE's class library, as in the game).
---  A. stand-downs: AOC, the switch off, a moved pet_lib function, radiant.entities not stock's; at the first call: a
+--  A. stand-downs: the other mod, the switch off, a moved pet_lib function, radiant.entities not stock's; at the first call: a
 --     moved has_buff, unknown buff writers
 --  B. stock class, a random town (citizens of three players, two friendly; moves, nil and NaN locations, suspended
 --     buff on / off / stacked, other buffs, buffs component removed / added, citizens destroyed (left in the list) and
@@ -216,9 +216,9 @@ local function setup(variant, cfg)
    W.pet_lib = pet_lib
    return pet_lib
 end
-local function apply(cfg_aoc)
+local function apply(cfg_other)
    _G.stonehearth_expanded_aifix = nil
-   _G.aoc = cfg_aoc and {} or nil
+   _G.aoc = cfg_other and {} or nil
    assert(loadstring(MOD_SRC, '@stonehearth/stonehearth_expanded/aifix_server.lua'))()
    W.required_loaded()
    _G.aoc = nil
@@ -384,8 +384,8 @@ do
    setup('stock', {})
    local f = W.pet_lib.get_friends_nearby
    apply(true)
-   -- aoc-best-of-2: ours runs with AOC (ours first: AOC's V-1254 then skips; AOC first: aoc_best_of2_ai_test)
-   expect(has('pet_friend_scan: applied') and W.pet_lib.get_friends_nearby ~= f, 'A: AOC installed, the stock function in the slot: applied')
+   -- best-of-2: ours runs with the other mod (ours first: the other mod's fix then skips; the other mod first: other_best_of2_ai_test)
+   expect(has('pet_friend_scan: applied') and W.pet_lib.get_friends_nearby ~= f, 'A: the other mod installed, the stock function in the slot: applied')
    setup('stock', { pet_friend_scan = false })
    f = W.pet_lib.get_friends_nearby
    apply()

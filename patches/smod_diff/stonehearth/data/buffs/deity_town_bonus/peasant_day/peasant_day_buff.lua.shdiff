@@ -1,0 +1,9 @@
+SHEXPDIFF 1
+base 83F4820BF49FA3082E73199501097ED17608554B396664D33E7A440545D36732 13
+result 2086FF106596EF9FC6C20E4C10B922D7ACDC32FFB5A0EECA16C968B0E368C92A 13
+@ 1 1 1
+local stonehearth_expanded_baked_ok, stonehearth_expanded_baked = pcall(require, 'stonehearth.stonehearth_expanded.baked'); stonehearth_expanded_baked_ok = stonehearth_expanded_baked_ok and type(stonehearth_expanded_baked) == 'table'   -- [stonehearth_expanded] (that file explains it)
+@ 3 1 1
+   if buff._is_restore and stonehearth_expanded_baked_ok and stonehearth_expanded_baked.on('deity_day_restore') then stonehearth_expanded_baked.ran('deity_day_restore', 'a loaded town day bonus did not hand out its citizen bonus again') return end local player_id = radiant.entities.get_player_id(entity)   -- [stonehearth_expanded] deity_day_restore: buff.lua runs this again for the loaded town buff (restore :52, _create_buff :109); the citizen buffs it adds are persistent and "renew_duration", so stock restarted their 24 h at every load (and gave them to citizens who came later). On: only when the town buff is added
+@ 11 1 1
+if stonehearth_expanded_baked_ok then stonehearth_expanded_baked.own('deity_day_restore', PeasantDayBuffScript, 'on_buff_added', PeasantDayBuffScript.on_buff_added, { 'v510_daybonus_restore.lua' }) end   -- [stonehearth_expanded]

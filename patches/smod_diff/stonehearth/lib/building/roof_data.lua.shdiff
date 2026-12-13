@@ -1,0 +1,33 @@
+SHEXPDIFF 1
+base 23264968F8BE34FC4A054703EE8FEBFB5E5AC6DDBE9DB9FE58CA4C3019A7C3A4 957
+result 61CF19737B4D679A18C9CBDC92E09AFDABF3E089A04929CEE4F1F11550C03058 957
+@ 11 1 1
+local stonehearth_expanded_baked_ok, stonehearth_expanded_baked = pcall(require, 'stonehearth.stonehearth_expanded.baked'); stonehearth_expanded_baked_ok = stonehearth_expanded_baked_ok and type(stonehearth_expanded_baked) == 'table'   -- [stonehearth_expanded] base-game fixes baked into this file (baked.lua explains the lines)
+@ 20 2 2
+local stonehearth_expanded_shapes = setmetatable({}, { __mode = 'k' })   -- [stonehearth_expanded] roof_shape_once: roof -> { the roof shape its __init set in this game session, the perimeter it was computed from } (a loaded roof is never in it; dangerous_simplify_perimeter :818-820 changes the perimeter alone)
+local stonehearth_expanded_fresh = setmetatable({}, { __mode = 'k' })   -- [stonehearth_expanded] roof_mask_once: roof -> the wall map its __init masked (:224), until its first deferred_build
+@ 210 1 1
+function RoofData:__init(building_id, bid, perimeter, wall_map, origin, options, fusing, invisible, roof_brush, wall_brush, column_brush, fixtures, masks, masked, supports, supported, adjacent, color_region, invalid, hole_region, stonehearth_expanded_roof_shape)   -- [stonehearth_expanded] roof_shape_once: the last argument is only ever given by _new (:641)
+@ 218 1 1
+   self.roof_shape = stonehearth_expanded_roof_shape or self:compute_collision_shape(self.perimeter, self.options) if stonehearth_expanded_baked_ok and stonehearth_expanded_baked.on('roof_shape_once') then stonehearth_expanded_shapes[self] = { self.roof_shape, self.perimeter } end   -- [stonehearth_expanded] roof_shape_once: a shape handed in by _new is the one this line computes from the same perimeter, options and brush
+@ 223 1 1
+   self.wall_map = wall_map:apply_mask(wall_mask) if stonehearth_expanded_baked_ok and stonehearth_expanded_baked.on('roof_mask_once') then stonehearth_expanded_fresh[self] = self.wall_map end   -- [stonehearth_expanded] roof_mask_once
+@ 235 1 1
+if stonehearth_expanded_baked_ok then stonehearth_expanded_baked.own('roof_shape_once', RoofData, '__init', RoofData.__init, { 'v403_roofshape.lua' }) end   -- [stonehearth_expanded]
+@ 246 2 2
+   local stonehearth_expanded_masked = stonehearth_expanded_fresh[self] ~= nil and stonehearth_expanded_fresh[self] == self.wall_map and self.total_mask:empty() stonehearth_expanded_fresh[self] = nil local new_mask = not stonehearth_expanded_masked and self.total_mask + self.roof_shape:extruded('y', 0, height)   -- [stonehearth_expanded] roof_mask_once: with no mask of its own, new_mask is :223's wall_mask, which __init already applied to this very wall map (:224)
+   if stonehearth_expanded_masked then stonehearth_expanded_baked.ran('roof_mask_once', 'a new roof without masks kept the wall map __init had masked with the same mask (stock masked it again for the same walls)') else self.wall_map = self.wall_map:apply_mask(new_mask) end   -- [stonehearth_expanded] WallMap:apply_mask (wall_map.lua:161-189) sets each wall's mask from the mask and the walls' shapes only, so a second pass with the same mask gives the same walls
+@ 251 1 1
+if stonehearth_expanded_baked_ok then stonehearth_expanded_baked.own('roof_mask_once', RoofData, 'deferred_build', RoofData.deferred_build, { 'v366_roofmask.lua' }) end   -- [stonehearth_expanded]
+@ 563 1 1
+local function stonehearth_expanded_shape_for(self, perimeter, options, roof_brush, computed) if roof_brush ~= self.roof_brush or type(options.gradient) ~= 'table' or not (stonehearth_expanded_baked_ok and stonehearth_expanded_baked.on('roof_shape_once')) then return nil end for _, v in pairs(options.gradient) do if not v then return nil end end if computed then return computed end local made = stonehearth_expanded_shapes[self] if made and self.roof_shape ~= nil and made[1] == self.roof_shape and rawequal(made[2], perimeter) and rawequal(perimeter, self.perimeter) then return self.roof_shape:duplicate() end return nil end   -- [stonehearth_expanded] roof_shape_once: the shape __init would compute (:219 reads the perimeter, _format_options(options) and the brush), or nil; compute_collision_shape (:412-473) reads slope, max_height, y_offset, the gradient keys and the four margins, which _format_options (:39-66) copies except false gradient values
+@ 614 1 1
+   local stonehearth_expanded_shape   -- [stonehearth_expanded] roof_shape_once: the shape :617 computes, handed to the new roof
+@ 616 1 1
+      local roof_shape = self:compute_collision_shape(perimeter, options) stonehearth_expanded_shape = roof_shape   -- [stonehearth_expanded] roof_shape_once
+@ 619 1 1
+   stonehearth_expanded_shape = stonehearth_expanded_shape_for(self, perimeter, options, roof_brush, stonehearth_expanded_shape) if stonehearth_expanded_shape then stonehearth_expanded_baked.ran('roof_shape_once', 'a roof edit handed its roof shape to the new roof (stock computed the same shape again in __init)') end   -- [stonehearth_expanded] roof_shape_once: stock built the roof shape twice per edit (:617 and :219), or once more when nothing it depends on changed
+@ 640 1 1
+      hole_region, stonehearth_expanded_shape)   -- [stonehearth_expanded] roof_shape_once: nil = __init computes it, as stock
+@ 642 1 1
+if stonehearth_expanded_baked_ok then stonehearth_expanded_baked.own('roof_shape_once', RoofData, '_new', RoofData._new, { 'v403_roofshape.lua' }) end   -- [stonehearth_expanded]

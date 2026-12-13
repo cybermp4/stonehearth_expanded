@@ -1,4 +1,4 @@
--- Offline test for stonehearth_expanded_ace PATCH 65, 67 and 68 (AOC batch 3, server side) on the real Workshop ACE 0.9.6.21b
+-- Offline test for stonehearth_expanded_ace PATCH 65, 67 and 68 (the other mod batch 3, server side) on the real Workshop ACE 0.9.6.21b
 -- files, loaded under their real names so the span checks see ACE's code. Each case runs ACE's code (switch 0) and the
 -- patched code (switch on) on the same mocks (all three on by default since 2026-11-22):
 --  65 place_on_structure_recheck (on by default)  a support torn down / an item destroyed during the placement animation:

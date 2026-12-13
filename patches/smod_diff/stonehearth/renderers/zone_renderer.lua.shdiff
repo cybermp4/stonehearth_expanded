@@ -1,0 +1,25 @@
+SHEXPDIFF 1
+base 7FD8A6A61D39C02B33BB33C0A3D1D7B99BCA1A653B24600B86BDF9075DD063C6 273
+result 8FAE4B7D76344C7B3DA73C911B13FCBB846304C876BBF779DCFFE021D07FD980 273
+@ 4 1 1
+local stonehearth_expanded_baked_ok, stonehearth_expanded_baked = pcall(require, 'stonehearth.stonehearth_expanded.baked'); stonehearth_expanded_baked_ok = stonehearth_expanded_baked_ok and type(stonehearth_expanded_baked) == 'table'   -- [stonehearth_expanded] base-game fixes baked into this file (baked.lua explains the lines)
+@ 6 1 1
+local function stonehearth_expanded_cv(c) if type(c) ~= 'userdata' then return nil end local ok, v = pcall(function() return c:to_integer() end) if ok and type(v) == 'number' then return v end return nil end local stonehearth_expanded_first = true local function stonehearth_expanded_kept() if stonehearth_expanded_first then stonehearth_expanded_first = false stonehearth_expanded_baked.ran('zone_node_reuse', 'a zone update with the same region, colours and view: its nodes are kept (said once)') end end   -- [stonehearth_expanded] zone_node_reuse: a colour's value (nil = not a colour: no reuse)
+@ 9 1 1
+local function stonehearth_expanded_designation_key(self) local b, i = stonehearth_expanded_cv(self._designation_color_border), stonehearth_expanded_cv(self._designation_color_interior) if not (b and i) then return nil end return self._stonehearth_expanded_gen .. ':' .. b .. ':' .. i .. ':' .. (self:_show_hud_view() and 1 or 0) end local function stonehearth_expanded_ground_key(self) local i, b = stonehearth_expanded_cv(self._ground_color_interior), stonehearth_expanded_cv(self._ground_color_border) if not (i and b) then return nil end return self._stonehearth_expanded_gen .. ':' .. i .. ':' .. b end   -- [stonehearth_expanded] zone_node_reuse: every input of a node (the region by its set_region count; parent node and collision mode never change)
+@ 85 1 1
+-- [stonehearth_expanded] zone_node_reuse (exact, switch mods.stonehearth.stonehearth_expanded_zone_node_reuse): the stockpile, field, pasture and trapping renderers call set_size on every update of their datastore (stockpile_renderer.lua:33-36: every item stocked or taken), and stock made a new region and destroyed and re-created the designation and ground nodes (:94-99, :246-271) each time, also when nothing they are made from had changed. Now set_size with the size it already has keeps the region, and each node is kept when the region, its colours (by value) and, for the designation node, the HUD view (:234-237) are the ones it was made with; any change re-creates it as in stock. The switch off runs stock's code.
+@ 88 1 1
+   if stonehearth_expanded_baked_ok and self._stonehearth_expanded_size_x ~= nil and self._stonehearth_expanded_size_x == size.x and self._stonehearth_expanded_size_y == size.y and stonehearth_expanded_baked.on('zone_node_reuse') then self:_regenerate_designation_node() self:_regenerate_ground_node() else self:set_region(Region2(Rect2(Point2.zero, size))) if stonehearth_expanded_baked_ok then self._stonehearth_expanded_size_x, self._stonehearth_expanded_size_y = size.x, size.y end end   -- [stonehearth_expanded] zone_node_reuse
+@ 91 1 1
+if stonehearth_expanded_baked_ok then stonehearth_expanded_baked.own('zone_node_reuse', ZoneRenderer, 'set_size', ZoneRenderer.set_size, { 'v120_client.lua' }) end
+@ 94 1 1
+   self._region = region self._stonehearth_expanded_gen = (self._stonehearth_expanded_gen or 0) + 1 self._stonehearth_expanded_size_x = nil   -- [stonehearth_expanded] zone_node_reuse: a new region
+@ 246 1 1
+   local stonehearth_expanded_key = stonehearth_expanded_baked_ok and self._stonehearth_expanded_gen and stonehearth_expanded_baked.on('zone_node_reuse') and stonehearth_expanded_designation_key(self) or nil if stonehearth_expanded_key and self._designation_node and self._stonehearth_expanded_designation_made == stonehearth_expanded_key then stonehearth_expanded_kept() return end self:_destroy_designation_node()   -- [stonehearth_expanded] zone_node_reuse
+@ 251 1 1
+                                  self._designation_color_border, self._designation_color_interior, self._use_coarse_collision) self._stonehearth_expanded_designation_made = stonehearth_expanded_key
+@ 264 1 1
+   local stonehearth_expanded_key = stonehearth_expanded_baked_ok and self._stonehearth_expanded_gen and stonehearth_expanded_baked.on('zone_node_reuse') and stonehearth_expanded_ground_key(self) or nil if stonehearth_expanded_key and self._ground_node and self._stonehearth_expanded_ground_made == stonehearth_expanded_key then stonehearth_expanded_kept() return end self:_destroy_ground_node()   -- [stonehearth_expanded] zone_node_reuse
+@ 268 1 1
+                          self._ground_color_interior, self._ground_color_border) self._stonehearth_expanded_ground_made = stonehearth_expanded_key

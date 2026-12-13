@@ -1,0 +1,16 @@
+SHEXPDIFF 1
+base B126D52D01967A1774F8E22E08EC5ADE55A729DFDCFD69620AC06A12596ECB2D 975
+result 83FAF0B1B58EF2A81EC0920E7BF1FCC0867A85BCA92242BCD72B8A7572E572F9 975
+@ 22 1 1
+local stonehearth_expanded_baked_ok, stonehearth_expanded_baked = pcall(require, 'stonehearth.stonehearth_expanded.baked'); stonehearth_expanded_baked_ok = stonehearth_expanded_baked_ok and type(stonehearth_expanded_baked) == 'table'   -- [stonehearth_expanded] base-game fixes baked into this file (baked.lua explains the lines)
+@ 400 1 1
+local function stonehearth_expanded_missing_alias(parts) for _, json in pairs(parts) do if type(json) == 'table' and json.__classname == 'stonehearth:FixtureData' and type(json.uri) == 'string' and radiant.resources.convert_to_canonical_path(json.uri) == nil then local ok, loaded = pcall(radiant.resources.load_json, json.uri) if not ok or loaded == nil then return json.uri end end end return nil end   -- [stonehearth_expanded] template_alias_guard: the first fixture uri of a template that no loaded mod provides (FixtureData_FromJson :189-191 builds every fixture from its json uri), or nil
+@ 413 1 1
+   local stonehearth_expanded_missing = stonehearth_expanded_missing_alias(template.data) if stonehearth_expanded_missing then if stonehearth_expanded_baked_ok then stonehearth_expanded_baked.ran('template_alias_guard', 'a building template names an item no loaded mod provides: it was not loaded') end error(string.format('the building template %s uses %s, which no loaded mod provides (the mod it comes from is missing or off), so it cannot be placed', tostring(template_id), stonehearth_expanded_missing), 0) end   -- [stonehearth_expanded] template_alias_guard: stock made the temp building first (:418) and then failed inside the fixture loader with an engine error, leaving that entity behind
+@ 421 1 1
+   local fixtures = {} local stonehearth_expanded_loaded, stonehearth_expanded_error = pcall(function()   -- [stonehearth_expanded] template_alias_guard: the parts are read inside a pcall (to :430), so a part that fails leaves no temp building behind
+@ 429 2 2
+   bc:finish() end)   -- [stonehearth_expanded] template_alias_guard
+   if not stonehearth_expanded_loaded then radiant.entities.destroy_entity(building) if stonehearth_expanded_baked_ok then stonehearth_expanded_baked.ran('template_alias_guard', 'a building template failed to load: its temp building was destroyed') end error(string.format('the building template %s could not be loaded: %s', tostring(template_id), tostring(stonehearth_expanded_error)), 0) end   -- [stonehearth_expanded] destroyed as the template tool destroys it (template_placement_tool.lua:220)
+@ 433 1 1
+if stonehearth_expanded_baked_ok then stonehearth_expanded_baked.own('template_alias_guard', template_utils, 'load_template_as_temp', template_utils.load_template_as_temp, { 'template_dep_guard.lua' }, { switch = false }) end   -- [stonehearth_expanded]

@@ -1,4 +1,4 @@
--- Offline test for stonehearth_expanded_bugfix combat_music_threat (opt-in, audio; catalogue B11 / V-926 / the ACE "combat music
+-- Offline test for stonehearth_expanded_bugfix combat_music_threat (opt-in, audio; catalogue B11 / the twin / the ACE "combat music
 -- without a fight" report). Loads the REAL stock population_faction.lua (1.1.0.949) and, for the ACE runs, mixes in the
 -- REAL ACE 0.9.6.21b ace_population_faction.lua (its _on_combat_started), with stand-in entities, events and timers. The
 -- combat music follows the threat datastore: stock client plays it while in_combat and threat > 0, ACE while in_combat

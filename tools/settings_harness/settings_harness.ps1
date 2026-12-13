@@ -10,7 +10,7 @@
 # title becomes "ALL OK" or "FAILED n". Hit tests need the buttons inside the viewport (about 1000 px high).
 # ?gp=first / between / after / none: only the Gameplay tab block (1.1 item 2: our section right under ACE's "Stonehearth"
 # section in its mod accordion, whichever is made first; none = no ACE, a plain block at the end).
-# ?foreign=css / all: another mod's Settings layer (our own stand-in for GitHub issue #5, AOC): css = a stylesheet hides
+# ?foreign=css / all: another mod's Settings layer (our own stand-in for GitHub issue #5, the other mod): css = a stylesheet hides
 # every child of the Graphics tab but its own box; all = that, plus a didInsertElement without _super, the System tab
 # drawn again and the Sound tab element replaced. Our blocks must be there once each, shown, and a toggle must save.
 # Mutation run: -Extra <an older stonehearth_expanded_settings.js, e.g. from git show> copies it into the temp folder;

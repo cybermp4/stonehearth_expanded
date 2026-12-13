@@ -1,5 +1,5 @@
 // Stonehearth Expanded: the storage window says when nobody can reach the storage (stonehearth_expanded_bugfix
-// unreachable_storage_warning, AOC list C13; user decision 2026-11-26: only in the storage's own window). The server sets
+// unreachable_storage_warning; user decision 2026-11-26: only in the storage's own window). The server sets
 // the storage component's field shexp_unreachable while no hearthling can stand next to the storage (the same engine
 // question the restock errands ask) and removes it once one can. This adds one line above the window's footer while the
 // field is set: App.StonehearthStockpileView, the window of every public storage, stock's and ACE's (ACE replaces the

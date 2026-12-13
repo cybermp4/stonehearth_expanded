@@ -1,0 +1,9 @@
+SHEXPDIFF 1
+base 0C513B3C5C6FC3851DCF025F0D9374516062378E813D88D418B857E4EC40AF5D 175
+result 223902502BDDF1B4CB1A1F41BC3F95CB0DBB473666BFDD75DC1ED66F248A482D 175
+@ 4 1 1
+local stonehearth_expanded_baked_ok, stonehearth_expanded_baked = pcall(require, 'stonehearth.stonehearth_expanded.baked'); stonehearth_expanded_baked_ok = stonehearth_expanded_baked_ok and type(stonehearth_expanded_baked) == 'table'   -- [stonehearth_expanded] round 3 base-game fixes (that file explains them)
+@ 68 1 1
+   self._sv.swimming_state[id] = nil   -- [stonehearth_expanded] swimming_state_forget: the row on_added made (:36-37) was never removed, so every mover that ever left the world (dead monsters, critters, citizens) kept a saved row, and so did every item ever picked up alive (the _set_swimming above makes a false row for it, :115-116); a mover that comes back gets a new row at on_added (:36-37) before its trace, so no reader sees a difference; an item picked up again gets stock's first-time remove_buff call again (:121), a no-op: its buffs component was made the first time and holds no swimming buff
+@ 77 1 1
+if stonehearth_expanded_baked_ok then stonehearth_expanded_baked.own('swimming_state_forget', SwimmingService, '_destroy_entity_trace', SwimmingService._destroy_entity_trace, { 'v150_wins.lua' }, { switch = false, ace_replaces = true }) end   -- [stonehearth_expanded] the slot check of swimming_state_forget (baked.lua; ACE replaces this function, ace_swimming_service.lua:7-17)

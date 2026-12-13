@@ -20,7 +20,7 @@
 --  G5 a script error in one encounter's next step: logged, the other still moves on
 --  G6 an encounter made after the load whose letter expires (gift_letter_expiry off): not looked at in that session; the
 --     next load moves it on once
---  G7 on by default, off when set to false, a stock file moved: not applied (AOC installed: applied, AOC has no fix of this bug; aoc-best-of)
+--  G7 on by default, off when set to false, a stock file moved: not applied (the other mod installed: applied, the other mod has no fix of this bug; best-of)
 -- ACE game (the stock part stands down):
 --  A1 ACE's listener lost by a load, the letter expired, the quest waiting (PATCH 39 off); the repair moves it on once
 --  A2 the same with PATCH 39 on in the repair session: its re-made listener on the dead letter is removed, exactly once
@@ -28,6 +28,7 @@
 --  A4 The Hunter (before / after the apply): its start makes no listener, so the letter expired even without a load;
 --     the repair moves it on once (PATCH 39 off and on)
 --  A5 ACE's bulletin file shifted: the ACE part not applied; on by default (the ACE part); set to false: both parts off
+--  A6 the other mod (the twins stand-ins) before or after our fixes: the repair applies and moves the quest on once
 -- Usage: luarun.exe <lua dll> gift_letter_expired_repair_test.lua <extracted stonehearth.smod root> <Workshop ACE stonehearth_ace dir>
 --        <stonehearth_expanded_bugfix_server.lua> <stonehearth_expanded_ace_server.lua>
 --        <The Hunter's hunter/monkey_patches/hunter_donation_dialog_encounter.lua> [mutation]
@@ -148,7 +149,7 @@ local function session(opts)
    end
    _G.class = (opts.ace and opts.unclass ~= false) and ACE_CLASS or plain_class
    _G.Bulletin, _G.BulletinBoardService = nil, nil
-   _G.aoc = opts.aoc and {} or nil
+   _G.aoc = opts.other_mod and {} or nil
    _G.stonehearth_ace = opts.ace and {} or nil
    _G.stonehearth_expanded_bugfix, _G.stonehearth_expanded_ace = nil, nil
    _G._radiant = { math = { get_default_rng = function() return { get_int = function(_, a) return a end } end }, csg = { Point3 = {} } }
@@ -225,8 +226,10 @@ local function session(opts)
    if opts.ace then
       assert(loadstring(ACEMOD_SRC, '@stonehearth_expanded_ace/stonehearth_expanded_ace_server.lua'))()
       if opts.hunter == 'before' then hunter_patch() end
+      if opts.other_first then opts.other_first(W) end          -- The other mod installed before our fixes (the game session)
       fire_radiant('stonehearth_ace:server:required_loaded')
       if opts.hunter == 'after' then hunter_patch() end
+      if opts.other_after then opts.other_after(W) end          -- The other mod installed after our fixes (the title session)
    end
    _G.aoc = nil
    -- the bulletin board service: made new, or restored from the save
@@ -294,8 +297,8 @@ new_game(); session({ defaults = true })
 expect(has('gift_letter_expired_repair: applied'), 'G7: applied by default')
 new_game(); session()
 expect(has('gift_letter_expired_repair: NOT applied (off (mods.stonehearth_expanded_bugfix.gift_letter_expired_repair = false; default true))'), 'G7: off when set to false')
-new_game(); session({ cfg = { [REPAIR] = true }, aoc = true })
-expect(has('gift_letter_expired_repair: applied'), 'G7: AOC: applied (AOC has no fix of this bug)')
+new_game(); session({ cfg = { [REPAIR] = true }, other_mod = true })
+expect(has('gift_letter_expired_repair: applied'), 'G7: the other mod: applied (the other mod has no fix of this bug)')
 new_game(); session({ cfg = { [REPAIR] = true }, dde_prefix = '\n' })
 expect(has('gift_letter_expired_repair: NOT applied (DonationDialogEncounter is not the stock one'), 'G7: stock file moved -> not applied')
 new_game(); session({ ace = true, defaults = true })
@@ -412,6 +415,28 @@ for _, order in ipairs({ 'before', 'after' }) do
       flush()
       expect(W.next == 1 and e._sv.bulletin == nil and live_listeners() == 0,
              'A4 (Hunter ' .. order .. ', PATCH 39 ' .. tostring(p39) .. '): the repair moves it on once (' .. W.next .. ')')
+   end
+end
+-- A6 (2026-12-12): the other mod's fix on _destroy_bulletin and the expiry, the twin on start (stand-ins: our own pass-throughs in
+-- chunks named like the other mod's files; the _destroy_bulletin one counts its calls), installed before our fixes (the game
+-- session) or after them (the title session; the identity test reads _destroy_bulletin again at game_loaded): the
+-- repair applies and moves the stuck quest on once, through the twin's _destroy_bulletin
+local v518_calls = 0
+local function twin_stand_ins(Ws)
+   local mk = 'local f, note = ...; return function(...) if note then note() end; return f(...) end'
+   Ws.DDE.start = assert(loadstring(mk, '@aoc/patches/v1225_c.lua'))(Ws.DDE.start, nil)
+   Ws.DDE._destroy_bulletin = assert(loadstring(mk, '@aoc/patches/v518_donationexpiry.lua'))(Ws.DDE._destroy_bulletin, function() v518_calls = v518_calls + 1 end)
+   Ws.Bulletin._on_remove_bulletin_timer = assert(loadstring(mk, '@aoc/patches/v518_donationexpiry.lua'))(Ws.Bulletin._on_remove_bulletin_timer, nil)
+end
+for _, when in ipairs({ 'other_first', 'other_after' }) do
+   for _, p39 in ipairs({ false, true }) do
+      e = ace_stuck({ ace = true })
+      v518_calls = 0
+      session({ ace = true, cfg = { [REPAIR] = true, [EXPIRY] = p39 }, [when] = twin_stand_ins })
+      expect(has('gift_letter_expired_repair: applied'), 'A6 (' .. when .. ', PATCH 39 ' .. tostring(p39) .. '): applied')
+      flush()
+      expect(W.next == 1 and e._sv.bulletin == nil and v518_calls == 1 and live_listeners() == 0,
+             'A6 (' .. when .. ', PATCH 39 ' .. tostring(p39) .. '): once, through the twin\'s _destroy_bulletin (' .. W.next .. ', ' .. v518_calls .. ')')
    end
 end
 print('ACE game ok')

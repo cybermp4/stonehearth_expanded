@@ -1,0 +1,11 @@
+SHEXPDIFF 1
+base F410693DA6EF9746F9A860955F4FFAC976623CACC54F25B16B093343F1ACF4C3 143
+result AFBFEC560CD730096019239D357A55F36A66AAEE6CBA02A7508C0AF17FAB2A36 143
+@ 1 1 1
+local stonehearth_expanded_baked_ok, stonehearth_expanded_baked = pcall(require, 'stonehearth.stonehearth_expanded.baked'); stonehearth_expanded_baked_ok = stonehearth_expanded_baked_ok and type(stonehearth_expanded_baked) == 'table'   -- [stonehearth_expanded] base-game fixes baked into this file (stonehearth_expanded/baked.lua explains them)
+@ 48 1 1
+local function stonehearth_expanded_unfeed_removed(feeder, worker) stonehearth_expanded_baked.ran('feeder_unfeed', 'a worker left a task group: the task actions it was fed go out of its AI') return feeder:_unfeed(worker) end   -- [stonehearth_expanded] feeder_unfeed, see :55
+@ 54 1 1
+   if stonehearth_expanded_baked_ok and stonehearth_expanded_baked.on('feeder_unfeed') then self._worker_removed_listener = radiant.events.listen(self._task_group, 'worker_removed', self, stonehearth_expanded_unfeed_removed) else self._worker_removed_listener = radiant.events.listen(self._task_group, 'worker_remove', self, self._unfeed) end   -- [stonehearth_expanded] feeder_unfeed: TaskGroup:remove_worker fires 'worker_removed' (task_group.lua:124); stock listens for 'worker_remove', which nothing fires, so _unfeed (:95-119) never ran for a worker that left the group and it kept every task action :90-91 gave it
+@ 56 1 1
+if stonehearth_expanded_baked_ok then stonehearth_expanded_baked.own('feeder_unfeed', TaskFeeder, '_start_feeding', TaskFeeder._start_feeding, { 'v180_wins.lua' }) end   -- [stonehearth_expanded]

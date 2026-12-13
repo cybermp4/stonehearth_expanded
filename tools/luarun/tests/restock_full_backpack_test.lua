@@ -5,6 +5,7 @@
 --  B. fix on: full + restocking -> think output (the chain empties the backpack before this step runs); every other case
 --     as ACE (a full backpack outside the restock chain still blocks)
 --  C. a moved ACE function: not applied
+--  D. another mod loaded first (the twin stand-in): ours goes over it, answers full + restocking itself; another mod: not applied
 -- Usage: luarun.exe <lua dll> restock_full_backpack_test.lua <ACE pickup_item_into_backpack_action.lua> <stonehearth_expanded_ace_server.lua>
 local PIB_PATH, MOD_PATH = arg[1], arg[2]
 local function read(p) local f = assert(io.open(p, 'rb')); local s = f:read('*a'); f:close(); return (s:gsub('\r', '')) end
@@ -93,4 +94,23 @@ local moved_fn = Moved.start_thinking
 apply(Moved, 1)
 expect(has('restock_full_backpack: NOT applied (PickupItemIntoBackpack is not the ACE 0.9.6.21b one') and Moved.start_thinking == moved_fn, 'C: moved')
 print('C ok')
+
+-- D (2026-12-12): another mod loaded first: its fix holds start_thinking (stand-in: our own counting pass-through in a chunk named
+-- like the other mod's file): ours goes over it and answers full + restocking itself (the twin not asked); every other case goes
+-- through the twin to ACE's; another mod in the slot: not applied
+local OtherMod = load_pib()
+local v824_calls = 0
+OtherMod.start_thinking = assert(loadstring('local f, note = ...; return function(...) note(); return f(...) end', '@aoc/patches/v824_bpthink.lua'))(
+      OtherMod.start_thinking, function() v824_calls = v824_calls + 1 end)
+apply(OtherMod, 1)
+expect(has('restock_full_backpack: applied') and has('; another mod loaded first: ours answers that case over its fix of the same bug)'), 'D: applied over the twin')
+expect(think(OtherMod, 'full', true) == 1 and v824_calls == 0, 'D: full + restocking: ours answers, the twin not asked (' .. v824_calls .. ')')
+expect(think(OtherMod, 'room', true) == think(Ace, 'room', true) and think(OtherMod, 'full', false) == think(Ace, 'full', false) and v824_calls == 2,
+       'D: other cases through the twin to ACE\'s (' .. v824_calls .. ')')
+local Other = load_pib()
+Other.start_thinking = assert(loadstring('local f = ...; return function(...) return f(...) end', '@other_mod/pib.lua'))(Other.start_thinking)
+local other_fn = Other.start_thinking
+apply(Other, 1)
+expect(has('restock_full_backpack: NOT applied (PickupItemIntoBackpack is not the ACE 0.9.6.21b one') and Other.start_thinking == other_fn, 'D: another mod: not applied')
+print('D ok (over the other mod\'s fix)')
 print('PASS')

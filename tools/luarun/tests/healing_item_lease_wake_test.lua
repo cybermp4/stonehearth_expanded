@@ -1,4 +1,4 @@
--- Offline test for stonehearth_expanded_ace PATCH 106 healing_item_lease_wake (AOC list V-974, catalogue E16; on by default).
+-- Offline test for stonehearth_expanded_ace PATCH 106 healing_item_lease_wake (catalogue E16; on by default).
 -- Runs ACE's real ai/actions/health/find_healing_item_action.lua (0.9.6.21b or 0.9.6.22, the same file) under its real
 -- name and the whole stonehearth_expanded_ace server file; the inventory tracker, healing_lib, leases and the game loop
 -- are mocks.
@@ -10,6 +10,7 @@
 --  E  released but still not reservable (someone else took it): waits again; the next release chooses it
 --  F  a new medicine added while waiting: ACE's own path chooses it, once
 --  G  off with 0; a changed ACE file stands it down
+--  H  another mod loaded first (the twin stand-ins): ours takes _check_healing_item, the other wrappers stay; another mod: not applied
 -- Usage: luarun.exe <lua dll> healing_item_lease_wake_test.lua <ACE stonehearth_ace dir> <stonehearth_expanded_ace_server.lua> [mutation]
 --   mutations (each must FAIL): nowake (no listener), noloop (re-checks inside the release), norecord (reserved matches
 --   not recorded)
@@ -63,7 +64,7 @@ end
 local function alive(ev) local n = 0; for _, l in ipairs(W.listeners) do if l.alive and l.ev == ev then n = n + 1 end end return n end
 local function run_loops() local q = W.loops; W.loops = {}; for _, h in ipairs(q) do if h.alive then h.fn() end end end
 
-local function world(config, ace_src)
+local function world(config, ace_src, pre)
    W = { log = {}, listeners = {}, loops = {}, config = config or {}, leased = {}, items = {} }
    _G.stonehearth_expanded_ace, _G.aoc = nil, nil
    _G.class = class
@@ -108,6 +109,7 @@ local function world(config, ace_src)
                require = function(p) if p == 'stonehearth_ace.ai.lib.healing_lib' then return healing_lib end return nil end },
    }
    W.FHI = assert(loadstring(ace_src or ACE_SRC, '@' .. ACE_NAME))()
+   if pre then pre(W.FHI) end
    assert(loadstring(MOD_SRC, '@stonehearth_expanded_ace_server.lua'))()
    local fixes = stonehearth_expanded_ace._fixes
    W.status = fixes.healing_item_lease_wake()
@@ -190,6 +192,29 @@ end
 -- G ----------------------------------------------------------------------------------------------------------------------
 world(nil, '\n' .. ACE_SRC)
 expect(type(W.status) == 'string' and W.status:find('not the ACE 0.9.6.21b / 0.9.6.22 one', 1, true), 'G: a changed ACE file stands it down: ' .. tostring(W.status))
+-- H (2026-12-12): another mod loaded first: its fix wraps start_thinking, _check_healing_item and destroy (stand-ins: our own
+-- pass-throughs in a chunk named like the other mod's file; the _check_healing_item one counts its calls): ours takes
+-- _check_healing_item (never calls it), the other two stay; A's case works; another mod's start_thinking: not applied
+local v974_checks = 0
+world(nil, nil, function(F)
+   local mk = assert(loadstring('local f, note = ...; return function(...) if note then note() end; return f(...) end', '@aoc/patches/v974_leasewake.lua'))
+   F.start_thinking = mk(F.start_thinking, nil)
+   F._check_healing_item = mk(F._check_healing_item, function() v974_checks = v974_checks + 1 end)
+   F.destroy = mk(F.destroy, nil)
+end)
+expect(W.status == nil and has('; another mod loaded first: ours replaced its _check_healing_item, its other wrappers stay and find no watch)'), 'H: applied over the twin (' .. tostring(W.status) .. ')')
+do
+   local tonic = ent('tonic'); W.leased[tonic] = true
+   local a, out = action({ tonic })
+   W.leased[tonic] = nil
+   release(tonic); run_loops()
+   expect(#out == 1 and out[1].item == tonic and v974_checks == 0, 'H: chosen one game loop after the release; the twin\'s check never called (' .. #out .. ', ' .. v974_checks .. ')')
+   a:stop_thinking()
+end
+world(nil, nil, function(F)
+   F.start_thinking = assert(loadstring('local f = ...; return function(...) return f(...) end', '@other_mod/heal.lua'))(F.start_thinking)
+end)
+expect(type(W.status) == 'string' and W.status:find('not the ACE 0.9.6.21b / 0.9.6.22 one', 1, true), 'H: another mod\'s start_thinking: not applied (' .. tostring(W.status) .. ')')
 
 print(string.format('%d passed, %d failed', passes, fails))
 if fails > 0 then print('FAIL: ' .. fails .. (MUTATION and (' (mutation ' .. MUTATION .. ')') or '')) else print('PASS' .. (MUTATION and (' (mutation ' .. MUTATION .. ')') or '')) end

@@ -2,7 +2,7 @@
 -- Loads the REAL stock chase_entity_action.lua (stonehearth.smod 1.1.0.949) with a fake world: points, paths, a direct
 -- path finder (W.direct decides), A* path finders (recorded; the test solves them), a fake follow_path mover, target
 -- grid traces, and an AI thread (run inside a coroutine; ai:suspend yields, ai:resume is counted and the test resumes).
---  A. on by default; set false / a moved stock function / a bad number: not applied, stock untouched (AOC without ACE: applied)
+--  A. on by default; set false / a moved stock function / a bad number: not applied, stock untouched (the other mod without ACE: applied)
 --  B. stock (off): the target goes round a corner (no direct path) far from the path's end: no new search, the walker
 --     keeps the old path
 --  C. on: the same move starts ONE background A* (a second move while it runs starts none); when it solves, the old
@@ -149,7 +149,7 @@ local function load_action() return assert(loadstring(ACT_SRC, ACT_NAME))() end
 local function apply(cls, opts)
    opts = opts or {}
    W.log, W.switch = {}, opts.switch
-   _G.aoc = opts.aoc and {} or nil
+   _G.aoc = opts.other_mod and {} or nil
    _G.stonehearth_expanded_bugfix = nil
    radiant.mods = { load_script = function(p) if p:find('chase_entity_action', 1, true) then return cls end error('not stubbed ' .. p) end,
                     require = function() return nil end }
@@ -204,8 +204,8 @@ do
    local f = Stock._try_recalculate_path
    apply(Stock, { switch = false })
    expect(has('chase_repath: NOT applied (off (mods.stonehearth_expanded_bugfix.chase_repath = false; default true, or the distance in blocks, at least 2))') and Stock._try_recalculate_path == f, 'A: off when set false')
-   apply(Stock, { switch = true, aoc = true })
-   expect(has('chase_repath: applied') and Stock._try_recalculate_path ~= f, 'A: AOC without ACE: applied (AOC installs its V-584 in ACE games only)')
+   apply(Stock, { switch = true, other_mod = true })
+   expect(has('chase_repath: applied') and Stock._try_recalculate_path ~= f, 'A: the other mod without ACE: applied (the other mod installs its fix in ACE games only)')
    -- the switch rule of all our mods (pre-beta review 2026-11-22): 1 / "on" = on (4 blocks), "0" / "off" = off, a number
    -- below 2 other than 0 / 1 is not a value: the default (on) with one log line
    for _, v in ipairs({ '0', ' Off ' }) do

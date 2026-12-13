@@ -1,4 +1,4 @@
--- Offline test for stonehearth_expanded_ace miner_near_ladder (PATCH 34, opt-in, gameplay; AOC list V-979, catalogue F7).
+-- Offline test for stonehearth_expanded_ace miner_near_ladder (PATCH 34, opt-in, gameplay; catalogue F7).
 -- Loads the real ACE 0.9.6.21b monkey_patches/ace_dig_adjacent_action.lua mixed into a fake stock DigAdjacent, with a
 -- fake mining zone, ladder and pathfinder, and stonehearth:build_ladder_adjacent acting as stock's run does (it aborts,
 -- unwinding the dig, unless the worker is at or next to the ladder's base or top), then:
@@ -10,6 +10,7 @@
 --     when there is no path / block)
 --  C. moved, or stock BuildLadderAdjacent:run not in force: not applied; under stonehearth_expanded_bugfix's ladder guard: applied
 --  D. the once-per-minute counter line
+--  E. another mod loaded first (the twins stand-ins): ours takes the slot, the twin never called; another mod: not applied
 -- Usage: luarun.exe <lua dll> miner_near_ladder_test.lua <ACE ace_dig_adjacent_action.lua> <stonehearth_expanded_ace_server.lua>
 --        <stock build_ladder_adjacent_action.lua>
 local ACE_PATH, MOD_PATH, BUILD_PATH = arg[1], arg[2], arg[3]
@@ -73,6 +74,7 @@ local function world(opts)
    local Ace = assert(loadstring(opts.src or ACE_SRC, '@stonehearth_ace/monkey_patches/ace_dig_adjacent_action.lua'))()
    for k, v in pairs(Ace) do if type(v) == 'function' then DA[k] = v end end
    W.ace_move = DA._move_to_next_available_block
+   if opts.pre_da then opts.pre_da(DA) end
    assert(loadstring(MOD_SRC, '@stonehearth_expanded_ace/stonehearth_expanded_ace_server.lua'))()
    for _, l in ipairs(W.listen) do if l.ev == 'stonehearth_ace:server:required_loaded' then l.fn() end end
 end
@@ -191,5 +193,33 @@ world({ config = ON, bugfix = bf, build_run = function(stock)
    return guard
 end })
 expect(has('miner_near_ladder: applied'), 'C: under stonehearth_expanded_bugfix\'s guard -> applied')
+
+-- E (2026-12-12): another mod loaded first: its copy holds _move_to_next_available_block and its guard wraps stock's
+-- BuildLadderAdjacent:run (stand-ins: our own functions in chunks named like the other mod's files; the twin one counts its calls):
+-- ours takes the slot (the twin never called) and decides as in B; another mod in either slot: not applied
+local v979_calls = 0
+local function v979(DA)
+   DA._move_to_next_available_block = assert(loadstring('local f, note = ...; return function(...) note(); return f(...) end',
+         '@aoc/patches/v979_ladderadjacent.lua'))(DA._move_to_next_available_block, function() v979_calls = v979_calls + 1 end)
+end
+local function v1120(stock) return assert(loadstring('local f = ...; return function(...) return f(...) end', '@aoc/patches/v1120_dashguards.lua'))(stock) end
+world({ config = ON, pre_da = v979, build_run = v1120 })
+expect(has('miner_near_ladder: applied') and has('; another mod loaded first: ours replaced its copy (the same fix)') and has('; another mod\'s guard on BuildLadderAdjacent:run stays'), 'E: applied over the twins')
+seed = 4711
+local e_rescued = 0
+for i = 1, 600 do
+   local c = make_case(rnd)
+   local r2, c2 = run(W.DA._move_to_next_available_block, c)
+   if not (c.blocks[tostring(c.cur)] ~= nil or not c.ladder or at_ladder(c)) then
+      e_rescued = e_rescued + 1
+      expect(not r2:find('error', 1, true) and not c2:find('build_ladder_adjacent', 1, true), 'E: case ' .. i .. ': ours does not try the far ladder: ' .. r2)
+   end
+end
+expect(v979_calls == 0 and e_rescued > 50, 'E: the twin never called (' .. v979_calls .. '), far-ladder digs kept (' .. e_rescued .. ')')
+world({ config = ON, pre_da = function(DA)
+   DA._move_to_next_available_block = assert(loadstring('local f = ...; return function(...) return f(...) end', '@other_mod/dig.lua'))(DA._move_to_next_available_block) end })
+expect(has('miner_near_ladder: NOT applied (_move_to_next_available_block is not the ACE 0.9.6.21b one'), 'E: another mod\'s dig function: not applied')
+world({ config = ON, build_run = function(stock) return assert(loadstring('local f = ...; return function(...) return f(...) end', '@other_mod/ladder.lua'))(stock) end })
+expect(has('miner_near_ladder: NOT applied (BuildLadderAdjacent:run in force is not the stock one'), 'E: another mod\'s build run: not applied')
 
 print(string.format('PASS (%d cases as ACE, %d far-ladder digs kept that ACE aborted)', same, rescued))

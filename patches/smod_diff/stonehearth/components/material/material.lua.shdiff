@@ -1,6 +1,6 @@
 SHEXPDIFF 1
 base F8A4EC21DF8E5AAF22B78E9F9C3CE29EC6F8709FD29D81EAB791B7EEFA0F846B 89
-result 0323AD02BF484D33805360546601EDFCECC2859B1555891F956609F8C58FFF94 299
+result 561A1914EE0866290D4BF5D4BAD534482196EB320ECF2D9D469E1A36E869ABDB 299
 eol lf
 @ 7 0 2
 local _census = { sets = 0, subsets = 0, max_tags = 0, objects = 0, lists = 0, list_entries = 0, verified = 0, verify_bad = 0 }
@@ -119,7 +119,7 @@ local generate_subset_cache = function(hash, mat_parts)
    _census.subsets = _census.subsets + num_subparts
    if #mat_parts > _census.max_tags then _census.max_tags = #mat_parts end
 @ 31 0 99
--- [stonehearth_expanded] shared subset lists (AOC V-1220 memory, docs\material_memory.md; exact, on by default). Stock gave every
+-- [stonehearth_expanded] shared subset lists (memory, docs\material_memory.md; exact, on by default). Stock gave every
 -- Material object its own material_subsets_list, radiant.keys(material_subsets): one array of all 2^n - 1 subset ids per
 -- object, and the catalog makes one object per entry (an entry's material_tags array is its own cache key), so the
 -- 16-tag hearth fodder list (65,535 ids) existed once per fodder entry. The list is a pure function of the shared subset

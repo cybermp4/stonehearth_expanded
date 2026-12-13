@@ -1,0 +1,26 @@
+SHEXPDIFF 1
+base 7EE25A8910FE391FEB8083308A12DEBA08866DBBE9DA28F19795223F19BB5430 1415
+result 8BC11A6919A28D94AA96761BE9BAD96E08420E0E8B941559E81A856787ECA398 1415
+@ 4 1 1
+local stonehearth_expanded_baked_ok, stonehearth_expanded_baked = pcall(require, 'stonehearth.stonehearth_expanded.baked'); stonehearth_expanded_baked_ok = stonehearth_expanded_baked_ok and type(stonehearth_expanded_baked) == 'table'   -- [stonehearth_expanded] (that file explains it)
+@ 6 1 1
+local function stonehearth_expanded_snapshot(self, options) if not (options and options.embarking and stonehearth_expanded_baked_ok and stonehearth_expanded_baked.on('prime_traits_reroll')) then return nil end local keys = {} for uri in pairs(self._prime_traits) do keys[uri] = true end return { set = self._prime_traits, keys = keys } end   -- [stonehearth_expanded] prime_traits_reroll: the first traits handed out so far, before an embark trait roll (see :349)
+@ 8 1 1
+local function stonehearth_expanded_note_prime(self, citizen, before) local primes = self._stonehearth_expanded_primes if not primes then primes = {} self._stonehearth_expanded_primes = primes end local now, uri, group = self._prime_traits, nil, nil if now ~= before.set then uri, group = next(now) else for u, g in pairs(now) do if not before.keys[u] then uri, group = u, g end end end primes[citizen:get_id()] = uri and { uri, group } or nil end   -- [stonehearth_expanded] prime_traits_reroll: after the roll, the citizen's first trait is the one key it added to _prime_traits (stock :1070), or the only key when the roll started a new table because none was left (:1065); no new key: no first trait (suppress_traits)
+@ 21 1 1
+local function stonehearth_expanded_other_primes(self, citizen) local set, primes, entries = {}, self._stonehearth_expanded_primes, self._sv._generated_citizens if not primes or type(entries) ~= 'table' then return set end local id = citizen:get_id() for _, entry in pairs(entries) do if type(entry) == 'table' then local mine = false for key, e in pairs(entry) do if key ~= 'current_gender' and type(e) == 'userdata' and e:is_valid() and e:get_id() == id then mine = true end end local shown = not mine and entry[entry.current_gender] local rec = type(shown) == 'userdata' and shown:is_valid() and primes[shown:get_id()] if rec then set[rec[1]] = rec[2] end end end return set end   -- [stonehearth_expanded] prime_traits_reroll: the first traits of the citizens shown at the other places of the embark roster (game_creation_service.lua:365-374: one entity per gender per place, current_gender is the shown one)
+@ 348 1 1
+      if stonehearth_expanded_baked_ok and stonehearth_expanded_baked.on('prime_traits_reroll') then self._prime_traits = stonehearth_expanded_other_primes(self, citizen) stonehearth_expanded_baked.ran('prime_traits_reroll', 'a rerolled embark citizen got a first trait none of the other shown citizens has') else self._prime_traits = {} end   -- [stonehearth_expanded] prime_traits_reroll: each citizen's first trait is meant to be unique in the roster (:31-33, :1044-1046), but stock emptied the list of used ones here, so a reroll (game_creation_service.lua:428) could hand out another shown citizen's first trait. On: the list is the other shown citizens' first traits
+@ 354 1 1
+      local stonehearth_expanded_before = stonehearth_expanded_snapshot(self, options) self:_assign_citizen_traits(citizen, options) if stonehearth_expanded_before then stonehearth_expanded_note_prime(self, citizen, stonehearth_expanded_before) end
+@ 359 1 1
+if stonehearth_expanded_baked_ok then stonehearth_expanded_baked.own('prime_traits_reroll', PopulationFaction, 'regenerate_stats', PopulationFaction.regenerate_stats, { 'v1230_primetraits.lua' }) end   -- [stonehearth_expanded]
+@ 633 1 1
+   if self._stonehearth_expanded_primes and stonehearth_expanded_baked_ok and stonehearth_expanded_baked.on('prime_traits_reroll') then self._stonehearth_expanded_primes[new_citizen:get_id()] = self._stonehearth_expanded_primes[citizen:get_id()] end   -- copy over traits ([stonehearth_expanded] prime_traits_reroll: the first trait goes with the traits to the other gender's entity, change_gender_command game_creation_service.lua:449)
+@ 663 1 1
+if stonehearth_expanded_baked_ok then stonehearth_expanded_baked.own('prime_traits_reroll', PopulationFaction, 'copy_citizen_stats', PopulationFaction.copy_citizen_stats, { 'v1230_primetraits.lua' }) end   -- [stonehearth_expanded]
+@ 996 2 2
+   local stonehearth_expanded_before = stonehearth_expanded_snapshot(self, options)   -- give them traits
+   self:_assign_citizen_traits(citizen, options) if stonehearth_expanded_before then stonehearth_expanded_note_prime(self, citizen, stonehearth_expanded_before) end   -- [stonehearth_expanded] prime_traits_reroll: notes the first trait of each embark citizen made (generate_roster :671-681)
+@ 1001 1 1
+if stonehearth_expanded_baked_ok then stonehearth_expanded_baked.own('prime_traits_reroll', PopulationFaction, '_set_citizen_initial_state', PopulationFaction._set_citizen_initial_state, { 'v1230_primetraits.lua' }) end   -- [stonehearth_expanded]

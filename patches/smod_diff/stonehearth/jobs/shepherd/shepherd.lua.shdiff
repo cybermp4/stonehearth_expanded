@@ -1,0 +1,9 @@
+SHEXPDIFF 1
+base DD54EA6E67DE17A8A78906D2648B91EC83DB7B643E311E438593B624A11B0842 230
+result 5B9C5FB3BB7B2EF2B3EE2FF481BE0EFF0ABD2535B36879239133F7B1517D5470 230
+@ 4 1 1
+local stonehearth_expanded_baked_ok, stonehearth_expanded_baked = pcall(require, 'stonehearth.stonehearth_expanded.baked'); stonehearth_expanded_baked_ok = stonehearth_expanded_baked_ok and type(stonehearth_expanded_baked) == 'table'   -- [stonehearth_expanded] base-game fixes baked into this file (stonehearth_expanded/baked.lua explains them)
+@ 65 1 1
+   if self._sv.trailed_animals[animal_id] == nil then if stonehearth_expanded_baked_ok then stonehearth_expanded_baked.ran('shepherd_untracked_animal', 'an animal the shepherd no longer trails was not counted down again') end return end   -- [stonehearth_expanded] shepherd_untracked_animal: stock counts down (:73) for an animal that is not in the list, and the assert at :75 then stopped the caller (e.g. leaving an animal in its pasture)
+@ 80 1 1
+if stonehearth_expanded_baked_ok then stonehearth_expanded_baked.own('shepherd_untracked_animal', ShepherdClass, 'remove_trailing_animal', ShepherdClass.remove_trailing_animal, {}, { switch = false }) end   -- [stonehearth_expanded]

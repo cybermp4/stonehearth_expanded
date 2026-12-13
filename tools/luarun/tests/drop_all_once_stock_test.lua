@@ -1,7 +1,7 @@
--- Offline test for stonehearth_expanded_bugfix drop_all_once (stock games; on by default since 2026-11-22, off = false; AOC list V-1058, catalogue C12).
+-- Offline test for stonehearth_expanded_bugfix drop_all_once (stock games; on by default since 2026-11-22, off = false; catalogue C12).
 -- Loads the real stock 1.1.0.949 stonehearth/components/storage/storage_component.lua (its drop_all, remove_item and
 -- _on_contents_changed run as they are; the rest of the component is not used), loads stonehearth_expanded_bugfix, then:
---  A. off by default; ACE loaded (its own drop_all has the ACE fix); moved stock function: not applied (AOC installed: applied, AOC has no fix of this bug; aoc-best-of)
+--  A. off by default; ACE loaded (its own drop_all has the ACE fix); moved stock function: not applied (the other mod installed: applied, the other mod has no fix of this bug; best-of)
 --  B. on, a storage marked to be restocked (the nesting case), n = 1..32: stock places n(n+1)/2 times and every item's
 --     last placement comes from the outermost loop; patched: each item placed exactly once, by the outermost call, in
 --     stock's list order; same return value; storage empty; each item removed from the tracker once
@@ -24,7 +24,7 @@ local function world(opts)
    opts = opts or {}
    W = { log = {}, listen = {}, calls = {}, places = {}, config = opts.config or {}, fail_place = false, pt = 0 }
    _G.stonehearth_expanded_bugfix = nil
-   _G.aoc = opts.aoc
+   _G.aoc = opts.other_mod
    _G.stonehearth_ace = opts.ace_loaded
    _G.class = class
    _G._radiant = { dm = { TraceCategories = {} } }
@@ -111,8 +111,8 @@ world({ config = OFF })
 expect(has('drop_all_once: NOT applied (off (mods.stonehearth_expanded_bugfix.drop_all_once = false; default true)'), 'A: off when set false')
 expect(W.SC.drop_all == W.stock_drop_all, 'A: untouched')
 local ON = { ['mods.stonehearth_expanded_bugfix.drop_all_once'] = true }
-world({ config = ON, aoc = {} })
-expect(has('drop_all_once: applied') and W.SC.drop_all ~= W.stock_drop_all, 'A: AOC: applied (AOC has no fix of this bug)')
+world({ config = ON, other_mod = {} })
+expect(has('drop_all_once: applied') and W.SC.drop_all ~= W.stock_drop_all, 'A: the other mod: applied (the other mod has no fix of this bug)')
 world({ config = ON, ace_loaded = {} })
 expect(has('drop_all_once: NOT applied (ACE is loaded') and W.SC.drop_all == W.stock_drop_all, 'A: stands down when ACE is loaded')
 world({ config = ON, stock_src = '\n' .. STOCK_SRC })

@@ -7,7 +7,7 @@
 --     still live and a menace change still makes the citizen check avoiding it; every new sighting adds another one
 --  B. on by default: a watched threat's menace change works as in stock; leaving sight takes the listener down (no more checks); a
 --     new sighting makes exactly one; the observer's destroy takes everything down; the location trace as stock
---  C. a moved stock function / AOC -> not applied; D. ACE's class library (destroy as __user_destroy) -> applied
+--  C. a moved stock function / the other mod -> not applied; D. ACE's class library (destroy as __user_destroy) -> applied
 -- Usage: luarun.exe <lua dll> threat_menace_listener_test.lua <stock avoid_threatening_entities_observer.lua> <stonehearth_expanded_bugfix_server.lua>
 local OBS_PATH, MOD_PATH = arg[1], arg[2]
 local function read(p) local f = assert(io.open(p, 'rb')); local s = f:read('*a'); f:close(); return (s:gsub('\r', '')) end
@@ -67,6 +67,7 @@ _G.radiant = {
    math = { INFINITY = 1e30 },
    set_realtime_interval = function() return { destroy = function() end } end,
    get_realtime = function() return 0 end,
+   on_game_loop_once = function(_, fn) W.loop[#W.loop + 1] = fn; return { destroy = function() end } end,
 }
 _G.stonehearth = { constants = {} }
 local function load_obs(src)
@@ -74,9 +75,9 @@ local function load_obs(src)
    assert(type(ATE) == 'table' and ATE._observe_threat, 'stock AvoidThreateningEntities')
    return ATE
 end
-local function apply(ATE, cfg, aoc)
-   W.log, W.cfg = {}, cfg or {}
-   _G.aoc = aoc and {} or nil
+local function apply(ATE, cfg, other_mod)
+   W.log, W.cfg, W.loop = {}, cfg or {}, {}
+   _G.aoc = other_mod and {} or nil
    _G.stonehearth_expanded_bugfix = nil
    radiant.mods = { load_script = function(p) error('not stubbed ' .. tostring(p)) end,
                     require = function(p) if p == 'stonehearth.ai.observers.avoid_threatening_entities_observer' then return ATE end return nil end }
@@ -146,7 +147,7 @@ do
 end
 print('B ok')
 
--- C. moved stock function / AOC
+-- C. moved stock function / the other mod
 do
    local moved = OBS_SRC:gsub('function AvoidThreateningEntities:_unobserve_threat%(id%)', '\nfunction AvoidThreateningEntities:_unobserve_threat(id)', 1)
    local ATE = load_obs(moved)
@@ -156,9 +157,85 @@ do
    local ATE2 = load_obs()
    local so2 = ATE2._observe_threat
    apply(ATE2, ON, true)
-   expect(has('threat_menace_listener: NOT applied (AOC is installed)') and ATE2._observe_threat == so2, 'C: AOC -> not applied')
+   expect(has('threat_menace_listener: another mod is installed: decided at the first game loop') and ATE2._observe_threat == so2,
+          'C: the other mod -> decided at the first game loop, nothing changed at apply')
 end
 print('C ok')
+
+-- E. with the other mod (D.0, 2026-12-11: ours overtakes the other mod's fix): decided at the first game loop. The other mod's fix is a stand-in of our
+-- own (a one-line function in a chunk named like the other mod's patch file; nothing of the other mod's code), calling stock's function.
+local function k3_like(stock, file)
+   return assert(loadstring('local stock, W = ...; return function(self, threat) W.k3 = (W.k3 or 0) + 1; return stock(self, threat) end',
+                            '@aoc/patches/' .. (file or 'v120_wins.lua')))(stock, W)
+end
+local function first_loop() for _, fn in ipairs(W.loop) do fn() end end
+local function works(ATE, tag)                             -- the fixed behaviour, as in B
+   local o, t = observer(ATE), entity('goblin')
+   o:_observe_threat(t)
+   expect(live_menace(t) == 1 and o._threats[t:get_id()] ~= nil, tag .. ': watching as stock')
+   o:_unobserve_threat(t:get_id())
+   expect(live_menace(t) == 0, tag .. ': left sight: the listener goes with the trace (ours runs)')
+   o:_observe_threat(t); o:destroy()
+   expect(live_menace() == 0, tag .. ': destroy takes it down')
+end
+do   -- E1: the other mod's fix holds the slot at the first game loop: ours takes it back and wraps stock's (captured at load)
+   local ATE = load_obs()
+   local stock = ATE._observe_threat
+   apply(ATE, ON, true)
+   ATE._observe_threat = k3_like(stock)                      -- The other mod installs after our apply
+   first_loop()
+   expect(has('threat_menace_listener: took _observe_threat from the other mod\'s fix (v120_wins.lua)')
+          and has('threat_menace_listener: applied at the first game loop'), 'E1: took the slot from k3')
+   expect(ATE._observe_threat ~= stock and debug.getinfo(ATE._observe_threat, 'S').source:find('bugfix_server', 1, true), 'E1: ours in the slot')
+   W.k3 = 0
+   works(ATE, 'E1')
+   expect(W.k3 == 0, 'E1: the other mod\'s fix is out of the chain (ours wraps stock\'s own function)')
+end
+do   -- E2: the other mod installed, its fix off or skipped: stock in the slot -> ours over stock
+   local ATE = load_obs()
+   apply(ATE, ON, true)
+   first_loop()
+   expect(has('threat_menace_listener: applied at the first game loop') and not has('took _observe_threat'), 'E2: applied over stock')
+   works(ATE, 'E2')
+end
+do   -- E3: another mod's function in the slot -> ours stays out
+   local ATE = load_obs()
+   local stock = ATE._observe_threat
+   apply(ATE, ON, true)
+   local other = k3_like(stock, '../../some_mod/x.lua')
+   ATE._observe_threat = other
+   first_loop()
+   expect(has('threat_menace_listener: NOT applied at the first game loop (_observe_threat is held by') and ATE._observe_threat == other, 'E3: stays out')
+end
+do   -- E4: ACE game: the other mod's fix wraps destroy (__user_destroy), k3 in the slot -> ours takes it
+   local ATE = load_obs()
+   local stock = ATE._observe_threat
+   rawset(ATE, '__user_destroy', ATE.destroy)
+   ATE.destroy = function(self) return ATE.__user_destroy(self) end
+   apply(ATE, ON, true)
+   local ud = rawget(ATE, '__user_destroy')
+   rawset(ATE, '__user_destroy', assert(loadstring('local ud = ...; return function(self) return ud(self) end', '@aoc/patches/v534_threat_revalidate.lua'))(ud))
+   ATE._observe_threat = k3_like(stock)
+   first_loop()
+   expect(has('threat_menace_listener: took _observe_threat from the other mod\'s fix') and has('applied at the first game loop'), 'E4: took the slot with the twin on destroy')
+   works(ATE, 'E4')
+end
+do   -- E5: the class was not stock when our file loaded (another mod first), k3 at the first loop -> ours stays out
+   local ATE = load_obs()
+   local stock = ATE._observe_threat
+   ATE._observe_threat = k3_like(stock, '../../some_mod/x.lua')
+   apply(ATE, ON, true)
+   ATE._observe_threat = k3_like(stock)
+   first_loop()
+   expect(has('threat_menace_listener: NOT applied at the first game loop (the other mod\'s fix holds _observe_threat and the stock one was not captured'),
+          'E5: no stock captured -> k3 stays')
+end
+do   -- E6: switched off with the other mod: nothing deferred
+   local ATE = load_obs()
+   apply(ATE, { ['mods.stonehearth_expanded_bugfix.threat_menace_listener'] = false }, true)
+   expect(has('threat_menace_listener: NOT applied (off') and not has('threat_menace_listener: another mod is installed'), 'E6: off with the other mod: nothing deferred')
+end
+print('E ok')
 
 -- D. ACE's class library: destroy at __user_destroy
 do

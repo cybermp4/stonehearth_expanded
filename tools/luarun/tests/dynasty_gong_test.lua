@@ -1,4 +1,4 @@
--- Offline test for stonehearth_expanded_ace dynasty_gong (PATCH 28, opt-in, audio; catalogue B11 / AOC README V-597). Loads the REAL
+-- Offline test for stonehearth_expanded_ace dynasty_gong (PATCH 28, opt-in, audio; catalogue B11 / ). Loads the REAL
 -- ACE 0.9.6.21b data/transform/dynasty_gong/transform_dynasty_gong.lua through a radiant.mods.load_script stand-in that
 -- shares one table per script (as the engine does; the game log line of the patch says whether it does), with the stock
 -- server music path (music_call_handler.lua: the last 'stonehearth:request_music_track' per player is the server track),
@@ -13,6 +13,7 @@
 --     dynasty track ends at 12 h
 --  G. on by default; off when set to 0 (ACE's function stays, the log says load_script shares the table); a load_script that returns a new
 --     table: not applied; a changed gong script: not applied
+--  I. another mod loaded first (the twin stand-in): ours takes the slot; another mod's function: not applied
 --  H. play test 2026-11-22 row 22c: a strike at 08:00 still plays 6 game hours later (where the session ended) and up
 --     to just before 12 h, ends at 12 h (20:00); the strike and end lines carry the game times; without a calendar date
 --     the times read "?" and nothing fails
@@ -56,6 +57,7 @@ local function world(opts)
    radiant.events.listen(radiant, 'stonehearth:request_music_track', function(e)
       W.track[e.player_id] = (e.track ~= '' and e.track) or nil
    end)
+   if opts.pre then opts.pre(W.gong) end
    if opts.fix ~= false then
       _G.stonehearth_expanded_ace = nil
       assert(loadstring(MOD_SRC, '@stonehearth_expanded_ace/stonehearth_expanded_ace_server.lua'))()
@@ -160,4 +162,20 @@ L.expect(type(W.applied) == 'string' and W.applied:find('returned a new table', 
 world({ gong_src = '\n' .. GONG_SRC, cfg = { ['mods.stonehearth.stonehearth_expanded_dynasty_gong'] = 1 } })
 L.expect(type(W.applied) == 'string' and W.applied:find('not the ACE 0.9.6.21b one', 1, true), 'G: moved: ' .. tostring(W.applied))
 print('G ok (on by default; off when set to 0; stands down)')
+
+-- I (2026-12-12): another mod loaded first holds transform with its fix (a stand-in: our own function in a chunk named like
+-- the other mod's file, which only counts its calls): ours takes the slot and fixes as in D; another mod's function: not applied
+local v597_calls = 0
+local function v597_stand_in(gong)
+   gong.transform = assert(loadstring('local note = ...; return function() note() end', '@aoc/patches/v597_gongowner.lua'))(
+         function() v597_calls = v597_calls + 1 end)
+end
+world({ pre = v597_stand_in, cfg = { ['mods.stonehearth.stonehearth_expanded_dynasty_gong'] = 1 } })
+L.expect(W.applied == nil and L.has(W.log, 'dynasty_gong: another mod loaded first: its transform (v597_gongowner.lua) is replaced by ours'), 'I: applied over the twin: ' .. tostring(W.applied), W.log)
+L.expect(celebration_case() == 'celebration' and v597_calls == 0, 'I: ours runs (the celebration keeps playing), the twin never called (' .. v597_calls .. ')')
+world({ pre = function(gong) local f = gong.transform
+         gong.transform = assert(loadstring('local f = ...; return function(...) return f(...) end', '@other_mod/gong.lua'))(f) end,
+        cfg = { ['mods.stonehearth.stonehearth_expanded_dynasty_gong'] = 1 } })
+L.expect(type(W.applied) == 'string' and W.applied:find('not the ACE 0.9.6.21b one', 1, true), 'I: another mod: not applied: ' .. tostring(W.applied))
+print('I ok (the other mod first: ours takes the twin\'s slot; another mod: stands down)')
 print('ALL OK')

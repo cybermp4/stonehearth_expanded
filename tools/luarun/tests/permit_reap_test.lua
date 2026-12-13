@@ -16,8 +16,9 @@ local function make_rng(seed)
    return function(n) s = (s * 16807) % 2147483647; return (s % n) + 1 end
 end
 
-local function world(patched)
-   local W = { now = 0, timers = {}, nt = 0, log = {} }
+local function world(patched, opts)
+   opts = opts or {}
+   local W = { now = 0, timers = {}, nt = 0, log = {}, loop = {} }
    local function L(...) W.log[#W.log + 1] = string.format('%.3f ', W.now) .. table.concat({ ... }, ' ') end
    _G.radiant = {
       class = function()
@@ -41,18 +42,35 @@ local function world(patched)
          listen = function(obj, ev, a, b) W.required_loaded = function() b(a) end end,
       },
       util = { get_global_config = function(k, d) return d end },
+      on_game_loop_once = function(name, fn) W.loop[#W.loop + 1] = { name = name, fn = fn } end,
    }
    _G.stonehearth = { ai = { RESERVATION_LEASE_NAME = 'ai_reservation' } }
    local CP = assert(loadstring(PSRC, '@stonehearth/components/building2/plan/chunk_permits.lua'))()
    radiant.mods = { require = function() return CP end }
+   W.CP = CP
+   if opts.before then
+      opts.before(CP, W)
+   end
+   local function logged(s)
+      for _, l in ipairs(W.log) do if l:find(s, 1, true) then return true end end
+      return false
+   end
    if patched then
       _G.stonehearth_expanded_buildfix = nil
+      _G.aoc = opts.other_mod and {} or nil
       assert(loadstring(MSRC, '@stonehearth_expanded_buildfix_server.lua'))()
       W.required_loaded()
-      local ok = false
-      for _, l in ipairs(W.log) do if l:find('permit_reap: applied', 1, true) then ok = true end end
-      assert(ok, 'fix not applied: ' .. table.concat(W.log, ' / '))
+      if opts.other_mod then
+         assert(logged('permit_reap: waits for the first game loop'), 'the other mod: not deferred: ' .. table.concat(W.log, ' / '))
+         W.before_loop = { release = CP.release, acquire = CP.acquire }
+         for _, l in ipairs(W.loop) do
+            if l.name:find('permit_reap', 1, true) then l.fn() end
+         end
+      end
+      local want = opts.expect or (opts.other_mod and 'permit_reap: applied at the first game loop' or 'permit_reap: applied')
+      assert(logged(want), 'expected "' .. want .. '": ' .. table.concat(W.log, ' / '))
       W.log = {}
+      _G.aoc = nil
    end
    function W.advance(dt)                                   -- fire due timers in (due, creation) order
       local target = W.now + dt
@@ -101,9 +119,9 @@ end
 
 -- 2. property of the fixed version ----------------------------------------------------------------------------------
 local checks = 0
-for seed = 1, SEEDS do
+local function property(seed, opts)
    local rnd = make_rng(seed)
-   local W = world(true)
+   local W = world(true, opts)
    W.p:set_max_workers(rnd(4))
    local free_at = {}                                       -- id -> time its spot must be gone (if still released)
    for step = 1, STEPS do
@@ -132,6 +150,10 @@ for seed = 1, SEEDS do
          checks = checks + 1
       end
    end
+   return W
+end
+for seed = 1, SEEDS do
+   property(seed)
 end
 print(string.format('property: %d seeds x %d steps, %d checks, every stepped-off spot freed exactly 0.75 s after its own release', SEEDS, STEPS, checks))
 
@@ -172,4 +194,65 @@ for seed = 1, SEEDS do
 end
 print(string.format('non-overlapping releases: %d of %d seeds identical to stock', same, SEEDS))
 if same ~= SEEDS then os.exit(1) end
+
+-- 4. The other mod installed (D.0): ours goes in at the first game loop over the other mod's fix release and keeps the other mod's fix acquire.
+-- Stand-ins: our own one-line pass-throughs to the stock functions, in chunks named like the other mod's files.
+local function twin_standins(CP)
+   CP.release = assert(loadstring('local f = ...; return function(self, worker) return f(self, worker) end',
+         '@aoc/patches/v929_permitreap.lua'))(CP.release)
+   CP.acquire = assert(loadstring('local f = ...; return function(self, worker, cost) return f(self, worker, cost) end',
+         '@aoc/patches/v907_permits.lua'))(CP.acquire)
+end
+local other_n = 0
+for seed = 1, math.min(SEEDS, 60) do
+   local W = property(seed, { other_mod = true, before = twin_standins })
+   assert(W.CP.release ~= W.before_loop.release, 'the other mod: release not taken from the twin')
+   assert(W.CP.acquire == W.before_loop.acquire, 'the other mod: the twin acquire not kept')
+   other_n = other_n + 1
+end
+do   -- The other mod installed, stock slots (the twins switched off): ours at the first game loop
+   local W = world(true, { other_mod = true })
+   assert(W.CP.acquire == W.before_loop.acquire, 'the other mod, stock slots: acquire replaced')
+end
+do   -- The other mod installed, release from another mod: ours stays out, that release untouched
+   local other
+   local W = world(true, { other_mod = true, expect = 'permit_reap: NOT applied at the first game loop (ChunkPermits.release is not the stock one',
+      before = function(CP)
+         other = assert(loadstring('local f = ...; return function(self, w) return f(self, w) end', '@other_mod/permits.lua'))(CP.release)
+         CP.release = other
+      end })
+   assert(W.CP.release == other, 'a release of another mod was replaced')
+end
+do   -- 's file without the other mod installed: not accepted
+   local W = world(true, { expect = 'permit_reap: NOT applied (ChunkPermits.release is not the stock one', before = twin_standins })
+end
+print(string.format('the other mod: %d seeds of the property on the other mod\'s stand-ins (applied at the first game loop, the twin kept); other-mod / no-the other mod cases ok', other_n))
+
+-- 5. a stock shared timer armed before the fix (a release before the install): taken over, every spot freed
+do
+   local W = world(true, { before = function(CP, W0)
+      W0.pre = true
+   end })
+   -- arm stock's shared timer by hand (as stock release does), then release another builder with the fix
+   W.p:set_max_workers(4)
+   W.p:acquire(W.workers[1], 10); W.p:acquire(W.workers[2], 10)
+   local stock_timer = radiant.set_realtime_timer('chunk permit reap', 750, function() W.p:_reap_permits() end)
+   W.p._reap_timer = stock_timer
+   W.p._released_permits[1] = true
+   W.advance(0.3)
+   W.p:release(W.workers[2])
+   assert(W.p._reap_timer ~= stock_timer, 'stock timer kept')
+   W.advance(0.5)                                            -- t = 0.8: stock's timer would have fired at 0.75; it was cancelled
+   assert(W.p._workers[1] ~= nil and W.p._workers[2] ~= nil, 'freed before their own timers')
+   W.advance(0.3)                                            -- t = 1.1: both timers (armed at 0.3) fired at 1.05
+   assert(W.p._workers[1] == nil and W.p._workers[2] == nil, 'not freed 0.75 s after the take-over: ' .. holders(W))
+   assert(W.p._reap_timer == nil, 'field not emptied after the last timer')
+   -- destroy cancels every builder's timer
+   W.p:acquire(W.workers[3], 10); W.p:release(W.workers[3])
+   W.p:destroy()
+   for _, t in ipairs(W.timers) do assert(not t.alive, 'a reap timer still armed after destroy') end
+   W.advance(1)
+   assert(W.p._workers[3] ~= nil, 'a timer fired after destroy')
+   print('take-over of a stock timer armed before the install: ok; destroy cancels every timer: ok')
+end
 print('PASS')

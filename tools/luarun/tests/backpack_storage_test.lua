@@ -12,7 +12,7 @@
 -- DropCarryingNow), the engine's stop after a run or an abort, game time for the watchdog.
 --  A. marking: on by default; the errand's step 3 marked 'errand' and step 2 stow + stay (task_start_backpack on) or not
 --     (off); the workshop (both), patrol starts marked; the rest of the step lists unchanged; the idle run wrapped over
---     idle_drop_grace's, the idle think gated over combat_keep_backpack's; the arguments declared; switch off / AOC / a
+--     idle_drop_grace's, the idle think gated over combat_keep_backpack's; the arguments declared; switch off / the other mod / a
 --     changed drop run: nothing; a changed errand / patrol keeps the stock drop there; no caller left: not applied and the
 --     drop action back to stock; ACE game in all three orders: ACE's errand, workshop, patrol, training and idle drop
 --     marked by PATCH 113, the stock workshop-by-type by the bugfix; PATCH 113 off / the bugfix switch off
@@ -43,7 +43,10 @@
 --     ACE games; think: the nearest storage for an item the AI state knows, no lease; nothing goes: settled, a timer
 --     (leftovers not planned again); no path while thinking: given up, skipped, the next storage; start: leased, counted;
 --     stopped / cut / full: the item back into the backpack; the idle drop then only stows the hands and keeps the
---     full-backpack rule; the idle gate; the probe (switch, PROBES)
+--     full-backpack rule; a full backpack the unload action does not empty within FULL_GATE of pathfinder time counted
+--     at the idle drops (1x and 4x; a long gap counts FULL_GAP; not full ends the clock): one place freed, leftovers,
+--     the errand gate opens (1.1); the idle gate; the probe (switch, PROBES); the stop probe (issue #16: kind, run
+--     stack at the stop and 10 game s later, the minute line; no run stack; off with the switch)
 -- Usage: luarun.exe <lua dll> backpack_storage_test.lua <stock stonehearth dir> <radiant dir> <ACE dir>
 --          <stonehearth_expanded_bugfix_server.lua> <stonehearth_expanded_ace_server.lua> [mutation]
 --   mutations (each must FAIL): see MUT
@@ -79,6 +82,14 @@ local MUT = {
    no_gate = { 'bf', "         local why = BTS.blocked(entity, ai.CURRENT.carrying)\n", "         local why = nil\n" },
    gate_without_idle = { 'bf', "   if not BTS.idle_ready then return nil end\n", "" },
    no_errand_skip = { 'bf', "   if site ~= 'idle' and not radiant.entities.get_carrying(entity) and BTS.settled(entity, true) then\n", "   if false then\n" },
+   errand_walks = { 'bf', "BTS.STAY = { errand = 'backpack_to_storage_errand_stay', ", "BTS.STAY = { " },
+   patrol_walks = { 'bf', ", patrol = 'backpack_to_storage_patrol_stay',", "," },
+   workshop_walks = { 'bf', "workshop = 'backpack_to_storage_workshop_stay', ", "" },
+   training_walks = { 'bf', ", training = 'backpack_to_storage_training_stay' }", " }" },
+   stay_everywhere = { 'bf', "local key = BTS.STAY[site]; return key ~= nil and", "local key = BTS.STAY[site] or 'backpack_to_storage_errand_stay'; return key ~= nil and" },
+   errand_stay_settles = { 'bf', "      if #plan.trips == 0 or stuck then\n         BTS.unblock(ai, entity, plan)\n         BTS.settle(entity, plan)\n      end\n      BTS.report()\n      return\n",
+                           "      BTS.unblock(ai, entity, plan)\n      BTS.settle(entity, plan)\n      BTS.report()\n      return\n" },
+   errand_stay_ignores_switch = { 'bf', "return key ~= nil and config(key, true) == true end", "return key ~= nil end" },
    no_idle_mark = { 'bf', "   return TSB.proxy(ai, BTS.DROP, { [BTS.ARG] = 'idle' })\n", "   return ai\n" },
    no_pins = { 'bf', "      if not same_span(cls[p[1]], file, p[2], p[3]) then\n", "      if false then\n" },
    farthest = { 'bf', "if a.d ~= b.d then return a.d < b.d end", "if a.d ~= b.d then return a.d > b.d end" },
@@ -87,6 +98,12 @@ local MUT = {
    no_uninstall = { 'bf', "      if fresh then BTS.uninstall() end\n", "" },
    no_room = { 'bf', "                  stored, walked = bts.room(self, ai, entity)\n", "" },
    room_no_replan = { 'bf', "                  stored, walked = bts.room(self, ai, entity)\n", "                  stored = bts.room(self, ai, entity)\n" },
+   room_walks = { 'bf', ",\n             room = 'backpack_to_storage_room_stay' }", " }" },
+   room_stay_over = { 'bf', "      and bp:get_num_items() < bp:get_capacity() + TSB.OVER then", "      then" },
+   room_stay_ignores_switch = { 'bf', "   if BTS.stay_on('room') and bp and", "   if bp and" },
+   no_top_cool = { 'bf', "         if BTS.top_cool_on() then BTS.top_cool[entity:get_id()] = BTS.now() + BTS.dur('TOP_COOL') end\n", "" },
+   top_cool_forever = { 'bf', "      if BTS.top_cool_on() and cool > BTS.now() then", "      if BTS.top_cool_on() then" },
+   top_cool_ignores_switch = { 'bf', "      if BTS.top_cool_on() and cool > BTS.now() then", "      if cool > BTS.now() then" },
    no_dcn_stop = { 'bf', "         if type(bts) == 'table' and type(bts.release) == 'function' then bts.release(self, entity, true) end\n", "" },
    no_over = { 'bf', "         if not got and radiant.entities.get_carrying(entity) == carried then\n               got, why = TSB.stow_now(entity, true)", "         if not got and radiant.entities.get_carrying(entity) == carried then\n               got, why = TSB.stow_now(entity, false)" },
    gate_never_opens = { 'bf', "   if not hard and BTS.now() - BTS.wait_since(eid) >= BTS.dur('GATE') then\n", "   if false then\n" },
@@ -118,11 +135,18 @@ local MUT = {
    top_no_settle = { 'bf', "      if #plan.trips == 0 then BTS.settle(entity, plan) end\n", "" },
    idle_top_walks = { 'bf', "   if site == 'idle' and BTS.top_for(entity) then\n", "   if false then\n" },
    idle_top_lease = { 'bf', "      -- the hands go into the backpack, and a backpack nothing more can leave keeps the full-backpack rule\n      for _, t in ipairs(plan.trips) do BTS.unlease(t) end\n", "" },
-   idle_top_settles = { 'bf', "      if #plan.trips == 0 then\n         BTS.unblock(ai, entity, plan)\n", "      if true then\n         BTS.unblock(ai, entity, plan)\n" },
+   idle_top_settles = { 'bf', "      if #plan.trips == 0 or stuck then\n         BTS.unblock(ai, entity, plan)\n", "      if true then\n         BTS.unblock(ai, entity, plan)\n" },
    idle_gate_top = { 'bf', "   return bp ~= nil and bp:get_type() == 'backpack' and not bp:is_full()\n", "   return false\n" },
    top_for_all = { 'bf', "      return type(aic) == 'table' and rawget(aic, BTS.TOP_KEY) == true\n", "      return true\n" },
    no_probe = { 'bf', "   if why ~= 'gave_up' then BTS.probe(why, entity, trip) end\n", "" },
    probe_ignores_switch = { 'bf', "   if c.probes >= BTS.PROBES or not BTS.probe_on() then return end\n", "   if c.probes >= BTS.PROBES then return end\n" },
+   fp_no_tally = { 'bf', "         if why == 'no_path' and trip.phase == 'walk' then pcall(BTS.fp_tally, trip) end\n", "" },
+   fp_no_seen = { 'bf', "      pcall(BTS.fp_seen, self, entity, args)\n", "" },
+   fp_no_forget = { 'bf', "   BTS.fp_forget(trip)\n   if phase == 'walk'", "   if phase == 'walk'" },
+   fp_ignores_switch = { 'bf', "   if phase == 'walk' and BTS.probe_on() then", "   if phase == 'walk' then" },
+   no_full_gate = { 'bf', "      if #plan.trips == 0 or stuck then\n", "      if #plan.trips == 0 then\n" },
+   full_gap_uncapped = { 'bf', "   local dt = math.min(now - f.last, BTS.dur('FULL_GAP'))\n", "   local dt = now - f.last\n" },
+   full_clock_kept = { 'bf', "      if f then BTS.full[eid], BTS.fulls = nil, BTS.fulls - 1 end\n      return false\n", "      return false\n" },
 }
 if MUTATION then
    local m = assert(MUT[MUTATION], 'unknown mutation ' .. tostring(MUTATION))
@@ -382,7 +406,7 @@ local function world(opts)
       function W.AIC:add_custom_action(ctor) self.custom[#self.custom + 1] = ctor end
       W.modules['stonehearth.components.ai.ai_component'] = W.AIC
    end
-   _G.aoc = opts.aoc and {} or nil
+   _G.aoc = opts.other_mod and {} or nil
    _G.stonehearth_expanded_bugfix, _G.stonehearth_expanded_ace = nil, nil
    assert(loadstring(BF_SRC, '@stonehearth/stonehearth_expanded/bugfix_server.lua'))()
    if opts.ace then
@@ -558,6 +582,7 @@ local function handlers()
          local sc = s.sc
          W.trips = (W.trips or 0) + 1
          W.walk_carrying, W.walk_reserved = c.carrying, sc.reserved
+         if W.fp_think then W.fp_think(c, s) end                           -- (the walk probe's find_path_to_entity start)
          if sc.stall then block() end                                      -- (no path: never moves)
          if sc.wait_stop then                                              -- (the path still searched, then the engine stops the frame)
             wait_game(sc.wait_stop)
@@ -748,9 +773,9 @@ expect(W.DBC.run ~= W.DBC_run and type(W.DBC.stop) == 'function', 'A: the drop a
 world({ cfg = { task_start_backpack = false } })
 seq = steps(ERRAND)
 expect(keys(seq[3].args) == 'stonehearth_expanded_unload=errand' and keys(seq[2].args) == '', 'A: task_start_backpack off: step 3 marked, step 2 stock (' .. keys(seq[2].args) .. ')')
--- switch off, AOC, a changed drop run: nothing
+-- switch off, the other mod, a changed drop run: nothing
 for _, case in ipairs({ { what = 'switch off', opts = { cfg = { backpack_to_storage = false } }, line = 'backpack_to_storage: NOT applied (off (mods.stonehearth_expanded_bugfix.backpack_to_storage = false; default true))' },
-                        { what = 'AOC', opts = { aoc = true }, line = 'backpack_to_storage: NOT applied (AOC is installed)' },
+                        { what = 'the other mod', opts = { other_mod = true }, line = 'backpack_to_storage: NOT applied (another mod is installed)' },
                         { what = 'a changed drop run', opts = { changed_dbc = true }, line = 'backpack_to_storage: NOT applied (DropBackpackContentsOnGround:run is neither the stock one' } }) do
    world(case.opts)
    expect(has(case.line), 'A: ' .. case.what .. ': ' .. case.line)
@@ -1225,7 +1250,8 @@ engine_run(W.DCI, {}, c)
 expect(c.bp.n == 1 and (w1.loc ~= nil or w2.loc ~= nil), 'B: a failing plan, full backpack: one item put down (' .. c.bp.n .. ')')
 outs, asked = errand_think(c)
 expect(asked == 1, 'B: a failing plan, full backpack: then the errand is considered')
--- the errand's step 2 (task_start_backpack's mark: into the backpack) and step 3 (the unload, the errand given back)
+-- the errand's step 2 (task_start_backpack's mark: into the backpack) and step 3 (backpack_to_storage_errand_stay, on by
+-- default; issue #16: no walk, the errand goes on, the items stay for the unload action at idle)
 world()
 near = storage(P3(10, 0, 0))
 town('player_1', { { filter = WOOD, storages = { near } } })
@@ -1236,10 +1262,27 @@ r, th = run_errand(c)
 expect(th.carrying == nil and th.stored == 1 and th.outs == 1, 'B: errand: step 2 thinks the item into the backpack')
 expect(th.after_drop_step == nil, 'B: errand: step 2 put it into the backpack')
 expect(W.drop_args and W.drop_args.stonehearth_expanded_unload == 'errand', 'B: errand: step 3 marked errand')
-expect(near.sc.items[held:get_id()] and near.sc.items[w1:get_id()] and held.loc == nil, 'B: errand: both into storage')
-expect(r == 'aborted' and tostring(W.aborted):find('the errand plans again', 1, true) and W.give_ups[1] == 7, 'B: errand: aborted and given back (give_up_on_errand) (' .. tostring(W.aborted) .. ')')
-ok, got = counts({ unloaded = 2, unloads = 1, errand = 1, replans = 1, walk = 10 }); expect(ok, 'B: errand: counted (' .. got .. ')')
+expect(r == 'done' and #W.give_ups == 0 and W.trips == 0 and W.aborted == nil, 'B: errand: goes on, no walk (' .. tostring(W.aborted) .. ')')
+expect(in_bp(c, held, w1) and not near.sc.items[held:get_id()] and not near.sc.items[w1:get_id()], 'B: errand: both stay in the backpack')
+expect(names(W.executed):find('goto_entity', 1, true) == nil, 'B: errand: nothing executed walks (' .. names(W.executed) .. ')')
+expect(near.sc.reserved == 0, 'B: errand: no storage space held')
+ok, got = counts({ unloads = 1, errand = 1, errand_stay = 1 }); expect(ok, 'B: errand: counted (' .. got .. ')')
 expect(tcounts({ stowed = 1 }), 'B: errand: step 2 counted by task_start_backpack')
+expect(not BTS().settled(c, true), 'B: errand: the items stay untried')
+local _, _, tout = top_think(c)
+expect(tout.v ~= nil and tout.v.storage == near, 'B: errand: the unload action plans them at idle')
+r = top_run(c, top_think(c))
+expect(r == 'done' and (near.sc.items[held:get_id()] ~= nil or near.sc.items[w1:get_id()] ~= nil), 'B: errand: the unload action stores one (' .. tostring(r) .. ')')
+-- the switch off: the walk at the errand start as before (into storage, the errand given back and planned again)
+world({ cfg = { backpack_to_storage_errand_stay = false } })
+near = storage(P3(10, 0, 0))
+town('player_1', { { filter = WOOD, storages = { near } } })
+held, w1 = item('wood'), item('wood')
+c = citizen(P3(0, 0, 0), held, { w1 })
+r = run_errand(c)
+expect(near.sc.items[held:get_id()] and near.sc.items[w1:get_id()] and held.loc == nil, 'B: errand, switch off: both into storage')
+expect(r == 'aborted' and tostring(W.aborted):find('the errand plans again', 1, true) and W.give_ups[1] == 7, 'B: errand, switch off: aborted and given back (give_up_on_errand) (' .. tostring(W.aborted) .. ')')
+ok, got = counts({ unloaded = 2, unloads = 1, errand = 1, replans = 1, walk = 10 }); expect(ok, 'B: errand, switch off: counted (' .. got .. ')')
 -- an errand with leftovers only: step 3 goes on at once
 world()
 town('player_1', { { filter = STONE, storages = { storage(P3(10, 0, 0)) } } })
@@ -1249,15 +1292,61 @@ engine_run(W.DCI, {}, c)
 r = run_errand(c)
 expect(r == 'done' and #W.give_ups == 0 and W.trips == 0 and in_bp(c, w1), 'B: errand with leftovers: goes on, nothing walked, the item stays (' .. tostring(W.aborted) .. ')')
 ok, got = counts({ unloads = 1, idle = 1, kept = 1, no_storage = 1 }); expect(ok, 'B: errand with leftovers: not planned again (' .. got .. ')')
--- the workshop start: into storage, then the craft plans again; leftovers only: goes on
+-- the workshop start (backpack_to_storage_workshop_stay, on by default; the errand + patrol stay launch: its walk hung
+-- the same way): no walk, the craft goes on, the item for the unload action
 world()
+near = storage(P3(10, 0, 0))
+town('player_1', { { filter = WOOD, storages = { near } } })
+held, w1 = item('wood'), item('wood')
+c = citizen(P3(0, 0, 0), held, { w1 })
+r = engine_run(W.DBC, { stonehearth_expanded_unload = 'workshop' }, c)
+expect(r == 'done' and W.aborted == nil and W.trips == 0 and in_bp(c, held, w1) and near.sc.n == 0 and near.sc.reserved == 0,
+       'B: workshop: goes on, no walk, the hands into the backpack (' .. tostring(W.aborted) .. ')')
+ok, got = counts({ unloads = 1, workshop = 1, workshop_stay = 1 }); expect(ok, 'B: workshop: counted (' .. got .. ')')
+expect(not BTS().settled(c, true), 'B: workshop: the items stay untried')
+-- the switch off: into storage, then the craft plans again
+world({ cfg = { backpack_to_storage_workshop_stay = false } })
 near = storage(P3(10, 0, 0))
 town('player_1', { { filter = WOOD, storages = { near } } })
 w1 = item('wood')
 c = citizen(P3(0, 0, 0), nil, { w1 })
 r = engine_run(W.DBC, { stonehearth_expanded_unload = 'workshop' }, c)
-expect(r == 'aborted' and near.sc.items[w1:get_id()] and tostring(W.aborted):find('the workshop plans again', 1, true), 'B: workshop: into storage, plans again (' .. tostring(W.aborted) .. ')')
-ok, got = counts({ unloaded = 1, unloads = 1, workshop = 1, replans = 1, walk = 10 }); expect(ok, 'B: workshop: counted (' .. got .. ')')
+expect(r == 'aborted' and near.sc.items[w1:get_id()] and tostring(W.aborted):find('the workshop plans again', 1, true), 'B: workshop, switch off: into storage, plans again (' .. tostring(W.aborted) .. ')')
+ok, got = counts({ unloaded = 1, unloads = 1, workshop = 1, replans = 1, walk = 10 }); expect(ok, 'B: workshop, switch off: counted (' .. got .. ')')
+-- the patrol start (backpack_to_storage_patrol_stay, on by default; the errand-stay launch: its walk hung the same way):
+-- no walk, the hands into the backpack, the patrol goes on; the items for the unload action
+world()
+near = storage(P3(10, 0, 0))
+town('player_1', { { filter = WOOD, storages = { near } } })
+held, w1 = item('wood'), item('wood')
+c = citizen(P3(0, 0, 0), held, { w1 })
+r = engine_run(W.DBC, { stonehearth_expanded_unload = 'patrol' }, c)
+expect(r == 'done' and W.aborted == nil and W.trips == 0, 'B: patrol: goes on, no walk (' .. tostring(W.aborted) .. ')')
+expect(in_bp(c, held, w1) and near.sc.n == 0 and near.sc.reserved == 0, 'B: patrol: the hands into the backpack, nothing stored, no space held')
+ok, got = counts({ unloads = 1, patrol = 1, patrol_stay = 1 }); expect(ok, 'B: patrol: counted (' .. got .. ')')
+expect(not BTS().settled(c, true), 'B: patrol: the items stay untried')
+local _, _, pout = top_think(c)
+expect(pout.v ~= nil and pout.v.storage == near, 'B: patrol: the unload action plans them at idle')
+-- a full backpack and the hands: over its capacity by one (as the idle drop), nothing on the ground
+world()
+near = storage(P3(10, 0, 0))
+town('player_1', { { filter = WOOD, storages = { near } } })
+held = item('wood')
+local fill = {}
+for i = 1, 6 do fill[i] = item('wood') end
+c = citizen(P3(0, 0, 0), held, fill)
+local full_before = c.bp:is_full()
+r = engine_run(W.DBC, { stonehearth_expanded_unload = 'patrol' }, c)
+expect(full_before and r == 'done' and W.trips == 0 and in_bp(c, held) and c.carrying == nil and held.loc == nil, 'B: patrol, full backpack: the hands go in, no walk (' .. tostring(full_before) .. ', ' .. tostring(held.loc) .. ')')
+-- the switch off: the walk at the patrol start as before (into storage, the patrol planned again)
+world({ cfg = { backpack_to_storage_patrol_stay = false } })
+near = storage(P3(10, 0, 0))
+town('player_1', { { filter = WOOD, storages = { near } } })
+w1 = item('wood')
+c = citizen(P3(0, 0, 0), nil, { w1 })
+r = engine_run(W.DBC, { stonehearth_expanded_unload = 'patrol' }, c)
+expect(r == 'aborted' and near.sc.items[w1:get_id()] and tostring(W.aborted):find('the patrol plans again', 1, true), 'B: patrol, switch off: into storage, plans again (' .. tostring(W.aborted) .. ')')
+ok, got = counts({ unloaded = 1, unloads = 1, patrol = 1, replans = 1, walk = 10 }); expect(ok, 'B: patrol, switch off: counted (' .. got .. ')')
 -- another caller (no mark): stock, counted
 world()
 town('player_1', { { filter = WOOD, storages = { storage(P3(10, 0, 0)) } } })
@@ -1286,8 +1375,9 @@ local function full_citizen(held, o)   -- a backpack full of what no storage tak
    o = o or {}
    return citizen(P3(0, 0, 0), held, { item('iron'), item('iron'), o.over and item('iron') or nil }, { capacity = 2 })
 end
--- a task start that can wait: into storage first, the task plans again
-world()
+-- a task start that can wait, the full backpack's stay off (backpack_to_storage_room_stay = false): into storage
+-- first, the task plans again
+world({ cfg = { backpack_to_storage_room_stay = false } })
 near = storage(P3(10, 0, 0))
 town('player_1', { { filter = WOOD, storages = { near } } })
 held = item('wood')
@@ -1300,6 +1390,29 @@ expect(tcounts({ to_storage = 1 }), 'D: full backpack: counted by task_start_bac
 ok, got = counts({ unloaded = 1, unloads = 1, room = 1, walk = 10 }); expect(ok, 'D: full backpack: counted by backpack_to_storage (' .. got .. ')')
 expect(has('task_start_backpack: a carried item put into the backpack at a task start: 0 (0 of them over its capacity by one); taken into storage first (backpack full): 1; forced on the ground: 0'),
        'D: the minute line')
+-- the default (backpack_to_storage_room_stay on): no walk at a task start that can wait either; over its capacity by
+-- one, the task goes on, the unload action empties the backpack at idle
+world()
+near = storage(P3(10, 0, 0))
+town('player_1', { { filter = WOOD, storages = { near } } })
+held = item('wood')
+c = full_citizen(held)
+r = task_start(c, STOW)
+expect(r == 'done' and in_bp(c, held) and c.bp.n == 3 and W.trips == 0 and #W.executed == 0 and near.sc.reserved == 0,
+       'D: full backpack, stay: over its capacity, no walk, the task goes on (' .. tostring(W.aborted) .. ')')
+expect(tcounts({ over = 1 }), 'D: full backpack, stay: counted by task_start_backpack')
+ok, got = counts({ room_stay = 1 }); expect(ok, 'D: full backpack, stay: counted by backpack_to_storage (' .. got .. ')')
+expect(has('task starts with a full backpack that put the carried item into it over its capacity by one instead of walking it to storage: 1'),
+       'D: full backpack, stay: the minute line')
+-- already over its capacity: the walk stays (no room over the capacity: the item would go on the ground)
+world()
+near = storage(P3(10, 0, 0))
+town('player_1', { { filter = WOOD, storages = { near } } })
+held = item('wood')
+c = full_citizen(held, { over = true })
+r = task_start(c, STOW)
+expect(r == 'aborted' and near.sc.items[held:get_id()] and c.bp.n == 3, 'D: already over, stay: walks it into storage (' .. tostring(W.aborted) .. ')')
+ok, got = counts({ unloaded = 1, unloads = 1, room = 1, walk = 10 }); expect(ok, 'D: already over, stay: counted as a walk (' .. got .. ')')
 -- a task start that cannot wait (STAY): over its capacity by one
 world()
 near = storage(P3(10, 0, 0))
@@ -1318,7 +1431,7 @@ r = task_start(c, STOW)
 expect(r == 'done' and in_bp(c, held) and c.bp.n == 3, 'D: no storage: over its capacity, the task goes on (' .. tostring(W.aborted) .. ')')
 expect(tcounts({ over = 1 }), 'D: no storage: counted')
 -- full on arrival: over its capacity, and the task plans again (it walked)
-world()
+world({ cfg = { backpack_to_storage_room_stay = false } })
 near = storage(P3(10, 0, 0), { full_on_arrival = true })
 town('player_1', { { filter = WOOD, storages = { near } } })
 held = item('wood')
@@ -1349,7 +1462,7 @@ r = task_start(c, STOW)
 expect(r == 'done' and held.loc == P3(0, 0, -1) and c.bp.n == 2 and W.trips == 0, 'D: option 4 off: the stock drop (' .. tostring(held.loc) .. ')')
 ok = tcounts({ forced = 1, forced_over = 1 }); expect(ok, 'D: option 4 off: counted as forced')
 -- a trip cut short: its lease and watchdog end with DropCarryingNow's stop
-world()
+world({ cfg = { backpack_to_storage_room_stay = false } })
 near = storage(P3(10, 0, 0), { cut = true })
 town('player_1', { { filter = WOOD, storages = { near } } })
 held = item('wood')
@@ -1375,11 +1488,22 @@ for _, case in ipairs({ { what = 'ACE game', opts = { ace = true } }, { what = '
    outs, asked = errand_think(c)
    expect(asked == 0, 'C: ' .. case.what .. ': ACE\'s errand waits for the idle unload')
    r = run_errand(c)
-   expect(r == 'aborted' and near.sc.items[held:get_id()] and near.sc.items[w1:get_id()] and W.give_ups[1] == 7, 'C: ' .. case.what .. ': ACE\'s errand: into storage, aborted, given back')
+   expect(r == 'done' and in_bp(c, held, w1) and W.trips == 0 and #W.give_ups == 0, 'C: ' .. case.what .. ': ACE\'s errand: goes on, no walk, both stay in the backpack (' .. tostring(W.aborted) .. ')')
    w1 = item('wood')
    c = citizen(P3(0, 0, 0), nil, { w1 })
    r = engine_run(W.DBC, steps(TRAIN)[3].args, c)
-   expect(r == 'aborted' and near.sc.items[w1:get_id()] and tostring(W.aborted):find('the training plans again', 1, true), 'C: ' .. case.what .. ': ACE\'s training start into storage')
+   expect(r == 'done' and W.trips == 0 and in_bp(c, w1) and near.sc.items[w1:get_id()] == nil, 'C: ' .. case.what .. ': ACE\'s training start: goes on, no walk (' .. tostring(W.aborted) .. ')')
+   r = engine_run(W.DBC, steps(PATROL)[4].args, c)
+   expect(r == 'done' and W.trips == 0 and in_bp(c, w1), 'C: ' .. case.what .. ': ACE\'s patrol start: goes on, no walk (' .. tostring(W.aborted) .. ')')
+   r = engine_run(W.DBC, steps(WORKSHOP)[1].args, c)
+   expect(r == 'done' and W.trips == 0 and in_bp(c, w1), 'C: ' .. case.what .. ': ACE\'s workshop start: goes on, no walk (' .. tostring(W.aborted) .. ')')
+   -- the training switch off: ACE's training start walks as before
+   local cfg_was = W.cfg and W.cfg.backpack_to_storage_training_stay
+   if W.cfg then W.cfg.backpack_to_storage_training_stay = false end
+   r = engine_run(W.DBC, steps(TRAIN)[3].args, c)
+   if W.cfg then W.cfg.backpack_to_storage_training_stay = cfg_was end
+   expect(W.cfg == nil or (r == 'aborted' and near.sc.items[w1:get_id()] and tostring(W.aborted):find('the training plans again', 1, true)),
+          'C: ' .. case.what .. ': ACE\'s training start, switch off: into storage (' .. tostring(W.aborted) .. ')')
 end
 -- a fight in the order where combat_keep_backpack wraps the unload: a marked caller is the unload's (the hands into the
 -- backpack); an unmarked one combat_keep_backpack's (its stock first step)
@@ -1569,6 +1693,82 @@ for _, case in ipairs({ { what = 'stopped on the way', o = { preempt = true }, r
    for k, v in pairs(case.want) do want[k] = v end
    ok, got = counts(want); expect(ok, 'E: ' .. case.what .. ': counted (' .. got .. ')')
 end
+-- the cool-down (issue #16 stutter, switch backpack_to_storage_top_cooldown): after a trip that did not store its item,
+-- that citizen's next think plans nothing until TOP_COOL of game time has passed, then plans again; switch off: at once
+for _, case in ipairs({ { what = 'cool-down' }, { what = 'cool-down off', cfg = { backpack_to_storage_top_cooldown = false } } }) do
+   world(case.cfg and { cfg = case.cfg } or nil)
+   near = storage(P3(10, 0, 0), { preempt = true })
+   town('player_1', { { filter = WOOD, storages = { near } } })
+   w1 = item('wood')
+   c = citizen(P3(0, 0, 0), nil, { w1 }, { top = true })
+   inst, tai, out = top_think(c)
+   r = top_run(c, inst, tai, out)
+   expect(r == 'aborted' and in_bp(c, w1), 'E: ' .. case.what .. ': the first trip cut (' .. tostring(r) .. ')')
+   near.sc.preempt = false
+   inst, tai, out = top_think(c)
+   if case.cfg then
+      expect(out.n == 1 and out.v and out.v.storage == near, 'E: cool-down off: planned again at once')
+      ok, got = counts({ top = 1, top_thinks = 2, top_ready = 2, interrupted = 1 }); expect(ok, 'E: cool-down off: counted (' .. got .. ')')
+   else
+      expect(out.n == 0 and out.v == nil and timers_live() >= 1, 'E: cool-down: nothing planned right after the cut trip, a timer set (' .. out.n .. ', ' .. timers_live() .. ')')
+      ok, got = counts({ top = 1, top_thinks = 1, top_ready = 1, interrupted = 1, top_cooled = 1 }); expect(ok, 'E: cool-down: counted (' .. got .. ')')
+      wait_game(BTS().dur('TOP_COOL'))
+      timers_run()
+      expect(out.n == 1 and out.v and out.v.storage == near, 'E: cool-down: planned again after TOP_COOL')
+      r = top_run(c, inst, tai, out)
+      expect(r == 'done' and near.sc.items[w1:get_id()] ~= nil, 'E: cool-down: the next trip stores it (' .. tostring(r) .. ')')
+      expect(BTS().describe():find('unload action: plans held back by the cool-down after a trip that did not store its item: 1, runs given up at the start because the storage filled up since the plan: 0', 1, true),
+             'E: cool-down: the minute line')
+   end
+   inst:stop_thinking(tai, c, {})
+   if not case.cfg then                                   -- (switched off mid-game while one waits: plans at once)
+      c = citizen(P3(0, 0, 0), nil, { item('wood') }, { top = true })
+      near.sc.preempt = true
+      inst, tai, out = top_think(c)
+      r = top_run(c, inst, tai, out)
+      near.sc.preempt = false
+      W.cfg.backpack_to_storage_top_cooldown = false
+      inst, tai, out = top_think(c)
+      W.cfg.backpack_to_storage_top_cooldown = nil
+      expect(out.n == 1 and out.v and out.v.storage == near, 'E: cool-down switched off mid-game: planned at once')
+      inst:stop_thinking(tai, c, {})
+   end
+end
+-- the stop probe (issue #16, logging only): an unload trip that ends without storing its item logs its kind, the AI's run
+-- stack at the stop and 10 game seconds later (AIComponent._run_stack), tallied in a once-a-minute line
+local function run_stack(c, list)
+   c.comps['stonehearth:ai']._run_stack = { get_size = function() return #list end,
+      get = function(_, i) return { get_activity = function() return list[i + 1] end } end }
+end
+world()
+near = storage(P3(10, 0, 0), { preempt = true })
+town('player_1', { { filter = WOOD, storages = { near } } })
+c = citizen(P3(0, 0, 0), nil, { item('wood') }, { top = true })
+run_stack(c, { 'stonehearth:top', 'stonehearth:goto_entity', 'stonehearth:follow_path' })
+inst, tai, out = top_think(c)
+top_run(c, inst, tai, out)
+run_stack(c, { 'stonehearth:top', 'stonehearth:eat' })
+timers_run()
+local line = has('backpack_to_storage: unload trip stopped 1 of 8 (interrupted on the way)')
+expect(line and line:find('run stack at the stop: top > goto_entity > follow_path; 10 game s later: top > eat', 1, true),
+       'E: stop probe: kind and run stacks logged (' .. tostring(line) .. ')')
+line = has('backpack_to_storage_stops: ')
+expect(line and line:find('1 unload trips ended without storing their item (1x interrupted on the way)', 1, true)
+       and line:find('1x top > goto_entity > follow_path', 1, true) and line:find('10 game s later: 1x top > eat', 1, true),
+       'E: stop probe: the minute line (' .. tostring(line) .. ')')
+c = citizen(P3(0, 0, 0), nil, { item('wood') }, { top = true })   -- (no run stack: '?', nothing fails)
+inst, tai, out = top_think(c)
+top_run(c, inst, tai, out)
+timers_run()
+expect(has('backpack_to_storage: unload trip stopped 2 of 8 (interrupted on the way)') and has('? (no run stack)'), 'E: stop probe: no run stack')
+world({ cfg = { backpack_to_storage_probe = false } })
+near = storage(P3(10, 0, 0), { preempt = true })
+town('player_1', { { filter = WOOD, storages = { near } } })
+c = citizen(P3(0, 0, 0), nil, { item('wood') }, { top = true })
+inst, tai, out = top_think(c)
+top_run(c, inst, tai, out)
+timers_run()
+expect(not has('unload trip stopped') and not has('backpack_to_storage_stops:') and timers_live() == 0, 'E: stop probe: off with its switch')
 -- full since the think: the start aborts (no lease, no walk)
 world()
 near = storage(P3(10, 0, 0), { capacity = 1 })
@@ -1579,7 +1779,7 @@ inst, tai, out = top_think(c)
 near.sc.n = 1
 r = top_run(c, inst, tai, out)
 expect(r == 'aborted' and in_bp(c, w1) and near.sc.reserved == 0 and W.trips == 0, 'E: full since the think: the start aborts, nothing walked')
-ok, got = counts({ top_thinks = 1, top_ready = 1 }); expect(ok, 'E: full since the think: counted (' .. got .. ')')
+ok, got = counts({ top_thinks = 1, top_ready = 1, top_lease_fail = 1 }); expect(ok, 'E: full since the think: counted (' .. got .. ')')
 -- the idle drop with the unload action: the hands into the backpack, no walk; it offers itself for the hands and a full
 -- backpack only; a full backpack nothing more can leave keeps the full-backpack rule
 world()
@@ -1604,6 +1804,56 @@ c = citizen(P3(0, 0, 0), nil, { w1, w2 }, { top = true, capacity = 2 })
 expect(idle_think(c) == 1, 'E: a full backpack: the idle drop offers itself')
 engine_run(W.DCI, {}, c)
 expect(in_bp(c, w1, w2) and W.trips == 0, 'E: a full backpack the unload action can empty: nothing put down, no walk')
+-- ... but does not (1.1, player report 2026-12-10: a hauler with a full backpack and a storage the topology connects but
+-- no path reaches stood idle for good): FULL_GATE (4h) of pathfinder time counted at the idle drops, then the
+-- full-backpack rule frees one place; leftovers (RETRY_ROOM); the errand gate opens. At 4x: 4 x the game time. A long
+-- gap counts as FULL_GAP (10m); a backpack that is not full ends the clock.
+for _, sp in ipairs({ 1, 4 }) do
+   world()
+   if sp > 1 then stonehearth.game_speed = { get_game_speed = function() return sp end } end
+   near = storage(P3(10, 0, 0))
+   town('player_1', { { filter = WOOD, storages = { near } } })
+   w1, w2 = item('wood'), item('wood')
+   c = citizen(P3(0, 0, 0), nil, { w1, w2 }, { top = true, capacity = 2 })
+   local steps = 4 * HOUR * sp / (5 * MIN)
+   engine_run(W.DCI, {}, c)                                   -- the clock starts
+   for k = 1, steps - 1 do W.now = W.now + 5 * MIN; engine_run(W.DCI, {}, c) end
+   expect(in_bp(c, w1, w2) and W.trips == 0, 'E: full, not emptied (' .. sp .. 'x): nothing put down before FULL_GATE')
+   local _, asked0 = errand_think(c)
+   W.now = W.now + 5 * MIN
+   engine_run(W.DCI, {}, c)
+   local left = BTS().left[c:get_id()]
+   expect(c.bp.n == 1 and ((w1.loc ~= nil) ~= (w2.loc ~= nil)) and W.trips == 0,
+          'E: full, not emptied (' .. sp .. 'x): one place freed at FULL_GATE (' .. c.bp.n .. ')')
+   expect(left ~= nil and left.till == W.now + HOUR, 'E: full, not emptied (' .. sp .. 'x): leftovers, tried again after RETRY_ROOM')
+   local _, asked1 = errand_think(c)
+   expect(asked0 == 0 and asked1 == 1, 'E: full, not emptied (' .. sp .. 'x): the errand gate waits, then opens (' .. tostring(asked0) .. ', ' .. tostring(asked1) .. ')')
+   ok, got = counts({ unloads = steps + 1, idle = steps + 1, forced = 1, forced_full = 1, forced_stuck = 1, waits = 1 })
+   expect(ok, 'E: full, not emptied (' .. sp .. 'x): counted (' .. got .. ')')
+   expect(BTS().full[c:get_id()] == nil, 'E: full, not emptied (' .. sp .. 'x): the clock ended')
+   stonehearth.game_speed = nil
+end
+world()
+near = storage(P3(10, 0, 0))
+town('player_1', { { filter = WOOD, storages = { near } } })
+w1, w2 = item('wood'), item('wood')
+c = citizen(P3(0, 0, 0), nil, { w1, w2 }, { top = true, capacity = 2 })
+engine_run(W.DCI, {}, c)
+W.now = W.now + 24 * HOUR
+engine_run(W.DCI, {}, c)
+expect(in_bp(c, w1, w2) and math.abs(BTS().full[c:get_id()].waited - 10 * MIN) < 1e-6, 'E: full, a long gap: counted as FULL_GAP only')
+for k = 1, 47 do W.now = W.now + 5 * MIN; engine_run(W.DCI, {}, c) end
+expect(c.bp.n == 1, 'E: full, a long gap: freed after FULL_GATE of idle drops')
+local w3 = item('wood')
+c = citizen(P3(0, 0, 0), nil, { w3, item('wood') }, { top = true, capacity = 2 })
+engine_run(W.DCI, {}, c)
+for k = 1, 40 do W.now = W.now + 5 * MIN; engine_run(W.DCI, {}, c) end
+c.bp:remove_item(w3:get_id())
+engine_run(W.DCI, {}, c)
+expect(BTS().full[c:get_id()] == nil, 'E: full, then not full: the clock ended')
+c.bp:add_item(w3)
+for k = 1, 10 do W.now = W.now + 5 * MIN; engine_run(W.DCI, {}, c) end
+expect(c.bp.n == 2, 'E: full again: the clock starts over (nothing put down)')
 world()
 town('player_1', { { filter = STONE, storages = { storage(P3(10, 0, 0)) } } })
 i1, i2 = item('iron'), item('iron')
@@ -1627,5 +1877,52 @@ end
 local probes = 0
 for _, l in ipairs(W.log) do if l:find('backpack_to_storage: probe ', 1, true) then probes = probes + 1 end end
 expect(probes == 8 and BTS().counts.no_path == 9, 'E: the probe: 8 lines for 9 give-ups (' .. probes .. ')')
+-- the walk probe (issue #16 follow-up, logging only): the find_path_to_entity of a stalled walk, seen at its
+-- start_thinking (wrapped at the first walk), in the probe line and a once-a-minute line; nothing left watched after it
+local FPE_FILE = 'stonehearth/ai/actions/find_path_to_entity.lua'
+local fpe_start = function(self) self._thinking = true; self._timer = {} end
+world()
+local FPE_FAKE = { start_thinking = fpe_start }
+W.scripts[FPE_FILE] = FPE_FAKE
+local fp_inst = { _search_exhausted_count = 650 }
+W.fp_think = function(who, s) FPE_FAKE.start_thinking(fp_inst, {}, who, { destination = s }) end
+near = storage(P3(10, 0, 0), { stall = true })
+town('player_1', { { filter = WOOD, storages = { near } } })
+c = citizen(P3(0, 0, 0), nil, { item('wood') })
+engine_run(W.DCI, {}, c)
+line = has('backpack_to_storage: probe 1 of 8 (no_path): ')
+expect(line and line:find('; find_path_to_entity: waiting on its backoff timer; 1 starts to this storage since the walk began', 1, true)
+       and line:find('exhausted count 650 at the first, 650 at the last (stock waits 30000-30000 ms before it searches), 650 now', 1, true),
+       'E: walk probe: the probe line (' .. tostring(line) .. ')')
+line = has('backpack_to_storage_walks: ')
+expect(line and line:find('1 walks to storage given up without a path; their find_path_to_entity at the give-up: 1x waiting on its backoff timer; '
+       .. 'its exhausted count at the last start: 1x 600+ (the 30 s cap)', 1, true), 'E: walk probe: the minute line (' .. tostring(line) .. ')')
+expect(next(BTS().walking) == nil and FPE_FAKE.start_thinking ~= fpe_start, 'E: walk probe: wrapped, nothing left watched after the give-up')
+-- a walk whose find_path_to_entity never started for its storage (another destination only)
+local other = storage(P3(30, 0, 0))
+W.fp_think = function(who) FPE_FAKE.start_thinking({ _search_exhausted_count = 3 }, {}, who, { destination = other }) end
+near = storage(P3(10, 0, 0), { stall = true })
+town('player_1', { { filter = WOOD, storages = { near } } })
+c = citizen(P3(0, 0, 0), nil, { item('wood') })
+engine_run(W.DCI, {}, c)
+line = has('backpack_to_storage: probe 2 of 8 (no_path): ')
+expect(line and line:find('; find_path_to_entity: never started for this storage', 1, true), 'E: walk probe: never started (' .. tostring(line) .. ')')
+expect(BTS().fp_n.given_up == 2 and BTS().fp_n.states['never started for this storage'] == 1, 'E: walk probe: tallied')
+-- a walk that arrives: not tallied, nothing left watched
+W.fp_think = nil
+near = storage(P3(10, 0, 0))
+town('player_1', { { filter = WOOD, storages = { near } } })
+c = citizen(P3(0, 0, 0), nil, { item('wood') })
+engine_run(W.DCI, {}, c)
+expect(near.sc.n == 1 and BTS().fp_n.given_up == 2 and next(BTS().walking) == nil, 'E: walk probe: a stored item leaves nothing watched')
+-- the probe off: find_path_to_entity not wrapped
+world({ cfg = { backpack_to_storage_probe = false } })
+FPE_FAKE = { start_thinking = fpe_start }
+W.scripts[FPE_FILE] = FPE_FAKE
+near = storage(P3(10, 0, 0), { stall = true })
+town('player_1', { { filter = WOOD, storages = { near } } })
+c = citizen(P3(0, 0, 0), nil, { item('wood') })
+engine_run(W.DCI, {}, c)
+expect(FPE_FAKE.start_thinking == fpe_start and not has('backpack_to_storage_walks: '), 'E: walk probe: off with its switch')
 
 print(string.format('backpack_storage_test: %s (%d failures)%s', failures == 0 and 'PASS' or 'FAIL', failures, MUTATION and (' [mutation ' .. MUTATION .. ']') or ''))

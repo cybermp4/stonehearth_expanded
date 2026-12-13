@@ -1,0 +1,9 @@
+SHEXPDIFF 1
+base 83FA369F22E759BB6210C679DEE87C16A532F4C9259C9BD0A3C36D153DC67E7F 170
+result 3B4C0412CE038E81E2D1693ED204C221950659DF768107CDB74F59EF58A68FD6 170
+@ 28 1 1
+local stonehearth_expanded_baked_ok, stonehearth_expanded_baked = pcall(require, 'stonehearth.stonehearth_expanded.baked'); stonehearth_expanded_baked_ok = stonehearth_expanded_baked_ok and type(stonehearth_expanded_baked) == 'table'   -- [stonehearth_expanded] base-game fixes baked into this file (baked.lua explains the lines)
+@ 60 1 1
+   if not (self._sv._building_chunk_entity and self._sv._building_chunk_entity:is_valid()) then if stonehearth_expanded_baked_ok then stonehearth_expanded_baked.ran('scaffolding_chunk_gone', 'a loaded scaffolding region whose building chunk is gone activated without its chunk listeners') end return end   -- [stonehearth_expanded] scaffolding_chunk_gone: stock asserted here (and :63-68 then read the gone chunk), so a save holding such a region stopped on every load
+@ 69 1 1
+if stonehearth_expanded_baked_ok then stonehearth_expanded_baked.own('scaffolding_chunk_gone', ScaffoldingRegion, 'activate', ScaffoldingRegion.activate, { 'v1556_errguards2.lua' }, { switch = false }) end   -- [stonehearth_expanded]

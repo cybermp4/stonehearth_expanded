@@ -9,7 +9,7 @@
 --  C. a raider that leaves normally (destroyed, observer destroyed) cancels the timer: nothing later; a raider that is
 --     no longer an NPC (a player's entity) is never removed; a load (post_activate with departing set) continues the
 --     saved deadline instead of starting a new day
---  D. stand-downs: a moved observer file -> not applied (AOC installed: applied, AOC has no fix of this bug; aoc-best-of)
+--  D. stand-downs: a moved observer file -> not applied (the other mod installed: applied, the other mod has no fix of this bug; best-of)
 -- Usage: luarun.exe <lua dll> raider_give_up_test.lua <stock raid_timeout_observer.lua>
 --        <ACE depart_visible_area_action.lua> <stonehearth_expanded_bugfix_server.lua>
 local RTO_PATH, DVA_PATH, MOD_PATH = arg[1], arg[2], arg[3]
@@ -80,9 +80,9 @@ _G.stonehearth = {
 }
 local function load_rto(src) return assert(loadstring(src or RTO_SRC, '@stonehearth/ai/observers/raid_timeout_observer.lua'))() end
 local DVA = assert(loadstring(DVA_SRC, '@stonehearth_ace/ai/actions/depart_visible_area_action.lua'))()
-local function apply(RTO, cfg, aoc)
+local function apply(RTO, cfg, other_mod)
    W.log, W.cfg = {}, cfg or {}
-   _G.aoc = aoc and {} or nil
+   _G.aoc = other_mod and {} or nil
    _G.stonehearth_expanded_bugfix = nil
    radiant.mods = { load_script = function(p) if p == 'stonehearth/ai/actions/depart_visible_area_action.lua' then return DVA end error('not stubbed ' .. p) end,
                     require = function(p) if p == 'stonehearth.ai.observers.raid_timeout_observer' then return RTO end return nil end }
@@ -204,7 +204,7 @@ do
    local Ra = load_rto()
    local ca = Ra._create_depart_task
    apply(Ra, { ['mods.stonehearth_expanded_bugfix.raider_give_up'] = true }, true)
-   expect(has('raider_give_up: applied') and Ra._create_depart_task ~= ca, 'D: AOC -> applied (AOC has no fix of this bug)')
+   expect(has('raider_give_up: applied') and Ra._create_depart_task ~= ca, 'D: the other mod -> applied (the other mod has no fix of this bug)')
 end
 print('D ok')
 print('PASS')

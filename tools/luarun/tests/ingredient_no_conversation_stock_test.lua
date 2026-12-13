@@ -1,4 +1,4 @@
--- Offline test for stonehearth_expanded_bugfix ingredient_no_conversation (stock games; error path only; AOC list V-1148, catalogue E16).
+-- Offline test for stonehearth_expanded_bugfix ingredient_no_conversation (stock games; error path only; catalogue E16).
 -- Loads the real stock 1.1.0.949 ai/actions/collect_ingredient.lua (its compound action factory, with a fake ai builder)
 -- and stonehearth_expanded_bugfix, then:
 --  A. crafters with a conversation component (talking or not, at the root or mounted): the same events and calls as
@@ -7,7 +7,7 @@
 --     clear_think_output; mounted: nothing), identical to stock with a component and no target; one log line
 --  C. with ACE's override of the file loaded instead (ACE 0.9.6.21b ai/actions/collect_ingredient.lua): stands down by
 --     itself (the stock span check fails), ACE's function untouched
---  D. off: not applied (AOC installed: applied, AOC has no fix of this bug; aoc-best-of)
+--  D. off: not applied (the other mod installed: applied, the other mod has no fix of this bug; best-of)
 -- Usage: luarun.exe <lua dll> ingredient_no_conversation_stock_test.lua <stock collect_ingredient.lua>
 --        <ACE collect_ingredient.lua> <stonehearth_expanded_bugfix_server.lua>
 local STOCK_PATH, ACE_PATH, MOD_PATH = arg[1], arg[2], arg[3]
@@ -24,7 +24,7 @@ local function world(opts)
    opts = opts or {}
    W = { log = {}, listen = {}, calls = {}, config = opts.config or {}, parents = {} }
    _G.stonehearth_expanded_bugfix = nil
-   _G.aoc = opts.aoc
+   _G.aoc = opts.other_mod
    _G.class = class
    local builder = setmetatable({}, { __index = function() return function(self) return self end end })
    _G.stonehearth = { ai = { NIL = 'NIL', ARGS = setmetatable({}, { __index = function(_, k) return 'ARG:' .. k end }),
@@ -101,7 +101,7 @@ expect(W.CI._stop_searching == W.orig, 'C: ACE\'s function untouched')
 -- D
 world({ config = { ['mods.stonehearth_expanded_bugfix.ingredient_no_conversation'] = false } })
 expect(W.CI._stop_searching == W.orig and has('ingredient_no_conversation: NOT applied (off'), 'D: off')
-world({ aoc = {} })
-expect(W.CI._stop_searching ~= W.orig and has('ingredient_no_conversation: applied'), 'D: AOC: applied (AOC has no fix of this bug)')
+world({ other_mod = {} })
+expect(W.CI._stop_searching ~= W.orig and has('ingredient_no_conversation: applied'), 'D: the other mod: applied (the other mod has no fix of this bug)')
 
 print('PASS')

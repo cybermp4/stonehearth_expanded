@@ -16,7 +16,7 @@
 --     gets a plain request (its own state unchanged);
 --  8. (item 4) the player removes the rescue ladder (stock remove_user_extension): the rescue is dropped, no new ladder
 --     while the hearthling stays on that spot, a new one after it has moved and is walled in again;
---  9. (item 4) a session that does not run the fix (switched off / AOC) releases the rescues an earlier session saved,
+--  9. (item 4) a session that does not run the fix (switched off / the other mod) releases the rescues an earlier session saved,
 --     once the game is loaded; with the fix on they are kept; a baked copy with nothing saved creates no datastore.
 -- Cheaper flood (scaling study 2026-11-22, same decisions):
 -- 10. the first version's flood (re-typed below as the reference) and the new one give the same result on random
@@ -192,7 +192,7 @@ local function world(opts)
       end },
    }
    _G._radiant = { csg = { Point3 = P3 } }
-   _G.aoc = opts.aoc and {} or nil
+   _G.aoc = opts.other_mod and {} or nil
    W.citizens = {}
    local cmap = { each = function() local i = 0; return function() i = i + 1; local c = W.citizens[i]; if c then return c.id, c end end end }
    _G.stonehearth = {
@@ -380,7 +380,7 @@ end
 -- 9: release at load when the fix does not run (item 4)
 do
    for _, case in ipairs({ { 'off', { cfg = { trapped_ladder = false } }, 'trapped_ladder is switched off' },
-                           { 'aoc', { aoc = true }, 'AOC is installed' } }) do
+                           { 'aoc', { other_mod = true }, 'another mod is installed' } }) do
       local sv = { rescues = {} }
       local o = case[2]; o.sv_data = sv; o.not_applied = true
       local W = gap_world(o)
@@ -405,7 +405,7 @@ do
    local W2 = gap_world({ baked = true, stonehearth_sv = root, cfg = { trapped_ladder = false }, not_applied = true })
    W2.game_loaded()
    expect(root.stonehearth_expanded_buildfix == nil, '9 baked: a datastore was created although nothing was saved')
-   print('9. fix off / AOC: saved rescues released at load (log line); fix on: kept; nothing saved: nothing created')
+   print('9. fix off / the other mod: saved rescues released at load (log line); fix on: kept; nothing saved: nothing created')
 end
 
 -- the first version's flood (stonehearth_expanded_buildfix_server.lua before 2026-11-22, re-typed): ladder query before each probe

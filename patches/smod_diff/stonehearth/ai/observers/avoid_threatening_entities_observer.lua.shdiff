@@ -1,0 +1,13 @@
+SHEXPDIFF 1
+base A66A56D4639AE3AE97BE7130A2A7DAC2338CD2B5E35029215A11E7462BE4E2FF 365
+result 27EDAE87D672A1E9E5645FC40BBA79DA38BA57481DBD72CEBA3B5A5C38F6934F 365
+@ 1 1 1
+local stonehearth_expanded_baked_ok, stonehearth_expanded_baked = pcall(require, 'stonehearth.stonehearth_expanded.baked'); stonehearth_expanded_baked_ok = stonehearth_expanded_baked_ok and type(stonehearth_expanded_baked) == 'table'   -- [stonehearth_expanded] base-game fixes baked into this file (stonehearth_expanded/baked.lua explains them)
+@ 123 1 1
+            self._entity_hostility = {} if self._sensor and stonehearth_expanded_baked_ok and stonehearth_expanded_baked.on('threat_hostility_recheck') then stonehearth_expanded_baked.ran('threat_hostility_recheck', 'a diplomacy change classified the units in sight again') self:_on_courage_changed() end   -- [stonehearth_expanded] threat_hostility_recheck: stock only empties the hostility cache here, and the threats already watched (_observe_threat :235-256) are never classified again: a unit no longer hostile is still fled from each time it moves (:242-244, _check_avoid_entity :304-327) until it leaves sight, and one that turned hostile in sight is never watched. The units in sight are classified again the way a courage change does it (_on_courage_changed :170-180)
+@ 127 1 1
+if stonehearth_expanded_baked_ok then stonehearth_expanded_baked.own('threat_hostility_recheck', AvoidThreateningEntities, '_add_amenity_trace', AvoidThreateningEntities._add_amenity_trace, { 'v534_threat_revalidate.lua' }) end   -- [stonehearth_expanded]
+@ 251 1 1
+      threat_tracker:save_trace('menace', (stonehearth_expanded_baked_ok and stonehearth_expanded_baked.on('threat_menace_listener')) and menace_trace or location_trace)   -- [stonehearth_expanded] threat_menace_listener: stock saves the location trace here a second time, so the menace listener (:248-251) is kept by nobody and never destroyed: one more listener for good per sighting, and each still calls _on_threat_menace_changed (:186-192) after the threat left sight. Saved here, the tracker's destroy (:22-27) takes it down with the location trace
+@ 256 1 1
+if stonehearth_expanded_baked_ok then stonehearth_expanded_baked.own('threat_menace_listener', AvoidThreateningEntities, '_observe_threat', AvoidThreateningEntities._observe_threat, { 'v120_wins.lua' }) AvoidThreateningEntities._stonehearth_expanded_baked_threat_menace_listener = AvoidThreateningEntities._observe_threat end   -- [stonehearth_expanded] (the marker: stonehearth_expanded_bugfix's threat_menace_listener stands down for this file)

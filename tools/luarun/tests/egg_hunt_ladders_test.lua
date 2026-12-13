@@ -60,7 +60,7 @@ local MUTATIONS = {
    strikes = { 'local STRIKES = 2 ', 'local STRIKES = 1 ' },
    noguard = { '      elseif not up_there(rec) then\n', '      elseif true then\n' },
    nocap = { '   if ladders_of(player) >= MAX_LADDERS then\n', '   if false then\n' },
-   noadopt = { '      if player and alive(s.handle) and not (rec and rec.handle) then\n', '      if false then\n' },
+   noadopt = { '      if player and keeps_ladder(s.handle) and not (rec and rec.handle) then\n', '      if false then\n' },
    noreach = { '               if cur.d == 0 and rungs < egg_min then\n', '               if false then\n' },
    nosite = { '   if on_building_site(loc) then\n', '   if false then\n' },
    notag = { '   h._sv[EL_TAG] = { egg = rec.id', '   h._sv.x = { egg = rec.id' },

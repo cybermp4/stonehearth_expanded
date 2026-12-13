@@ -9,7 +9,7 @@
 --  C. a load while the weather is not there yet: both change nothing, no event
 --  D. the next day: a new weather state (x1 from its JSON) and a new Jungle Day: 1/3 again, and a load of that keeps 1/3;
 --     a weather JSON without the field (nil) counts as 1, as in stock
---  E. on by default; set false / a moved stock function: not applied, stock untouched (AOC without ACE: applied)
+--  E. on by default; set false / a moved stock function: not applied, stock untouched (the other mod without ACE: applied)
 -- Usage: luarun.exe <lua dll> jungle_day_restore_test.lua <extracted stonehearth.smod root> <stonehearth_expanded_bugfix_server.lua> [mutation]
 --   mutation = always_divide   the patched function divides on a restore too (the fix broken): must FAIL
 local ROOT, MOD_PATH, MUTATION = arg[1], arg[2], arg[3]
@@ -84,7 +84,7 @@ local function apply(opts)
    W.log, W.cfg, W.required_loaded = {}, opts.cfg or { jungle_day_restore = true }, nil
    CLASSES.J = load_jungle(opts.moved and '\n')
    local stock_fn = CLASSES.J.on_buff_added
-   _G.aoc = opts.aoc and {} or nil
+   _G.aoc = opts.other_mod and {} or nil
    _G.stonehearth_expanded_bugfix = nil
    assert(loadstring(MOD_SRC, '@stonehearth/stonehearth_expanded/bugfix_server.lua'))()
    W.required_loaded()
@@ -136,8 +136,8 @@ local J, stock_fn = apply({ cfg = {} })
 expect(has('jungle_day_restore: applied') and J.on_buff_added ~= stock_fn, 'E: applied by default')
 J, stock_fn = apply({ cfg = { jungle_day_restore = false } })
 expect(has('jungle_day_restore: NOT applied (off (mods.stonehearth_expanded_bugfix.jungle_day_restore = false; default true))') and J.on_buff_added == stock_fn, 'E: off when set false')
-J, stock_fn = apply({ aoc = true })
-expect(has('jungle_day_restore: applied') and J.on_buff_added ~= stock_fn, 'E: AOC without ACE: applied (AOC installs its V-369 in ACE games only)')
+J, stock_fn = apply({ other_mod = true })
+expect(has('jungle_day_restore: applied') and J.on_buff_added ~= stock_fn, 'E: the other mod without ACE: applied (the other mod installs its fix in ACE games only)')
 J, stock_fn = apply({ moved = true })
 expect(has('jungle_day_restore: NOT applied (JungleDayBuffScript is not the stock one') and J.on_buff_added == stock_fn, 'E: moved')
 

@@ -168,6 +168,28 @@
    });
    $.ajax({ url: '/stonehearth/ui/stonehearth_expanded_hook/luagc', dataType: 'text', cache: false }).done(luaGcReply);
 
+   // "Reload button (modding)" (user 2026-12-08, roadmap 1.1 "Debug Reload button for modders"; System tab): a Reload button
+   // in the in-game menu (Escape) that saves the game into its own slot and loads it again, so changed mod files are read
+   // (baked stonehearth/ui/stonehearth_expanded/reload_button.js). Interface only, so this PC's choice: saved as
+   // mods.stonehearth.stonehearth_expanded_reload_button (true / false) and handed to the script on OK (the next Escape
+   // menu has it). Only the host of a game closed to other players sees the button. Package default from defaults.json
+   // reload_button: OFF. (switchValue: the function declaration below.)
+   var rbEntry = {
+      key: 'reload_button', cfg: 'mods.stonehearth.stonehearth_expanded_reload_button', tab: 'system',
+      label: T('settings.reload_button.label', 'Reload button (modding)'),
+      restart: false, def: false,   // (OFF; this literal only if defaults.json cannot be read)
+      savedAs: function (v) { return switchValue(v, rbEntry.def); },
+      onSave: function (v) { var r = window.stonehearthExpandedReload; if (r && r.set) r.set(v); },
+      text: T('settings.reload_button.text', 'For modders: a Reload button in the Escape menu. Single player only. This PC only.'),
+      options: [
+         { value: true, label: T('settings.reload_button.on', 'On'), ram: 0, vram: 0,
+           text: T('settings.reload_button.on_text', 'Saves into its own slot and loads it again: changed mod files are read again.') },
+         { value: false, label: T('settings.reload_button.off', 'Off'), ram: 0, vram: 0,
+           text: T('settings.reload_button.off_text', 'Base game: no Reload button.') }
+      ]
+   };
+   ShExpSettings.register(rbEntry);
+
    // "Speed limit by town size" (user decision 2026-11-26, beta 3; Gameplay tab since 2026-11-28 (System before), our "Stonehearth Expanded" block): the
    // speed cap by town size (stonehearth_expanded_bugfix speed_cap, docs\speed_cap.md; on by default: 4x off above 80 hearthlings, only
    // 1x above 100). Saved under the cap's own switch mods.stonehearth_expanded_bugfix.speed_cap (true / false). The server reads it at
@@ -190,7 +212,7 @@
    });
 
    // "Unreachable storage warning" (user 2026-11-28, Beta 4: an optional gameplay setting; Gameplay tab, our "Stonehearth
-   // Expanded" block): stonehearth_expanded_bugfix unreachable_storage_warning (AOC list C13), the line "Nobody can reach this
+   // Expanded" block): stonehearth_expanded_bugfix unreachable_storage_warning, the line "Nobody can reach this
    // storage" in a storage's window while no hearthling can stand next to it. Saved under the fix's own switch
    // mods.stonehearth_expanded_bugfix.unreachable_storage_warning (true / false); the server reads it at every step, so it
    // applies at once (off: the line goes from every storage within a few seconds, also while paused). In multiplayer the
@@ -506,6 +528,7 @@
       if (d && typeof d.compact_commands === 'boolean') ccEntry.def = d.compact_commands;
       if (d && typeof d.chat_sound === 'boolean') csEntry.def = d.chat_sound;
       if (d && typeof d.template_layout === 'boolean') tlEntry.def = d.template_layout;
+      if (d && typeof d.reload_button === 'boolean') rbEntry.def = d.reload_button;
       if (state.$page) loadSaved(state.$page);   // (the window is already open: read the saved values again)
    });
 
@@ -1207,8 +1230,8 @@
       });
    }
 
-   // Our blocks whatever other mods do to the window (GitHub issue #5, AOC; 1.1 item 14). Another mod may
-   // - hide every child of a tab but its own with a stylesheet (AOC's graphics menu does that to the Graphics tab, with
+   // Our blocks whatever other mods do to the window (GitHub issue #5; 1.1 item 14). Another mod may
+   // - hide every child of a tab but its own with a stylesheet (one mod's graphics menu does that to the Graphics tab, with
    //   !important): keepShown shows our blocks again, only those a stylesheet hides (never one a script hid on purpose);
    // - redraw a tab or replace a tab's element: attach puts our block back (one copy) and draws its rows again;
    // - replace a SettingsView method without calling _super, or fail below ours, so our didInsertElement never runs: the

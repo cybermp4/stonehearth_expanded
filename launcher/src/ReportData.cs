@@ -1,6 +1,6 @@
 // ReportData.cs - what the bug report adds on top of the redacted files (user decisions 2026-11-22, coordinator list).
-// Built from docs\launcher_design.md section 17 and the clean-room description of AOC's diagnostics
-// (aoc_report_system_cleanroom.md, behaviour only); AOC's code was never read here.
+// Built from docs\launcher_design.md section 17 and a clean-room description of another mod's diagnostics
+// (behaviour only); that mod's code was never read here.
 //  - ErrorDigest: stonehearth.log's script errors grouped by a normalised signature (numbers blanked, message + top
 //    stack lines), the engine's stack-less echo dropped, counts and first / last time;
 //  - NameScrub: names to remove besides paths and the Windows user name: town names (every save's metadata), hearthling
@@ -105,15 +105,20 @@ public static class NameScrub {
         "creative", "expedition", "new", "old", "the", "and", "hearth", "hearthling", "stone", "camp", "fort", "castle", "valley",
         "river", "lake", "hill", "hills", "mountain", "forest", "north", "south", "east", "west", "serene", "league", "guard",
         "keep", "port", "haven", "rock", "wood", "woods", "field", "fields", "farm", "mine", "mines", "tower", "bridge" };
+    // never a name, not even a whole one: the game's and our product's names are in every log line that matters (the
+    // 2026-12-07 report: a save named with "Expanded" turned "Stonehearth Expanded launcher" into "Stonehearth <name>
+    // launcher" in system.txt); a town called just that is no secret either
+    static readonly HashSet<string> Ours = new HashSet<string>(StringComparer.OrdinalIgnoreCase) {
+        "stonehearth", "expanded", "stonehearth expanded" };
     public static Result Collect(string game) {
         var r = new Result();
         var set = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         Action<string, bool> add = (name, words) => {
             name = (name ?? "").Trim();
-            if (name.Length < 3) return;
+            if (name.Length < 3 || Ours.Contains(name)) return;
             set.Add(name);
             if (words) foreach (var w in Regex.Split(name, @"[^\p{L}\p{N}']+"))
-                if (w.Length >= 4 && char.IsUpper(w[0]) && !Common.Contains(w)) set.Add(w);
+                if (w.Length >= 4 && char.IsUpper(w[0]) && !Common.Contains(w) && !Ours.Contains(w)) set.Add(w);
         };
         // town names: every save's metadata.json
         try {

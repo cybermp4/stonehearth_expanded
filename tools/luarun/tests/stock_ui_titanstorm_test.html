@@ -1,7 +1,7 @@
 <!doctype html>
 <html><head><meta charset="utf-8"><title>stock UI titanstorm bar test</title></head>
 <body>
-<!-- Offline test of our baked copy of the stock Titanstorm bar (AOC list V-476, catalogue B12; docs\aoc_gameplay_fixes_data.md):
+<!-- Offline test of our baked copy of the stock Titanstorm bar (catalogue B12; our notes):
        titanstorm_bar_once     patches/smod/stonehearth/ui/game/titanstorm/titanstorm.js (App.StonehearthTitanstormView)
      Serve /repo/ (this worktree) and /src/ (the extracted stock smods: stock/stonehearth/..., radiant/radiant/...) over http
      and open /repo/tools/luarun/tests/stock_ui_titanstorm_test.html. Each run is a fresh iframe with jQuery, underscore,
@@ -40,7 +40,7 @@ function newApp() {
 
 var CASES = {};
 
-// ---- titanstorm_bar_once (V-476) ------------------------------------------------------------------------------------
+// ---- titanstorm_bar_once (the twin) ------------------------------------------------------------------------------------
 CASES.titanstorm_bar_once = {
    entry: 'stonehearth/ui/game/titanstorm/titanstorm.js',
    mutations: [

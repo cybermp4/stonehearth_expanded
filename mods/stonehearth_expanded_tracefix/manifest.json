@@ -7,5 +7,6 @@
    "dependencies": [
       "stonehearth"
    ],
-   "server_init_script": "file(stonehearth_expanded_tracefix_server)"
+   "server_init_script": "file(stonehearth_expanded_tracefix_server)",
+   "client_init_script": "file(stonehearth_expanded_tracefix_server)"
 }

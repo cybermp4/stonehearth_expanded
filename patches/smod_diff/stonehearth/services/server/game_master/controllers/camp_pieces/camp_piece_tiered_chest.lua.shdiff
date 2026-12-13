@@ -1,0 +1,15 @@
+SHEXPDIFF 1
+base 7CCA5139ADB98D947FDDF83586CC07887C62B3BE8DD31711130A1DAC8BE5D8B1 57
+result 368C57E7EE546ED53534A10B1B8B89D13FEA825FF3FAD94D926C7BE93F0F847E 57
+@ 3 1 1
+local stonehearth_expanded_baked_ok, stonehearth_expanded_baked = pcall(require, 'stonehearth.stonehearth_expanded.baked'); stonehearth_expanded_baked_ok = stonehearth_expanded_baked_ok and type(stonehearth_expanded_baked) == 'table'   -- [stonehearth_expanded] (baked.lua explains it)
+@ 21 1 1
+   local stonehearth_expanded_highest, stonehearth_expanded_first = stonehearth_expanded_baked_ok and stonehearth_expanded_baked.on('tiered_chest_highest')   -- [stonehearth_expanded] tiered_chest_highest: loot_chests is a map (zombie_chest.json:6-117, thresholds 0 / 2000 / 8000), so stock's first match in pairs order could be a lower tier than the town's net worth reaches; the fix takes the highest threshold reached
+@ 25 3 3
+      if net_worth >= threshold and (not stonehearth_expanded_highest or not tiered_loot_chest or threshold > tiered_loot_chest.net_worth_threshold) then
+         stonehearth_expanded_first = stonehearth_expanded_first or chest tiered_loot_chest = chest
+         if not stonehearth_expanded_highest then break end
+@ 30 1 1
+   if stonehearth_expanded_first ~= tiered_loot_chest then stonehearth_expanded_baked.ran('tiered_chest_highest', 'a higher tier than the first match in pairs order was chosen') end   -- [stonehearth_expanded] tiered_chest_highest (only with the switch on: stock stops at the first match)
+@ 55 1 1
+if stonehearth_expanded_baked_ok then stonehearth_expanded_baked.own('tiered_chest_highest', TieredChest, 'create_piece', TieredChest.create_piece, { 'v548_lootier.lua' }) end   -- [stonehearth_expanded]

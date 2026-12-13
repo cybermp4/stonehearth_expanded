@@ -1,15 +1,20 @@
-// BugReport.cs - "Bug report": a zip on the desktop and GitHub's new-issue page; the launcher never sends any of it (the
-// player attaches the zip). The launcher's one network request is the update check, which sends nothing about the
-// player (UpdateCheck.cs). (docs\launcher_design.md sections 11, 17 and 37; user decisions 2026-11-22, 2026-12-05).
+// BugReport.cs - "Bug report": a zip in <game>\stonehearth_expanded\bug_reports (user 2026-12-08: the game folder, not the
+// desktop; the newest 3 kept, an update to another version removes them: Manager.Install) and GitHub's new-issue page;
+// the launcher never sends any of it (the player attaches the zip). The launcher's one network request is the update
+// check, which sends nothing about the player (UpdateCheck.cs). (docs\launcher_design.md sections 11, 17, 37 and 40; user
+// decisions 2026-11-22, 2026-12-05, 2026-12-08).
 // Build() collects and redacts everything first (the window shows it as a preview: what goes in, how much was
 // removed, which name lists could not be read), Write() then makes the zip. Text files are redacted:
 //  - the game folder, the Steam library / Steam paths, the user profile and C:\Users\<name> parts, the Windows user name,
 //    "OneDrive - <company>", stonehearth.log's "user id" GUID;
 //  - town names, hearthling names, the Steam display / account names and Steam ids (ReportData.cs NameScrub).
+//  - the payload of the hook's names / presence requests in stonehearth.log's "deferred" lines (base64url text that
+//    holds hearthling and town names).
 // The zip also holds summary.txt: versions, mods, changed switches, refused fixes, how the last session ended, the
 // ends of the game log and the last hook.log, the game's script errors grouped by signature (ReportData.cs). Crash dumps
-// only when asked (they can hold game memory), and only as many as keep the zip under GitHub's 25 MB attachment limit
-// (Write). The issue text has one heading to type under; the rest is filled in.
+// only when asked (they can hold game memory), only those of the report's runs or the last 24 hours (ReportDumps: a
+// two-day-old dump once filled a sleeping bug's zip), and only as many as keep the zip under GitHub's 25 MB attachment
+// limit (Write). The issue text has one heading to type under; the rest is filled in.
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -61,6 +66,10 @@ public static class BugReport {
         s = Regex.Replace(s, @"((?<![A-Za-z0-9_.\-])(?:[A-Za-z]:)?[\\/]+(?:var[\\/]+)?home[\\/]+)[^<\\/\r\n""'>:\s][^\\/\r\n""'<>:]*", m => { n.Paths++; return m.Groups[1].Value + "<user>"; }, RegexOptions.IgnoreCase);
         s = Regex.Replace(s, @"((?<![A-Za-z0-9_.\-:])[\\/]+(?:Users|run[\\/]+media)[\\/]+)[^<\\/\r\n""'>:\s][^\\/\r\n""'<>:]*", m => { n.Paths++; return m.Groups[1].Value + "<user>"; });
         s = Regex.Replace(s, @"(user id is\s+)[0-9a-fA-F-]{36}", m => { n.Paths++; return m.Groups[1].Value + "<removed>"; });
+        // the hook's names list and Discord presence requests, which the game logs as "deferred" lines: base64url text of
+        // hearthling / town names (names_core.h ".../names/<gen>/<part>/<parts>/<chunk>", discord_core.h
+        // ".../presence/<payload>"); the request numbers stay, the payload goes (the name list misses it: it is encoded)
+        s = Regex.Replace(s, @"(stonehearth_expanded_hook/(?:names/\d+/\d+/\d+/|presence/))[A-Za-z0-9_\-]+", m => { n.Names++; return m.Groups[1].Value + "<removed>"; });
         var users = new List<string> { Environment.UserName };
         // under Wine the Linux login name too (Wine passes the Linux environment on), but not a generic one: every Steam
         // Deck's user is "deck" ("Steam Deck" must stay readable), "root" is no one's name
@@ -110,7 +119,8 @@ public static class BugReport {
     public class Plan {
         public string Game, IssueTitle, IssueBody, Summary;
         public List<KeyValuePair<string, string>> Texts = new List<KeyValuePair<string, string>>();   // zip entry -> redacted text
-        public List<FileInfo> Dumps = new List<FileInfo>();
+        public List<FileInfo> Dumps = new List<FileInfo>();   // the crash dumps "Include" takes (ReportDumps), newest first
+        public int DumpsOlder;                                 // the game's dumps that are older than that (never taken)
         public Counts Removed = new Counts();
         public NameScrub.Result Names;
         public List<ScriptError> Errors = new List<ScriptError>();
@@ -138,16 +148,18 @@ public static class BugReport {
             new KeyValuePair<string, string>("install.json", Path.Combine(sh, "install.json")),
             new KeyValuePair<string, string>("launcher.ini", Path.Combine(sh, "launcher.ini")),
             new KeyValuePair<string, string>("stonehearth.log", Path.Combine(game, "stonehearth.log")),
+            // the game's log of the launch before (kept by the launcher at every start; 1.1 log limits)
+            new KeyValuePair<string, string>(GameStarter.PrevLogName, Path.Combine(game, GameStarter.PrevLogName)),
             new KeyValuePair<string, string>("features.ini", Path.Combine(game, "x64", "stonehearth_expanded", "features.ini")),
             new KeyValuePair<string, string>("features.user.ini", Path.Combine(game, "x64", "stonehearth_expanded", "features.user.ini")),
         };
-        string logs = Path.Combine(sh, "logs"), newestHook = null;
-        if (Directory.Exists(logs))
-            foreach (var run in new DirectoryInfo(logs).GetDirectories().OrderByDescending(d => d.Name).Take(3))
-                foreach (var f in run.GetFiles().Where(f => (f.Extension == ".log" || f.Extension == ".txt") && f.Length < 20 * 1024 * 1024)) {
-                    files.Add(new KeyValuePair<string, string>("hook_logs/" + run.Name + "/" + f.Name, f.FullName));
-                    if (newestHook == null && f.Name == "hook.log") newestHook = f.FullName;
-                }
+        string newestHook = null;
+        foreach (var run in ReportRuns(game))
+            foreach (var f in run.GetFiles().Where(f => (f.Extension == ".log" || f.Extension == ".txt") && f.Length < 20 * 1024 * 1024)) {
+                files.Add(new KeyValuePair<string, string>("hook_logs/" + run.Name + "/" + f.Name, f.FullName));
+                if (newestHook == null && f.Name == "hook.log") newestHook = f.FullName;
+            }
+        p.Dumps = ReportDumps(game, DateTime.Now, out p.DumpsOlder);
         string gameLog = "", hookLog = "";
         foreach (var kv in files) {
             if (!File.Exists(kv.Value)) continue;
@@ -246,7 +258,7 @@ public static class BugReport {
                "**Fixes not installed:** " + (refused.Count > 0 ? string.Join("; ", refused.Take(5)) + (refused.Count > 5 ? " …" : "") : "none") + "\n\n" +
                "### Script errors (game log, names and paths removed)\n" + (rows > 0 ? ErrorDigest.Table(errs, rows) : "See summary.txt in the zip.\n") + "\n" +
                logTail +
-               "### " + Two(() => L.T("report.issue_zip", "The report zip")) + "\n" + Two(() => L.T("report.issue_drag", "Drag the StonehearthExpanded_report zip from your desktop into this box.")) + "\n";
+               "### " + Two(() => L.T("report.issue_zip", "The report zip")) + "\n" + Two(() => L.T("report.issue_drag", "Drag the StonehearthExpanded_report zip into this box (the launcher's \"Show the file\" opens its folder: stonehearth_expanded\\bug_reports in the game folder).")) + "\n";
     }
     // the parts of the issue the player fills in: English (the maintainers), and the player's language after it when the
     // launcher shows another one ("What happened / ..."); the data (versions, mods, errors) stays English
@@ -260,18 +272,48 @@ public static class BugReport {
     public class Saved {
         public string Zip; public long Bytes, Limit;
         public List<FileInfo> DumpsIn = new List<FileInfo>(), DumpsLeft = new List<FileInfo>();
+        public List<string> Pruned = new List<string>();   // older report zips removed from bug_reports (KeepZips)
     }
     public static string Mb(long bytes) { return (bytes / 1e6).ToString(bytes < 10e6 ? "0.0" : "0", System.Globalization.CultureInfo.InvariantCulture) + " MB"; }
-    // the plan's files into a zip on the desktop (or outDir); dumps: the last 2 crash dumps, as many as fit
+    // ---- where the zips go (user 2026-12-08): <game>\stonehearth_expanded\bug_reports, the newest KeepZips kept ("only keep
+    // the last 3 and auto delete them when the next version is released": Manager.Install removes them all on an update).
+    // Only files named like ours are ever removed (ZipName); the uninstall removes the folder unless logs are kept.
+    public const string ReportsDirName = "bug_reports";
+    public const int KeepZips = 3;
+    static readonly Regex ZipName = new Regex(@"^StonehearthExpanded_report_\d{8}_\d{6}\.zip$", RegexOptions.IgnoreCase);
+    public static string ReportsDir(string game) { return Path.Combine(game, Product.ShDir, ReportsDirName); }
+    // our report zips in the folder beyond the newest `keep` (by the time in their names) are deleted; returns their names
+    public static List<string> PruneReports(string dir, int keep) {
+        var gone = new List<string>();
+        if (!Directory.Exists(dir)) return gone;
+        foreach (var f in new DirectoryInfo(dir).GetFiles("StonehearthExpanded_report_*").Where(f => ZipName.IsMatch(f.Name))
+                                                .OrderByDescending(f => f.Name, StringComparer.OrdinalIgnoreCase).Skip(keep)) {
+            try { Fs.Delete(f.FullName); gone.Add(f.Name); }
+            catch (Exception e) { Log.W("bug report: could not remove the older " + f.Name + ": " + e.Message); }
+        }
+        if (gone.Count > 0) Log.W("bug report: removed " + gone.Count + " older report zip(s) (" + (keep > 0 ? "the newest " + keep + " are kept" : "none kept") + "): " + string.Join(", ", gone));
+        return gone;
+    }
+    // the plan's files into a zip in bug_reports (or outDir: --cli --out, tests); dumps: the plan's crash dumps (the
+    // report's runs or the last 24 hours, newest 2), as many as fit. A game folder that cannot be written to (never seen:
+    // the launcher writes its log there) leaves the zip on the desktop, as before 1.1.
     public static Saved Write(Plan p, bool dumps, string outDir = null) {
-        outDir = outDir ?? Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory);
+        bool own = outDir == null;
+        if (own) {
+            outDir = ReportsDir(p.Game);
+            try { Fs.CreateDir(outDir); Fs.Check(Path.Combine(outDir, "x")); }
+            catch (Exception e) {
+                Log.W("bug report: " + outDir + " cannot be written to (" + e.Message + "): the zip goes to the desktop");
+                outDir = Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory); own = false;
+            }
+        }
         string zip = Path.Combine(outDir, "StonehearthExpanded_report_" + DateTime.Now.ToString("yyyyMMdd_HHmmss") + ".zip");
-        Fs.CheckUserFile(zip);   // a desktop on a network share is fine (review item 12)
+        if (own) Fs.Check(zip); else Fs.CheckUserFile(zip);   // a desktop on a network share is fine (review item 12)
         long limit = ZipLimit;
 #if !SHEXP_RELEASE
         long testLimit; if (long.TryParse(Environment.GetEnvironmentVariable("SHEXP_TEST_ZIP_LIMIT"), out testLimit) && testLimit > 0) limit = testLimit;   // dev builds (tests)
 #endif
-        var found = dumps ? RecentDumps(2).ToList() : new List<FileInfo>();
+        var found = dumps ? p.Dumps.ToList() : new List<FileInfo>();
         var skip = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         for (;;) {
             var r = WriteZip(p, zip, found, skip, limit);
@@ -279,6 +321,7 @@ public static class BugReport {
             if (r.Bytes <= limit || r.DumpsIn.Count == 0) {
                 Log.W("bug report: saved, " + Mb(r.Bytes) + " (GitHub takes up to 25 MB), " + r.DumpsIn.Count + " crash dump(s) in" +
                       (r.DumpsLeft.Count > 0 ? ", left out: " + string.Join(", ", r.DumpsLeft.Select(d => d.Name + " " + Mb(d.Length))) : ""));
+                if (own) r.Pruned = PruneReports(outDir, KeepZips);
                 return r;
             }
             Log.W("bug report: " + Mb(r.Bytes) + " is over the limit after all: written again without " + r.DumpsIn.Last().Name);
@@ -349,12 +392,41 @@ public static class BugReport {
 #endif
         return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "CrashDumps");
     }
-    public static IEnumerable<FileInfo> RecentDumps(int n) {
+    // the game's crash dumps, newest first: the original's and the lower-memory copy's (Stonehearth_Expanded.exe.<pid>.dmp:
+    // PLAY starts the copy)
+    static IEnumerable<FileInfo> GameDumps() {
         var dirs = new[] { DumpDir() };
-        // the original's dumps and the lower-memory copy's (Stonehearth_Expanded.exe.<pid>.dmp: PLAY starts the copy)
         return dirs.Where(Directory.Exists).SelectMany(d => Product.GameProcessNames.SelectMany(nm => new DirectoryInfo(d).GetFiles(nm + ".exe.*.dmp")))
-                   .OrderByDescending(f => f.LastWriteTimeUtc).Take(n);
+                   .OrderByDescending(f => f.LastWriteTimeUtc);
     }
+    // the hook's run folders the report takes (stonehearth_expanded\logs\<yyyyMMdd_HHmmss>), newest first
+    public const int ReportRunCount = 3;
+    public static List<DirectoryInfo> ReportRuns(string game) {
+        string logs = Path.Combine(game, Product.ShDir, "logs");
+        try { return Directory.Exists(logs) ? new DirectoryInfo(logs).GetDirectories().OrderByDescending(d => d.Name).Take(ReportRunCount).ToList() : new List<DirectoryInfo>(); }
+        catch (Exception e) { Log.W("bug report: the run folders could not be listed: " + e.Message); return new List<DirectoryInfo>(); }
+    }
+    // when a run folder's run started: its name (the hook's start time), else the folder's creation time
+    static DateTime RunStart(DirectoryInfo run) {
+        DateTime t;
+        return DateTime.TryParseExact(run.Name, "yyyyMMdd_HHmmss", System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.AssumeLocal, out t) ? t : run.CreationTime;
+    }
+    // the crash dumps a report may take (1.1, user 2026-12-08 report size): written since the oldest of the report's runs
+    // started, or in the last 24 hours, newest 2. An older one belongs to none of the logs in the zip (the 2026-12-07 zip:
+    // 16 of its 17 MB were a dump from two days before, from another bug). older: how many of the game's dumps are older.
+    public const int MaxDumps = 2;
+    public static List<FileInfo> ReportDumps(string game, DateTime now, out int older) {
+        DateTime from = now.AddHours(-24);
+        var runs = ReportRuns(game);
+        if (runs.Count > 0) { DateTime first = runs.Min(r => RunStart(r)); if (first < from) from = first; }
+        var all = GameDumps().ToList();
+        var fit = all.Where(f => f.LastWriteTime >= from).ToList();
+        older = all.Count - fit.Count;
+        return fit.Take(MaxDumps).ToList();
+    }
+    public static List<FileInfo> ReportDumps(string game) { int older; return ReportDumps(game, DateTime.Now, out older); }
+    // "2026-12-11 21:03" (a dump's time in the window and --cli: one form in every language)
+    public static string When(FileInfo f) { return f.LastWriteTime.ToString("yyyy-MM-dd HH:mm", System.Globalization.CultureInfo.InvariantCulture); }
 }
 
 }

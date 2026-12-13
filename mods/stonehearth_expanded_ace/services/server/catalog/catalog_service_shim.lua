@@ -1,5 +1,5 @@
 -- stonehearth_expanded_ace PATCH 77 catalog_lazy_materials (exact; on by default, off: mods.stonehearth.stonehearth_expanded_catalog_lazy_materials
--- = 0; 2 = verify; AOC V-1220; docs\material_memory.md). Loaded through this mod's manifest override of
+-- = 0; 2 = verify; docs\material_memory.md). Loaded through this mod's manifest override of
 -- stonehearth/services/server/catalog/catalog_service.lua (ACE overrides the same path; this mod loads after ACE).
 --
 -- Why an override: stonehearth's radiant:init makes every service, the catalog among them, right after stonehearth's
@@ -121,6 +121,16 @@ local okl, catalog_lib = pcall(require, 'stonehearth.lib.catalog.catalog_lib')  
 if not okl or type(catalog_lib) ~= 'table' then
    catalog_lib = nil
 end
+-- the catalog cache (roadmap 1.1 C.1; off by default) lives in stonehearth.smod's client catalog service file (which
+-- explains it); without it, ACE's build as before
+local function catalog_load(catalog, added_cb)
+   local ok, ccs = pcall(require, 'stonehearth.services.client.catalog_client.catalog_client_service')
+   local cache = ok and type(ccs) == 'table' and ccs.stonehearth_expanded_catalog_cache
+   if type(cache) == 'table' and type(cache.load_catalog) == 'function' then
+      return cache.load_catalog('server', catalog_lib, catalog, added_cb)
+   end
+   return catalog_lib.load_catalog(catalog, added_cb)
+end
 local function same_span(fn, file, first, last)
    if type(fn) ~= 'function' or not debug or not debug.getinfo then
       return false
@@ -199,7 +209,7 @@ local function install(mode)
       local rec_alias, rec_iconic, rec_material, count = {}, {}, {}, 0
       local full = verify and {} or nil                              -- verify: ACE's own map, as ACE builds it
 
-      catalog_lib.load_catalog(self._catalog, function(full_alias, result)
+      catalog_load(self._catalog, function(full_alias, result)
          if result and result.catalog_data then
             if result.buyable then
                rawset(self._shop_buyable_items, full_alias, true)

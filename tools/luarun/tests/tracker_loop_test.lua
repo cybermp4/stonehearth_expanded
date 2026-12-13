@@ -34,7 +34,7 @@
 --  E  one bucket holding NonPersistentTimers, a TimerController, a naked DataStore, another luabind class and a foreign
 --     userdata: stock-equal and no error; plus a NonPersistentTimer without its C++ object / a table whose is_active is
 --     NonPersistentTimer's function: the same luabind error out of set_now as stock, the same state left behind
---  D  switches: on by default, on / off values, AOC without ACE (applied), moved stock span, no NonPersistentTimer; the class-lookup log line
+--  D  switches: on by default, on / off values, the other mod without ACE (applied), moved stock span, no NonPersistentTimer; the class-lookup log line
 --  L  documented limits (not stock-equal, by design): a per-instance method or a derived class without verify; a class
 --     method replaced from inside a callback (is_active: only that timer's requeue check misses it; fire: from that
 --     tracker's next set_now)
@@ -199,7 +199,7 @@ local function new_world(o, patched)
                pf = 0, pc = 0, pl = 0, xmode = 'stock', hmode = 'stock', ov = {} }
    local function T(s) W.trace[#W.trace + 1] = s end
    W.T = T
-   _G.aoc = o.aoc and {} or nil
+   _G.aoc = o.other_mod and {} or nil
    _G.stonehearth_expanded_aifix = nil
    _G.stonehearth_expanded_bugfix = nil
    _G.class = function()
@@ -715,8 +715,8 @@ local function suite(nseeds, quiet)
       W = new_world({ cfg = { ['mods.stonehearth_expanded_aifix.tracker_loop'] = on } }, true); first_game_loop(W)
       expect(has(W, 'tracker_loop: installed at the first game loop') and W.TT.set_now ~= W.stock_set_now, 'D: on with ' .. tostring(on), W)
    end
-   W = new_world({ aoc = true }, true); first_game_loop(W)
-   expect(has(W, 'tracker_loop: installed at the first game loop') and W.TT.set_now ~= W.stock_set_now, 'D: AOC without ACE: applied (AOC installs its V-702 in ACE games only)', W)
+   W = new_world({ other_mod = true }, true); first_game_loop(W)
+   expect(has(W, 'tracker_loop: installed at the first game loop') and W.TT.set_now ~= W.stock_set_now, 'D: the other mod without ACE: applied (the other mod installs its fix in ACE games only)', W)
    W = new_world({ moved = true }, true); first_game_loop(W)
    expect(has(W, 'tracker_loop: NOT applied (TimeTracker.set_now is not the stock one') and W.TT.set_now == W.stock_set_now, 'D: moved', W)
    W = new_world({ no_npt = true }, true); first_game_loop(W)
@@ -728,7 +728,7 @@ local function suite(nseeds, quiet)
    expect(has(W, 'tracker_loop: applied') and W.TT.set_now == W.stock_set_now, 'D: not installed before the first game loop', W)
    first_game_loop(W)
    expect(W.TT.set_now ~= W.stock_set_now, 'D: installed at the first game loop', W)
-   if not quiet then print('D ok: on by default, on / off values, AOC / moved span / no NonPersistentTimer stand down; installed only at the first game loop') end
+   if not quiet then print('D ok: on by default, on / off values, the other mod / moved span / no NonPersistentTimer stand down; installed only at the first game loop') end
    return totals
 end
 

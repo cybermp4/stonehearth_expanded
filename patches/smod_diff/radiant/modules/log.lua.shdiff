@@ -1,0 +1,40 @@
+SHEXPDIFF 1
+base 75A2636B7F8AFF5050780DD4E92989AE18E8E38F3AF11ADF3D7483644BD6704F 187
+result EB107015E113AEFFBEAA8A9DE30711D06CDAE200616FF2270DBF703D80305635 187
+@ 108 2 2
+local stonehearth_expanded_share, stonehearth_expanded_on = {}, (function() local ok, v = pcall(function() return _host:get_config('mods.stonehearth.stonehearth_expanded_log_share') end) if not ok or v == nil then return true end if type(v) == 'string' then local s = v:lower():match('^%s*(.-)%s*$') return not (s == '0' or s == 'false' or s == 'off') end return not (v == false or v == 0) end)()   -- [stonehearth_expanded] log_share (switch mods.stonehearth.stonehearth_expanded_log_share, read once here; off = false / 0 / "0" / "false" / "off"): see create_logger
+local function stonehearth_expanded_keep(key, fn) if stonehearth_expanded_on then stonehearth_expanded_share[key] = fn end return fn end   -- [stonehearth_expanded] log_share: keeps the first function made at each place in create_logger (switch off: none kept, stock's new functions per logger)
+@ 111 1 1
+local stonehearth_expanded_pending = true local function stonehearth_expanded_register() stonehearth_expanded_pending = nil local ok, baked = pcall(require, 'stonehearth.stonehearth_expanded.baked') if ok and type(baked) == 'table' then pcall(baked.own, 'log_share', Log, 'create_logger', Log.create_logger, { 'v127_share.lua' }) pcall(baked.own, 'log_share', _G, '__get_current_module_name', rawget(_G, '__get_current_module_name'), { 'v127_share.lua' }) if stonehearth_expanded_on then pcall(baked.ran, 'log_share', 'loggers are made with shared functions') end end end   -- [stonehearth_expanded] log_share: registers with baked.lua at the first create_logger after radiant.events is loaded (this file loads before it: radiant/server.lua:34, :40); each call in a pcall, so nothing here can make that create_logger fail
+@ 127 1 1
+   if stonehearth_expanded_pending and rawget(radiant, 'events') ~= nil then stonehearth_expanded_register() end   --    3: --> some module whose name we want! <--
+@ 144 1 1
+      set_prefix = stonehearth_expanded_share.set_prefix or stonehearth_expanded_keep('set_prefix', function (self, prefix)   -- [stonehearth_expanded] log_share: stock made each of these functions (:145-180) and the level functions (:172, :176) anew for every logger; none of them holds anything of its logger (they read self, file-level values and their level), so ours makes each once and every logger shares it
+@ 147 1 1
+         end),
+@ 149 1 1
+      set_entity = stonehearth_expanded_share.set_entity or stonehearth_expanded_keep('set_entity', function (self, entity)
+@ 152 1 1
+         end),
+@ 154 1 1
+      is_enabled = stonehearth_expanded_share.is_enabled or stonehearth_expanded_keep('is_enabled', function (self, level)
+@ 156 1 1
+         end),
+@ 158 1 1
+      write = stonehearth_expanded_share.write or stonehearth_expanded_keep('write', function(self, level, format, ...)
+@ 162 1 1
+         end),
+@ 164 1 1
+      get_log_level = stonehearth_expanded_share.get_log_level or stonehearth_expanded_keep('get_log_level', function(self)
+@ 166 1 1
+         end),
+@ 168 1 1
+      set_log_level = stonehearth_expanded_share.set_log_level or stonehearth_expanded_keep('set_log_level', function(self, new_level)
+@ 171 1 1
+                  self[keyword] = stonehearth_expanded_share[level] or stonehearth_expanded_keep(level, function (self, format, ...)   -- [stonehearth_expanded] log_share: one function per level value (it holds only that level)
+@ 173 1 1
+                     end)
+@ 175 1 1
+                  self[keyword] = stonehearth_expanded_share.noop or stonehearth_expanded_keep('noop', function () end)
+@ 179 1 1
+         end),

@@ -1,0 +1,14 @@
+SHEXPDIFF 1
+base 6177F6B953693C9FBE34D5063142A6AC1D16675928EFFD8C042D1CFCC0B8D154 111
+result 3DB9F861F165B897325703447A7165A8C171CB009BDE6E1F264CE12DD08E37F0 111
+@ 2 1 1
+local stonehearth_expanded_baked_ok, stonehearth_expanded_baked = pcall(require, 'stonehearth.stonehearth_expanded.baked'); stonehearth_expanded_baked_ok = stonehearth_expanded_baked_ok and type(stonehearth_expanded_baked) == 'table'   -- [stonehearth_expanded] (baked.lua explains it)
+@ 21 1 1
+   local stonehearth_expanded_at_activate = stonehearth_expanded_baked_ok and stonehearth_expanded_baked.on('presence_town_name')   -- [stonehearth_expanded] presence_town_name: stock makes the town-name listener inside the camp_placed callback below, which never runs again after a load (this component is made anew each game, :1-2): renames after a load did not reach the presence data; and every camp placed (one per player, MP) made one more listener over the last. With the switch on it is made once, here (:35)
+@ 26 1 1
+      if not stonehearth_expanded_at_activate then   -- [stonehearth_expanded] presence_town_name: stock's listener below, only with the switch off
+@ 33 2 2
+   end end)
+   if stonehearth_expanded_at_activate then self._town_name_listener = radiant.events.listen(stonehearth.town, 'stonehearth:town:name_changed', function(e) self:update_presence_for_player(e.player_id, { town_name = e.town_name, town_serial_number = e.town_serial_number }) end) stonehearth_expanded_baked.ran('presence_town_name', 'the town-name listener was made at activate') end   -- [stonehearth_expanded] presence_town_name: the same listener as :28-33, made once per game
+@ 41 1 1
+if stonehearth_expanded_baked_ok then stonehearth_expanded_baked.own('presence_town_name', PresenceComponent, 'activate', PresenceComponent.activate, { 'v1500_presencename.lua' }) end   -- [stonehearth_expanded]

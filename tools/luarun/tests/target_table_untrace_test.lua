@@ -6,7 +6,7 @@
 --  B. on by default: destroy() and clear() take every listener of the table down; everything else as stock: values,
 --     get_top, a target added again after clear gets a listener again, a target's pre_destroy removes its entry and its
 --     listener, unpublish on destroy, the clear event
---  C. stock's own remove_entry is unchanged (still untraces), a moved stock function or AOC -> not applied
+--  C. stock's own remove_entry is unchanged (still untraces), a moved stock function or the other mod -> not applied
 --  D. ACE's class library (destroy kept as __user_destroy, the class's destroy a wrapper): read and replaced there too
 -- Usage: luarun.exe <lua dll> target_table_untrace_test.lua <stock target_table.lua> <stonehearth_expanded_bugfix_server.lua>
 local TT_PATH, MOD_PATH = arg[1], arg[2]
@@ -63,9 +63,9 @@ local function load_tt(src)
    assert(type(TT) == 'table' and TT.set_value, 'stock TargetTable')
    return TT
 end
-local function apply(TT, cfg, aoc)
+local function apply(TT, cfg, other_mod)
    W.log, W.cfg = {}, cfg or {}
-   _G.aoc = aoc and {} or nil
+   _G.aoc = other_mod and {} or nil
    _G.stonehearth_expanded_bugfix = nil
    radiant.mods = { load_script = function(p) if p == 'stonehearth/components/target_tables/target_table.lua' then return TT end error('not stubbed ' .. tostring(p)) end,
                     require = function() return nil end }
@@ -135,7 +135,7 @@ do
 end
 print('B ok')
 
--- C. moved stock function, AOC
+-- C. moved stock function, the other mod
 do
    local moved = TT_SRC:gsub('function TargetTable:clear%(%)', '\nfunction TargetTable:clear()', 1)
    local TT = load_tt(moved)
@@ -145,7 +145,7 @@ do
    local TT2 = load_tt()
    local d2 = TT2.destroy
    apply(TT2, nil, true)
-   expect(has('target_table_untrace: NOT applied (AOC is installed)') and TT2.destroy == d2, 'C: AOC -> not applied')
+   expect(has('target_table_untrace: NOT applied (another mod is installed)') and TT2.destroy == d2, 'C: the other mod -> not applied')
 end
 print('C ok')
 

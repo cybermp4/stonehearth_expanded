@@ -24,7 +24,7 @@
 --  A9 an encounter destroyed with its letter pending: ACE's destroy reaches only the class library's wrapper
 --     (ace_donation_dialog_encounter.lua:116), so stock's destroy never runs and the letter stays (the bug); PATCH 39 on:
 --     the letter goes, stock's destroy body runs exactly once (also on a second destroy); a plain class: left alone
---  on by default, off when set to false (both parts), AOC (stock part: applied, AOC has no fix of this bug); the stock / PATCH 39 off worlds set it false
+--  on by default, off when set to false (both parts), the other mod (stock part: applied, the other mod has no fix of this bug); the stock / PATCH 39 off worlds set it false
 -- ACE games build the stock and ACE classes with ACE's REAL class library (<ACE dir>/radiant/lib/unclasslib.lua, loaded
 -- under its real name), as in game: a class's own destroy is kept as __user_destroy and Class.destroy answers with the
 -- library's wrapper (83-89, 284-295). The first in-game check (runs\_devfix\20261121_210644) found PATCH 39 standing
@@ -37,6 +37,7 @@
 --     listener after Hunter's start and moves on exactly once, no load
 --  H4 the same after a save / load (the listener made again at activate): exactly once
 --  H5 a letter without an expiry: no listener from the start part; H6 accepted before the expiry: once
+-- the other mod (the twin start, the twin on _destroy_bulletin and the expiry; first or after ours): PATCH 39 applies and moves on once
 -- Usage: luarun.exe <lua dll> gift_letter_expiry_test.lua <extracted stonehearth.smod root> <Workshop ACE stonehearth_ace dir>
 --        <stonehearth_expanded_bugfix_server.lua> <stonehearth_expanded_ace_server.lua>
 --        <The Hunter's hunter/monkey_patches/hunter_donation_dialog_encounter.lua> [mutation]
@@ -141,7 +142,7 @@ local function build(opts)
    -- an ACE game: every class() class (stock and ACE) is built by ACE's class library, as in game
    _G.class = (opts.ace and opts.unclass ~= false) and ACE_CLASS or class
    _G.Bulletin = nil
-   _G.aoc = opts.aoc and {} or nil
+   _G.aoc = opts.other_mod and {} or nil
    _G.stonehearth_ace = opts.ace and {} or nil
    _G.stonehearth_expanded_bugfix, _G.stonehearth_expanded_ace = nil, nil
    _G._radiant = { math = { get_default_rng = function() return { get_int = function(_, a) return a end } end }, csg = { Point3 = {} } }
@@ -229,8 +230,10 @@ local function build(opts)
       W.radiant_listeners = {}
       assert(loadstring(ACEMOD_SRC, '@stonehearth_expanded_ace/stonehearth_expanded_ace_server.lua'))()
       if opts.hunter == 'before' then hunter_patch() end           -- the same event, hash order in game
+      if opts.other_first then opts.other_first(W) end                  -- The other mod installed before our fixes (the game session)
       for _, l in ipairs(W.radiant_listeners) do if l.ev == 'stonehearth_ace:server:required_loaded' then l.run() end end
       if opts.hunter == 'after' then hunter_patch() end
+      if opts.other_after then opts.other_after(W) end                  -- The other mod installed after our fixes (the title session)
    end
    _G.aoc = nil
 end
@@ -271,13 +274,13 @@ local function live_listeners() local n = 0 for _, l in ipairs(W.listeners) do i
 local ON = { ['mods.stonehearth_expanded_bugfix.gift_letter_expiry'] = true }
 local OFF = { ['mods.stonehearth_expanded_bugfix.gift_letter_expiry'] = false }     -- on by default: the stock / ACE worlds set it off
 
--- on by default, off when set to false, AOC ------------------------------------------------------------------------------
+-- on by default, off when set to false, the other mod ------------------------------------------------------------------------------
 build()
 expect(has('gift_letter_expiry: applied') and W.Bulletin._on_remove_bulletin_timer ~= W.stock_timer, 'applied by default (stock part)')
 build({ cfg = OFF })
 expect(has('gift_letter_expiry: NOT applied (off (mods.stonehearth_expanded_bugfix.gift_letter_expiry = false; default true))') and W.Bulletin._on_remove_bulletin_timer == W.stock_timer, 'off when set to false (stock part)')
-build({ cfg = ON, aoc = true })
-expect(has('gift_letter_expiry: applied') and W.Bulletin._on_remove_bulletin_timer ~= W.stock_timer, 'AOC: applied (AOC has no fix of this bug)')
+build({ cfg = ON, other_mod = true })
+expect(has('gift_letter_expiry: applied') and W.Bulletin._on_remove_bulletin_timer ~= W.stock_timer, 'the other mod: applied (the other mod has no fix of this bug)')
 build({ ace = true })
 expect(has('gift_letter_expiry: NOT applied (ACE is installed') and has('gift_letter_expiry: on (a gift letter that expires unopened after a load still moves its quest on)'), 'applied by default (ACE part; the stock part stands down)')
 build({ ace = true, cfg = OFF })
@@ -467,4 +470,35 @@ do
    expect(live_listeners() == 0, 'H6: ACE\'s destroy removes the listener made after Hunter\'s start')
 end
 print('Hunter ok')
+
+-- The other mod (2026-12-12): the other mod's copy of the start (here over Hunter's), the twin on _destroy_bulletin and on
+-- Bulletin:_on_remove_bulletin_timer (stand-ins: our own pass-throughs in chunks named like the other mod's files; the
+-- _destroy_bulletin one counts its calls). The other mod first (the game session) and the other mod after ours (the title session):
+-- PATCH 39 applies and does the work (a listener after the start, made again on load, the step exactly once); the step
+-- goes through the twin's _destroy_bulletin; another mod's _destroy_bulletin: not applied
+local v518_calls = 0
+local function twin_stand_ins(Wd)
+   local mk = 'local f, note = ...; return function(...) if note then note() end; return f(...) end'
+   Wd.DDE.start = assert(loadstring(mk, '@aoc/patches/v1225_c.lua'))(Wd.DDE.start, nil)
+   Wd.DDE._destroy_bulletin = assert(loadstring(mk, '@aoc/patches/v518_donationexpiry.lua'))(Wd.DDE._destroy_bulletin, function() v518_calls = v518_calls + 1 end)
+   Wd.Bulletin._on_remove_bulletin_timer = assert(loadstring(mk, '@aoc/patches/v518_donationexpiry.lua'))(Wd.Bulletin._on_remove_bulletin_timer, nil)
+end
+for _, when in ipairs({ 'other_first', 'other_after' }) do
+   build({ ace = true, cfg = ON, hunter = 'before', [when] = twin_stand_ins })
+   v518_calls = 0
+   expect(has('gift_letter_expiry: applied'), 'the other mod (' .. when .. '): PATCH 39 applied')
+   local e = new_encounter()
+   expect(live_listeners() == 1 and has('gift_letter_expiry: another mod\'s copy of the start is the live one (v1225_c.lua)'), 'the other mod (' .. when .. '): one listener after the twin\'s start')
+   expire(e)
+   expect(W.next == 1 and v518_calls == 1, 'the other mod (' .. when .. '): no load: exactly once, through the twin\'s _destroy_bulletin: ' .. W.next .. ' / ' .. v518_calls)
+   local e2 = save_load(new_encounter())
+   expect(live_listeners() == 1 and has('its expiry listener is back (1 times)'), 'the other mod (' .. when .. '): the listener is made again on load')
+   expire(e2)
+   expect(W.next == 2, 'the other mod (' .. when .. '): after a load exactly once: ' .. W.next)
+end
+build({ ace = true, cfg = ON, hunter = 'before', other_first = function(Wd)
+   Wd.DDE._destroy_bulletin = assert(loadstring('local f = ...; return function(...) return f(...) end', '@other_mod/donation.lua'))(Wd.DDE._destroy_bulletin)
+end })
+expect(has('gift_letter_expiry: NOT applied (DonationDialogEncounter activate / _destroy_bulletin are not the stock ones'), 'the other mod: another mod\'s _destroy_bulletin: not applied')
+print('the other mod ok')
 print('PASS')

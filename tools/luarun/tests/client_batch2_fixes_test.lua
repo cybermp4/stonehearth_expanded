@@ -1,8 +1,8 @@
--- Offline test for two client fixes of AOC batch 2 (both on by default since 2026-11-22; the stock worlds set them off):
---  B9 V-519  stonehearth_expanded_bugfix_client stairs_rotate_left on the real stock stairs_tool.lua + stairs_data.lua: the rotate-left
+-- Offline test for two client fixes of the other mod batch 2 (both on by default since 2026-11-22; the stock worlds set them off):
+--  B9 the twin  stonehearth_expanded_bugfix_client stairs_rotate_left on the real stock stairs_tool.lua + stairs_data.lua: the rotate-left
 --            key turns the stairs the other way from rotate-right (stock: both the same way); the right key, the redraw
 --            and the consumed flag as stock
---  B10 V-495 patches\smod building_client_service.lua save_building_command (our baked copy): the template picture is
+--  B10 the twin patches\smod building_client_service.lua save_building_command (our baked copy): the template picture is
 --            taken of the building the save was asked for (stock / switch off: the one selected when the answer comes;
 --            that building gone: stock's choice)
 -- Usage: luarun.exe <lua dll> client_batch2_fixes_test.lua <stock stonehearth dir> <stonehearth_expanded_bugfix_client.lua>

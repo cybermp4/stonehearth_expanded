@@ -9,7 +9,7 @@
 --  D. a hold: run idles in place (hold_position, no status text) until 30 real s after the order's first hold, then
 --     aborts (never returns: the task is not completed); not ready again for that order; ready again for a new order
 --  E. replaced before the limit (stop while running): counted as ended; the same order's later hold keeps the budget
---  F. off switch / a changed move action / no add_action hook: NOT applied, priorities untouched, no action given (AOC: applied)
+--  F. off switch / a changed move action / no add_action hook: NOT applied, priorities untouched, no action given (the other mod: applied)
 -- Usage: luarun.exe <lua dll> order_hold_test.lua <stock stonehearth dir> <stonehearth_expanded_bugfix_server.lua> [mutation]
 --   mutations (each must FAIL): no_raise, class_only, any_reason, think_ignores_limit, no_abort, keeps_old_order,
 --   default_off, ignores_shape, raise_without_hook
@@ -128,7 +128,7 @@ local function world(opts)
       function W.AIC:add_custom_action(ctor) self.custom[#self.custom + 1] = ctor end
       W.modules['stonehearth.components.ai.ai_component'] = W.AIC
    end
-   _G.aoc = opts.aoc and {} or nil
+   _G.aoc = opts.other_mod and {} or nil
    _G.stonehearth_expanded_bugfix = nil
    assert(loadstring(BF_SRC, '@stonehearth/stonehearth_expanded/bugfix_server.lua'))()
    W.bf_required_loaded()
@@ -236,7 +236,7 @@ for _, case in ipairs({ { what = 'off', opts = { cfg = { order_hold = false } },
       expect(#z.custom == 0, 'F ' .. case.what .. ': no stand-still action given')
    end
 end
-world({ aoc = true })
-expect(has('order_hold: applied'), 'F AOC: applied (AOC has no fix of this bug)')
+world({ other_mod = true })
+expect(has('order_hold: applied'), 'F the other mod: applied (the other mod has no fix of this bug)')
 
 if failures == 0 then print('PASS order_hold_test' .. (MUTATION and (' (mutation ' .. MUTATION .. ' NOT caught)') or '')) else print(failures .. ' FAILED') end

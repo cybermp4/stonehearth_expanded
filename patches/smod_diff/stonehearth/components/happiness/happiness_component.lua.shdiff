@@ -1,0 +1,25 @@
+SHEXPDIFF 1
+base F4560C3DA7092592F745FE77EFFD967667DCA4C56E82737BD0AB09CF72BBB0CF 1354
+result 77DB912F1D9294AF18442DC9065BBCBFDF7936A0A4F32B9BF3754611F5133CD2 1354
+@ 27 1 1
+local function stonehearth_expanded_dirty(self) local t = self._stonehearth_expanded_dirty if not t then t = {} self._stonehearth_expanded_dirty = t end return t end   -- [stonehearth_expanded] happiness_dirty: this citizen's "thoughts changed" flags (category name -> true / false); not saved, like _happiness_cache (:55)
+@ 32 1 1
+local stonehearth_expanded_baked_ok, stonehearth_expanded_baked = pcall(require, 'stonehearth.stonehearth_expanded.baked'); stonehearth_expanded_baked_ok = stonehearth_expanded_baked_ok and type(stonehearth_expanded_baked) == 'table'   -- [stonehearth_expanded] (that file explains it)
+@ 392 1 1
+   if stonehearth_expanded_baked_ok and stonehearth_expanded_baked.on('happiness_dirty') then stonehearth_expanded_dirty(self)[category_name] = true else category_data.thoughts_changed = true end   -- [stonehearth_expanded] happiness_dirty (see :879)
+@ 425 1 1
+if stonehearth_expanded_baked_ok then stonehearth_expanded_baked.own('happiness_dirty', HappinessComponent, 'remove_thought', HappinessComponent.remove_thought, { 'v090_wins.lua' }) end   -- [stonehearth_expanded]
+@ 679 1 1
+   if stonehearth_expanded_baked_ok and stonehearth_expanded_baked.on('happiness_dirty') then stonehearth_expanded_dirty(self)[category_name] = status else category_data.thoughts_changed = status end   -- [stonehearth_expanded] happiness_dirty (see :879)
+@ 681 1 1
+if stonehearth_expanded_baked_ok then stonehearth_expanded_baked.own('happiness_dirty', HappinessComponent, '_set_category_changed', HappinessComponent._set_category_changed, { 'v090_wins.lua' }) end   -- [stonehearth_expanded]
+@ 878 1 1
+   local stonehearth_expanded_on = stonehearth_expanded_baked_ok and stonehearth_expanded_baked.on('happiness_dirty') local stonehearth_expanded_d = stonehearth_expanded_on and stonehearth_expanded_dirty(self)   -- [stonehearth_expanded] happiness_dirty: stock kept the flag in the category data (:393, :542, :680), which every citizen shares (:30, get_category_data :521-554), while the cache it guards is per citizen (:55); one citizen's update cleared it (:923, :927) for all, so others kept a stale value. On: a flag per citizen
+@ 914 1 1
+      elseif (stonehearth_expanded_on and stonehearth_expanded_d[category_name]) or (not stonehearth_expanded_on and category_data.thoughts_changed) then
+@ 922 1 1
+            if stonehearth_expanded_on then stonehearth_expanded_d[category_name] = false stonehearth_expanded_baked.ran('happiness_dirty', 'a citizen recalculated a changed thought category by its own flag') else category_data.thoughts_changed = false end
+@ 926 1 1
+            if stonehearth_expanded_on then stonehearth_expanded_d[category_name] = false stonehearth_expanded_baked.ran('happiness_dirty', 'a citizen recalculated a changed thought category by its own flag') else category_data.thoughts_changed = false end
+@ 951 1 1
+if stonehearth_expanded_baked_ok then stonehearth_expanded_baked.own('happiness_dirty', HappinessComponent, '_calculate_target_happiness', HappinessComponent._calculate_target_happiness, { 'v090_wins.lua' }) end   -- [stonehearth_expanded]

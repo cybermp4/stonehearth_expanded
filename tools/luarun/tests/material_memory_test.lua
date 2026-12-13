@@ -1,4 +1,4 @@
--- material_memory_test.lua - offline test of the AOC V-1220 memory fixes (2026-11-23, docs\material_memory.md):
+-- material_memory_test.lua - offline test of the other mod's twin memory fixes (2026-11-23, docs\material_memory.md):
 --   F2 material.lua stonehearth_expanded_material_list_share: one material_subsets_list per subset table, handed to every object of
 --      that tag set (stock: a new radiant.keys() array per object);
 --   F1 stonehearth_expanded_ace PATCH 77 catalog_lazy_materials: ACE's catalog material id -> uris map built per id on its

@@ -1,6 +1,6 @@
 SHEXPDIFF 1
 base 926C2F9FDFFE83B2C51D4844C458C42ADAFE975558F8724F2D4C7BB10494CE09 1403
-result 974E1714D8D3F726E5F8F90D95A92433BE32FADB90E9CCA22D84C5EE5B5A29CC 1505
+result 523C37E5429845ACBD495749DE0072C190E9D607B5E7C83182EDD4BDB422D59A 1505
 @ 24 0 22
 -- Stonehearth Expanded: the switch rule of all our mods (pre-beta review 2026-11-22): off = false / 0 / "0" / "false" / "off", on =
 -- true / 1 / "1" / "true" / "on", unset = the default, anything else = the default with one log line.
@@ -63,7 +63,7 @@ end
       return
    end
 @ 857 0 4
--- Stonehearth Expanded (AOC list V-495, catalogue B10; on by default): the template picture is taken of the building selected when the
+-- Stonehearth Expanded (catalogue B10; on by default): the template picture is taken of the building selected when the
 -- server answers, which is another one if the player clicked a different building meanwhile. With the setting on, the
 -- picture is taken of the building the save was asked for (stock's choice when that building is gone meanwhile).
 -- On by default (user 2026-11-22: every fix on); off in user_settings.json:  "mods" : { "stonehearth" : { "stonehearth_expanded_template_picture_fix" : false } }

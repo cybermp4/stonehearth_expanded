@@ -9,7 +9,7 @@
 --     drop step only (the food container's second drop stays stock), the ones that cannot wait marked stay too, the two
 --     drops inside a run marked through a proxy of the AI, DropCarryingNow's arguments declared, the step lists otherwise
 --     unchanged; ACE game, both apply orders: 15 stock + 14 ACE starts (8 of them ACE's overrides of stock paths); ACE's
---     own switch off: ACE's starts stay stock; AOC; a changed DropCarryingNow think / run: not applied; a renamed step, an
+--     own switch off: ACE's starts stay stock; the other mod; a changed DropCarryingNow think / run: not applied; a renamed step, an
 --     extra step, a changed start_thinking (stock and ACE), a changed run inside: that one keeps the stock drop; no
 --     building service (DropCarryingNow:run stock's, not build_site_drops' wrapper): applied
 --  B. a marked drop puts the item into the backpack (thinking: out of the hands into the think-time backpack, one output;
@@ -319,7 +319,7 @@ local function world(opts)
                get_in_world_form = function(e) return e.forms and e.forms.in_world end }
    W.scripts = { ['stonehearth/ai/actions/drop_carrying_now_action.lua'] = W.DCN, ['stonehearth/ai/actions/maybe_drop_carrying_now.lua'] = W.MDCN }
    W.modules = { ['stonehearth.lib.entity_forms.entity_forms_lib'] = W.forms }
-   _G.aoc = opts.aoc and {} or nil
+   _G.aoc = opts.other_mod and {} or nil
    _G.stonehearth_expanded_bugfix, _G.stonehearth_expanded_ace = nil, nil
    _G.stonehearth_ace = opts.ace and {} or nil                 -- (ACE's global: its server script loaded)
    assert(loadstring(BF_SRC, '@stonehearth/stonehearth_expanded/bugfix_server.lua'))()
@@ -551,14 +551,14 @@ do
    all_marked(stock_only, 'A: PATCH 112 off: the stock-only starts')
 end
 -- not applied
-for _, case in ipairs({ { opts = { cfg = ON, aoc = true }, line = 'task_start_backpack: NOT applied (AOC is installed)' },
-                        { opts = { ace = true, cfg = ON, aoc = true }, line = 'task_start_backpack_ace: NOT applied (AOC is installed)' },
+for _, case in ipairs({ { opts = { cfg = ON, other_mod = true }, line = 'task_start_backpack: NOT applied (another mod is installed)' },
+                        { opts = { ace = true, cfg = ON, other_mod = true }, line = 'task_start_backpack_ace: NOT applied (another mod is installed)' },
                         { opts = { cfg = ON, changed_dcn_think = true }, line = 'task_start_backpack: NOT applied (DropCarryingNow:start_thinking is not the stock one' },
                         { opts = { cfg = ON, changed_dcn_run = true }, line = 'task_start_backpack: NOT applied (DropCarryingNow:run is neither the stock one' },
                         { opts = { ace = true, cfg = ON, changed_dcn_think = true }, line = 'task_start_backpack_ace: NOT applied (no ACE task start matched' } }) do
    world(case.opts)
    expect(has(case.line), 'A: ' .. case.line)
-   if not case.opts.aoc then none_marked(expected(case.opts.ace), 'A: ' .. case.line) end
+   if not case.opts.other_mod then none_marked(expected(case.opts.ace), 'A: ' .. case.line) end
    expect(W.DCN.start_thinking == W.DCN_think, 'A: ' .. case.line .. ': DropCarryingNow:start_thinking stock\'s')
 end
 -- a changed task start keeps the stock drop

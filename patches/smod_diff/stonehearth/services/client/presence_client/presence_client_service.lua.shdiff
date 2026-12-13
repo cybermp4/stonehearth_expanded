@@ -1,0 +1,11 @@
+SHEXPDIFF 1
+base 5854E7F98A520D551B69128B8F1A8766D507E22767AF0504205C8149536CD31A 288
+result 8BE4B7CC77374803C5F59B3E5819453B5CB846760620F0608C7F93890459541C 288
+@ 1 1 1
+local stonehearth_expanded_baked_ok, stonehearth_expanded_baked = pcall(require, 'stonehearth.stonehearth_expanded.baked'); stonehearth_expanded_baked_ok = stonehearth_expanded_baked_ok and type(stonehearth_expanded_baked) == 'table'   -- [stonehearth_expanded] base-game fixes baked into this file (baked.lua explains the lines)
+@ 265 1 1
+-- [stonehearth_expanded] presence_unknown_player (error guard, no switch): stock indexed data.players[player_id] unchecked (:273), so a renderer asking about a player the presence data does not hold yet (zone_renderer.lua:225-228 from _show_hud_view) threw. has_player (:259-265) already treats such a player as absent; is_non_npc now answers false for it, as it does before the datastore is set (:268-270). A known player gives stock's value.
+@ 272 1 1
+   local stonehearth_expanded_player = data.players[player_id] if stonehearth_expanded_player == nil then if stonehearth_expanded_baked_ok then stonehearth_expanded_baked.ran('presence_unknown_player', 'is_non_npc for a player the presence data does not hold: false') end return false end return stonehearth_expanded_player.is_non_npc   -- [stonehearth_expanded] presence_unknown_player
+@ 274 1 1
+if stonehearth_expanded_baked_ok then stonehearth_expanded_baked.own('presence_unknown_player', PresenceClientService, 'is_non_npc', PresenceClientService.is_non_npc, { 'v181b_presence_nonnpc.lua' }, { switch = false, ace_replaces = true }) end

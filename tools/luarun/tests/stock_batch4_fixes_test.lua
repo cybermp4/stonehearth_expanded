@@ -1,4 +1,4 @@
--- Offline test for five stonehearth_expanded_bugfix guards of the AOC 0.97.9 server items (docs\aoc_0979_changes.md "Server / ACE items")
+-- Offline test for five stonehearth_expanded_bugfix guards of the other mod (0.97.9) server items (our notes "Server / ACE items")
 -- on the real stock 1.1.0.949 files, loaded under their real names so the span checks see stock code, with radiant's real
 -- modules/log.lua (its loggers have no 'warn') and, for the ACE runs, the real ACE 0.9.6.21b monkey patches mixed in as
 -- radiant.mixin does (before our required_loaded handler, and after it: ACE patches in hash order on the same event):
@@ -23,7 +23,7 @@
 --  E. worldgen_flora_leftovers     services/server/world_generation/landscaper.lua place_flora with the real _place_feature,
 --     _place_pattern and _place_dense_items: stock leaves the entities that did not fit alive and unplaced; fixed destroys
 --     exactly those, with the same random draws, entities, facings and placements
---  F. all five on by default; off when set false (and "0" / "off"); a changed span: NOT applied with the reason; AOC
+--  F. all five on by default; off when set false (and "0" / "off"); a changed span: NOT applied with the reason; the other mod
 -- Usage: luarun.exe <lua dll> stock_batch4_fixes_test.lua <stock stonehearth dir> <radiant dir> <ACE stonehearth_ace dir>
 --        <stonehearth_expanded_bugfix_server.lua> [mutation]
 --   mutations (each takes out one essential part of one fix; each must FAIL):
@@ -211,7 +211,7 @@ local function world(opts)
    opts = opts or {}
    W = { log = {}, host = {}, config = opts.config or {}, modules = {}, calls = {}, entities = {}, next_id = 100, ace = opts.ace }
    W.E = events()
-   _G.stonehearth_expanded_bugfix, _G.aoc, _G.stonehearth_ace = nil, opts.aoc, opts.ace and {} or nil
+   _G.stonehearth_expanded_bugfix, _G.aoc, _G.stonehearth_ace = nil, opts.other_mod, opts.ace and {} or nil
    _G.Bulletin, _G.BulletinBoardService, _G.get_tree_name = nil, nil, nil
    _G.class = opts.ace and ace_class_library() or class                    -- (ACE games: ACE's class library, see above)
    _G.__get_current_module_name = function() return 'stonehearth' end      -- (our file is baked into stonehearth.smod)
@@ -691,7 +691,7 @@ expect(ff.alive_unplaced == 0 and ff.destroyed == ff.left and ff.left == fs.left
 expect(ff.draws == fs.draws and ff.created == fs.created and ff.placed == fs.placed, 'E fixed: the same draws, entities, facings and placements as stock')
 expect(ff.n and ff.n.destroyed == fs.alive_unplaced and has('worldgen_flora_leftovers: patched code is running'), 'E fixed: counted and logged')
 
--- F. defaults, switches, changed spans, AOC ----------------------------------------------------------------------------------------
+-- F. defaults, switches, changed spans, the other mod ----------------------------------------------------------------------------------------
 local NAMES = { 'faction_destroyed_listeners', 'desires_tracker_log_warn', 'daily_report_bulletin_pair', 'worldgen_flora_leftovers' }
 world({})
 for _, name in ipairs(NAMES) do
@@ -728,9 +728,9 @@ world({ src = moved, ace = 'before' })
 expect(has(REPORT_SEEN .. ' (as __user_destroy), _timer_callback'), 'F: daily_report_bulletin_pair: with ACE the stand-down line names stock\'s destroy kept as __user_destroy')
 world({ ace = 'before' })
 expect(has('daily_report_bulletin_pair: applied') and not has('daily_report_bulletin_pair: NOT applied'), 'F: daily_report_bulletin_pair applied in an ACE game (ACE\'s class library)')
-world({ aoc = {} })
+world({ other_mod = {} })
 for name in pairs(WHY) do
-   expect(has(name .. ': applied'), 'F: ' .. name .. ': AOC installed, its fix of this bug not in the slot (or AOC\'s is ACE-only): ours applies (aoc_best_of_test)')
+   expect(has(name .. ': applied'), 'F: ' .. name .. ': the other mod installed, its fix of this bug not in the slot (or the other mod\'s is ACE-only): ours applies (other_best_of_test)')
 end
 
 if fails > 0 then print('FAIL: ' .. fails .. (MUTATION and (' (mutation ' .. MUTATION .. ')') or '')) else print('PASS' .. (MUTATION and (' (mutation ' .. MUTATION .. ')') or '')) end

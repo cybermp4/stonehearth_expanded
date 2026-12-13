@@ -1,4 +1,4 @@
--- Offline test for stonehearth_expanded_bugfix missing_effect (AOC README V-1122, our words; written from the stock files only).
+-- Offline test for stonehearth_expanded_bugfix missing_effect (our words; written from the stock files only).
 -- Loads the REAL radiant effect_manager.lua + effect_tracks.lua (radiant.smod 1.1.0.949) twice: stock, and patched by
 -- stonehearth_expanded_bugfix_server.lua. A fake file store stands in for the game's resources (ACE's load_json semantics: cached,
 -- quiet when report_error_if_nonexistent = false, reports "invalid file path" otherwise).
@@ -8,7 +8,7 @@
 --  B. missing effects: stock reports 2 errors and throws (the action aborts) and leaves its effect-list entry for good;
 --     patched: no error, no effect-list entry, finished callback exactly 1000 ms later, manager's effect list emptied,
 --     stop() before the end works; one log line per missing path; existing effects in the same run still stock
---  C. guard off / AOC installed / moved stock function: not applied
+--  C. guard off / the other mod installed / moved stock function: not applied
 -- Usage: luarun.exe <lua dll> missing_effect_test.lua <stock effect_manager.lua> <stock effect_tracks.lua> <stonehearth_expanded_bugfix_server.lua> [seeds] [steps]
 local EM_PATH, ET_PATH, MOD_PATH = arg[1], arg[2], arg[3]
 local SEEDS, STEPS = tonumber(arg[4] or '200'), tonumber(arg[5] or '400')
@@ -47,7 +47,7 @@ local function world(patched, opts)
    local files = { anim_table = { effects_root = '/fx', animation_root = '/anim' } }
    for name, json in pairs(FX) do files['/fx/' .. name .. '.json'] = json end
    _G.stonehearth_expanded_bugfix = nil
-   _G.aoc = opts.aoc and {} or nil
+   _G.aoc = opts.other_mod and {} or nil
    local class = function()
       local c = {}; c.__index = c
       return setmetatable(c, { __call = function(cls, ...) local o = setmetatable({}, cls); if o.__init then o:__init(...) end; return o end })
@@ -224,7 +224,7 @@ print('B ok: missing effects play a 1 s pause, no errors, no effect-list entry; 
 
 -- C
 world(true, { off = true }); expect(W.ET.__init == W.stock_init and W.log[1]:find('NOT applied (off', 1, true), 'C: off')
-world(true, { aoc = true }); expect(W.ET.__init == W.stock_init and W.log[1]:find('NOT applied (AOC', 1, true), 'C: AOC')
+world(true, { other_mod = true }); expect(W.ET.__init == W.stock_init and W.log[1]:find('NOT applied (another mod is installed', 1, true), 'C: the other mod')
 world(true, { moved = true }); expect(W.ET.__init == W.stock_init and W.log[1]:find('not the stock one', 1, true), 'C: moved')
 print('C ok')
 print('PASS')

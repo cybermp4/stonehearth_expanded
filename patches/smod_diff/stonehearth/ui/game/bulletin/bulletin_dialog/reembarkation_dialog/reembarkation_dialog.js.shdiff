@@ -1,8 +1,8 @@
 SHEXPDIFF 1
 base 9C95C835C99457636B51805EA7DE1E87BEE57FF1D892E39B30BE53EEB8C65452 370
-result 9216137FA8C630A252A194F35EFB216D972EB643F5728C4E11A08630AC05C980 393
+result 6DFE373B72B9F80A2710F388D97CFBFB4859145773FF3C34E6455793CCC2713E 393
 @ 0 0 20
-// Stonehearth Expanded reembark_gold_copy (AOC list V-1491, our words; on by default): for the gold it lists, _updateItems
+// Stonehearth Expanded reembark_gold_copy (our words; on by default): for the gold it lists, _updateItems
 // copies the town's first gold item (radiant.shallow_copy) and sets the copy's stack count to one bag's gold - but the
 // shallow copy shares the item's stonehearth:stacks object, so that write went into the item tracker's own data: at the
 // next update (of either tracker) the town's gold was counted with that item at one bag (1,000 gold in one item: two

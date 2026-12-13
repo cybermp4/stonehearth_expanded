@@ -1,0 +1,9 @@
+SHEXPDIFF 1
+base 8E8AEAE5945A3338B5BDEE37AD9371BCEEE939992A6C793CA2BC6B2CA76AAB78 249
+result A17AA875C427CDA66FB25D39B2734ED61860AEFB06AD81B0DF5ED1989A4E3357 249
+@ 1 1 1
+local stonehearth_expanded_baked_ok, stonehearth_expanded_baked = pcall(require, 'stonehearth.stonehearth_expanded.baked'); stonehearth_expanded_baked_ok = stonehearth_expanded_baked_ok and type(stonehearth_expanded_baked) == 'table'   -- [stonehearth_expanded] base-game fixes baked into this file (stonehearth_expanded/baked.lua explains them)
+@ 18 1 1
+   local stonehearth_expanded_town = stonehearth.town:get_town(self._entity) if stonehearth_expanded_town then stonehearth_expanded_town:remove_pet(self._entity) elseif stonehearth_expanded_baked_ok then stonehearth_expanded_baked.ran('pet_destroy_no_town', 'a creature without a town was destroyed: no pet to remove') end   -- [stonehearth_expanded] pet_destroy_no_town: stock indexes the town without a nil test; a creature that has none (a trapped critter its trapping grounds destroy) raised here and the rest of destroy (:21-26) never ran
+@ 27 1 1
+if stonehearth_expanded_baked_ok then local stonehearth_expanded_field = rawget(PetComponent, '__user_destroy') ~= nil and '__user_destroy' or 'destroy' stonehearth_expanded_baked.own('pet_destroy_no_town', PetComponent, stonehearth_expanded_field, rawget(PetComponent, stonehearth_expanded_field), {}, { switch = false }) end   -- [stonehearth_expanded] (with ACE's class library a class's destroy is kept as __user_destroy)

@@ -1,5 +1,5 @@
 -- Offline test for the B8 fix in patches\smod\stonehearth\services\client\subterranean_view\subterranean_view_service.lua
--- (AOC list V-1111: slice / x-ray stack overflow for an entity standing on its own child). Loads the real stock
+-- (: slice / x-ray stack overflow for an entity standing on its own child). Loads the real stock
 -- 1.1.0.949 file and our patched copy, each with and without ACE 0.9.6.21b's mixin
 -- (monkey_patches/ace_subterranean_view_service.lua, its terrain_slice_buildings setting off and on), builds scenes of
 -- entities (parent chains, locations, solid / platform / no collision, terrain blocks, visible or not), then:

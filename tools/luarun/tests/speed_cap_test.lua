@@ -25,7 +25,7 @@
 --     the option in game (set_anarchy_enabled_command) changes the count at the next check, both ways; no host id or a
 --     host without a population -> the sum; single player: the same count with the option on and off; widget data
 --     count_mode / towns; log lines; non-host requests without anarchy still ignored (stock)
---  I. custom thresholds; population errors -> no cap (requests pass, one log line); stand-downs: AOC, moved stock
+--  I. custom thresholds; population errors -> no cap (requests pass, one log line); stand-downs: the other mod, moved stock
 --     function, instance already patched, bad thresholds, is_anarchy_enabled not stock; ACE mixed in before our
 --     required_loaded
 --  J. the switch read live (Settings page "Speed limit by town size", user decision 2026-11-26): on -> off in a capped
@@ -88,7 +88,7 @@ local function loop()
 end
 
 -- o: mod (load stonehearth_expanded_bugfix), on (switch), cfg (extra config), ace (true = mixin after our required_loaded, 'first' =
--- before), sv (saved data = a loaded save), pops, aoc, gs_src, prepatch, ace_load_paused, anarchy, host (the host's
+-- before), sv (saved data = a loaded save), pops, other mod, gs_src, prepatch, ace_load_paused, anarchy, host (the host's
 -- player id, default 'player_1'; '' = none), before_loop (fn(GSS, svc) run just before the first game loop)
 local function world(o)
    o = o or {}
@@ -101,7 +101,7 @@ local function world(o)
    -- `default` leaves it unset
    if o.on then W.cfg['mods.stonehearth_expanded_bugfix.speed_cap'] = true elseif not o.default then W.cfg['mods.stonehearth_expanded_bugfix.speed_cap'] = false end
    for k, v in pairs(o.cfg or {}) do W.cfg[k] = v end
-   _G.aoc = o.aoc and {} or nil
+   _G.aoc = o.other_mod and {} or nil
    _G.GameSpeedService = nil
    local GSS = assert(loadstring(o.gs_src or GS_SRC, GS_NAME))()
    package.loaded[GS_MODULE] = GSS
@@ -455,8 +455,8 @@ req(4); tick()
 expect(last_engine() == 4 and count('speed_cap: set_game_speed failed (no cap this time)') == 1 and has('speed_cap: check failed'), 'I: population error -> no cap, logged')
 for _ = 1, 10 do req(4); tick() end
 expect(count('failed (no cap this time)') == 3, 'I: at most 3 error lines')
-world({ mod = true, on = true, aoc = true, pops = { player_1 = 150 }, sv = saved_4x({ stepdowns = 1 }) })
-expect(has('speed_cap: NOT applied (AOC is installed)') and info() == nil and rawget(W.svc, 'set_game_speed') == nil, 'I: AOC')
+world({ mod = true, on = true, other_mod = true, pops = { player_1 = 150 }, sv = saved_4x({ stepdowns = 1 }) })
+expect(has('speed_cap: NOT applied (another mod is installed)') and info() == nil and rawget(W.svc, 'set_game_speed') == nil, 'I: the other mod')
 world({ mod = true, on = true, gs_src = '\n' .. GS_SRC, pops = { player_1 = 150 } })
 expect(has('speed_cap: NOT installed (GameSpeedService is neither the stock one') and info() == nil and rawget(W.svc, 'set_game_speed') == nil, 'I: moved')
 req(4); expect(last_engine() == 4, 'I: moved -> stock behaviour')

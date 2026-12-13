@@ -1,0 +1,988 @@
+SHEXPDIFF 1
+base 1C126FDD53B3CF072FDABC39FCF80CC81D657BC6E2538EC95289BA36535A944E 14
+result C30F598796FAC74CCEE6DF59D827432F6E50146C11992F531E072D3815248242 995
+@ 2 0 980
+-- [stonehearth_expanded] catalog cache (roadmap 1.1 C.1; StonehearthPerf docs\catalog_cache_c1.md). The game builds the
+-- catalog 4 times per start + load (server and client, at the title screen and at the load); the server's title build
+-- alone takes ~13 s. The catalog only depends on the mods' files, so with the switch on, the first build is recorded and
+-- later builds with the same mods replay the record instead. Used by this file (client) and by the server's catalog
+-- service (the stock one in stonehearth.smod, ACE's through stonehearth_expanded_ace), which require this file for it:
+-- the smod diffs cannot add files.
+--  - What a record is good for (its key): the cache format and the side; the catalog code that runs (the stock
+--    catalog_lib or ACE 0.9.6.x's, told apart by the line span of each of its functions); the shop's SALE_MULTIPLIER;
+--    the loaded mods in their order; and the setup as the engine itself describes it: Stonehearth Expanded's version
+--    (our Lua DLL and code), the engine version (server side), and one "name=hash/type" text per loaded mod, sorted
+--    (on the client one per installed copy of that name). A part that cannot be read: the game's own build runs.
+--  - A key without a record: the game's own code builds the catalog as always, watched: the order in which entries go
+--    in, every callback of the service and each of ACE's alternate-uri writes are noted. That is encoded (each table
+--    once, a table used twice stays one table, numbers exact), decoded again and replayed into spare tables; only a
+--    replay equal to the real catalog is saved, in one of two slots per side
+--    (saved_objects\stonehearth\stonehearth_expanded_catalog_*), and the saved copy is read back and compared again.
+--  - A key with a record: the entries go into the catalog in the noted order (so pairs() walks them the same way); the
+--    server's callback is called for the same entries at the same points (its Material objects and its shop, likeable
+--    and lazy material lists still come from the service's own code); ACE's alternate groups are made again by ACE's
+--    own _set_alternate_uris in the noted order, and ACE's post-processing sees a map filled by the same inserts.
+--  - The game's own build runs instead, with one log line naming the reason, when: no key can be made; catalog_lib is
+--    a version we do not know or another mod changed it; ACE catalog scripts are on (the other mod); the catalog was built once
+--    before in this Lua state, or is not empty; the key at the end of the build differs from the one at its start; a
+--    value has a type the encoder does not know; an entry got past the watch (rawset); an entry changed after its
+--    callback ran.
+-- Switch in user_settings.json: "mods" : { "stonehearth" : { "stonehearth_expanded_catalog_cache" : N } }. 0 = off (the
+-- game's own build, nothing read or written); 1 or unset = on (the default since 2026-12-12, the user's yes); 2 =
+-- verify (the record is replayed into spare tables, then the game's own build runs for the game and the two are
+-- compared; differences are logged).
+local stonehearth_expanded_catalog_cache = (function()
+   local M = {}
+   local FORMAT = 1
+   local SETTING = 'mods.stonehearth.stonehearth_expanded_catalog_cache'
+   local OBJ = 'stonehearth_expanded_catalog_'
+   local FLAVOURS = {
+      stock = { file = 'stonehearth/lib/catalog/catalog_lib.lua', spans = {
+         load_catalog = { 23, 51 }, _is_deprecated = { 53, 62 }, _load_json = { 64, 74 }, _load_entity_json = { 77, 86 },
+         _update_catalog_data = { 89, 91 }, _add_catalog_description = { 93, 224 } } },
+      ace = { file = 'stonehearth_ace/lib/catalog/catalog_lib.lua', alt = true, spans = {
+         load_catalog = { 32, 135 }, _is_deprecated = { 137, 146 }, _load_json = { 148, 158 }, _load_entity_json = { 161, 170 },
+         _update_catalog_data = { 173, 175 }, _add_catalog_description = { 177, 563 }, get_alternate_uris = { 565, 567 },
+         set_alternate_uris = { 569, 589 }, _set_alternate_uris = { 591, 598 }, get_equipment_types = { 600, 607 },
+         _get_default_equipment_types = { 611, 625 }, get_buffs = { 627, 665 }, _get_material_table = { 667, 676 },
+         _get_drink_uri = { 678, 696 } } },
+   }
+   local builds = setmetatable({}, { __mode = 'k' })   -- catalog_lib -> builds in this Lua state
+
+   local function log(msg)
+      pcall(function() radiant.log.write_('stonehearth', 0, '%s', 'stonehearth_expanded_catalog_cache: ' .. tostring(msg)) end)
+   end
+   local function now_us()
+      local ok, t = pcall(function() return _host:get_realtime_us() end)
+      return ok and type(t) == 'number' and t or nil
+   end
+   local function ms(t0, t1)
+      return (t0 and t1) and string.format('%.0f ms', (t1 - t0) / 1000) or '(no clock)'
+   end
+   local function mode_setting()   -- 0 / false / "off" / unset = off, 1 / true / "on" = on, 2 = verify
+      local ok, v = pcall(function() return radiant.util.get_global_config(SETTING, nil) end)
+      if not ok or v == nil then             -- unset: on (default since 2026-12-12, the user's yes); unreadable: off
+         return ok and 1 or 0
+      end
+      local s = type(v) == 'string' and v:lower():match('^%s*(.-)%s*$') or v
+      if s == false or s == 0 or s == '0' or s == 'false' or s == 'off' then
+         return 0
+      elseif s == true or s == 1 or s == '1' or s == 'true' or s == 'on' then
+         return 1
+      elseif s == 2 or s == '2' then
+         return 2
+      end
+      log('setting ' .. SETTING .. ' = ' .. tostring(v) .. ' is not a switch value (0 off, 1 on, 2 verify); off')
+      return 0
+   end
+
+   -- the catalog code in use: load_catalog's file picks the flavour, then every function of the module table must be
+   -- that file's (same line span) and every known function must be there
+   local function flavour_of(lib)
+      if not debug or not debug.getinfo then
+         return nil, 'no debug.getinfo'
+      end
+      local info = debug.getinfo(lib.load_catalog, 'S')
+      local src = info and type(info.source) == 'string' and info.source or ''
+      for name, fl in pairs(FLAVOURS) do
+         if src:find(fl.file, 1, true) then
+            local n = 0
+            for k, v in pairs(lib) do
+               local span = fl.spans[k]
+               local i = type(v) == 'function' and span and debug.getinfo(v, 'S')
+               if not (i and type(i.source) == 'string' and i.source:find(fl.file, 1, true)
+                     and i.linedefined == span[1] and i.lastlinedefined == span[2]) then
+                  return nil, 'catalog_lib.' .. tostring(k) .. ' is not ' .. name .. '\'s known code (another version, or changed by another mod)'
+               end
+               n = n + 1
+            end
+            for k in pairs(fl.spans) do
+               if lib[k] == nil then
+                  return nil, 'catalog_lib.' .. k .. ' is missing (another ' .. name .. ' version?)'
+               end
+            end
+            return name, fl
+         end
+      end
+      return nil, 'catalog_lib.load_catalog is not from the stock or ACE file (' .. src:sub(-80) .. ')'
+   end
+   local function ace_scripts_enabled()   -- ACE's load_catalog requires these and calls them per entity / alias
+      local scripts = radiant.resources.load_json('stonehearth_ace/scripts/catalog_scripts.json')
+      local names = {}
+      if type(scripts) == 'table' then
+         for _, list in ipairs({ scripts.entity_scripts, scripts.type_scripts }) do
+            if type(list) == 'table' then
+               for script, run in pairs(list) do
+                  if run then
+                     names[#names + 1] = tostring(script)
+                  end
+               end
+            end
+         end
+      end
+      table.sort(names)
+      return #names > 0 and table.concat(names, ', ') or nil
+   end
+   -- The setup part of the key is asked of the engine. Each side has one call that a Lua _radiant.call answers on the
+   -- spot (1-2 ms in the probe runs of 2026-12-12, runs\20261212_000141 / _000456):
+   --  - server, radiant:discover_mods_and_version: a table whose mods field holds a table per mod name (with hash and
+   --    modType among other fields), the engine version as version, and in hot_loaded_manifest_order the manifests
+   --    applied since start-up (a table, empty at the title screen);
+   --  - client, radiant:get_all_mods: an array with a table (name, hash, modType, ...) per installed mod, loaded or
+   --    not.
+   -- A hash is the engine's own fingerprint of a mod's content; our hook's mod_hash_cache makes a new one whenever the
+   -- size or time of one of the mod's files changes.
+   local function call_now(name)
+      local got
+      local ok, err = pcall(function()
+         local d = _radiant.call(name)
+         d:done(function(r)
+            got = r
+         end)
+      end)
+      if not ok then
+         return nil, name .. ': ' .. tostring(err)
+      end
+      return got, name .. ': no answer at once'
+   end
+   -- Counts answer.hot_loaded_manifest_order: 0 when the field is missing, nil when it is not a table. A manifest
+   -- hot-loaded after start-up (for example the biome manifest of a save) alters entities the catalog is built from,
+   -- while a cache record describes the loaded mods alone, so engine_report gives no key while any is present.
+   local function count_applied_manifests(answer)
+      local applied = answer.hot_loaded_manifest_order
+      if applied == nil then
+         return 0
+      elseif type(applied) ~= 'table' then
+         return nil
+      end
+      local n = 0
+      for _ in pairs(applied) do
+         n = n + 1
+      end
+      return n
+   end
+   -- engine_report(side) -> { engine = version text, mods = { { name =, info = }, ... } }, a row for each mod the
+   -- engine lists. The client lists every installed copy, so one name present both in mods\ and in the Workshop gives
+   -- two rows. Returns nil and why when the call yields nothing usable or hot-loaded manifests are present.
+   local function engine_report(side)
+      local report = { engine = '-', mods = {} }   -- the client runs in the server's exe: no version of its own
+      if side == 'server' then
+         local answer, why = call_now('radiant:discover_mods_and_version')
+         if type(answer) ~= 'table' or type(answer.mods) ~= 'table' then
+            return nil, why
+         end
+         local applied = count_applied_manifests(answer)
+         if applied == nil then
+            return nil, 'the hot-loaded manifests cannot be read'
+         elseif applied > 0 then
+            return nil, applied == 1 and 'a hot-loaded manifest' or (applied .. ' hot-loaded manifests')
+         end
+         report.engine = tostring(answer.version)
+         for name, info in pairs(answer.mods) do
+            report.mods[#report.mods + 1] = { name = name, info = info }
+         end
+      else
+         local answer, why = call_now('radiant:get_all_mods')
+         if type(answer) ~= 'table' then
+            return nil, why
+         end
+         for _, info in ipairs(answer) do
+            if type(info) == 'table' then
+               report.mods[#report.mods + 1] = { name = info.name, info = info }
+            end
+         end
+      end
+      return report
+   end
+   -- the setup part of the key: our version, the engine version, then the sorted "name=hash/type" texts of every
+   -- reported row whose name is a loaded mod (sorted, so the order the engine lists them in does not matter; the order
+   -- of the loaded mods is make_key's own part). Each loaded mod must have at least one row with a hash.
+   local function setup_key(side)
+      local report, why = engine_report(side)
+      if not report then
+         return nil, why
+      end
+      local loaded = radiant.resources.get_mod_list()
+      local has_hash = {}   -- loaded mod name -> true once a row with a hash was seen
+      for _, name in ipairs(loaded) do
+         has_hash[name] = false
+      end
+      local texts = {}
+      for _, row in ipairs(report.mods) do
+         local info = row.info
+         local hash = type(info) == 'table' and info.hash
+         if row.name ~= nil and has_hash[row.name] ~= nil and type(hash) == 'string' and hash ~= '' then
+            texts[#texts + 1] = string.format('%s=%s/%s', tostring(row.name), hash, tostring(info.modType))
+            has_hash[row.name] = true
+         end
+      end
+      for _, name in ipairs(loaded) do
+         if not has_hash[name] then
+            return nil, 'no content hash for mod ' .. tostring(name)
+         end
+      end
+      table.sort(texts)
+      local okv, v = pcall(radiant.resources.load_json, 'stonehearth/stonehearth_expanded/version.json', true, false)
+      if not okv or type(v) ~= 'table' or type(v.version) ~= 'string' then
+         return nil, 'no Stonehearth Expanded version'
+      end
+      return 'expanded=' .. v.version .. ';engine=' .. report.engine .. ';mods=' .. table.concat(texts, ',')
+   end
+   local function make_key(side, flavour)
+      local k
+      local nk = M.native_key
+      if type(nk) == 'function' then                        -- a key from the hook overrides (offline tests use it)
+         local ok, hk, why = pcall(nk)
+         if not ok or type(hk) ~= 'string' or hk == '' then
+            return nil, 'no hook key (' .. tostring(ok and (why or 'empty') or hk) .. ')'
+         end
+         k = hk
+      else
+         local why
+         k, why = setup_key(side)
+         if not k then
+            return nil, 'no mod hashes (' .. tostring(why) .. ')'
+         end
+      end
+      local sale = stonehearth.constants.shop.SALE_MULTIPLIER
+      if type(sale) ~= 'number' then
+         return nil, 'SALE_MULTIPLIER is not a number'
+      end
+      return table.concat({ 'f' .. FORMAT, side, flavour, string.format('%.17g', sale),
+            table.concat(radiant.resources.get_mod_list(), ','), k }, ';')
+   end
+
+   -- storage. radiant.mods.*_object take the module name 3 stack levels up (__get_current_module_name(3)): that must be
+   -- one of these closures (stonehearth's), so they call it as a plain call, never as a tail call ("return f()" would
+   -- leave a "(tail call)" frame there instead)
+   local function read_obj(name)
+      local ok, o = pcall(function()
+         local r = radiant.mods.read_object(name)
+         return r
+      end)
+      return ok and type(o) == 'table' and o or nil
+   end
+   local function write_obj(name, o)
+      return pcall(function()
+         local r = radiant.mods.write_object(name, o)
+         return r
+      end)
+   end
+   local function remove_obj(name)
+      pcall(function()
+         local r = radiant.mods.remove_object(name)
+         return r
+      end)
+   end
+
+   ----------------------------------------------------------------------------------------------------------------------
+   -- encoding: strings (escaped to printable ASCII without % | " \, each ended by |) and codes (decimal, comma separated).
+   -- A value code: 0 nil, 1 false, 2 true, else 3 + 4 * (index - 1) + tag; tag 0 string, 1 table, 2 number (its %.17g text
+   -- in the string list), 3 Point3. Codes: points (count, x y z), tables (count, then per table its pair count and
+   -- key / value codes in pairs order; history-built tables have 0), catalog (count, key / value in insertion order),
+   -- callbacks (count, alias / result / catalog inserts before it), alternate writes (count, uri / group).
+   local NUMTXT = { nan = 0 / 0, inf = math.huge, ['-inf'] = -math.huge }
+   local function num_text(n)
+      if n ~= n then
+         return 'nan'
+      elseif n == math.huge then
+         return 'inf'
+      elseif n == -math.huge then
+         return '-inf'
+      end
+      local txt = string.format('%.17g', n)
+      local back = tonumber(txt)
+      if back ~= n or (n == 0 and 1 / back ~= 1 / n) then
+         error('the number ' .. txt .. ' does not round trip')
+      end
+      return txt
+   end
+   local function esc_char(c)
+      return string.format('%%%02X', c:byte())
+   end
+   local function unesc_char(h)
+      return string.char(tonumber(h, 16))
+   end
+   local function is_point(v, Point3)
+      local ok, x, y, z = pcall(function() return v.x, v.y, v.z end)
+      if not ok or type(x) ~= 'number' or type(y) ~= 'number' or type(z) ~= 'number' then
+         return false
+      end
+      local ok2, same = pcall(function() return Point3(x, y, z) == v end)
+      return ok2 and same == true, x, y, z
+   end
+
+   local function encode(rec, Point3)
+      local S, SI, scount = {}, {}, 0
+      local T, TI, tcount = {}, {}, 0
+      local P, PI, pcount = {}, {}, 0
+      local function str_index(s)
+         local i = SI[s]
+         if not i then
+            scount = scount + 1
+            i = scount
+            S[i] = s
+            SI[s] = i
+         end
+         return i
+      end
+      local function code(v)
+         if v == nil then
+            return 0
+         elseif v == false then
+            return 1
+         elseif v == true then
+            return 2
+         end
+         local t = type(v)
+         if t == 'string' then
+            return 3 + 4 * (str_index(v) - 1)
+         elseif t == 'table' then
+            local id = TI[v]
+            if not id then
+               tcount = tcount + 1
+               id = tcount
+               T[id] = v
+               TI[v] = id
+            end
+            return 4 + 4 * (id - 1)
+         elseif t == 'number' then
+            return 5 + 4 * (str_index(num_text(v)) - 1)
+         elseif t == 'userdata' and Point3 then
+            local id = PI[v]
+            if not id then
+               local ok, x, y, z = is_point(v, Point3)
+               if not ok then
+                  error('a userdata value that is not a Point3')
+               end
+               pcount = pcount + 1
+               id = pcount
+               P[id] = { x, y, z }
+               PI[v] = id
+            end
+            return 6 + 4 * (id - 1)
+         end
+         error('a ' .. t .. ' value')
+      end
+      -- the roots first, so table ids follow the catalog's order
+      local cat = {}
+      for i = 1, #rec.order do
+         local k = rec.order[i]
+         local v = rec.catalog[k]
+         if type(k) ~= 'string' or type(v) ~= 'table' then
+            error('catalog key ' .. tostring(k) .. ' holds a ' .. type(v))
+         end
+         cat[#cat + 1] = code(k)
+         cat[#cat + 1] = code(v)
+      end
+      local cbs = {}
+      for i = 1, #rec.cbs do
+         local c = rec.cbs[i]
+         if type(c[1]) ~= 'string' or (c[2] ~= nil and type(c[2]) ~= 'table') then
+            error('a callback with a ' .. type(c[1]) .. ' alias and a ' .. type(c[2]) .. ' result')
+         end
+         cbs[#cbs + 1] = code(c[1])
+         cbs[#cbs + 1] = code(c[2])
+         cbs[#cbs + 1] = c[3]
+      end
+      local sets = {}
+      for i = 1, #rec.sets do
+         local s = rec.sets[i]
+         if type(s[1]) ~= 'string' or type(s[2]) ~= 'table' then
+            error('an alternate write with a ' .. type(s[1]) .. ' uri and a ' .. type(s[2]) .. ' group')
+         end
+         sets[#sets + 1] = code(s[1])
+         sets[#sets + 1] = code(s[2])
+      end
+      local body = {}
+      local i = 1
+      while i <= tcount do
+         local t = T[i]
+         if getmetatable(t) ~= nil then
+            error('a table with a metatable')
+         end
+         local at = #body + 1
+         body[at] = 0
+         if not rec.history[t] then
+            local n = 0
+            for k, v in pairs(t) do
+               local kt = type(k)
+               if kt ~= 'string' and kt ~= 'number' then
+                  error('a ' .. kt .. ' key')
+               end
+               body[#body + 1] = code(k)
+               body[#body + 1] = code(v)
+               n = n + 1
+            end
+            body[at] = n
+         end
+         i = i + 1
+      end
+      local pts = { pcount }
+      for j = 1, pcount do
+         local p = P[j]
+         pts[#pts + 1] = code(p[1])
+         pts[#pts + 1] = code(p[2])
+         pts[#pts + 1] = code(p[3])
+      end
+      local out = {}
+      for j = 1, scount do
+         local s = S[j]
+         if s:find('[%z\1-\31\127-\255%%|"\\]') then
+            s = s:gsub('[%z\1-\31\127-\255%%|"\\]', esc_char)
+         end
+         out[j] = s
+      end
+      local strings = table.concat(out, '|') .. (scount > 0 and '|' or '')
+      local codes = table.concat({ table.concat(pts, ','), tostring(tcount), table.concat(body, ','),
+            tostring(#rec.order), table.concat(cat, ','), tostring(#rec.cbs), table.concat(cbs, ','),
+            tostring(#rec.sets), table.concat(sets, ',') }, ',')
+      return strings, codes, tcount
+   end
+
+   local function decode(strings, codes, Point3)
+      local S, n = {}, 0
+      for s in strings:gmatch('([^|]*)|') do
+         n = n + 1
+         S[n] = s:find('%', 1, true) and (s:gsub('%%(%x%x)', unesc_char)) or s
+      end
+      local nx = codes:gmatch('%d+')
+      local function get()
+         local t = nx()
+         if t == nil then
+            error('the codes end early')
+         end
+         return tonumber(t)
+      end
+      local T, P, NUM = {}, {}, {}
+      local function val(c)
+         if c < 3 then
+            if c == 0 then
+               return nil
+            end
+            return c == 2
+         end
+         local q = c - 3
+         local tag = q % 4
+         local i = (q - tag) / 4 + 1
+         local v
+         if tag == 0 then
+            v = S[i]
+         elseif tag == 1 then
+            v = T[i]
+         elseif tag == 2 then
+            v = NUM[i]
+            if v == nil then
+               local s = S[i]
+               v = s and (NUMTXT[s] or tonumber(s))
+               NUM[i] = v
+            end
+         else
+            v = P[i]
+         end
+         if v == nil then
+            error('a code out of range: ' .. c)
+         end
+         return v
+      end
+      for i = 1, get() do
+         local x, y, z = val(get()), val(get()), val(get())
+         if type(x) ~= 'number' or type(y) ~= 'number' or type(z) ~= 'number' or not Point3 then
+            error('a bad point')
+         end
+         P[i] = Point3(x, y, z)
+      end
+      local nt = get()
+      for i = 1, nt do
+         T[i] = {}
+      end
+      for i = 1, nt do
+         local t = T[i]
+         for _ = 1, get() do
+            local k = val(get())
+            local v = val(get())
+            if v == nil or (type(k) ~= 'string' and type(k) ~= 'number') or k ~= k then
+               error('a bad pair in table ' .. i)
+            end
+            t[k] = v
+         end
+      end
+      local rec = { ent_key = {}, ent_val = {}, final = {}, cb_alias = {}, cb_result = {}, cb_pos = {}, set_uri = {}, set_group = {} }
+      rec.nentries = get()
+      for i = 1, rec.nentries do
+         local k, v = val(get()), val(get())
+         if type(k) ~= 'string' or type(v) ~= 'table' or rec.final[k] then
+            error('a bad catalog entry')
+         end
+         rec.ent_key[i], rec.ent_val[i], rec.final[k] = k, v, v
+      end
+      rec.ncb = get()
+      local last = 0
+      for i = 1, rec.ncb do
+         local a, r, p = val(get()), val(get()), get()
+         if type(a) ~= 'string' or (r ~= nil and type(r) ~= 'table') or p < last or p > rec.nentries then
+            error('a bad callback')
+         end
+         rec.cb_alias[i], rec.cb_result[i], rec.cb_pos[i], last = a, r, p, p
+      end
+      rec.nsets = get()
+      for i = 1, rec.nsets do
+         local u, g = val(get()), val(get())
+         if type(u) ~= 'string' or type(g) ~= 'table' then
+            error('a bad alternate write')
+         end
+         rec.set_uri[i], rec.set_group[i] = u, g
+      end
+      if nx() ~= nil then
+         error('codes left over')
+      end
+      rec.ntables = nt
+      return rec
+   end
+
+   -- the replay: ACE's alternate groups (through setfn, ACE's _set_alternate_uris or a stand-in), then the catalog
+   -- entries in insertion order with each callback where it ran (cb gets the catalog inserts before it as a 3rd value)
+   local function replay(rec, alt, setfn, catalog, cb)
+      if alt then
+         local scratch = {}   -- no entries in it: the entries already hold their final alternate fields
+         local mirror = {}    -- ACE's _all_alternate_uris, insert for insert
+         for i = 1, rec.nsets do
+            local uri, g = rec.set_uri[i], rec.set_group[i]
+            setfn(scratch, uri, g)
+            mirror[uri] = g
+         end
+         -- ACE catalog_lib.lua 104-124 (post-processing) on the mirror; each group's iconic group is the recorded one
+         local final, checked = rec.final, {}
+         for _, alternates in pairs(mirror) do
+            if not checked[alternates] then
+               checked[alternates] = true
+               local ig
+               for uri in pairs(alternates) do
+                  local cd = final[uri]
+                  if cd then
+                     ig = cd.alternate_iconic_uris
+                     break
+                  end
+               end
+               ig = ig or {}
+               for uri in pairs(alternates) do
+                  local cd = final[uri]
+                  if cd then
+                     local iconic_uri = cd.iconic_uri
+                     if iconic_uri and final[iconic_uri] then
+                        checked[ig] = true
+                        mirror[iconic_uri] = ig
+                        setfn(scratch, iconic_uri, ig)
+                     end
+                  end
+               end
+            end
+         end
+      end
+      local ci, ncb = 1, cb and rec.ncb or 0
+      while ci <= ncb and rec.cb_pos[ci] == 0 do
+         cb(rec.cb_alias[ci], rec.cb_result[ci], 0)
+         ci = ci + 1
+      end
+      for i = 1, rec.nentries do
+         catalog[rec.ent_key[i]] = rec.ent_val[i]
+         while ci <= ncb and rec.cb_pos[ci] == i do
+            cb(rec.cb_alias[ci], rec.cb_result[ci], i)
+            ci = ci + 1
+         end
+      end
+   end
+
+   -- deep compare of two builds: content, table sharing (one to one), pairs order of the ordered tables (the catalog,
+   -- alternate groups); other tables' order is only counted
+   local function compare(roots, ordered)
+      local ab, ba, stack = {}, {}, {}
+      local res = { tables = 0, bad = 0, order_bad = 0, other_order = 0 }
+      local function bad(where, msg)
+         res.bad = res.bad + 1
+         if not res.first then
+            res.first = tostring(where) .. ': ' .. msg
+         end
+      end
+      local function same(a, b, where)
+         local ta, tb = type(a), type(b)
+         if ta ~= tb then
+            bad(where, ta .. ' vs ' .. tb)
+         elseif ta == 'table' then
+            local m = ab[a]
+            if m ~= nil or ba[b] ~= nil then
+               if m ~= b then
+                  bad(where, 'table sharing differs')
+               end
+               return
+            end
+            ab[a], ba[b] = b, a
+            stack[#stack + 1] = a
+            stack[#stack + 1] = where
+         elseif ta == 'number' then
+            if not (a == b and (a ~= 0 or 1 / a == 1 / b)) and not (a ~= a and b ~= b) then
+               bad(where, string.format('%.17g vs %.17g', a, b))
+            end
+         elseif ta == 'userdata' then
+            local ok, ax, ay, az, bx, by, bz = pcall(function() return a.x, a.y, a.z, b.x, b.y, b.z end)
+            if not ok or ax ~= bx or ay ~= by or az ~= bz then
+               bad(where, 'points differ')
+            end
+         elseif a ~= b then
+            bad(where, tostring(a) .. ' vs ' .. tostring(b))
+         end
+      end
+      for _, r in ipairs(roots) do
+         same(r[1], r[2], r[3])
+      end
+      while #stack > 0 do
+         local where = stack[#stack]
+         local a = stack[#stack - 1]
+         stack[#stack], stack[#stack - 1] = nil, nil
+         local b = ab[a]
+         res.tables = res.tables + 1
+         local na, nb = 0, 0
+         for k, v in pairs(a) do
+            na = na + 1
+            local w = rawget(b, k)
+            if w == nil then
+               bad(where, 'key ' .. tostring(k) .. ' missing')
+            else
+               same(v, w, where)
+            end
+         end
+         for _ in pairs(b) do
+            nb = nb + 1
+         end
+         if na ~= nb then
+            bad(where, na .. ' vs ' .. nb .. ' keys')
+         end
+         local ka, kb = next(a), next(b)
+         while (ka ~= nil or kb ~= nil) and ka == kb do
+            ka, kb = next(a, ka), next(b, kb)
+         end
+         if ka ~= nil or kb ~= nil then
+            if ordered[a] then
+               res.order_bad = res.order_bad + 1
+               bad(where, 'pairs order differs')
+            else
+               res.other_order = res.other_order + 1
+            end
+         end
+      end
+      return res
+   end
+
+   -- every uri ACE's map may hold after a build (w: a watched build, rec: a record, cat: a replayed catalog): the
+   -- alternate writes, the catalog keys and the entries' iconic uris
+   local function alt_uris(w, rec, cat)
+      local seen, list = {}, {}
+      local function add(u)
+         if type(u) == 'string' and not seen[u] then
+            seen[u] = true
+            list[#list + 1] = u
+         end
+      end
+      local function add_catalog(c)
+         for k, v in pairs(c) do
+            add(k)
+            add(type(v) == 'table' and v.iconic_uri)
+         end
+      end
+      if w then
+         for i = 1, #w.sets do
+            add(w.sets[i][1])
+         end
+         add_catalog(w.catalog)
+      end
+      if rec then
+         for i = 1, rec.nsets do
+            add(rec.set_uri[i])
+         end
+      end
+      if cat then
+         add_catalog(cat)
+      end
+      return list
+   end
+
+   -- the stock build, watched: catalog insertion order, callbacks (with what they read), ACE's alternate writes
+   local function watched_build(plan, lib, catalog, added_cb)
+      local order, cbs, sets = {}, {}, {}
+      setmetatable(catalog, { __newindex = function(t, k, v)
+         order[#order + 1] = k
+         rawset(t, k, v)
+      end })
+      local cb
+      if added_cb then
+         cb = function(full_alias, result)
+            local cd = type(result) == 'table' and result.catalog_data
+            local mats = type(cd) == 'table' and cd.materials
+            cbs[#cbs + 1] = { full_alias, result, #order, mats, type(mats) == 'table' and table.concat(mats, ' ') or nil,
+                  type(cd) == 'table' and cd.iconic_uri }
+            return added_cb(full_alias, result)
+         end
+      end
+      local orig_set, wrapper
+      if plan.alt then
+         orig_set = lib._set_alternate_uris
+         wrapper = function(c, uri, alternates)
+            sets[#sets + 1] = { uri, alternates }
+            return orig_set(c, uri, alternates)
+         end
+         lib._set_alternate_uris = wrapper
+      end
+      local ok, ret = pcall(lib.load_catalog, catalog, cb)
+      setmetatable(catalog, nil)
+      if wrapper and lib._set_alternate_uris == wrapper then
+         lib._set_alternate_uris = orig_set
+      end
+      if not ok then
+         error(ret, 0)
+      end
+      return ret, { order = order, cbs = cbs, sets = sets, catalog = catalog }
+   end
+
+   -- what the callbacks read must be what the record holds; every catalog key must have gone through the watch
+   local function check_watch(w)
+      local n = 0
+      for _ in pairs(w.catalog) do
+         n = n + 1
+      end
+      if n ~= #w.order then
+         return 'the catalog has ' .. n .. ' keys but ' .. #w.order .. ' went through the watch'
+      end
+      for i = 1, #w.cbs do
+         local c = w.cbs[i]
+         local cd = type(c[2]) == 'table' and c[2].catalog_data
+         local mats = type(cd) == 'table' and cd.materials
+         if mats ~= c[4] or (type(mats) == 'table' and table.concat(mats, ' ') ~= c[5])
+               or (type(cd) == 'table' and cd.iconic_uri) ~= c[6] then
+            return 'the entry of ' .. tostring(c[1]) .. ' changed after its callback'
+         end
+      end
+      return nil
+   end
+
+   local function history_of(w)
+      local h = {}
+      for i = 1, #w.sets do
+         h[w.sets[i][2]] = true
+      end
+      for _, v in pairs(w.catalog) do
+         if type(v) == 'table' and type(v.alternate_iconic_uris) == 'table' then
+            h[v.alternate_iconic_uris] = true
+         end
+      end
+      return h
+   end
+
+   -- a record replayed into scratch tables (callbacks only listed); setfn writes the replay's alternate map
+   local function scratch_replay(rec, plan, setfn)
+      local rep = { catalog = {}, cbs = {} }
+      replay(rec, plan.alt, setfn, rep.catalog, function(a, r, p) rep.cbs[#rep.cbs + 1] = { a, r, p } end)
+      return rep
+   end
+   local function stand_in_set(map)   -- ACE's _set_alternate_uris (catalog_lib.lua 591-598) on a map of our own
+      return function(c, uri, alternates)
+         alternates[uri] = true
+         map[uri] = alternates
+         local cd = c[uri]
+         if cd then
+            cd.alternate_uris = alternates
+         end
+      end
+   end
+   -- compare a scratch replay (rep; rep_map(uri) its alternate group) with a watched build (w; w_map(uri) its group)
+   local function compare_build(plan, w, w_map, rep, rep_map, rec)
+      local roots = { { w.catalog, rep.catalog, 'the catalog' } }
+      local ordered = { [w.catalog] = true }
+      for g in pairs(history_of(w)) do
+         ordered[g] = true
+      end
+      local nb = 0
+      if #rep.cbs ~= #w.cbs then
+         nb = nb + 1
+      end
+      for i = 1, math.min(#rep.cbs, #w.cbs) do
+         local a, b = w.cbs[i], rep.cbs[i]
+         if a[1] ~= b[1] or a[3] ~= b[3] then
+            nb = nb + 1
+         end
+         roots[#roots + 1] = { a[2], b[2], 'callback ' .. tostring(a[1]) }
+      end
+      if plan.alt then
+         for _, u in ipairs(alt_uris(w, rec, rep.catalog)) do
+            roots[#roots + 1] = { w_map(u), rep_map(u), 'alternate group of ' .. u }
+         end
+      end
+      local res = compare(roots, ordered)
+      res.cb_bad = nb
+      if nb > 0 then
+         res.bad = res.bad + nb
+         res.first = res.first or (#rep.cbs .. ' replayed callbacks vs ' .. #w.cbs .. ' (or their order)')
+      end
+      return res
+   end
+
+   local function index_name(side)
+      return OBJ .. side .. '_index'
+   end
+   local function slot_name(side, slot)
+      return OBJ .. side .. '_' .. slot
+   end
+   local function lookup(plan)
+      local index = read_obj(index_name(plan.side))
+      if not index or index.format ~= FORMAT then
+         return nil, 'no record yet'
+      end
+      for _, slot in ipairs({ 'a', 'b' }) do
+         local e = index[slot]
+         if type(e) == 'table' and e.key == plan.key then
+            local o = read_obj(slot_name(plan.side, slot))
+            if not o or o.format ~= FORMAT or o.key ~= plan.key or type(o.strings) ~= 'string' or type(o.codes) ~= 'string'
+                  or #o.strings ~= e.strings or #o.codes ~= e.codes then
+               return nil, 'record ' .. slot .. ' unreadable or torn'
+            end
+            local Point3 = _radiant and _radiant.csg and _radiant.csg.Point3
+            local ok, rec = pcall(decode, o.strings, o.codes, Point3)
+            if not ok then
+               return nil, 'record ' .. slot .. ' does not decode (' .. tostring(rec) .. ')'
+            end
+            rec.slot, rec.index = slot, index
+            return rec
+         end
+      end
+      return nil, 'no record for these mods'
+   end
+
+   -- encode, check by a replay into scratch tables, write into the older slot, read back
+   local function store(plan, lib, w)
+      local why = check_watch(w)
+      if why then
+         return nil, why
+      end
+      local key2 = make_key(plan.side, plan.flavour)
+      if key2 ~= plan.key then
+         return nil, 'the key changed during the build'
+      end
+      local Point3 = _radiant and _radiant.csg and _radiant.csg.Point3
+      w.history = history_of(w)
+      local t0 = now_us()
+      local strings, codes, ntables = encode(w, Point3)
+      local t1 = now_us()
+      local rec = decode(strings, codes, Point3)
+      local map = {}
+      local rep = scratch_replay(rec, plan, stand_in_set(map))
+      local res = compare_build(plan, w, plan.alt and lib.get_alternate_uris, rep, function(u) return map[u] end, rec)
+      local t2 = now_us()
+      if res.bad > 0 then
+         return nil, string.format('the replay differs from the build (%d mismatches; first: %s); not recorded', res.bad, tostring(res.first))
+      end
+      local index = read_obj(index_name(plan.side))
+      if not index or index.format ~= FORMAT then
+         index = { format = FORMAT, next = 'a' }
+      end
+      local slot = index.next == 'b' and 'b' or 'a'
+      local name = slot_name(plan.side, slot)
+      index[slot] = nil
+      write_obj(index_name(plan.side), index)   -- the slot is not trusted while it is rewritten
+      local okw, err = write_obj(name, { format = FORMAT, key = plan.key, strings = strings, codes = codes })
+      local back = okw and read_obj(name)
+      if not back or back.key ~= plan.key or back.strings ~= strings or back.codes ~= codes then
+         remove_obj(name)
+         return nil, 'the record did not read back the same (' .. tostring(okw and 'content' or err) .. ')'
+      end
+      index[slot] = { key = plan.key, strings = #strings, codes = #codes }
+      index.next = slot == 'a' and 'b' or 'a'
+      write_obj(index_name(plan.side), index)
+      local t3 = now_us()
+      return string.format('recorded in slot %s: %d entries, %d tables, %d callbacks, %d alternate writes, %d + %d bytes; '
+            .. 'encode %s, check %s (other tables in a different order: %d), write %s', slot, #w.order, ntables, #w.cbs,
+            #w.sets, #strings, #codes, ms(t0, t1), ms(t1, t2), res.other_order, ms(t2, t3))
+   end
+
+   local function prepare(side, lib, catalog)
+      if type(lib) ~= 'table' or type(lib.load_catalog) ~= 'function' then
+         return nil, 'no catalog_lib.load_catalog'
+      end
+      if type(catalog) ~= 'table' or next(catalog) ~= nil or getmetatable(catalog) ~= nil then
+         return nil, 'the catalog table is not a new empty table'
+      end
+      local flavour, fl = flavour_of(lib)
+      if not flavour then
+         return nil, fl
+      end
+      if (builds[lib] or 0) > 1 then
+         return nil, 'a second build in this Lua state'
+      end
+      if fl.alt then
+         local scripts = ace_scripts_enabled()
+         if scripts then
+            return nil, 'ACE catalog scripts enabled (' .. scripts .. ')'
+         end
+      end
+      local key, why = make_key(side, flavour)
+      if not key then
+         return nil, why
+      end
+      return { side = side, flavour = flavour, alt = fl.alt, key = key }
+   end
+
+   function M.load_catalog(side, lib, catalog, added_cb)
+      if type(lib) == 'table' then   -- every build counts (ACE's module state is per Lua state)
+         builds[lib] = (builds[lib] or 0) + 1
+      end
+      local mode = mode_setting()
+      if mode == 0 then
+         return lib.load_catalog(catalog, added_cb)
+      end
+      local t0 = now_us()
+      local okp, plan, why = pcall(prepare, side, lib, catalog)
+      if not okp or not plan then
+         log(side .. ': stock build (' .. tostring(okp and why or plan) .. ')')
+         return lib.load_catalog(catalog, added_cb)
+      end
+      local rec, miss = lookup(plan)
+      if rec and mode == 1 then
+         replay(rec, plan.alt, plan.alt and lib._set_alternate_uris, catalog, added_cb)
+         if rec.index.next == rec.slot then   -- keep this record: the next new one goes into the other slot
+            rec.index.next = rec.slot == 'a' and 'b' or 'a'
+            write_obj(index_name(side), rec.index)
+         end
+         log(string.format('%s %s: replayed record %s: %d entries, %d callbacks, %d alternate writes in %s',
+               side, plan.flavour, rec.slot, rec.nentries, rec.ncb, rec.nsets, ms(t0, now_us())))
+         return catalog
+      end
+      local rep, snap
+      if rec then   -- verify: first the replay (through ACE's own map, which the stock build starts over), into scratch tables
+         rep, snap = scratch_replay(rec, plan, plan.alt and lib._set_alternate_uris), {}
+         if plan.alt then
+            for _, u in ipairs(alt_uris(nil, rec, rep.catalog)) do
+               snap[u] = lib.get_alternate_uris(u)
+            end
+         end
+      end
+      local t1 = now_us()
+      local ret, w = watched_build(plan, lib, catalog, added_cb)
+      local t2 = now_us()
+      if rep then
+         local res = compare_build(plan, w, plan.alt and lib.get_alternate_uris, rep, function(u) return snap[u] end, rec)
+         log(string.format('%s %s: verify of record %s: %d tables compared, %d mismatches%s, %d callback mismatches, other '
+               .. 'tables in a different order: %d; replay %s, stock build %s', side, plan.flavour, rec.slot, res.tables,
+               res.bad, res.first and (' (first: ' .. res.first .. ')') or '', res.cb_bad, res.other_order, ms(t0, t1), ms(t1, t2)))
+         return ret
+      end
+      local oks, msg, why2 = pcall(store, plan, lib, w)
+      log(string.format('%s %s: stock build %s (%s); %s', side, plan.flavour, ms(t1, t2), tostring(miss),
+            oks and (msg or ('not recorded: ' .. tostring(why2))) or ('not recorded: error ' .. tostring(msg))))
+      return ret
+   end
+
+   return M
+end)()
+
+@ 3 0 1
+CatalogClientService.stonehearth_expanded_catalog_cache = stonehearth_expanded_catalog_cache
+@ 10 1 1
+   stonehearth_expanded_catalog_cache.load_catalog('client', catalog_lib, self._sv.catalog)

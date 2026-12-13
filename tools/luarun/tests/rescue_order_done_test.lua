@@ -16,7 +16,7 @@
 --     5. a new order for the soldier (a move) replaces the rescue order: stock's handling, and a later recovery of the
 --        hearthling changes nothing
 --     6. move and attack orders finish exactly as in stock
---  C. stand-downs: a moved stock file -> not applied (AOC installed: applied, AOC has no fix of this bug; aoc-best-of)
+--  C. stand-downs: a moved stock file -> not applied (the other mod installed: applied, the other mod has no fix of this bug; best-of)
 -- Usage: luarun.exe <lua dll> rescue_order_done_test.lua <stock combat_server_commands_service.lua>
 --        <stock combat_commands_lib.lua> <stonehearth_expanded_bugfix_server.lua>
 local SVC_PATH, LIB_PATH, MOD_PATH = arg[1], arg[2], arg[3]
@@ -131,9 +131,9 @@ local function load_svc(src)
    _G.require = real_require
    return CSC
 end
-local function apply(CSC, cfg, aoc)
+local function apply(CSC, cfg, other_mod)
    W.log, W.cfg = {}, cfg or {}
-   _G.aoc = aoc and {} or nil
+   _G.aoc = other_mod and {} or nil
    _G.stonehearth_expanded_bugfix = nil
    radiant.mods = { load_script = function(p) error('not stubbed ' .. tostring(p)) end,
                     require = function(p) if p == 'stonehearth.services.server.combat_server_commands.combat_server_commands_service' then return CSC end return nil end }
@@ -367,7 +367,26 @@ do
    expect(has('rescue_order_done: NOT applied (CombatServerCommandsService is not the stock one'), 'C: moved stock file -> not applied')
    local CSC2 = load_svc()
    apply(CSC2, on_cfg(), true)
-   expect(has('rescue_order_done: applied'), 'C: AOC -> applied (AOC has no fix of this bug)')
+   expect(has('rescue_order_done: applied'), 'C: the other mod -> applied (the other mod has no fix of this bug)')
 end
 print('C ok')
+
+-- D: the other mod (0.99.7) loaded first: its fix wraps _cancel_order_on_entity (release its hold, then the function it found);
+-- ours only calls it, so the wrapper is accepted; any other mod in that slot still makes ours stand down (the other mod review
+-- 2026-12-11)
+do
+   local CSC = load_svc()
+   local stock_cancel = CSC._cancel_order_on_entity
+   CSC._cancel_order_on_entity = assert(loadstring([[
+      local stock = ...
+      return function(self, entity, ...) return stock(self, entity, ...) end
+   ]], '@aoc/patches/v1534_civmove.lua'))(stock_cancel)
+   apply(CSC, on_cfg(), true)
+   expect(has('rescue_order_done: applied'), 'D: the other mod\'s twin wrapper in the cancel slot -> applied')
+   local CSC2 = load_svc()
+   CSC2._cancel_order_on_entity = assert(loadstring('return function(self, entity) end', '@other_mod/patch.lua'))()
+   apply(CSC2, on_cfg(), true)
+   expect(has('rescue_order_done: NOT applied (CombatServerCommandsService is not the stock one'), 'D: another mod in the cancel slot -> not applied')
+end
+print('D ok')
 print('PASS')

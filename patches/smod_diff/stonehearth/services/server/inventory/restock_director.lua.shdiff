@@ -1,0 +1,13 @@
+SHEXPDIFF 1
+base D03F8A34C86A4DA8865F6736D983B376B186C0E6BBB7C97C93BD5E9E1CBE8D50 952
+result 196DE85F8EA7F7D3103402FC742B96FA749060A1A65460AE10E38109E35E158B 952
+@ 24 1 1
+local stonehearth_expanded_baked_ok, stonehearth_expanded_baked = pcall(require, 'stonehearth.stonehearth_expanded.baked') stonehearth_expanded_baked_ok = stonehearth_expanded_baked_ok and type(stonehearth_expanded_baked) == 'table'   -- [stonehearth_expanded] (the game's require answers nil for a missing module: radiant/lib/env.lua:45-74)
+@ 612 1 1
+local function stonehearth_expanded_errand_still_valid(self, errand) local main_item, storage = rawget(errand, 'main_item'), rawget(errand, 'storage') local ai_service = rawget(stonehearth, 'ai') local fast_call_filter_fn = ai_service.fast_call_filter_fn if main_item and main_item:is_valid() and storage and storage:is_valid() and fast_call_filter_fn(ai_service, self._is_restockable_predicate, main_item) and self._storage_filters[storage:get_id()] == rawget(errand, 'filter_key') and fast_call_filter_fn(ai_service, rawget(errand, 'filter_fn'), main_item) then stonehearth_expanded_baked.ran('errand_valid_window', 'an errand checked inside the window skipped the reachability query (stock restock_director.lua:614-634)') return true end return false end   -- [stonehearth_expanded] errand_valid_window: every check of _is_errand_valid but the reachability query (:627)
+@ 617 1 1
+   local stonehearth_expanded_on = stonehearth_expanded_baked_ok and stonehearth_expanded_baked.on('errand_valid_window') if timestamp and not stonehearth_expanded_on and now - timestamp <= ERRAND_VALIDITY_CACHE_EXPIRY_SEC then
+@ 620 1 1
+   if stonehearth_expanded_on and timestamp and now - timestamp <= ERRAND_VALIDITY_CACHE_EXPIRY_SEC * 1000 and stonehearth_expanded_errand_still_valid(self, errand) then return true end   -- [stonehearth_expanded] errand_valid_window: now is the game clock in milliseconds (radiant.gamestate.now) and the constant is in seconds (20, data/constants.json:704; :289 multiplies its sibling ITEM_RATING_CACHE_RESET_INTERVAL_SEC by 1000), so stock's "validated recently" shortcut ended after 20 ms and every check ran the reachability query; stock's shortcut also returned true with no check at all. Inside 20 game seconds of a full pass ours keeps every check but that query; if one fails, the full check below runs and its answer stands
+@ 634 1 1
+if stonehearth_expanded_baked_ok then stonehearth_expanded_baked.own('errand_valid_window', RestockDirector, '_is_errand_valid', RestockDirector._is_errand_valid, { 'v1104_validwindow.lua' }, { ace_replaces = true }) end   -- [stonehearth_expanded] (games with ACE load ACE's restock_director.lua instead of this file; its twin of this fix is stonehearth_expanded_ace PATCH 208)

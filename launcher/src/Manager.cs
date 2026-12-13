@@ -694,6 +694,8 @@ public class Manager {
             throw new StopException(L.F("mgr.downgrade", "This release ({0} {1}) is older than the installed {2}. Nothing was changed. " +
                                     "Use the launcher that came with {2} (the desktop shortcut), or Settings → Uninstall there first.", Product.Name, P.Version, J.Version));
         }
+        // an update to another version (not a reinstall / Repair of the same one): the old bug report zips go at the end
+        string updatedFrom = !fresh && J.Version != null && Versions.Compare(P.Version, J.Version) != 0 ? J.Version : null;
         if (fresh) J = new Journal { InstalledAt = DateTime.Now.ToString("s") };   // not saved until the checks pass
         var st0 = Status("expanded", force: fresh);
         try { ThrowIfBlocked(st0); } catch { if (fresh) J = null; throw; }
@@ -736,6 +738,11 @@ public class Manager {
         J.Pending = null;
         if (!File.Exists(Path.Combine(Sh, "launcher.ini"))) S.Save(Path.Combine(Sh, "launcher.ini"));
         SaveJournal();
+        // user 2026-12-08: bug report zips "auto delete them when the next version is released": an update removes every
+        // one in stonehearth_expanded\bug_reports (only our zip names; a failure is logged, never fails the install)
+        if (updatedFrom != null)
+            try { BugReport.PruneReports(Path.Combine(Sh, BugReport.ReportsDirName), 0); }
+            catch (Exception e) { Log.W("bug report zips of " + updatedFrom + " not removed: " + e.Message); }
         InstallNotice = SegHeap.SacEnforcing() ? SacInstallText : null;
         Log.W("installed " + P.Version + (InstallNotice != null ? " (Smart App Control enforcing: files stay stock)" : ""));
     }
@@ -935,6 +942,18 @@ public class Manager {
         RemoveOldLauncherFiles();   // (an old starter is not a leftover)
         foreach (var d in new[] { "smods", "backup", "payload", "payload.shexp_new", "payload.shexp_old", "ui_cache" }) Fs.DeleteTree(Path.Combine(Sh, d));
         if (!keepLogs) Fs.DeleteTree(Path.Combine(Sh, "logs"));
+        // the bug report zips (BugReport.ReportsDir): logs too, kept with them
+        string reports = Path.Combine(Sh, BugReport.ReportsDirName);
+        if (Directory.Exists(reports)) {
+            if (!keepLogs) { Fs.DeleteTree(reports); rep.Lines.Add(L.T("mgr.un_reports", "removed stonehearth_expanded\\bug_reports (your bug report zips)")); }
+            else rep.Lines.Add(L.T("mgr.un_reports_kept", "your bug report zips stay in stonehearth_expanded\\bug_reports"));
+        }
+        // the game's log of the launch before, kept by the launcher (GameStarter.KeepPreviousLog): ours, a log like the ones above
+        string prevLog = Path.Combine(Game, GameStarter.PrevLogName);
+        if (!keepLogs && File.Exists(prevLog)) {
+            Fs.Delete(prevLog);
+            rep.Lines.Add(L.T("mgr.un_prev_log", "removed stonehearth_prev.log (the game's log of the launch before, kept by the launcher)"));
+        }
         rep.Leftovers = Leftovers();
         // + the bug report's run records (last_run.json by the launcher; session.json / names.txt by the game side)
         foreach (var n in new[] { "launcher.ini", "preinstall_paths.txt", "install.json.tmp", "install.json.bak", "install.json",

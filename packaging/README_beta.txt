@@ -14,8 +14,8 @@ WHAT YOU NEED
 - Windows 10 or 11, 64-bit.
 - Stonehearth from Steam, version 1.1.0.949, 64-bit (the current Steam version). Steam must be installed; the launcher
   starts it if it is not running.
-- Mods are fine. Stonehearth ACE is supported in the Workshop version 0.9.6.22 (tested up to 0.9.6.22c, the current
-  one; 0.9.6.21b works too).
+- Mods are fine. Stonehearth ACE is supported in the Workshop versions 0.9.6.22 and 0.9.6.23 (tested up to 0.9.6.23, the
+  current one; 0.9.6.21b works too).
 - The game folder's path must be at most about 110 characters (D:\SteamLibrary\steamapps\common\Stonehearth is fine).
   The launcher says so if it is too long.
 
@@ -223,11 +223,11 @@ KNOWN ISSUES
   than the game's own (1.0.2h). The game uses them only for encrypted connections in multiplayer.
 - The Workshop item of Stonehearth Expanded (a small notice for players who have the mod but not the launcher) is not
   published yet.
-- Built and tested for Stonehearth ACE Workshop version 0.9.6.22 (up to 0.9.6.22c) and 0.9.6.21b. With another ACE
-  version, fixes that do not match it are skipped (the game log says which). Where ACE 0.9.6.22 fixed a bug itself, our
-  fix steps aside.
-- AOC (All Of The Compute): tested together with AOC 0.99.3, with ACE 0.9.6.22c and without ACE. Where both fix the
-  same bug, only one of the two fixes runs (the game log says which); AOC's own settings are never changed, and AOC's
+- Built and tested for Stonehearth ACE Workshop versions 0.9.6.23, 0.9.6.22 (up to 0.9.6.22c) and 0.9.6.21b. With
+  another ACE version, fixes that do not match it are skipped (the game log says which). Where ACE fixed a bug itself,
+  our fix steps aside.
+- Other mods that fix the same bugs: tested together with one such mod, with ACE 0.9.6.23 and without ACE. Where both fix the
+  same bug, only one of the two fixes runs (the game log says which); the other mod's own settings are never changed, and its
   fixes of bugs we do not fix keep running.
 - Two script errors you may see are not from Stonehearth Expanded (they happen without it too):
   - Swamp Goblins, spirit_walker.lua:69: a delayed spirit-ball timer reads its caster's position after the caster

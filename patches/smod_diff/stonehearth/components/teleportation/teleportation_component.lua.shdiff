@@ -1,0 +1,9 @@
+SHEXPDIFF 1
+base 1A4338B8203C0BADC06E3282EDFBF709BD6FF8B358FCD15C8D859666F3AD493B 104
+result 186D3D56AB3E01BC94A24299851C38131429A99D100042C83A964B6EF305524D 104
+@ 2 1 1
+local stonehearth_expanded_baked_ok, stonehearth_expanded_baked = pcall(require, 'stonehearth.stonehearth_expanded.baked'); stonehearth_expanded_baked_ok = stonehearth_expanded_baked_ok and type(stonehearth_expanded_baked) == 'table'   -- [stonehearth_expanded] round 3 base-game fixes (that file explains them)
+@ 81 1 1
+   if self._injected_ai and stonehearth_expanded_baked_ok and stonehearth_expanded_baked.on('teleport_retarget') then stonehearth_expanded_baked.ran('teleport_retarget', 'a second teleport order while one was waiting: the waiting one goes to the new spot') else self._injected_ai = stonehearth.ai:inject_ai(self._entity, ai) end   -- [stonehearth_expanded] teleport_retarget: the call handler (entities_call_handler.lua:63-75) does not check that a teleport is already waiting; stock injected a second teleport ai over the first (:82), so the first handle was lost: set_teleported (:87-92) destroyed only the second, and the first stayed injected, to run again after :88 cleared the destination (teleport_action.lua:35 places at get_destination()). On: the waiting teleport keeps its one ai and takes the new spot (:75); the cooldown day and update_enabled (:83-84) as stock
+@ 85 1 1
+if stonehearth_expanded_baked_ok then stonehearth_expanded_baked.own('teleport_retarget', TeleportationComponent, 'set_teleporting', TeleportationComponent.set_teleporting, nil) end   -- [stonehearth_expanded] the slot check of teleport_retarget (baked.lua)

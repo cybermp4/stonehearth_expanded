@@ -1,0 +1,11 @@
+SHEXPDIFF 1
+base 4C54179CB01108B0CE6726ECA1250944C95784759166990CD421EB5467BFD05D 128
+result D9EE58B284AABFE22F3A8D666629FA4F8D9C320DFCEF36F222C3D95D18DF1BAC 128
+@ 9 1 1
+local stonehearth_expanded_baked_ok, stonehearth_expanded_baked = pcall(require, 'stonehearth.stonehearth_expanded.baked'); stonehearth_expanded_baked_ok = stonehearth_expanded_baked_ok and type(stonehearth_expanded_baked) == 'table' local stonehearth_expanded_first = true   -- [stonehearth_expanded] base-game fixes baked into this file (baked.lua explains the lines)
+@ 18 1 1
+-- [stonehearth_expanded] structure_shadow_keep (exact, switch mods.stonehearth.stonehearth_expanded_structure_shadow_keep): on every switch into or out of the cutaway ('rpg') the vision listener (:35-42) called on_changed (:99-102), which rebuilds the render node AND the voxel shadow node of every built wall structure. The shadow (_update_shadow_node :76-93) is made only from the entity's grid location and its region_collision_shape region; the vision mode is not an input, and every change of that region rebuilds both nodes through on_rcs_changed (:45-49). The listener now rebuilds the render node only (whose cut depends on the mode, :68-71); the shadow node it would have made again is the same. The switch off runs stock's on_changed.
+@ 39 1 1
+               if stonehearth_expanded_baked_ok and stonehearth_expanded_baked.on('structure_shadow_keep') then if stonehearth_expanded_first then stonehearth_expanded_first = false stonehearth_expanded_baked.ran('structure_shadow_keep', 'a vision switch rebuilds a structure\'s render node and keeps its shadow node (said once)') end self:_update_render_node() else self:on_changed() end   -- [stonehearth_expanded] structure_shadow_keep
+@ 55 1 1
+if stonehearth_expanded_baked_ok then stonehearth_expanded_baked.own('structure_shadow_keep', StructureRenderer, 'initialize', StructureRenderer.initialize, { 'v817_shadowskip.lua' }) end

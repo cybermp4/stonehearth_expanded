@@ -1,4 +1,4 @@
--- Offline test for stonehearth_expanded_ace reembark_missing_mod (PATCH 31, error path only; AOC list V-1147, catalogue
+-- Offline test for stonehearth_expanded_ace reembark_missing_mod (PATCH 31, error path only; catalogue
 -- E16). Loads the real ACE 0.9.6.21b monkey_patches/ace_game_creation_service.lua (workshop 1577375188), mixes it into a
 -- fake stock GameCreationService, loads stonehearth_expanded_ace, then calls ACE's _apply_reembark_settings_to_citizen
 -- with re-embark citizen specs against a fake world where some uris are defined and some come from a missing mod

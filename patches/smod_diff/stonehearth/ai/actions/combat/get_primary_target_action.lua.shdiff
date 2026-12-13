@@ -1,0 +1,18 @@
+SHEXPDIFF 1
+base D1DE22AF0AA5C9B46FA7A569A2399E59422A3B8A5507E2A31A002769386A2848 71
+result 00EC35780EF4C7F08A4AC552D2E0BC88792914E080F6F928D6FB9D3098884B88 71
+@ 2 1 1
+local stonehearth_expanded_baked_ok, stonehearth_expanded_baked = pcall(require, 'stonehearth.stonehearth_expanded.baked'); stonehearth_expanded_baked_ok = stonehearth_expanded_baked_ok and type(stonehearth_expanded_baked) == 'table'   -- [stonehearth_expanded] base-game fixes baked into this file (stonehearth_expanded/baked.lua explains them)
+@ 20 1 1
+         if self._is_thinking and not self._target_changed_trace then self._target_changed_trace = radiant.events.listen(entity, 'stonehearth:combat:primary_target_changed', function()   -- [stonehearth_expanded] target_think_stopped: the call above can stop this action's thinking (stop_thinking :52-62 has run then): stock still made the listener, which nobody destroyed
+@ 22 1 1
+            end) elseif stonehearth_expanded_baked_ok then stonehearth_expanded_baked.ran('target_think_stopped', 'thinking stopped during the first target check: no target listener made') end
+@ 25 1 1
+if stonehearth_expanded_baked_ok then stonehearth_expanded_baked.own('target_think_stopped', GetPrimaryTarget, 'start_thinking', GetPrimaryTarget.start_thinking, { 'v453_targetepoch.lua' }, { switch = false }) end   -- [stonehearth_expanded]
+@ 35 2 2
+         self._ready = false; ai:clear_think_output()   -- [stonehearth_expanded] target_think_stopped (:37)
+         -- [stonehearth_expanded] target_think_stopped: the flag is reset before the clear (stock: after it), since the clear can stop this action's thinking
+@ 41 1 1
+   if not self._is_thinking then if stonehearth_expanded_baked_ok then stonehearth_expanded_baked.ran('target_think_stopped', 'thinking stopped by the clear: no think output set') end return end   -- [stonehearth_expanded] target_think_stopped: stock goes on to set a think output (:48-49) on an action whose thinking the clear just stopped
+@ 50 1 1
+if stonehearth_expanded_baked_ok then stonehearth_expanded_baked.own('target_think_stopped', GetPrimaryTarget, '_update_think_output', GetPrimaryTarget._update_think_output, { 'v453_targetepoch.lua' }, { switch = false }) end   -- [stonehearth_expanded]

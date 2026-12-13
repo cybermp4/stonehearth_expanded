@@ -1,0 +1,28 @@
+SHEXPDIFF 1
+base 5735B6FD17C6B504D8F798E4028588158226571DB67D7580F8439BF8A10DC2E0 1041
+result A80C0A16D377F293A4691F64C65461B234F08706889F32F176FC5D63237CDF45 1041
+@ 26 3 3
+local stonehearth_expanded_undo_steps = 50   -- [stonehearth_expanded] building_undo_cap: the undo steps (begin_undo_transaction :355-358 .. end_undo_transaction :388-393) a building keeps
+local stonehearth_expanded_baked_ok, stonehearth_expanded_baked = pcall(require, 'stonehearth.stonehearth_expanded.baked'); stonehearth_expanded_baked_ok = stonehearth_expanded_baked_ok and type(stonehearth_expanded_baked) == 'table'   -- [stonehearth_expanded] base-game fixes baked into this file (baked.lua explains the lines)
+local function stonehearth_expanded_trim_undo(sv, keep) local stack, cur = sv._op_stack, sv._current_op if type(stack) ~= 'table' or type(cur) ~= 'number' then return 0 end local starts = {} for i = 1, math.min(cur, #stack) do local op = stack[i] if type(op) == 'table' and op._name == 'start' then starts[#starts + 1] = i end end if #starts <= keep then return 0 end local first = starts[#starts - keep + 1] local kept = {} for i = first, #stack do kept[#kept + 1] = stack[i] end sv._op_stack = kept sv._current_op = cur - (first - 1) return first - 1 end   -- [stonehearth_expanded] building_undo_cap: drops the oldest whole done steps (each from its 'start' op, :15-18) until `keep` are left, keeps every redo op after _current_op, and lowers _current_op by the ops dropped; returns that count
+@ 146 1 1
+   if stonehearth_expanded_baked_ok and stonehearth_expanded_baked.on('building_undo_cap') and stonehearth_expanded_trim_undo(self._sv, stonehearth_expanded_undo_steps) > 0 then stonehearth_expanded_baked.ran('building_undo_cap', 'a loaded building kept its newest 50 undo steps and every redo step') end   -- [stonehearth_expanded] building_undo_cap: a save made before the cap keeps its whole history (stock only ever empties it in mark_ready_for_destruction :518), after the old-version clean-up above
+@ 149 1 1
+if stonehearth_expanded_baked_ok then stonehearth_expanded_baked.own('building_undo_cap', Building, 'restore', Building.restore, {}) end   -- [stonehearth_expanded]
+@ 257 1 1
+   if self._sv.item_cost[cost_lookup] then self._sv.item_cost[cost_lookup] = self._sv.item_cost[cost_lookup] - 1 elseif stonehearth_expanded_baked_ok then stonehearth_expanded_baked.ran('fixture_cost_guard', 'fixture progress for an item the rebuilt item costs no longer list: no count-down, the costs-changed signal still goes out') end   -- [stonehearth_expanded] fixture_cost_guard: stock counted down a missing key here (nil - 1, a script error), so :262 never sent the signal the building monitor learns progress from (:260-261)
+@ 265 1 1
+if stonehearth_expanded_baked_ok then stonehearth_expanded_baked.own('fixture_cost_guard', Building, '_on_fixture_changed', Building._on_fixture_changed, { 'v1548_errguards.lua' }, { switch = false }) end   -- [stonehearth_expanded]
+@ 390 1 1
+   if stonehearth_expanded_baked_ok and stonehearth_expanded_baked.on('building_undo_cap') and stonehearth_expanded_trim_undo(self._sv, stonehearth_expanded_undo_steps) > 0 then stonehearth_expanded_baked.ran('building_undo_cap', 'a building edit pushed the undo history past 50 steps: the oldest step was dropped') end   -- [stonehearth_expanded] building_undo_cap: stock kept every step of every edit (each holds the old and new building data) for the building's whole life
+@ 393 1 1
+if stonehearth_expanded_baked_ok then stonehearth_expanded_baked.own('building_undo_cap', Building, 'end_undo_transaction', Building.end_undo_transaction, {}) end   -- [stonehearth_expanded]
+@ 495 1 1
+   if not self._sv.blueprints:contains(bid) then if stonehearth_expanded_baked_ok then stonehearth_expanded_baked.ran('remove_blueprint_guard', 'remove_blueprint for a bid the building no longer holds: nothing to remove') end return end local bp = self._sv.blueprints:get(bid)   -- [stonehearth_expanded] remove_blueprint_guard: stock's get of an unknown bid threw and failed the whole edit; a structure's blueprint can already be gone with its parent (delete_structure_op.lua:29-35), and BuildingService:remove_blueprint (building_service.lua:122-126) already checks contains first
+@ 499 1 1
+if stonehearth_expanded_baked_ok then stonehearth_expanded_baked.own('remove_blueprint_guard', Building, 'remove_blueprint', Building.remove_blueprint, { 'v1548_errguards.lua' }, { switch = false }) end   -- [stonehearth_expanded]
+@ 1007 2 2
+   local stonehearth_expanded_add_only = self._sv._supported_regions[data:get_bid()] == nil and not world_shape:empty() and stonehearth_expanded_baked_ok and stonehearth_expanded_baked.on('support_union_add') self._sv._supported_regions[data:get_bid()] = world_shape   -- [stonehearth_expanded] support_union_add: stock cleared the support union and added every saved region again (:997-1005) for each new one, 1 + 2 + ... + M adds when a template with M structures is placed
+   if stonehearth_expanded_add_only then self._sv.support_region:modify(function(cursor) cursor:add_region(world_shape) end) stonehearth_expanded_baked.ran('support_union_add', 'a new supported region was added to the support union on its own (the union of all regions, as the rebuild gives)') return end   -- [stonehearth_expanded] a bid seen for the first time with a non-empty region: the union so far plus it is the same set; a changed or removed region still rebuilds
+@ 1011 1 1
+if stonehearth_expanded_baked_ok then stonehearth_expanded_baked.own('support_union_add', Building, '_set_as_support', Building._set_as_support, { 'v392_supportunion.lua' }) end   -- [stonehearth_expanded]

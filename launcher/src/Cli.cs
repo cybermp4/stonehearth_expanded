@@ -12,7 +12,7 @@
 //   playstock                  switch to stock and start through Steam
 //   repair                     full hash pass, then put everything back
 //   uninstall [--keep-logs]    everything back to stock, our files removed (prints the report)
-//   report [--dumps] [--out d] bug-report zip
+//   report [--dumps] [--out d] bug-report zip (default: <game>\stonehearth_expanded\bug_reports, the newest 3 kept)
 //   set <key> <value>          launcher.ini setting (auto_close, start_steam, segment_heap, openssl_fix_in_stock, language,
 //                              update_check)
 //   update-check               the window's update check now (UpdateCheck.cs): GitHub's release list against this launcher
@@ -327,7 +327,11 @@ public static class Cli {
                     foreach (var nt in plan.Notes) Console.WriteLine("note: " + nt);
                     Console.WriteLine("removed: " + plan.Removed.Paths + " paths / user and folder names, " + plan.Removed.Names + " town / hearthling / Steam names; " +
                                       plan.Errors.Count + " script error kind(s); " + plan.Texts.Count + " files");
+                    // the dumps --dumps may take: the report's runs or the last 24 hours (BugReport.ReportDumps)
+                    Console.WriteLine("crash dumps of the report's runs or the last 24 hours: " + (plan.Dumps.Count > 0 ? string.Join(", ", plan.Dumps.Select(d => d.Name + " " + BugReport.When(d))) : "none") +
+                                      (plan.DumpsOlder > 0 ? "; older, never taken: " + plan.DumpsOlder : ""));
                     var saved = BugReport.Write(plan, dumps, outDir); string zip = saved.Zip;
+                    foreach (var pr in saved.Pruned) Console.WriteLine("removed an older report zip (the newest " + BugReport.KeepZips + " are kept): " + pr);
                     Console.WriteLine("zip: " + BugReport.Mb(saved.Bytes) + " (limit " + BugReport.Mb(saved.Limit) + "); crash dumps in it: " +
                                       (saved.DumpsIn.Count > 0 ? string.Join(", ", saved.DumpsIn.Select(d => d.Name + " " + BugReport.Mb(d.Length))) : "none"));
                     foreach (var d in saved.DumpsLeft) Console.WriteLine("left out (GitHub takes up to 25 MB): " + d.FullName + " " + BugReport.Mb(d.Length));

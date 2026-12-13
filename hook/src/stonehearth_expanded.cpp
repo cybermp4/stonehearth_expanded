@@ -323,6 +323,8 @@ struct Features { bool alias = true, sampler = true, update = true, phases = tru
                   int jobTrimSpeedMax = 0;       // > 0: the trim applies only at game speed <= this (Simulation+0x15F8); 0 = always
                   int gcFloorMs = 0;             // > 0: while the speed rule has the trim off, the idle Lua GC gets >= this many ms
                   int gcIdlePause = 0;           // 1: the server's idle GC loop runs only while a cycle is due (honours lua.gc pause)
+                  int clientGcIdlePause = 0;     // 1: the same for the client's per-frame idle GC loop (GC timing, off by default)
+                  int clientGcDebtCapKb = 0;     // > 0: the client GC loop starts each frame with at most this much GC debt (gcdept, KB)
                   int gcLoadBurst = 0;           // > 0: seconds (1 = 180) of Lua GC pause 100 / stepmul 1000 once the holder pools fill (pool_release.h)
                   int poolChunkRelease = 1;      // 1 (default, exact): release wholly free luabind holder-pool chunks, 180 s after they fill, then every 600 s
                   int luaHeapCensus = 0;         // > 0: Lua heap census every N minutes + on a trigger file (our lua dll; diagnostic)
@@ -386,9 +388,11 @@ struct Features { bool alias = true, sampler = true, update = true, phases = tru
                   bool gfx = false, gfxDiag = false, clientProbe = false;   // clientProbe: terrain re-mesh + animation timing (client_probe.tsv)
                    bool terrainRecolorOnce = false, animSkip = false, animProbe = false;   // client_perf.h (A11 / A9; all off by default)
                    int animSkipLevel = -1, animSkipMargin = 4, animShadowRange = 1;
-                   bool lightProbe = false, lightDepthBounds = false, lightWaterSkip = false, lightWaterVerify = false;   // client_perf.h lights (probe: measurement only)
-                   int animMode = -1; bool animMtVerify = false; bool animGpuProbe = false;   // client_perf.h Animation: -1 = settings screen, 0 = CPU, 1 = CPU multi-threaded
+                   bool lightProbe = false, lightDepthBounds = false, lightWaterSkip = false, lightWaterVerify = false; bool selEmptySkip = false;   // client_perf.h lights (probe: measurement only)
+                   int animMode = -1; bool animMtVerify = false; bool animGpuProbe = false; int animXfProbe = 0; int animXfDirect = 0; int animStillSkip = 0;   // client_perf.h Animation: -1 = settings screen, 0 = CPU, 1 = CPU multi-threaded
                   int gfxScale = -999, gfxFps = -999, gfxVsync = -999, gfxParticles = -999, gfxAo = -999;
+                  int gfxLod0 = -999;            // gfx.h distant detail: -999 = the player's Settings row, 1 = full (tests), 0 = hooks off
+                  int menuFps = 60;              // gfx.h: title / loading / mod sync screens capped at this FPS (0 = off; user 2026-12-12)
                   // engine_survey.h (docs\decompile_survey.md items, branch engine-survey; all off by default):
                   int callocFast = 0;            // #1 CachingAllocator small-pool pop + one-ahead prefetch: 1 = on, 2 = + verify 1 call in 4096
                   int sstrMemo = 0;              // #3 per-thread StaticString intern memo: 1 = on, 2 = + verify 1 hit in 64
@@ -398,9 +402,16 @@ struct Features { bool alias = true, sampler = true, update = true, phases = tru
                   bool dsCensus = false;         // D3 (with dst_share): what a "no entry" miss found in its slot
                   bool texReloadProbe = false;   // #4: freed resources asked for again (tex_reload.tsv), count only
                   bool gfxSeamFill = false, gfxLightOnce = false;   // gfx.h: fallback renderer seam fill, light each pixel once (play-test note 9)
+                  bool gfxFogScreen = false;     // gfx.h: distance fog as one screen pass from the G-buffer depth (RC 3, user 2026-12-12)
                   bool frameClock = false, clientPhases = false;   // render_probe.h (1.1 item 24; measurement only): SwapBuffers
                                                  // stopwatch alone (frame_clock.tsv) / client frame phases via the marker 0x7A6F00
                   bool msgsProbe = false;        // render_probe.h (with client_phases): the zones of "process msgs" 0x264FB0
+                  bool drawProbe = false;                // draw_probe.h (1.1 B): ms, batches, triangles per drawGeometry / LOD pass (measurement only)
+                  int passCull = 0;                      // pass_cull.h (1.1 B.0): exact per-object cull, LOD band + fog passes (2 = verify)
+                  int shadowCull = 0;                    // pass_cull.h (1.1 B.4): exact per-object cull in the shadow maps (2 = verify, 3 = count only)
+                  int refillMemo = 0;                    // refill_memo.h (1.1 B.1): skip unchanged render-queue item refills (2 = verify)
+                  int resQueryMemo = 0;                  // res_query_memo.h (1.1 B.5): skip the unchanged "any resource unloaded?" walk (2 = verify)
+                  int flushProbe = 0;                    // flush_probe.h (1.1 B.2): client trace flush split by site / consumer (measurement only)
                   int fowSkip = 0; bool fowProbe = false;   // fow_skip.h (1.1 item 24): fog-of-war change tracking; fow_skip 1 = keep
                                                  // the previous FoW picture when no input changed, 2 = verify; fow_probe = track + count only
                   bool ltUafGuard = false;       // lt_guard.h: drop utility-changed / think-progress notifications whose captured
@@ -492,7 +503,7 @@ static void set_feature(const char* name, int v) {
         else if (!strcmp(name, "astar_shrink")) g_feat.astarShrink = v < 0 ? 0 : v;
         else if (!strcmp(name, "ab_astarshrink")) g_feat.abShrink = on;
         else if (!strcmp(name, "pool_cache_kb")) g_feat.poolCacheKb = v < 0 ? 0 : (v > 65536 ? 65536 : v);
-        else if (!strcmp(name, "json_cache")) g_feat.jsonCache = v < 0 ? 0 : (v > 2 ? 2 : v);
+        else if (!strcmp(name, "json_cache")) g_feat.jsonCache = v < 0 ? 0 : (v > 3 ? 3 : v);
         else if (!strcmp(name, "json_cache_evict_min")) g_feat.jsonCacheEvictMin = v < 1 ? 1 : (v > 1440 ? 1440 : v);
         else if (!strcmp(name, "sound_cache_cap_mb")) g_feat.soundCacheCapMb = v <= 0 ? 0 : (v < 16 ? 16 : (v > 65536 ? 65536 : v));
         else if (!strcmp(name, "sound_cache_idle_min")) g_feat.soundCacheIdleMin = v < 1 ? 1 : (v > 1440 ? 1440 : v);
@@ -596,11 +607,19 @@ static void set_feature(const char* name, int v) {
         else if (!strcmp(name, "gfx_vsync")) g_feat.gfxVsync = v;
         else if (!strcmp(name, "gfx_particles")) g_feat.gfxParticles = v;
         else if (!strcmp(name, "gfx_ao")) g_feat.gfxAo = v;
+        else if (!strcmp(name, "gfx_lod0")) g_feat.gfxLod0 = v;
         else if (!strcmp(name, "gfx_seam_fill")) g_feat.gfxSeamFill = on;
         else if (!strcmp(name, "gfx_light_once")) g_feat.gfxLightOnce = on;
+        else if (!strcmp(name, "gfx_fog_screen")) g_feat.gfxFogScreen = on;
         else if (!strcmp(name, "gfx_diag")) g_feat.gfxDiag = on;
         // a second chain: one long else-if chain exceeds MSVC's nesting limit (C1061); every name matches one branch only
         if (!strcmp(name, "client_probe")) g_feat.clientProbe = on;
+        else if (!strcmp(name, "menu_fps")) g_feat.menuFps = v <= 0 ? 0 : (v < 20 ? 20 : (v > 500 ? 500 : v));
+        else if (!strcmp(name, "client_gc_idle_pause")) g_feat.clientGcIdlePause = v < 0 ? 0 : (v > 2 ? 2 : v);
+        else if (!strcmp(name, "client_gc_debt_cap_kb")) g_feat.clientGcDebtCapKb = v < 0 ? 0 : (v > 1048576 ? 1048576 : v);
+        else if (!strcmp(name, "anim_xf_probe")) g_feat.animXfProbe = v < 0 ? 0 : (v > 2 ? 2 : v);
+        else if (!strcmp(name, "anim_xf_direct")) g_feat.animXfDirect = v < 0 ? 0 : (v > 2 ? 2 : v);
+        else if (!strcmp(name, "anim_still_skip")) g_feat.animStillSkip = v < 0 ? 0 : (v > 2 ? 2 : v);
         else if (!strcmp(name, "astar_solved_uaf_fix")) g_feat.astarSolvedUafFix = on;   // onsolved_fix.h (issue 8)
         else if (!strcmp(name, "terrain_recolor_once")) g_feat.terrainRecolorOnce = on;
         else if (!strcmp(name, "anim_offscreen_skip")) g_feat.animSkip = on;
@@ -609,6 +628,7 @@ static void set_feature(const char* name, int v) {
         else if (!strcmp(name, "anim_skip_margin")) g_feat.animSkipMargin = v < 0 ? 0 : (v > 64 ? 64 : v);
         else if (!strcmp(name, "anim_shadow_range")) g_feat.animShadowRange = v;
         else if (!strcmp(name, "light_probe")) g_feat.lightProbe = on;
+        else if (!strcmp(name, "sel_empty_skip")) g_feat.selEmptySkip = on;
         else if (!strcmp(name, "light_depth_bounds")) g_feat.lightDepthBounds = on;
         else if (!strcmp(name, "light_water_skip")) g_feat.lightWaterSkip = on;
         else if (!strcmp(name, "light_water_verify")) g_feat.lightWaterVerify = on;
@@ -636,6 +656,12 @@ static void set_feature(const char* name, int v) {
         else if (!strcmp(name, "msgs_probe")) g_feat.msgsProbe = on;
         else if (!strcmp(name, "fow_skip")) g_feat.fowSkip = v < 0 ? 0 : (v > 2 ? 2 : v);
         else if (!strcmp(name, "fow_probe")) g_feat.fowProbe = on;
+        else if (!strcmp(name, "draw_probe")) g_feat.drawProbe = on;
+        else if (!strcmp(name, "pass_cull")) g_feat.passCull = v < 0 ? 0 : (v > 2 ? 2 : v);
+        else if (!strcmp(name, "shadow_cull")) g_feat.shadowCull = v < 0 ? 0 : (v > 3 ? 3 : v);
+        else if (!strcmp(name, "refill_memo")) g_feat.refillMemo = v < 0 ? 0 : (v > 2 ? 2 : v);
+        else if (!strcmp(name, "res_query_memo")) g_feat.resQueryMemo = v < 0 ? 0 : (v > 2 ? 2 : v);
+        else if (!strcmp(name, "flush_probe")) g_feat.flushProbe = on;
         else if (!strcmp(name, "lt_uaf_guard")) g_feat.ltUafGuard = on;
         else if (!strcmp(name, "audio_probe")) g_feat.audioProbe = on;
         else if (!strcmp(name, "al_sources")) g_feat.alSources = v <= 256 ? 0 : (v > 4096 ? 4096 : v);   // <= 256: the stock limit
@@ -1275,6 +1301,71 @@ static double g_gcFloorMsSum;
 static const int kLuaGcDue = 100;                         // LUA_GCDUE (hook\lua51\src\lua.h)
 static uint64_t g_gcIdleSkipped, g_gcIdleRan, g_gcIdleUnsupported;   // server thread
 static bool g_gcIdlePauseOn;
+// client_gc_idle_pause=1 (GC-timing class, off by default; 1.1 B.2, docs\section_a_fps_load.md): the same rule for the
+// CLIENT. Its main loop calls the GC loop 0xC74010 at the end of every frame with a ~1 ms deadline (reached through
+// hk_phase<PH_GC>, phases=1), so the client collector, too, starts a new cycle in the frame after one ends: 1.22 ms of
+// every frame on the 200 save (client_phases, 2026-12-11), steps of 10-24 ms in a fifth of the seconds. With the switch
+// the frame skips the loop while no cycle is due (paused AND below the pause threshold, lua.gc_step_pause 125 /
+// lua_gc_pause); the cycle then starts when the heap reaches that threshold and the loop helps every frame while it runs.
+// Same collector, same objects freed, same finalizers in the same order; only WHEN the cycles run (and the peak client
+// heap: up to pause % of the live heap) changes. The client thread = any thread but the server's (only the two Lua
+// threads run this loop; before the server's first iteration nothing is skipped).
+static volatile bool g_cgcOn;
+static uint64_t g_cgcSkipped, g_cgcRan, g_cgcUnsupported;  // client thread
+static uint64_t g_cgcCycles; static int g_cgcPrevDue = -1;      // client GC cycles ended (1 -> 0 transitions of LUA_GCDUE)
+static uint64_t g_cgcCapped; static double g_cgcCappedKb;      // client_gc_debt_cap_kb: frames capped, debt dropped (KB)
+static uint64_t g_cgcLongN;                                    // client GC loop calls over 15 ms logged (cgc_call)
+static uint64_t g_cgcHeapN; static double g_cgcHeapSumKb; static int g_cgcHeapMinKb = INT_MAX, g_cgcHeapMaxKb;
+// The Settings' "Lua garbage collector: Generational" (lua_gc_mode.h) replaces the incremental collector this pacing is
+// made for (its STEP runs young collections and finalizer batches): once the dll is told Generational in this session
+// (lgc_apply), both client switches stand aside - the stock loop runs every frame, no debt cap - until the game restarts
+// (a state leaves generational mode only at its next step, so "chosen back" alone would not be safe at once).
+static volatile LONG g_cgcGenSeen;
+static uint64_t g_cgcGenAside;                                 // frames the client loop ran as stock for that reason
+static bool cgc_skip(uint64_t scriptHost) {
+    void* const L = scriptHost ? *(void* volatile*)scriptHost : nullptr;   // ScriptHost+0: its lua_State
+    if (!L || !p_lua_gc) return false;
+    if (g_cgcGenSeen) { g_cgcGenAside++; return false; }
+    const int kb = p_lua_gc((lua_State*)L, 3, 0);                      // LUA_GCCOUNT: heap KB
+    if (kb > 0) {
+        g_cgcHeapN++; g_cgcHeapSumKb += kb;
+        if (kb < g_cgcHeapMinKb) g_cgcHeapMinKb = kb;
+        if (kb > g_cgcHeapMaxKb) g_cgcHeapMaxKb = kb;
+    }
+    const int due = p_lua_gc((lua_State*)L, kLuaGcDue, 0);
+    if (due == 0 && g_cgcPrevDue == 1) g_cgcCycles++;              // a cycle ended since the last frame
+    g_cgcPrevDue = due;
+    if (due == 0) { g_cgcSkipped++; if (g_feat.clientGcIdlePause == 1) return true; }   // =2 counts only (the loop runs as stock)
+    else if (due < 0) g_cgcUnsupported++; else g_cgcRan++;
+    // client_gc_debt_cap_kb (GC timing, off by default): 5.1's luaC_step adds totalbytes - GCthreshold to gcdept ("how far
+    // behind schedule") and lua_gc(STEP) keeps stepping until gcdept < 1 KB, so a debt that piled up outside the loop
+    // (allocation-driven steps while the gate is open, the start of a cycle) is paid in ONE call: 40-50 MB of marking =
+    // 60-77 ms (client_gc_idle_pause on, 20261211_085646; the stock pacing has the same calls at 20-31 ms). Capping the
+    // debt the frame's loop starts with spreads that work over the next frames' 1 ms budgets. Same collector and order
+    // of work; the cycle only ends a little later (the heap a little bigger). Only on our lua51 build (LUA_GCDUE known):
+    // gcdept = global_State +0x90 there (lstate.h).
+    if (due >= 0 && g_feat.clientGcDebtCapKb > 0) {
+        uint8_t* const g = *(uint8_t* const*)((const uint8_t*)L + 0x20);   // L->l_G
+        const uint64_t cap = (uint64_t)g_feat.clientGcDebtCapKb * 1024u;
+        uint64_t& dept = *(uint64_t*)(g + 0x90);
+        if (dept > cap) { g_cgcCapped++; g_cgcCappedKb += (double)(dept - cap) / 1024.0; dept = cap; }
+    }
+    return false;
+}
+static void cgc_log() {
+    logf("client_gc_idle_pause: client GC loop %s in %llu frames (no cycle due), ran in %llu; %llu cycles; client heap %.1f MB avg, %.1f - %.1f MB%s",
+         g_feat.clientGcIdlePause == 1 ? "skipped" : "(count only) not due", (unsigned long long)g_cgcSkipped, (unsigned long long)g_cgcRan, (unsigned long long)g_cgcCycles, g_cgcHeapN ? g_cgcHeapSumKb / g_cgcHeapN / 1024.0 : 0.0,
+         g_cgcHeapN ? g_cgcHeapMinKb / 1024.0 : 0.0, g_cgcHeapMaxKb / 1024.0,
+         g_cgcUnsupported ? " - the lua dll does not know LUA_GCDUE: the loop ran as before" : "");
+}
+static void cgc_summary(FILE* f) {
+    fprintf(f, "cgc_active\t%d\ncgc_mode\t%d\ncgc_cycles\t%llu\ncgc_skipped\t%llu\ncgc_ran\t%llu\ncgc_unsupported\t%llu\ncgc_heap_mb_avg\t%.1f\ncgc_heap_mb_min\t%.1f\ncgc_heap_mb_max\t%.1f\n",
+            g_cgcOn ? 1 : 0, g_feat.clientGcIdlePause, (unsigned long long)g_cgcCycles, (unsigned long long)g_cgcSkipped, (unsigned long long)g_cgcRan, (unsigned long long)g_cgcUnsupported,
+            g_cgcHeapN ? g_cgcHeapSumKb / g_cgcHeapN / 1024.0 : 0.0, g_cgcHeapN ? g_cgcHeapMinKb / 1024.0 : 0.0, g_cgcHeapMaxKb / 1024.0);
+    fprintf(f, "cgc_debt_cap_kb\t%d\ncgc_capped_frames\t%llu\ncgc_capped_debt_mb\t%.1f\ncgc_long_calls_logged\t%llu\n", g_feat.clientGcDebtCapKb,
+            (unsigned long long)g_cgcCapped, g_cgcCappedKb / 1024.0, (unsigned long long)g_cgcLongN);
+    fprintf(f, "cgc_generational_aside\t%d\ncgc_generational_aside_frames\t%llu\n", g_cgcGenSeen ? 1 : 0, (unsigned long long)g_cgcGenAside);
+}
 static bool g_glbOn;                                       // gc_load_burst installed (pool_release.h; server thread from here)
 static void glb_hook(uint64_t scriptHost);
 // lua_heap_census=N (diagnostic, off by default; docs\lua_heap_census.md): our lua dll's radiant_heapcensus walks the
@@ -1361,8 +1452,32 @@ static inline double an_deadline_ofs_ms(uint64_t sim, uint32_t off) {   // deadl
 }
 static double g_anDl[2];
 
+// client_gc_idle_pause (any mode): a client GC loop call over 15 ms gets a hook.log line (first 80) with the collector's
+// state, debt (gcdept), totalbytes - GCthreshold and string-table size before / after (global_State of our lua51 build:
+// gcstate +0x2A, strt.nuse +0x08 / size +0x0C, GCthreshold +0x78, totalbytes +0x80, gcdept +0x90; lstate.h).
+static uint64_t cgc_call(gen4_t orig, uint64_t a, uint64_t b, uint64_t c, uint64_t d) {
+    if (cgc_skip(a)) return 0;
+    const uint8_t* const L = a ? *(const uint8_t* volatile*)a : nullptr;
+    const uint8_t* const g = L ? *(const uint8_t* const*)(L + 0x20) : nullptr;   // L->l_G
+    uint8_t st0 = 0; int64_t over0 = 0; uint64_t dept0 = 0, tot0 = 0; int ssz0 = 0, snu0 = 0;
+    if (g) { st0 = g[0x2A]; tot0 = *(const uint64_t*)(g + 0x80); over0 = (int64_t)(tot0 - *(const uint64_t*)(g + 0x78));
+             dept0 = *(const uint64_t*)(g + 0x90); snu0 = *(const int*)(g + 0x08); ssz0 = *(const int*)(g + 0x0C); }
+    LARGE_INTEGER q0; QueryPerformanceCounter(&q0);
+    const uint64_t r = (g_rpGcTimed && GetCurrentThreadId() == g_rpClientTid) ? g_rpGcTimed(orig, a, b, c, d) : orig(a, b, c, d);
+    LARGE_INTEGER q1; QueryPerformanceCounter(&q1);
+    const double ms = (double)(q1.QuadPart - q0.QuadPart) * 1000.0 / (double)g_qpf.QuadPart;
+    if (g && ms > 15.0 && g_cgcLongN < 80) {
+        g_cgcLongN++;
+        logf("client GC call %.1f ms: state %d -> %d, gcdept %.1f -> %.1f KB, totalbytes %.1f MB (%+.1f KB vs threshold before), "
+             "strings %d / %d -> %d / %d (cycle %llu)", ms, st0, g[0x2A], dept0 / 1024.0, *(const uint64_t*)(g + 0x90) / 1024.0,
+             tot0 / 1048576.0, over0 / 1024.0, snu0, ssz0, *(const int*)(g + 0x08), *(const int*)(g + 0x0C), (unsigned long long)g_cgcCycles);
+    }
+    return r;
+}
+
 template <int ID>
 static uint64_t hk_phase(uint64_t a, uint64_t b, uint64_t c, uint64_t d) {
+    if (ID == PH_GC && g_cgcOn && g_serverTid && GetCurrentThreadId() != g_serverTid) return cgc_call(g_phaseOrig[ID], a, b, c, d);   // client_gc_idle_pause
     if (ID == PH_GC && g_rpGcTimed && GetCurrentThreadId() == g_rpClientTid) return g_rpGcTimed(g_phaseOrig[ID], a, b, c, d);   // client_phases
     TlsState& t = t_state;
     if (ID == PH_IDLEWAIT) {   // runs between iterations, on the server thread only
@@ -6598,7 +6713,7 @@ static void jz_install(uint8_t* eng, int level) {
     logf("join_zlib_level: send buffers >= %u MB (join bursts) deflate at level %d, the stream's own level after each", jz::kMinBytes >> 20, level);
 }
 
-// ---- clock_wrap_fix (catalog V-995; core logic + engine facts in clock_fix.h). Two parts, both exact until a clock
+// ---- clock_wrap_fix (core logic + engine facts in clock_fix.h). Two parts, both exact until a clock
 // crosses a 32-bit boundary and wrap-safe after it:
 //  1. Lua real time: ScriptHost::get_realtime 0xC60C20 / get_realtime_us 0xC60C60 are replaced (prologue hooks, the
 //     originals never run): they return the engine's own ms / us value WITHOUT the final 32-bit truncation, minus a
@@ -7028,6 +7143,12 @@ static void gcwk_summary(FILE* f);    // GC 2a weak-table cards (lua_gc_weakcard
 static void lgc_summary(FILE* f);         // lua_gc_mode.h: the generational collector option (below)
 static void src_fp_log(FILE* sum);                         // lua_fastpaths counters (below, with the other lua51 exports)
 static void fow_summary(FILE* f);         // fow_skip.h (fow_probe / fow_skip; below)
+static void dp_summary(FILE* f);          // draw_probe.h (below)
+static void pc_summary(FILE* f);          // pass_cull.h (below)
+static void rm_summary(FILE* f);          // refill_memo.h (below)
+static void rq_summary(FILE* f);          // res_query_memo.h (below)
+static void flp_summary(FILE* f);         // flush_probe.h (below)
+namespace cperf { static void ax_summary(FILE* f); static void st_summary(FILE* f); }   // client_perf.h anim_xf_probe (below)
 static void smt_summary(FILE* f, uint64_t gameTicks);   // server_phases.h: sensor_mt rows (below)
 static void write_snapshot() {
     std::unordered_map<std::string, Stat> a, s, sa, ss, sall, fs, fall, js, jf; std::unordered_map<DWORD, Stat> th; UpdateStat u;
@@ -7120,6 +7241,14 @@ static void write_snapshot() {
         fp_summary(f);                                     // filter_probe.h rows
         rp_summary(f);                                     // render_probe.h rows (frame_clock / client_phases)
         fow_summary(f);                                    // fow_skip.h rows (fow_probe / fow_skip)
+        dp_summary(f);                                     // draw_probe.h rows (draw_probe)
+        pc_summary(f);                                     // pass_cull.h rows (pass_cull)
+        rm_summary(f);                                     // refill_memo.h rows (refill_memo)
+        rq_summary(f);                                     // res_query_memo.h rows (res_query_memo)
+        flp_summary(f);                                    // flush_probe.h rows (flush_probe)
+        if (g_feat.clientGcIdlePause || g_feat.clientGcDebtCapKb) cgc_summary(f);     // client_gc_idle_pause / client_gc_debt_cap_kb rows
+        if (g_feat.animXfProbe || g_feat.animXfDirect) cperf::ax_summary(f);   // anim_xf_probe / anim_xf_direct rows (client_perf.h)
+        cperf::st_summary(f);                              // anim_still_skip rows (client_perf.h)
         fprintf(f, "json_fix\t%d\njson_repins\t%lld\njson_static_releases_skipped\t%lld\n", g_jsonReleaseOrig ? 1 : 0,
                 (long long)g_jsonRepins, (long long)g_jsonReleasesSkipped);
         fprintf(f, "trace_registry\t%d\ntrace_server_store\t%d\ntrace_expired_pruned_total\t%lld\ntrace_blocks_freed_total\t%lld\n", g_feat.traceRegistry,
@@ -8554,6 +8683,10 @@ static int64_t g_lgcOnMs, g_lgcOnSince;     // time the dll was told Generationa
 static SRWLOCK g_lgcLock = SRWLOCK_INIT;    // the page's request (UI thread) vs the snapshot thread
 static void lgc_apply(int mode, const char* why) {   // caller holds g_lgcLock
     if (!g_lgcSetMode) return;
+    if (mode && !g_cgcGenSeen) {   // the client GC pacing stands aside first, so the client loop steps (and switches) next frame
+        InterlockedExchange(&g_cgcGenSeen, 1);
+        if (g_cgcOn) logf("client_gc_idle_pause / client_gc_debt_cap_kb: stand aside for the rest of this session (Generational chosen)");
+    }
     const int prev = g_lgcSetMode(mode);
     if (mode && !g_lgcMode) g_lgcOnSince = (int64_t)ms_since_start();
     if (!mode && g_lgcMode) g_lgcOnMs += (int64_t)ms_since_start() - g_lgcOnSince;
@@ -8714,7 +8847,7 @@ typedef const SrcGcSteps* (*src_gcsteps_t)();
 static src_gcsteps_t g_srcGcSteps;
 static const char* const kGcStNames[5] = { "pause", "propagate", "sweepstring", "sweep", "finalize" };
 static const char* const kGcStTypes[7] = { "string", "table", "function", "userdata", "thread", "proto", "upval" };
-static bool gcst_server(SrcGcStSlot& z, long long& qpf) {   // the server state's slots summed
+static bool gcst_server(SrcGcStSlot& z, long long& qpf, bool client = false) {   // the server state's slots summed (client: the others)
     memset(&z, 0, sizeof(z)); qpf = 0;
     const SrcGcSteps* s = g_srcGcSteps ? g_srcGcSteps() : nullptr;
     if (!s || !s->qpf) return false;
@@ -8722,7 +8855,7 @@ static bool gcst_server(SrcGcStSlot& z, long long& qpf) {   // the server state'
     bool any = false;
     for (int i = 0; i < 16; i++) {
         const SrcGcStSlot& a = s->slot[i];
-        if (!a.g || a.closed || a.tid != g_serverTid) continue;
+        if (!a.g || a.closed || (client ? (!g_serverTid || a.tid == g_serverTid) : a.tid != g_serverTid)) continue;
         any = true;
         for (int c = 0; c < 2; c++) {
             z.calls[c] += a.calls[c]; z.atomicticks[c] += a.atomicticks[c];
@@ -8776,6 +8909,16 @@ static void gcst_summary(FILE* f, uint64_t gameTicks) {   // summary.txt rows (w
     fprintf(f, "gc_step_sweep_ms_per_tick\t%.3f\ngc_step_free_samples\t%llu\ngc_step_free_ns_avg\t%.1f\ngc_step_free_ms_est\t%.1f\n"
                "gc_step_free_ms_per_tick_est\t%.3f\ngc_step_free_share_of_sweep_pct\t%.1f\n",
             sweep * per, z.sampn, ns, freeMs, freeMs * per, sweep > 0 ? 100.0 * freeMs / sweep : 0.0);
+    SrcGcStSlot zc; long long qc;   // the client state (any other thread's state; 1.1 B.2 client GC): ms by GC state, whole run
+    if (gcst_server(zc, qc, true)) {
+        const double cms = 1000.0 / qc;
+        for (int c = 0; c < 2; c++) {
+            fprintf(f, "gc_step_client_%s_calls\t%llu\n", kCaller[c], zc.calls[c]);
+            for (int k = 0; k < 5; k++) fprintf(f, "gc_step_client_%s_%s_ms\t%.1f\n", kCaller[c], kGcStNames[k], zc.ticks[c][k] * cms);
+            fprintf(f, "gc_step_client_%s_atomic_ms\t%.1f\n", kCaller[c], zc.atomicticks[c] * cms);
+        }
+        for (int k = 0; k < 7; k++) fprintf(f, "gc_step_client_freed_%s\t%llu\n", kGcStTypes[k], zc.freed[k]);
+    }
 }
 
 // GC 2a weak-table cards (lua_gc_weakcards; export radiant_gcweak = lua51 src\lradiant_stats.c RadiantGCWeakSlot, version 1):
@@ -8975,7 +9118,7 @@ static void par_log() {                                    // parallel A*, once 
 #include "save_prof.h"       // save_prof=1: where a save's time goes (branch server-phases, docs\save_time.md)
 #include "save_keep.h"       // save_keep_old: an overwritten save is renamed aside, deleted only after the new metadata.json
 #include "save_async.h"      // save_async=1: the save's serialization + file writes on a worker thread (same bytes)
-#include "json_cache.h"      // engine JSON file cache census / eviction (json_cache=1/2; memory section)
+#include "json_cache.h"      // engine JSON file cache census / eviction (json_cache=1/2; 3 = + catalog first-load probe, C.1)
 #include "launcher_status.h" // start-up handshake with the Stonehearth Expanded launcher (SHEXP_STATUS)
 #include "brand.h"           // ui_brand: answer the UI's "is the hook loaded?" ping (Expanded logo, 200-citizen slider)
 #include "gfx.h"             // graphics options: render scale + upscale, frame limiter, VSync box, particles, VRAM readout
@@ -8989,10 +9132,17 @@ static void par_log() {                                    // parallel A*, once 
 #include "client_perf.h"     // client thread: terrain re-colour once per layer (A11), off-screen pose skip (A9), anim_probe
 #include "render_probe.h"    // frame_clock / client_phases: render FPS + client frame phases (1.1 item 24, measurement only)
 #include "fow_skip.h"        // fow_probe / fow_skip: fog-of-war render change tracking + exact skip (1.1 item 24)
+#include "draw_probe.h"      // draw_probe: ms, batches, triangles per drawGeometry / LOD pass (1.1 B, measurement only)
+#include "pass_cull.h"       // pass_cull: exact per-object cull in the LOD band + fog passes (1.1 B.0)
+#include "refill_memo.h"     // refill_memo: skip unchanged render-queue item refills (1.1 B.1)
+#include "res_query_memo.h"  // res_query_memo: skip the unchanged per-frame "any resource unloaded?" walk (1.1 B.5)
+#include "flush_probe.h"     // flush_probe: client trace flush split (1.1 B.2, measurement)
 #include "filter_probe.h"    // filter_probe=1: the Lua filter calls behind the perf panel's filter_cache_cb (observe only)
 #include "pool_release.h"    // pool_chunk_release (P1) / gc_load_burst (P2): luabind holder pools (docs\memory_flat_plan.md 6)
 static void glb_hook(uint64_t scriptHost) { if (g_glbState < 2) glb_step(scriptHost ? *(void* volatile*)scriptHost : nullptr); }
 #include "sound_cache.h"     // sound_cache_cap_mb (D4, a limiter, off by default): idle decoded sounds freed past a cap (client thread)
+#define LPR_LOG(...) logf(__VA_ARGS__)
+#include "lua_panic_report.h" // the Lua stack of a "lua panic" (an error outside any protected call) in hook.log before the exit
 
 static DWORD WINAPI snapshot_thread(LPVOID) {
     if (g_feat.memBreakdown) mem_open_files();
@@ -9089,6 +9239,7 @@ static DWORD WINAPI snapshot_thread(LPVOID) {
         if (g_jobsSim && i % 6 == 0 && g_dlExpiredOrig && g_feat.jobTrimSpeedMax > 0)
             logf("job budget trim by speed (applies at speed <= %d): game speed %.2f, %llu deadline checks ran without the trim",
                  g_feat.jobTrimSpeedMax, (double)g_trimSpeedSeen, (unsigned long long)g_trimSpeedOff);
+        if (g_cgcOn && i % 6 == 0) cgc_log();
         if (g_gcIdlePauseOn && i % 6 == 0)
             logf("gc_idle_pause: idle GC loop skipped in %llu frames (no cycle due), ran in %llu (a cycle running or due)%s",
                  (unsigned long long)g_gcIdleSkipped, (unsigned long long)g_gcIdleRan,
@@ -9137,7 +9288,7 @@ static DWORD WINAPI init_thread(LPVOID) {
     init_paths();
     SYSTEMTIME st; GetLocalTime(&st);
     CreateDirectoryW(kRunsRoot, nullptr);
-    if (g_playerMode) prune_runs(4);                       // + the one made now = the last 5 runs
+    if (g_playerMode) prune_runs(2);                       // + the one made now = the last 3 runs (user 2026-12-08; was 5)
     swprintf_s(g_runDir, L"%s\\%04d%02d%02d_%02d%02d%02d", kRunsRoot, st.wYear, st.wMonth, st.wDay, st.wHour, st.wMinute, st.wSecond);
     CreateDirectoryW(g_runDir, nullptr);
     g_log = open_run_file(L"hook.log", L"w");
@@ -9216,6 +9367,10 @@ static DWORD WINAPI init_thread(LPVOID) {
         return 0;
     }
     g_engBase = (uintptr_t)eng;
+    if (g_feat.jsonCache == 3) {                           // json_cache.h catalog probe: before every other hook (each takes
+        bool ok = jcache::install((uint8_t*)eng);           // ~27 ms; at its usual place it missed the title-screen catalog build)
+        logf("json cache census + catalog first-load probe (0x723D40 get-or-load hook, installed first): %s", ok ? "ON" : "OFF (install failed)");
+    }
     if (g_playerMode && g_feat.sessionFile && g_shexpDir[0]) {
         // session.h: the launcher's "last game ended unexpectedly" marker. The game's own exits are TerminateProcess on
         // itself, so the import is wrapped first; without it a normal quit would look like a crash, so no marker then.
@@ -9325,8 +9480,9 @@ static DWORD WINAPI init_thread(LPVOID) {
     p_lua_getstack = (lua_getstack_t)GetProcAddress(lua, "lua_getstack");
     p_lua_getinfo = (lua_getinfo_t)GetProcAddress(lua, "lua_getinfo");
     if (!p_lua_getstack || !p_lua_getinfo) { logf("REFUSED: lua debug exports missing"); lstatus::stage(lstatus::Refused, 4, L"lua-5.1.5.dll lacks the expected exports"); return 0; }
+    logf("lua panic report: %s", lpr::install(lua));        // lua_panic_report.h (diagnostics only: runs when the game is ending anyway)
     p_lua_sethook = (lua_sethook_t)GetProcAddress(lua, "lua_sethook");
-    if (g_feat.memBreakdown || g_feat.gcIdlePause || g_feat.gcLoadBurst) p_lua_gc = (lua_gc_t)GetProcAddress(lua, "lua_gc");   // also gc_idle_pause (LUA_GCDUE), gc_load_burst
+    if (g_feat.memBreakdown || g_feat.gcIdlePause || g_feat.gcLoadBurst || g_feat.clientGcIdlePause || g_feat.clientGcDebtCapKb) p_lua_gc = (lua_gc_t)GetProcAddress(lua, "lua_gc");   // also gc_idle_pause + client_gc_idle_pause (LUA_GCDUE), gc_load_burst
     if (g_feat.luaHeapCensus > 0) {                         // lua_heap_census: our source build's export (installed with the idle GC loop patch)
         p_heapcensus = (heapcensus_t)GetProcAddress(lua, "radiant_heapcensus");
         if (!p_heapcensus) logf("lua_heap_census: OFF - the lua dll has no radiant_heapcensus (the original dll, or an older source build)");
@@ -9399,6 +9555,11 @@ static DWORD WINAPI init_thread(LPVOID) {
         g_phaseOrig[PH_NET]         = (gen4_t)instTo(kSiteNet,    (void*)hk_phase<PH_NET>, (void**)&g_phaseOrig[PH_NET]);
         g_phaseOrig[PH_GC]          = (gen4_t)instTo(kSiteGc,     (void*)hk_phase<PH_GC>, (void**)&g_phaseOrig[PH_GC]);
         g_phaseOrig[PH_IDLEWAIT]    = (gen4_t)instTo(kSiteIdle,   (void*)hk_phase<PH_IDLEWAIT>, (void**)&g_phaseOrig[PH_IDLEWAIT]);
+        if (g_feat.clientGcIdlePause || g_feat.clientGcDebtCapKb) {   // client_gc_idle_pause / client_gc_debt_cap_kb: in hk_phase<PH_GC>, which the client's per-frame GC loop calls reach
+            g_cgcOn = g_phaseOrig[PH_GC] != nullptr && p_lua_gc != nullptr;
+            logf("client_gc_idle_pause=%d (1: the client's per-frame Lua GC loop runs only while a cycle is due; pause %d%%), "
+                 "client_gc_debt_cap_kb=%d: %s", g_feat.clientGcIdlePause, g_feat.gcPause > 0 ? g_feat.gcPause : 125, g_feat.clientGcDebtCapKb, g_cgcOn ? "ON" : (p_lua_gc ? "OFF (GC loop hook refused)" : "OFF (lua_gc not found in the lua dll)"));
+        }
         if (g_feat.gapProbe) {   // gap_probe.h: children first, the frame last (each detour passes through until the frame's is in)
             int ok = 0;
             for (int i = gapp::G_N - 2; i >= 0; i--)
@@ -9630,6 +9791,7 @@ static DWORD WINAPI init_thread(LPVOID) {
              g_astarClearOrig ? "ON" : "OFF (hook failed or static bucket not empty)");
     }
     sp_install((uint8_t*)eng);                             // server_phases.h: sensor_dedup, sensor_tile_skip, phase_diag, phase_prof
+    if (g_feat.flushProbe) fprobe::install((uint8_t*)eng); // flush_probe.h (after sp_install: its flush / round / pcall hooks)
     if (g_feat.saveProf || g_feat.saveGcLazy) svp::install((uint8_t*)eng, g_feat.saveProf, g_feat.saveGcLazy);   // save_prof.h
     if (g_feat.saveAsync) sva::install((uint8_t*)eng, g_feat.saveAsync);   // save_async.h
     if (g_feat.saveKeepOld) savekeep::install((uint8_t*)eng);             // save_keep.h: Client::Save 0x236855 + the save's done callback 0x247B2C
@@ -9676,12 +9838,16 @@ static DWORD WINAPI init_thread(LPVOID) {
     if (g_feat.fowSkip || g_feat.fowProbe)                 // fow_skip.h (after render_probe: hk_fow wraps the whole FoW render)
         fows::install((uint8_t*)eng);
     if (g_feat.terrainRecolorOnce || g_feat.animSkip || g_feat.animProbe || g_feat.clientProbe || g_feat.lightProbe || g_feat.lightDepthBounds || g_feat.lightWaterSkip || g_feat.lightWaterVerify || g_feat.gfxLightOnce
-        || g_feat.animMode == 1 || (g_feat.animMode < 0 && g_feat.gfx))   // client_perf.h
+        || g_feat.animMode == 1 || (g_feat.animMode < 0 && g_feat.gfx) || g_feat.drawProbe || g_feat.passCull || g_feat.selEmptySkip || g_feat.animStillSkip)   // client_perf.h
         cperf::install((uint8_t*)eng);
-    if (g_feat.jsonCache) {                                // json_cache.h: engine JSON file cache census (1) / + eviction (2)
+    if (g_feat.drawProbe) dprobe::install((uint8_t*)eng);   // draw_probe.h (after cperf: its hooks call ours)
+    if (g_feat.passCull || g_feat.shadowCull) pcull::install((uint8_t*)eng);    // pass_cull.h (after cperf: hk_draw_geo calls it)
+    if (g_feat.refillMemo) rmemo::install((uint8_t*)eng);  // refill_memo.h
+    if (g_feat.resQueryMemo) rqmemo::install((uint8_t*)eng);   // res_query_memo.h
+    if (g_feat.jsonCache && g_feat.jsonCache != 3) {       // json_cache.h: engine JSON file cache census (1) / + eviction (2)
         bool ok = jcache::install((uint8_t*)eng);
-        logf("json cache %s (0x723D40 get-or-load hook%s): %s", g_feat.jsonCache >= 2 ? "census + eviction" : "census",
-             g_feat.jsonCache >= 2 ? (std::string(", evict after ") + std::to_string(g_feat.jsonCacheEvictMin) + " min unused").c_str() : "",
+        logf("json cache %s (0x723D40 get-or-load hook%s): %s", g_feat.jsonCache == 3 ? "census + catalog first-load probe" : g_feat.jsonCache == 2 ? "census + eviction" : "census",
+             g_feat.jsonCache == 2 ? (std::string(", evict after ") + std::to_string(g_feat.jsonCacheEvictMin) + " min unused").c_str() : "",
              ok ? "ON" : "OFF (install failed)");
     }
     if (g_feat.soundCacheCapMb > 0) {                      // sound_cache.h: D4 AudioManager sound cache cap (a limiter, off by default)
@@ -10031,6 +10197,7 @@ static DWORD WINAPI init_thread(LPVOID) {
                      g_feat.gcPause > 0 ? g_feat.gcPause : 125, g_gcIdlePauseOn ? "ON" : "OFF (patch failed)");
         }
         if (g_feat.gcIdlePause > 0 && !p_lua_gc) logf("gc_idle_pause: OFF - lua_gc not found in the lua dll");
+        if ((g_feat.clientGcIdlePause || g_feat.clientGcDebtCapKb) && !g_feat.phases) logf("client_gc_idle_pause: OFF - needs phases=1 (its GC loop hook)");
     }
     if (g_feat.poolChunkRelease > 0 && prc_validate((uint8_t*)eng))
         logf("pool_chunk_release: ON (wholly free luabind holder-pool chunks are released under the pool's mutex, 180 s after the pools fill, then every 600 s)");

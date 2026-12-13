@@ -1,0 +1,13 @@
+SHEXPDIFF 1
+base 7AD0D1DF21764885F23CEEE015929BF9C0BE35F9704333CEF71CD19C1B61AE20 90
+result 1EB8D9F4091271CC7D8BE8B93AF591118632A9DF0316FB0719E9B482E1C3D841 90
+@ 1 1 1
+local stonehearth_expanded_baked_ok, stonehearth_expanded_baked = pcall(require, 'stonehearth.stonehearth_expanded.baked'); stonehearth_expanded_baked_ok = stonehearth_expanded_baked_ok and type(stonehearth_expanded_baked) == 'table'   -- [stonehearth_expanded] base-game fixes baked into this file (stonehearth_expanded/baked.lua explains them)
+@ 59 3 3
+   elseif not can_start_converation and (self._ready or (stonehearth_expanded_baked_ok and stonehearth_expanded_baked.on('lonely_retry'))) then   -- [stonehearth_expanded] lonely_retry: stock sets up the zero-satisfaction retry (:63-68) only when a ready talk goes away, so a citizen already at 0 when thinking starts (:16), or reaching 0 with nobody to talk to, never looks for company again (0 never changes by itself, :64-65). The retry rule runs whenever no talk can start
+      local stonehearth_expanded_was_ready = self._ready; self._ready = false
+      if stonehearth_expanded_was_ready then ai:clear_think_output() end
+@ 63 1 1
+         if not stonehearth_expanded_was_ready then stonehearth_expanded_baked.ran('lonely_retry', 'a lonely citizen with nobody to talk to got the retry timer') end -- The satisfaction hit zero, so it will never change by itself.
+@ 80 1 1
+if stonehearth_expanded_baked_ok then stonehearth_expanded_baked.own('lonely_retry', InitiateConversation, '_on_social_attr_changed', InitiateConversation._on_social_attr_changed, { 'v971_lonelyretry.lua' }) InitiateConversation._stonehearth_expanded_baked_lonely_retry = InitiateConversation._on_social_attr_changed end   -- [stonehearth_expanded] (the marker: stonehearth_expanded_bugfix's social_value_missing wraps this one)

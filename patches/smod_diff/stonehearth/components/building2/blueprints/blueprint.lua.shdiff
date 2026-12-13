@@ -1,0 +1,20 @@
+SHEXPDIFF 1
+base 1B254DCC2B742701DD10FEDCC257C062C5624BA19F3CF4945F40E31A04AC6A3C 219
+result F57736DFF38744A9351259C46A001B72BBC618A9D299591F7AAE9E912223117C 219
+@ 12 1 1
+local stonehearth_expanded_baked_ok, stonehearth_expanded_baked = pcall(require, 'stonehearth.stonehearth_expanded.baked'); stonehearth_expanded_baked_ok = stonehearth_expanded_baked_ok and type(stonehearth_expanded_baked) == 'table'   -- [stonehearth_expanded] base-game fixes baked into this file (baked.lua explains the lines)
+@ 116 1 1
+   local stonehearth_expanded_once = stonehearth_expanded_baked_ok and stonehearth_expanded_baked.on('blueprint_region_once')   -- Okay, do we just put this method in the actual room_blueprint/$foo_blueprint component, then? [stonehearth_expanded] blueprint_region_once: stock built each structure's world region twice, for the area test and again for the BlueprintStructure (:128-129, :138-146, :166-213); get_world_real_region (building_data.lua:105-107) makes a new region from the data each time, so one build serves both
+@ 127 2 2
+      local stonehearth_expanded_region = stonehearth_expanded_once and self:get_data():get_world_real_region() if (stonehearth_expanded_region or self:get_data():get_world_real_region()):get_area() > 0 then   -- [stonehearth_expanded] blueprint_region_once
+         if stonehearth_expanded_region then stonehearth_expanded_baked.ran('blueprint_region_once', 'a blueprint diff built a structure region once (stock: twice)') end local bps = BlueprintStructure(self:get_bid(), Region3(), stonehearth_expanded_region or self:get_data():get_world_real_region(), vis_options, {   -- [stonehearth_expanded] blueprint_region_once
+@ 137 1 1
+            local stonehearth_expanded_wall_region = stonehearth_expanded_once and wall:get_world_real_region() if (stonehearth_expanded_wall_region or wall:get_world_real_region()):get_area() > 0 then   -- [stonehearth_expanded] blueprint_region_once
+@ 145 1 1
+               local bps = BlueprintStructure(wall:get_wall_id(), Region3(), stonehearth_expanded_wall_region or wall:get_world_real_region(), vis_options, {   -- [stonehearth_expanded] blueprint_region_once
+@ 165 1 1
+      local stonehearth_expanded_region = stonehearth_expanded_once and self:get_data():get_world_real_region() if (stonehearth_expanded_region or self:get_data():get_world_real_region()):get_area() > 0 then   -- [stonehearth_expanded] blueprint_region_once
+@ 212 1 1
+         if stonehearth_expanded_region then stonehearth_expanded_baked.ran('blueprint_region_once', 'a blueprint diff built a structure region once (stock: twice)') end local bps = BlueprintStructure(self:get_bid(), Region3(), stonehearth_expanded_region or self:get_data():get_world_real_region(), vis_options, structure_options)   -- [stonehearth_expanded] blueprint_region_once
+@ 217 1 1
+if stonehearth_expanded_baked_ok then stonehearth_expanded_baked.own('blueprint_region_once', Blueprint, 'diff', Blueprint.diff, { 'v404_blueprintdiff.lua' }) end   -- [stonehearth_expanded]

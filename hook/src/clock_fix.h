@@ -6,7 +6,7 @@
 // ScriptHost::get_realtime (Lua _host:get_realtime, seconds) = (uint32 ms) / 1000 and get_realtime_us = (uint32 us), so Lua
 // real time steps back by 2^32 ms (49.7 days) / 2^32 us (71.6 min) whenever the PC's uptime crosses such a boundary (QPC
 // counts from boot). radiant.tick_realtime then moves the Lua real-time tracker back 49.7 days and every Lua real-time
-// timer stalls (catalog V-995); persistent_job's maybe_yield (now - last_yield >= 1000) stops yielding for up to 71.6 min.
+// timer stalls; persistent_job's maybe_yield (now - last_yield >= 1000) stops yielding for up to 71.6 min.
 // The native real-time trackers (Simulation+0x1690 server, client +0xBA0; time_tracker.cpp 0x793F70) get raw timeGetTime()
 // each loop iteration and compare uint32 now >= expire, so their timers (LuaThread::sleep_realtime, e.g. the AI
 // component's 250 ms sleeps) stall at timeGetTime's wrap (49.7 days of uptime).

@@ -1,13 +1,13 @@
--- Offline test for stonehearth_expanded_ace dead_hive_extra_honey (PATCH 299, V-531, on by default, gameplay: loot;
--- docs\aoc_gameplay_fixes_stock.md, branch aoc-gp-stock). Loads ACE's REAL entities/critters/beehive_dead/beehive_dead.json
+-- Offline test for stonehearth_expanded_ace dead_hive_extra_honey (PATCH 299, the twin, on by default, gameplay: loot;
+-- our notes, branch other-gp-stock). Loads ACE's REAL entities/critters/beehive_dead/beehive_dead.json
 -- (as the engine's cached JSON) and ACE's REAL monkey_patches/ace_resource_node_component.lua (under its real name, so the
 -- span check sees ACE's code) and harvests a dead hive through ACE's _place_spawned_items:
 --  A. switch 0: the extra honey (additional_items, 0-1) is never rolled, only the one resource; default: the harvest rolls
 --     the dead hive's additional_items as its loot table (the extra honey) and still gives the one resource
---  B. the data already has a resource_loot_table: AOC's V-531 (the same table, AOC installed) -> one fix, logged; another
+--  B. the data already has a resource_loot_table: the other mod's fix (the same table, the other mod installed) -> one fix, logged; another
 --     table (ACE changed the file) -> left as it is; no additional_items entries -> left as it is
---  C. a changed ACE resource node file: NOT applied; AOC's V-579 replica of _place_spawned_items in the slot (a stand-in of
---     our own in a chunk named like AOC's file, a fix of another bug): applied (data only, the slot is not taken)
+--  C. a changed ACE resource node file: NOT applied; the other mod's fix replica of _place_spawned_items in the slot (a stand-in of
+--     our own in a chunk named like the other mod's file, a fix of another bug): applied (data only, the slot is not taken)
 -- Usage: luarun.exe <lua dll> dead_hive_honey_test.lua <ACE stonehearth_ace dir> <stonehearth_expanded_ace_server.lua> [mutation]
 --   mutation = hive_set | hive_keep_changed | hive_span  (each must FAIL)
 local ACE, MOD_PATH, MUTATION = arg[1], arg[2], arg[3]
@@ -26,7 +26,7 @@ end
 local MUTATIONS = {
    hive_set = { '   node.resource_loot_table = extra\n', '   local _ = extra\n' },
    hive_keep_changed = { '   if node.resource_loot_table ~= nil then\n      if rawequal(node.resource_loot_table, extra)', '   if node.resource_loot_table == false then\n      if rawequal(node.resource_loot_table, extra)' },
-   hive_span = { "if not (same_span(place, RESOURCE_NODE_ACE_FILE, 222, 256, 222, 259) or aoc_holds(place, 'v579_autoharvest.lua')) then", 'if false then' },
+   hive_span = { "if not (same_span(place, RESOURCE_NODE_ACE_FILE, 222, 256, 222, 259) or twin_holds(place, 'v579_autoharvest.lua')) then", 'if false then' },
 }
 if MUTATION then
    local m = assert(MUTATIONS[MUTATION], 'unknown mutation ' .. tostring(MUTATION))
@@ -95,7 +95,7 @@ local PH = setmetatable({}, { __index = function(t) return t end, __call = funct
 local HIVE = 'stonehearth_ace:beehive:dead'
 
 local W
--- opts: config, aoc (installed), rn_src (the ACE file's text), aoc_place (an AOC file name: a stand-in in the slot),
+-- opts: config, other mod (installed), rn_src (the ACE file's text), other_place (a file of the other mod name: a stand-in in the slot),
 -- data (a function changing the cached JSON first)
 local function world(opts)
    opts = opts or {}
@@ -119,12 +119,12 @@ local function world(opts)
    end
    local Ace = assert(loadstring((opts.rn_src or RN_SRC), '@' .. RN_FILE))()
    for k, v in pairs(Ace) do if type(v) == 'function' then RN[k] = v end end
-   if opts.aoc_place then
-      local make = assert(loadstring('local inner = ...\nreturn function(...) return inner(...) end', '@aoc/patches/' .. opts.aoc_place))
+   if opts.other_place then
+      local make = assert(loadstring('local inner = ...\nreturn function(...) return inner(...) end', '@aoc/patches/' .. opts.other_place))
       RN._place_spawned_items = make(RN._place_spawned_items)
    end
    W.RN = RN
-   _G.aoc = opts.aoc and {} or nil
+   _G.aoc = opts.other_mod and {} or nil
    _G.stonehearth_expanded_ace = nil
    _G.radiant = {
       class = class,
@@ -168,9 +168,10 @@ expect(f.rolled == 1 and f.extra and f.outputs == 2, 'A fixed: the harvest rolls
 expect(rawequal(stonehearth_expanded_ace._dead_hive_node, W.cache[HIVE].components['stonehearth:resource_node']), 'A: the cached JSON every harvest reads is the one changed')
 
 -- B
-world({ aoc = true, data = function(node) node.resource_loot_table = node.additional_items end })
-expect(has('dead_hive_extra_honey: NOT applied (AOC\'s V-531 fix already gave the dead beehive its extra honey') and harvest().rolled == 1,
-       'B: AOC\'s V-531 already set it: one fix, the honey is rolled once per harvest')
+world({ other_mod = true, data = function(node) node.resource_loot_table = node.additional_items end })
+expect(has('); another mod\'s fix (v531_deadhive.lua) set the same table first: one fix, the same data')
+       and not has('dead_hive_extra_honey: NOT applied') and harvest().rolled == 1,
+       'B: the other mod\'s fix already set it: reported on (D.0 2026-12-12), one fix, the honey is rolled once per harvest')
 local other = { entries = {} }
 world({ data = function(node) node.resource_loot_table = other end })
 expect(has('already has a resource_loot_table (ACE changed it): left as it is') and W.cache[HIVE].components['stonehearth:resource_node'].resource_loot_table == other,
@@ -183,11 +184,11 @@ expect(has('has no additional_items entries (ACE changed it): left as it is') an
 world({ rn_src = '\n' .. RN_SRC })
 expect(has('dead_hive_extra_honey: NOT applied (ResourceNodeComponent:_place_spawned_items is not ACE') and W.cache[HIVE].components['stonehearth:resource_node'].resource_loot_table == nil,
        'C: a changed ACE resource node file: NOT applied, data untouched')
-world({ aoc = true, aoc_place = 'v579_autoharvest.lua' })
+world({ other_mod = true, other_place = 'v579_autoharvest.lua' })
 local c = harvest()
-expect(has('dead_hive_extra_honey: applied') and c.rolled == 1 and c.extra, 'C: AOC\'s V-579 replica (another bug) in the slot: applied, the slot is not taken')
-world({ aoc = true, aoc_place = 'v1999_other.lua' })
-expect(has('dead_hive_extra_honey: NOT applied (ResourceNodeComponent:_place_spawned_items is not ACE'), 'C: another AOC function in the slot: NOT applied')
+expect(has('dead_hive_extra_honey: applied') and c.rolled == 1 and c.extra, 'C: the other mod\'s fix replica (another bug) in the slot: applied, the slot is not taken')
+world({ other_mod = true, other_place = 'v1999_other.lua' })
+expect(has('dead_hive_extra_honey: NOT applied (ResourceNodeComponent:_place_spawned_items is not ACE'), 'C: another function of the other mod in the slot: NOT applied')
 
 print(string.format('%d passed, %d failed', passes, fails))
 if fails > 0 then print('FAILED') os.exit(1) else print('PASS') end

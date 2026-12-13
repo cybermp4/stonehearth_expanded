@@ -11,7 +11,7 @@ if not defined MIMALLOC (echo mimalloc source missing under third_party\mimalloc
 if not exist "%ROOT%build" mkdir "%ROOT%build"
 pushd "%ROOT%build"
 cl /nologo /c /TP /std:c++17 /O2 /MT /DNDEBUG /W0 /Zi /Brepro /guard:cf /I "%MIMALLOC%\include" "%MIMALLOC%\src\static.c" /Fo:mimalloc_static.obj /Fd:mimalloc_static.pdb || (popd & exit /b 1)
-cl /nologo /std:c++17 /EHsc /MT /O2 /Zi /W4 /wd4100 /Brepro /guard:cf /I "%MIMALLOC%\include" /LD "%ROOT%src\stonehearth_expanded.cpp" mimalloc_static.obj /Fe:stonehearth_expanded.dll /link /DEBUG /Brepro /GUARD:CF /PDBALTPATH:%%_PDB%% /OPT:REF advapi32.lib || (popd & exit /b 1)
+cl /nologo /std:c++17 /EHsc /MT /O2 /Zi /W4 /wd4100 /bigobj /Brepro /guard:cf /I "%MIMALLOC%\include" /LD "%ROOT%src\stonehearth_expanded.cpp" mimalloc_static.obj /Fe:stonehearth_expanded.dll /link /DEBUG /Brepro /GUARD:CF /PDBALTPATH:%%_PDB%% /OPT:REF advapi32.lib || (popd & exit /b 1)
 cl /nologo /std:c++17 /EHsc /MT /O2 /Zi /W4 /guard:cf "%ROOT%injector\stonehearth_expanded_inject.cpp" /Fe:stonehearth_expanded_inject.exe /link /DEBUG /GUARD:CF psapi.lib || (popd & exit /b 1)
 for %%B in (stonehearth_expanded.dll stonehearth_expanded_inject.exe) do (
   dumpbin /nologo /headers "%ROOT%build\%%B" | findstr /c:"Control Flow Guard" >nul || (echo %%B has no Control Flow Guard & popd & exit /b 1)

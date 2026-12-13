@@ -84,7 +84,7 @@ end
 local function apply(src, chunk, AIC, opts)
    opts = opts or {}
    W.log, W.switch = {}, opts.switch
-   _G.aoc = opts.aoc and {} or nil
+   _G.aoc = opts.other_mod and {} or nil
    _G.stonehearth_expanded_bugfix, _G.stonehearth_expanded_ace = nil, nil
    radiant.mods = { require = function(p) if p == 'stonehearth.components.ai.ai_component' then return AIC end return nil end,
                     load_script = function(p) error('not stubbed ' .. p) end }
@@ -201,8 +201,8 @@ for _, off in ipairs({ 0, false }) do
 end
 local AAIC = load_world(true)
 local afn = AAIC.remove_personal_task_group
-apply_acefix(AAIC, { aoc = true })
-expect(has('ai_destroyed_task_group: applied') and AAIC.remove_personal_task_group ~= afn, 'D: AOC: applied (AOC has no fix of this bug)')
+apply_acefix(AAIC, { other_mod = true })
+expect(has('ai_destroyed_task_group: applied') and AAIC.remove_personal_task_group ~= afn, 'D: the other mod: applied (the other mod has no fix of this bug)')
 local NAIC = load_world(false)                       -- no ACE class library: bugfix's guard is the one
 local nfn = NAIC.remove_personal_task_group
 apply_acefix(NAIC)

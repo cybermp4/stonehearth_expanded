@@ -1,10 +1,10 @@
--- Offline test for stonehearth_expanded_ace PATCH 116 field_sky_rays (exact, a performance change; AOC idea v1482,
--- clean-room; docs\aoc_perf_items.md item 2). Loads stock's REAL ai/lib/raycast_lib.lua and ACE's REAL
+-- Offline test for stonehearth_expanded_ace PATCH 116 field_sky_rays (exact, a performance change; the other mod idea v1482,
+-- clean-room; our notes item 2). Loads stock's REAL ai/lib/raycast_lib.lua and ACE's REAL
 -- monkey_patches/ace_raycast_lib.lua + ace_terrain_service.lua under their own names (mixed in as ACE does), and the whole
 -- stonehearth_expanded_ace server file. The engine is a mock: a voxel world with a nav grid (blocked blocks), entities per
 -- block (terrain = the root entity, crops, trees, others; get_entities_at_point gives a fresh table, so pairs runs in the
 -- same order every call), and ONE line walker used by both _physics:walk_line and _physics:shoot_ray, as the engine does
--- (docs\aoc_perf_items.md: 0xB2FA80 behind both; the start block first, the end block last). The engine's point rounding
+-- (our notes: 0xB2FA80 behind both; the start block first, the end block last). The engine's point rounding
 -- is floor(v + 0.5); Point3:to_closest_int rounds halves away from zero (a different rule on purpose: the patch must not
 -- depend on the two agreeing).
 --  A  applied by default; the class function is seen by the terrain service instance
@@ -17,7 +17,7 @@
 --  E  stand-downs: switch 0, a moved ACE / stock function; shoot_ray_filtered replaced after the load: ACE's code
 -- Usage: luarun.exe <lua dll> field_sky_rays_test.lua <stock stonehearth dir> <ACE stonehearth_ace dir>
 --        <stonehearth_expanded_ace_server.lua> [seeds] [mutation]
---   mutations (each must FAIL): reeval_q, open_shortcut, keep_true_b, ray_angle, no_stop_check
+--   mutations (each must FAIL): reeval_q, open_shortcut, keep_true_b, ray_angle, no_stop_check, over156, over1482
 local STOCK, ACE, MOD_PATH = arg[1], arg[2], arg[3]
 local SEEDS = tonumber(arg[4] or '') or 60
 local MUTATION = (arg[5] ~= nil and arg[5] ~= '' and arg[5] ~= '-') and arg[5] or nil
@@ -38,6 +38,8 @@ local MUTATIONS = {
    keep_true_b = { "local result = physics:shoot_ray(source_point, destination_point, false, 0)", "local result = physics:shoot_ray(source_point, destination_point, true, 0)" },
    ray_angle = { "local pi_coeff = i / num_angles", "local pi_coeff = (i + 0.001) / num_angles" },
    no_stop_check = { "if stops_at(q, ignore_entity_fn) then", "if true then" },
+   over156 = { "   local over_v156 = twin_holds(ace_blocked, 'v156_ray.lua')\n", "   local over_v156 = false\n" },
+   over1482 = { "   local over_v1482 = twin_holds(ace_vis, 'v1482_skyrays.lua')\n", "   local over_v1482 = false\n" },
 }
 if MUTATION then
    local m = MUTATIONS[MUTATION]
@@ -192,7 +194,7 @@ local function new_env(config, opts)
    opts = opts or {}
    W = { log = {}, trace = {}, config = config or {}, rt = 0,
          cost = { is_blocked = 0, walk_line = 0, callbacks = 0, shoot_ray = 0 } }
-   _G.stonehearth_expanded_ace, _G.stonehearth_expanded_bugfix, _G.aoc = nil, nil, opts.aoc and {} or nil
+   _G.stonehearth_expanded_ace, _G.stonehearth_expanded_bugfix, _G.aoc = nil, nil, opts.other_mod and {} or nil
    _G.class = class
    _G._physics = physics
    _G._radiant = { csg = { Point3 = Point3, Cube3 = function(p) return { p = p } end }, om = { Entity = 'Entity' } }
@@ -220,6 +222,8 @@ local function new_env(config, opts)
       mods = { require = function(p)
                   if p == 'stonehearth.ai.lib.raycast_lib' then return mods.RL end
                   if p == 'stonehearth.services.server.terrain.terrain_service' then return mods.TS end
+                  if p == 'stonehearth_ace.monkey_patches.ace_raycast_lib' then return mods.ACER end
+                  if p == 'stonehearth_ace.monkey_patches.ace_terrain_service' then return mods.ACET end
                   return nil
                end,
                load_script = function() return nil end },
@@ -234,6 +238,15 @@ local function new_env(config, opts)
    stonehearth.terrain = mods.TS()
    W.RL, W.TS = mods.RL, mods.TS
    W.ace_blocked, W.ace_vis, W.filtered = mods.RL.is_sight_blocked, mods.TS.get_sky_visibility, mods.RL.shoot_ray_filtered
+   mods.ACER, mods.ACET = ace_rl, ace_ts
+   -- The other mod's install first: its fixes in the slots (stand-ins: our own pass-throughs named like its files)
+   W.slot_calls = { blocked = 0, vis = 0 }
+   local function stand_in(file, prev, counter)
+      return assert(loadstring('local prev, c, k = ...; return function(...) c[k] = c[k] + 1; return prev(...) end', '@' .. file))(prev, W.slot_calls, counter)
+   end
+   if opts.slot_blocked then mods.RL.is_sight_blocked = stand_in(opts.slot_blocked, mods.RL.is_sight_blocked, 'blocked') end
+   if opts.slot_vis then mods.TS.get_sky_visibility = stand_in(opts.slot_vis, mods.TS.get_sky_visibility, 'vis') end
+   W.slot_blocked_fn, W.slot_vis_fn = mods.RL.is_sight_blocked, mods.TS.get_sky_visibility
    assert(loadstring(MOD_SRC, '@stonehearth_expanded_ace_server.lua'))()
    W.status = stonehearth_expanded_ace._fixes.field_sky_rays()
    W.SKY = stonehearth_expanded_ace._field_sky_rays
@@ -398,8 +411,8 @@ for _, case in ipairs({
    expect(type(W.status) == 'string' and W.status:find(case.want, 1, true) ~= nil, 'E: not applied: ' .. tostring(W.status))
    expect(W.RL.is_sight_blocked == W.ace_blocked and W.TS.get_sky_visibility == W.ace_vis, 'E: untouched (' .. case.want .. ')')
 end
-new_env(nil, { aoc = true })
-expect(W.status == nil and W.RL.is_sight_blocked ~= W.ace_blocked, 'E: AOC installed, its V-1482 / V-156 not in the slots: ours applies (' .. tostring(W.status) .. '; aoc_best_of_test)')
+new_env(nil, { other_mod = true })
+expect(W.status == nil and W.RL.is_sight_blocked ~= W.ace_blocked, 'E: the other mod installed, its fixes not in the slots: ours applies (' .. tostring(W.status) .. '; other_best_of_test)')
 new_env()
 build_world(3)
 W.RL.shoot_ray_filtered = function(a, b, fn) return W.filtered(a, b, fn) end   -- someone replaces the walker later
@@ -412,6 +425,39 @@ for i = 1, 10 do
 end
 expect(W.SKY.ace == 50 and W.SKY.open == 0, 'E: replaced walker: ACE\'s is_sight_blocked ran (' .. W.SKY.ace .. ')')
 print('E ok')
+
+-- F: D.0 (2026-12-12): the other mod installs first; ours goes over its fixes (the same speed-up) -----------------------------
+local V156, V1482 = 'aoc/patches/v156_ray.lua', 'aoc/patches/v1482_skyrays.lua'
+new_env(nil, { other_mod = true, slot_blocked = V156, slot_vis = V1482 })
+expect(W.status == nil and W.RL.is_sight_blocked == W.SKY.sight_blocked and stonehearth.terrain.get_sky_visibility == W.SKY.sky_visibility,
+       'F: both the other mod stand-ins in the slots: ours goes over them (' .. tostring(W.status) .. ')')
+expect(has('; with another mod\'s fix present: ours goes over its ray fix (v156_ray.lua) and sky-rays fix (v1482_skyrays.lua), the same speed-up'),
+       'F: the other mod\'s part of the on line')
+build_world(5)
+for i = 1, 30 do
+   local loc = Point3(i % 11 - 5, 3, (i * 5) % 17 - 8)
+   compare('F ' .. i, function() return W.ace_vis(stonehearth.terrain, loc, nil, IGNORE.crop) end,
+           function() return stonehearth.terrain:get_sky_visibility(loc, nil, IGNORE.crop) end)
+end
+expect(W.slot_calls.vis == 0 and W.slot_calls.blocked == W.SKY.ace, string.format('F: the other mod\'s functions only in the fallbacks (the twin %d calls, the twin %d = ours\' ACE fallbacks %d)',
+       W.slot_calls.vis, W.slot_calls.blocked, W.SKY.ace))
+local okn = pcall(stonehearth.terrain.get_sky_visibility, stonehearth.terrain, Point3(0, 3, 0), 'far', IGNORE.none)
+expect(W.slot_calls.vis == 1, 'F: a non-number distance: the function under ours (the twin) answers (' .. W.slot_calls.vis .. ', ' .. tostring(okn) .. ')')
+new_env(nil, { other_mod = true, slot_blocked = V156 })
+expect(W.status == nil and has('ours goes over its ray fix (v156_ray.lua), the same') and not has('sky-rays fix ('), 'F: the twin alone: ours goes over it')
+new_env(nil, { other_mod = true, slot_vis = V1482 })
+expect(W.status == nil and has('ours goes over its sky-rays fix (v1482_skyrays.lua), the same') and not has('ray fix (v156_ray.lua)'), 'F: the twin alone: ours goes over it')
+new_env({ ['mods.stonehearth.stonehearth_expanded_field_sky_rays'] = 2 }, { other_mod = true, slot_blocked = V156, slot_vis = V1482 })
+expect(W.status == nil and has('verify compares with that mod\'s answers'), 'F: verify mode says it compares with the other mod\'s answers')
+for _, case in ipairs({ { opts = { other_mod = true, slot_blocked = V156, ace_rl_prefix = '\n' }, what = 'changed ACE raycast file under the twin' },
+                        { opts = { other_mod = true, slot_vis = V1482, ace_ts_prefix = '\n' }, what = 'changed ACE terrain file under the twin' },
+                        { opts = { other_mod = true, slot_blocked = 'other_mod/ray.lua' }, what = 'another mod in the ray slot' },
+                        { opts = { other_mod = true, slot_vis = 'other_mod/sky.lua' }, what = 'another mod in the sky slot' } }) do
+   new_env(nil, case.opts)
+   expect(type(W.status) == 'string' and W.status:find('are not ACE', 1, true) ~= nil and W.RL.is_sight_blocked == W.slot_blocked_fn,
+          'F: ' .. case.what .. ': stands down (' .. tostring(W.status) .. ')')
+end
+print('F ok')
 
 if fails > 0 then
    print(string.format('FAILED (%d failures, %d checks passed)', fails, passes))

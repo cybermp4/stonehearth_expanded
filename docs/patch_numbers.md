@@ -11,6 +11,7 @@ this file and in the patch files; skip any number already listed.
 | 1-205 | main and earlier branches | - | see the patch files |
 | 206-213 | aoc-gp-ace (2026-12-05) | C:\Dev\StonehearthPerf-aoc-gp-ace | ACE gameplay fixes of bugs AOC fixes (docs\aoc_gameplay_fixes_ace.md) |
 | 299 | aoc-gp-stock (2026-12-05) | C:\Dev\StonehearthPerf-aoc-gp-stock | the ACE half of the stock gameplay fixes (docs\aoc_gameplay_fixes_stock.md); taken from the top of the free range (coordinator's rule for parallel branches); 214-298 stay free: the next claim in order is 214, not 300 |
+| 214 | main (2026-12-11) | - | 1.1 roadmap items (section "main, 1.1 roadmap items" below) |
 
 ## aoc-gp-ace (206-213)
 
@@ -30,3 +31,9 @@ this file and in the patch files; skip any number already listed.
 | PATCH | Switch (mods.stonehearth.stonehearth_expanded_...) | Bug |
 |---|---|---|
 | 299 | dead_hive_extra_honey | V-531 a dead beehive's extra honey is never given (ACE data) |
+
+## main, 1.1 roadmap items (214-)
+
+| PATCH | Switch (mods.stonehearth.stonehearth_expanded_...) | Bug |
+|---|---|---|
+| 214 | training_target_in_reach | a cleric keeps "training" on a sheep that walked away (ACE's training loop checks the reach once; user report 2026-12-09) |

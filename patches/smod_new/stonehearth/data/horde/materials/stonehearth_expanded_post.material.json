@@ -8,6 +8,10 @@
 			"state" : "states/voxel/replace.state",
 			"shader" : "shaders/stonehearth_expanded/seamfill.shader"
 		},
+		"SHEXP_FOG" : {
+			"state" : "states/voxel/blend.state",
+			"shader" : "shaders/stonehearth_expanded/fog_screen.shader"
+		},
 		"SHEXP_SSAO" : {
 			"state" : "states/voxel/replace.state",
 			"shader" : "shaders/stonehearth_expanded/ssao.shader",

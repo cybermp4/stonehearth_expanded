@@ -1,0 +1,9 @@
+SHEXPDIFF 1
+base B195FD3BE395E86C24AD4562247FD4FD59D01B974CE245D9FF14E12E26154803 218
+result 037C263F18B2901EEC52D41BFA14917DC825875DF9BE5E32F374D40163A600C2 218
+@ 1 1 1
+local stonehearth_expanded_baked_ok, stonehearth_expanded_baked = pcall(require, 'stonehearth.stonehearth_expanded.baked'); stonehearth_expanded_baked_ok = stonehearth_expanded_baked_ok and type(stonehearth_expanded_baked) == 'table'   -- [stonehearth_expanded] (baked.lua explains it)
+@ 112 1 1
+   if stonehearth_expanded_baked_ok and self._entity_death_listener then stonehearth_expanded_baked.ran('bulletin_target_listener', 'the listener on the earlier target was ended before listening again') self:_destroy_death_listener() end local data = self._sv.data   -- [stonehearth_expanded] bulletin_target_listener: set_data (:91-103) runs this again; stock overwrote _entity_death_listener without destroying it, so the old target's pre_destroy still removed the bulletin (also after set_data without a target)
+@ 117 1 1
+if stonehearth_expanded_baked_ok then stonehearth_expanded_baked.own('bulletin_target_listener', Bulletin, '_listen_for_target_entity_destruction', Bulletin._listen_for_target_entity_destruction, { 'v731_bulletintarget.lua' }, { switch = false }) end   -- [stonehearth_expanded]

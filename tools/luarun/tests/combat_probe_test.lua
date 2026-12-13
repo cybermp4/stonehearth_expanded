@@ -7,7 +7,7 @@
 -- 16-43, 78-141 and compound_action_factory.lua, in a mock world. Each probed function also runs as an untouched
 -- reference copy (a second load of the same text) on a twin world object, and the two must agree.
 --  A. off by default (stock and ACE game): every piece "NOT applied (off", nothing wrapped (every function is the
---     original, no start / stop added to the kite, radiant.terrain untouched, no report timer); AOC: not applied
+--     original, no start / stop added to the kite, radiant.terrain untouched, no report timer); the other mod: not applied
 --  B. on: every piece applied (ACE game: 5, stock game: the 3 bugfix ones; with path_backoff_per_target on (its
 --     wrappers accepted) and off (stock's start / stop))
 --  C. kite: each reason counts once in its case (friendly, no weapon, > 3 above, range <= 1, already at range-1, no
@@ -32,7 +32,7 @@
 --   attack_window_wide, grid_no_round, grid_default_off, grid_same_block_rounds, grid_ignores_span, grid_drops_result,
 --   grid_to_int
 --  K. (2026-12-04) PATCH 114 kite_path_grid_ace, on by default: ACE's direct-path rule between whole blocks (an off-grid
---     archer gets ACE's own destination for the rounded locations; off / AOC / on-grid / same block / no path / long
+--     archer gets ACE's own destination for the rounded locations; off / the other mod / on-grid / same block / no path / long
 --     path / with the probe)
 -- (C2, 2026-12-04: why a kite run stopped early - unit gone, target gone, no target, target switched, attack ready /
 --  not ready from the saved cooldowns read-only, no step taken, game seconds per run; an attack begun within 2 s after an
@@ -246,6 +246,7 @@ local function world(opts)
    local kite_chunk = 'stonehearth_ace/ai/actions/combat/combat_idle_kite_action.lua'
    W.kite_factory = load_file(kite_path, kite_chunk, opts.changed_kite and 'function CombatIdleKite:_choose_destination' or nil)
    W.KITE = W.kite_factory._base_action
+   if opts.pre_kite then opts.pre_kite(W.KITE) end
    W.kite_orig = { start_thinking = W.KITE.start_thinking, _choose_destination = W.KITE._choose_destination }
    W.KITE_REF = load_file(kite_path, kite_chunk)._base_action
    -- stock combat orders (the patched copy and the reference), ACE's monkey patch mixed in for an ACE game
@@ -305,7 +306,7 @@ local function world(opts)
                  ['stonehearth/ai/actions/combat/attack_ranged_action.lua'] = (not opts.no_attack_ranged) and W.AR or nil }
    W.modules = { ['stonehearth.services.server.combat_server_commands.combat_server_commands_service'] = W.CSCS,
                  ['stonehearth.components.pathfinder.pathfinder_component'] = W.PFC }
-   _G.aoc = opts.aoc and {} or nil
+   _G.aoc = opts.other_mod and {} or nil
    _G.stonehearth_expanded_bugfix, _G.stonehearth_expanded_ace = nil, nil
    assert(loadstring(BF_SRC, '@stonehearth/stonehearth_expanded/bugfix_server.lua'))()
    if opts.ace then
@@ -348,9 +349,9 @@ for _, case in ipairs({ { what = 'ACE game', opts = { ace = true } }, { what = '
    for _, t in ipairs(W.intervals) do if t.name:find('combat', 1, true) then probe_timers = probe_timers + 1 end end
    expect(probe_timers == 0, 'A: ' .. case.what .. ': no report timer')
 end
-world({ ace = true, aoc = true, cfg = on_cfg() })
-for _, p in ipairs(PIECES_BF) do expect(has(p .. ': NOT applied (AOC is installed)'), 'A: AOC: ' .. p) end
-for _, p in ipairs(PIECES_ACE) do expect(has(p .. ': NOT applied (AOC is installed)'), 'A: AOC: ' .. p) end
+world({ ace = true, other_mod = true, cfg = on_cfg() })
+for _, p in ipairs(PIECES_BF) do expect(has(p .. ': NOT applied (another mod is installed)'), 'A: the other mod: ' .. p) end
+for _, p in ipairs(PIECES_ACE) do expect(has(p .. ': NOT applied (another mod is installed)'), 'A: the other mod: ' .. p) end
 
 -- B ------------------------------------------------------------------------------------------------------------------
 world({ ace = true, cfg = on_cfg() })
@@ -822,7 +823,7 @@ end
 -- point off the grid (runs\_kite\20261204_103622). An archer at (0.3, 0, 0.6), a goblin at (4.2, 0, 0.1), bow range 10.
 local function grid_case(cfg, opts)
    opts = opts or {}
-   world({ ace = true, cfg = cfg, aoc = opts.aoc })
+   world({ ace = true, cfg = cfg, other_mod = opts.other_mod, pre_kite = opts.pre_kite })
    W.dp_off_grid = true
    if opts.no_path then W.direct_path = nil end
    if opts.long_path then W.direct_path = { len = 30 } end
@@ -851,8 +852,19 @@ do
    local r = grid_case({ stonehearth_expanded_kite_path_grid_ace = 0 })
    expect(has('kite_path_grid_ace: NOT applied (off (mods.stonehearth.stonehearth_expanded_kite_path_grid_ace = 0'), 'K: off with the switch 0')
    expect(W.KITE._choose_destination == W.kite_orig._choose_destination and #r.outs == 0, 'K: off: ACE\'s own function, no kite (ACE\'s bug as before)')
-   r = grid_case({}, { aoc = true })
-   expect(has('kite_path_grid_ace: applied'), 'K: AOC: applied (AOC has no fix of this bug)')
+   r = grid_case({}, { other_mod = true })
+   expect(has('kite_path_grid_ace: applied'), 'K: the other mod: applied (the other mod has no fix of this bug)')
+   -- 2026-12-12: another mod loaded first holds start_thinking with its fix (a stand-in: our own pass-through in a chunk named
+   -- like the other mod's file, counting its calls): accepted, both run; another mod's start_thinking: not applied
+   local v1538_calls = 0
+   r = grid_case({}, { other_mod = true, pre_kite = function(K)
+      K.start_thinking = assert(loadstring('local f, note = ...; return function(...) note(); return f(...) end',
+            '@aoc/patches/v1538_kiteloc.lua'))(K.start_thinking, function() v1538_calls = v1538_calls + 1 end) end })
+   expect(has('kite_path_grid_ace: applied') and has('; another mod\'s guard on start_thinking stays under it)'), 'K: the other mod first: applied over the twin')
+   expect(#r.outs == 1 and v1538_calls == 1, 'K: the other mod first: the twin ran and the off-grid archer still gets a kite destination (' .. #r.outs .. ', ' .. v1538_calls .. ')')
+   r = grid_case({}, { pre_kite = function(K)
+      K.start_thinking = assert(loadstring('local f = ...; return function(...) return f(...) end', '@other_mod/kite.lua'))(K.start_thinking) end })
+   expect(has('kite_path_grid_ace: NOT applied (CombatIdleKite is not'), 'K: another mod\'s start_thinking: not applied')
 end
 do
    local r = grid_case({}, { u = P3(0, 0, 0), t = P3(4, 0, 0) })

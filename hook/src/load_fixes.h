@@ -190,17 +190,52 @@ static void lf_mh_load() {   // under the exclusive lock
     CreateDirectoryW(dir.c_str(), nullptr);
     swprintf_s(g_mhFile, L"%s\\mod_hashes.tsv", dir.c_str());
     FILE* f = _wfsopen(g_mhFile, L"r", _SH_DENYNO);
-    size_t n = 0;
+    size_t n = 0, lines = 0, gone = 0;
+    // The file is appended to on every changed mod and was never compacted (1.1 log limits, user 2026-12-08: "rewrite it
+    // at start with only the current mods' entries"): per kind + path only the newest line counts (an updated mod appends
+    // a new fingerprint; the older one only returns if the mod is rolled back, then it is one re-hash), and a path that
+    // no longer exists drops out. Rewritten (temp file + replace) only when something was dropped.
+    struct Kept { std::string kind, fp, hash, path; };
+    std::vector<Kept> kept;
+    std::unordered_map<std::string, size_t> byPath;   // "kind|path" -> index in kept
     if (f) {
         char line[4096];
         while (fgets(line, sizeof(line), f)) {   // kind \t fp \t hash \t path
             char* t1 = strchr(line, '\t'); if (!t1) continue; char* t2 = strchr(t1 + 1, '\t'); if (!t2) continue;
             char* t3 = strchr(t2 + 1, '\t'); if (!t3) continue;
             size_t L = strlen(t3 + 1); while (L && (t3[1 + L - 1] == '\n' || t3[1 + L - 1] == '\r')) L--;
-            std::string key = std::string(line, t1 - line) + "|" + std::string(t1 + 1, t2 - t1 - 1) + "|" + std::string(t3 + 1, L);
-            (*g_mh)[key] = std::string(t2 + 1, t3 - t2 - 1); n++;
+            lines++;
+            Kept k{ std::string(line, t1 - line), std::string(t1 + 1, t2 - t1 - 1), std::string(t2 + 1, t3 - t2 - 1), std::string(t3 + 1, L) };
+            const std::string pk = k.kind + "|" + k.path;
+            auto it = byPath.find(pk);
+            if (it != byPath.end()) kept[it->second] = std::move(k);
+            else { byPath.emplace(pk, kept.size()); kept.push_back(std::move(k)); }
         }
         fclose(f);
+    }
+    std::vector<Kept> live;
+    live.reserve(kept.size());
+    for (Kept& k : kept) {
+        static wchar_t wpath[4096];   // (under the exclusive lock)
+        const int wn = MultiByteToWideChar(CP_UTF8, 0, k.path.data(), (int)k.path.size(), wpath, 4095);
+        if (wn <= 0) { gone++; continue; }
+        wpath[wn] = 0;
+        if (GetFileAttributesW(wpath) == INVALID_FILE_ATTRIBUTES) { gone++; continue; }
+        (*g_mh)[k.kind + "|" + k.fp + "|" + k.path] = k.hash; n++;
+        live.push_back(std::move(k));
+    }
+    if (lines > live.size()) {
+        wchar_t tmp[MAX_PATH]; swprintf_s(tmp, L"%s.tmp", g_mhFile);
+        bool ok = false;
+        if (FILE* w = _wfsopen(tmp, L"w", _SH_DENYWR)) {
+            ok = true;
+            for (const Kept& k : live) if (fprintf(w, "%s\t%s\t%s\t%s\n", k.kind.c_str(), k.fp.c_str(), k.hash.c_str(), k.path.c_str()) < 0) ok = false;
+            if (fclose(w) != 0) ok = false;
+        }
+        ok = ok && MoveFileExW(tmp, g_mhFile, MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH);
+        if (!ok) DeleteFileW(tmp);
+        logf("mod_hash_cache: file compacted%s: %zu lines -> %zu (older fingerprints of the same mod %zu, mods no longer there %zu)",
+             ok ? "" : " FAILED (kept as it was)", lines, live.size(), lines - kept.size(), gone);
     }
     logf("mod_hash_cache: %zu cached hashes from %ls", n, g_mhFile);
 }

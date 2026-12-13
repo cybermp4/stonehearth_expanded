@@ -1,11 +1,11 @@
--- Offline test for stonehearth_expanded_bugfix feed_data_missing (error path only; AOC list V-1121, catalogue G3).
+-- Offline test for stonehearth_expanded_bugfix feed_data_missing (error path only; catalogue G3).
 -- Loads the real stock 1.1.0.949 ai/actions/pasture_animal/eat_feed_adjacent_action.lua and ACE 0.9.6.21b's stop wrapper
 -- (monkey_patches/ace_eat_feed_adjacent_action.lua), then stonehearth_expanded_bugfix:
 --  A. food with feed data (with and without effect_loops, stacks or not, ACE wrapper or not): run + stop make the same
 --     calls in the same order as stock
 --  B. food without feed data (the seed): stock raises indexing the nil data; patched aborts via ai:abort before
 --     touching the food (no status text, no effect); stop then does nothing (stock's and ACE's); one log line per uri
---  C. off / moved: not applied (AOC installed, its fix of this bug not in the slot: applied; aoc_best_of_test)
+--  C. off / moved: not applied (the other mod installed, its fix of this bug not in the slot: applied; other_best_of_test)
 -- Usage: luarun.exe <lua dll> feed_data_missing_test.lua <stock eat_feed_adjacent_action.lua> <ACE ace_eat_feed_adjacent_action.lua>
 --        <stonehearth_expanded_bugfix_server.lua>
 local STOCK_PATH, ACE_PATH, MOD_PATH = arg[1], arg[2], arg[3]
@@ -21,7 +21,7 @@ local function world(opts)
    opts = opts or {}
    W = { log = {}, listen = {}, calls = {}, config = opts.config or {}, data = {} }
    _G.stonehearth_expanded_bugfix = nil
-   _G.aoc = opts.aoc
+   _G.aoc = opts.other_mod
    _G.class = class
    _G._radiant = { om = { Entity = 'Entity' } }
    _G.item_quality_lib = { apply_random_quality = function() rec('apply_quality') end, get_max_random_quality = function() return 3 end }
@@ -139,8 +139,8 @@ end
 -- C
 world({ config = { ['mods.stonehearth_expanded_bugfix.feed_data_missing'] = false } })
 expect(W.EFA.run == W.stock_run and has('feed_data_missing: NOT applied (off'), 'C: off')
-world({ aoc = {} })
-expect(W.EFA.run ~= W.stock_run and has('feed_data_missing: applied'), 'C: AOC installed, its V-1121 not in the slot: ours applies (aoc_best_of_test)')
+world({ other_mod = {} })
+expect(W.EFA.run ~= W.stock_run and has('feed_data_missing: applied'), 'C: the other mod installed, its fix not in the slot: ours applies (other_best_of_test)')
 world({ src = '\n' .. STOCK_SRC })
 expect(W.EFA.run == W.stock_run and has('feed_data_missing: NOT applied (EatFeedAdjacent is not the stock one'), 'C: moved')
 

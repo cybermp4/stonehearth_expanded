@@ -1,0 +1,9 @@
+SHEXPDIFF 1
+base D41B08F79ED42A1BDD62671F61F1A702340E0D2B433FCA793904E1079635EA5D 1682
+result 2C3AAC23C0CBB2873ED9B8D21E9A7F1AB4AD3E9FEBB0FC5169752EEA3CAFB50D 1682
+@ 3 1 1
+local stonehearth_expanded_baked_ok, stonehearth_expanded_baked = pcall(require, 'stonehearth.stonehearth_expanded.baked'); stonehearth_expanded_baked_ok = stonehearth_expanded_baked_ok and type(stonehearth_expanded_baked) == 'table'   -- [stonehearth_expanded] (that file explains it)
+@ 1420 1 1
+   if entity_location == nil then if stonehearth_expanded_baked_ok then stonehearth_expanded_baked.ran('ladder_no_location', 'an entity that is not in the world was asked whether it stands on a ladder: no') end return false end local support_location = entity_location - Point3.unit_y   -- [stonehearth_expanded] ladder_no_location: get_world_grid_location (:373-376) is nil for an entity that is not in the world (carried, just taken out of it); stock then did nil - Point3 here, a script error in the asking AI action. Ours: such an entity is not on a ladder
+@ 1437 1 1
+if stonehearth_expanded_baked_ok then stonehearth_expanded_baked.own('ladder_no_location', entities, 'is_standing_on_ladder', entities.is_standing_on_ladder, { 'v1539_ladderloc.lua' }, { switch = false }) end   -- [stonehearth_expanded]

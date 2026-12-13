@@ -1,0 +1,10 @@
+SHEXPDIFF 1
+base 23BB7BD6620A26438CD810F5945DB4802CA3C9A9DB1E1CBE2A81E92113FA85A3 221
+result 2857467F7684709743DF0601D4C660E13E9C90444677C23462E303E5C5573975 221
+@ 90 0 3
+local stonehearth_expanded_baked_ok, stonehearth_expanded_baked = pcall(require, 'stonehearth.stonehearth_expanded.baked'); stonehearth_expanded_baked_ok = stonehearth_expanded_baked_ok and type(stonehearth_expanded_baked) == 'table'   -- [stonehearth_expanded] base-game fixes baked into this file (stonehearth_expanded/baked.lua explains them)
+function GetPatrolRoute:_check_for_patrol_route(e)
+   local work_player_id = radiant.entities.get_work_player_id(self._entity) if type(e) == 'table' and e.player_id ~= nil and e.player_id ~= work_player_id then if stonehearth_expanded_baked_ok then stonehearth_expanded_baked.ran('patrol_route_player', "another player's patrol route event: no route search") end return end local patrollable_objects = stonehearth.town_patrol:get_patrollable_objects(self._entity, work_player_id)   -- [stonehearth_expanded] patrol_route_player: the listener (:33) hears the 'stonehearth:patrol_route_available' of every player (town_patrol_service.lua:247-249 names the player), but this search is for the entity's own work player only; e is that event (nil from :30 and other callers)
+@ 91 3 0
+@ 111 1 1
+if stonehearth_expanded_baked_ok then stonehearth_expanded_baked.own('patrol_route_player', GetPatrolRoute, '_check_for_patrol_route', GetPatrolRoute._check_for_patrol_route, { 'v129_routegate.lua' }, { switch = false }) end   -- [stonehearth_expanded]

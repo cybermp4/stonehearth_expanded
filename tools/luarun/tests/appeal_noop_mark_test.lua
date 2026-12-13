@@ -3,7 +3,7 @@
 -- stonehearth_expanded_aifix_server.lua loaded as the baked stonehearth/stonehearth_expanded/aifix_server.lua and the switch on), and drives both
 -- with the same random operations on fake hearthlings, items, calendar, town, catalog and jobs.
 --  A. both switched off (= false): not applied, the class is untouched; default: both applied
---  B. stand-downs: a moved stock function, a function the stock class does not have, no class (AOC installed, its fix of this bug not in the slot: applied; aoc_best_of_test)
+--  B. stand-downs: a moved stock function, a function the stock class does not have, no class (the other mod installed, its fix of this bug not in the slot: applied; other_best_of_test)
 --  C. random: every op on both worlds; after every op the server _sv (deep), every side effect (thoughts, subjects,
 --     bubbles, debug shapes, timers, errors) and the op's result are the same; at every tick end the "client" copy of
 --     every appeal datastore (a deep, key-sorted encode of _sv taken when the datastore was marked during the tick;
@@ -38,7 +38,7 @@
 --   mutations: seen_ipairs | seen_no_new | seen_new_after (pairs alone: new items taken after the aggregate) |
 --              seen_no_tiebreak | seen_noop_reject (appeal_noop_mark refuses appeal_seen_items' functions)
 --
--- Also appeal_sample_radius (on by default since 2026-12-04, behaviour: AOC 0.99.1 V-1328, an item seen before counts
+-- Also appeal_sample_radius (on by default since 2026-12-04, behaviour: the other mod (0.99.1) the twin, an item seen before counts
 -- anywhere in the sample cube, a new one only inside the radius); the variants above run with it off:
 --   radius          S = RADIUS REFERENCE, F = appeal_sample_radius alone: side effects, _sv, client copies, marks EQUAL
 --   all             S = REFERENCE + RADIUS REFERENCE, F = the three on (the defaults): as noop
@@ -292,7 +292,7 @@ local function new_world(seed, fixed, opts)
    end
    W.AppealComponent = AppealComponent
    if fixed then
-      env.aoc = opts.aoc and {} or nil
+      env.aoc = opts.other_mod and {} or nil
       env.stonehearth_expanded_aifix = nil
       setfenv(assert(loadstring(MOD_SRC, '@stonehearth/stonehearth_expanded/aifix_server.lua')), env)()
       W.required_loaded()
@@ -343,8 +343,8 @@ local RADIUS = { ['mods.stonehearth_expanded_aifix.appeal_sample_radius'] = true
                  ['mods.stonehearth_expanded_aifix.appeal_noop_mark'] = false }
 local ALL = {}   -- the defaults: the three on
 do
-   local W = new_world(1, true, { cfg = ON, aoc = true })
-   expect(has(W, 'appeal_noop_mark: applied'), 'B: AOC installed, its V-873 not in the slot: ours applies (aoc_best_of_test)', W)
+   local W = new_world(1, true, { cfg = ON, other_mod = true })
+   expect(has(W, 'appeal_noop_mark: applied'), 'B: the other mod installed, its fix not in the slot: ours applies (other_best_of_test)', W)
    W = new_world(1, true, { cfg = ON, src = '\n' .. AP_SRC })
    expect(has(W, 'appeal_noop_mark: NOT applied (AppealComponent:') and has(W, 'is not the stock one'), 'B: moved file', W)
    W = new_world(1, true, { cfg = ON, extra_fn = true })
@@ -356,8 +356,8 @@ do
    W = new_world(1, true, { cfg = ON, foreign = '_check_and_reveal_preferences' })
    expect(has(W, 'appeal_noop_mark: NOT applied (AppealComponent:_check_and_reveal_preferences is not the stock one'), 'B: noop, foreign function', W)
    -- appeal_seen_items
-   W = new_world(1, true, { cfg = SEEN, aoc = true })
-   expect(has(W, 'appeal_seen_items: applied'), 'B: seen, AOC installed, its V-278 not in the slot: ours applies', W)
+   W = new_world(1, true, { cfg = SEEN, other_mod = true })
+   expect(has(W, 'appeal_seen_items: applied'), 'B: seen, the other mod installed, its fix not in the slot: ours applies', W)
    W = new_world(1, true, { cfg = SEEN, src = '\n' .. AP_SRC })
    expect(has(W, 'appeal_seen_items: NOT applied (AppealComponent:') and has(W, 'is not the stock one'), 'B: seen, moved file', W)
    W = new_world(1, true, { cfg = SEEN, extra_fn = true })
@@ -380,8 +380,8 @@ do
       expect(debug.getinfo(W.AppealComponent[name], 'S').source == '@stonehearth/stonehearth_expanded/aifix_server.lua', 'B: both: ' .. name .. ' replaced', W)
    end
    -- appeal_sample_radius
-   W = new_world(1, true, { cfg = RADIUS, aoc = true })
-   expect(has(W, 'appeal_sample_radius: applied'), 'B: radius, AOC installed, its V-1328 not in the slot: ours applies', W)
+   W = new_world(1, true, { cfg = RADIUS, other_mod = true })
+   expect(has(W, 'appeal_sample_radius: applied'), 'B: radius, the other mod installed, its fix not in the slot: ours applies', W)
    W = new_world(1, true, { cfg = RADIUS, src = '\n' .. AP_SRC })
    expect(has(W, 'appeal_sample_radius: NOT applied (AppealComponent:') and has(W, 'is not the stock one'), 'B: radius, moved file', W)
    W = new_world(1, true, { cfg = RADIUS, extra_fn = true })

@@ -1,0 +1,12 @@
+SHEXPDIFF 1
+base 162C51CFBE4DAF2B9CBD1CE4114676F31EA154BF9FF3A83A25E83976A4E32D3B 274
+result 0E2B566DBDEA9EC466E1015515C7638CD04445DD31A247EB2775DF124BEA2BA2 274
+@ 12 1 1
+local stonehearth_expanded_baked_ok, stonehearth_expanded_baked = pcall(require, 'stonehearth.stonehearth_expanded.baked'); stonehearth_expanded_baked_ok = stonehearth_expanded_baked_ok and type(stonehearth_expanded_baked) == 'table'   -- [stonehearth_expanded] base-game fixes baked into this file (baked.lua explains the lines)
+@ 51 2 2
+               local stonehearth_expanded_fixture = stonehearth.building:get_data(id) if stonehearth_expanded_baked_ok then stonehearth_expanded_baked.ran('road_fixture_origin', 'a fixture of a road that split in two moved to the new road at its own place') end   -- [stonehearth_expanded] road_fixture_origin: stock named the fixture `data` here, hiding the road (:33), so :53 added the fixture's origin twice and never the road's
+               stonehearth.building:mutate_data(stonehearth_expanded_fixture:move_to(new_data:get_bid(), -new_data:get_origin() + stonehearth_expanded_fixture:get_world_origin(), stonehearth_expanded_fixture:get_direction(), nil))   -- [stonehearth_expanded] the new road's origin is a world point (:43-44), so the fixture's new origin is its world origin minus it, as blocks_data.lua:56 does
+@ 127 1 1
+if stonehearth_expanded_baked_ok then stonehearth_expanded_baked.own('road_fixture_origin', RoadData, 'add_hole', RoadData.add_hole, { 'v515_roadreflow.lua' }, { switch = false }) end   -- [stonehearth_expanded] _reflow_blocks is local: its two callers stand for it
+@ 189 1 1
+if stonehearth_expanded_baked_ok then stonehearth_expanded_baked.own('road_fixture_origin', RoadData, 'extrude', RoadData.extrude, { 'v515_roadreflow.lua' }, { switch = false }) end   -- [stonehearth_expanded]

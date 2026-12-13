@@ -15,10 +15,10 @@
 --     still despawn; a non-animal (cy_expedition's returning citizen) despawns as stock
 --  E. old saves: report only by default; opt-in tags the untagged hunt party members and free critters, never a wild
 --     animal, a trapped critter or a pet; the census counts each kind
---  F. master switch off / one part off / AOC in the mod list / AOC global at required_loaded (both: every part in and
---     acting since aoc-best-of-2) / moved stock function
---  V. with AOC in an ACE game: at the first game loop the two mission role classes get ACE's Mission:_create_party back
---     from AOC's V-502 (its twin of the hunt part); not without AOC, without ACE, with V-502 absent, with the switch or
+--  F. master switch off / one part off / the other mod in the mod list / the other mod global at required_loaded (both: every part in and
+--     acting since best-of-2) / moved stock function
+--  V. with the other mod in an ACE game: at the first game loop the two mission role classes get ACE's Mission:_create_party back
+--     from the other mod's fix (its twin of the hunt part); not without the other mod, without ACE, with the twin absent, with the switch or
 --     the hunt part off, with ACE's file moved; another function in a role slot is left
 --  G1 (in A): a create_camp encounter's citizens for npc 'animals' (care_cats' lost pit rabbit) are not tagged and stay;
 --     create_mission / script hunts are still tagged
@@ -53,7 +53,7 @@
 --   mutation = old_save_ungated  the old-save clean-up runs with the switch off: must FAIL
 --   mutation = pet_gated      the pet clean-up reads the switch again (off: a tagged new pet keeps its buff): must FAIL
 --   mutation = guard_gated    the guard reads the switch again (off: no holds for tagged animals): must FAIL
---   mutation = v502_any       the first-loop take replaces any non-ACE function, not only V-502's: must FAIL
+--   mutation = v502_any       the first-loop take replaces any non-ACE function, not only the twin's: must FAIL
 --   mutation = v502_unswitched  the take ignores the master switch: must FAIL
 --   mutation = v502_no_ace    the take runs without ACE too: must FAIL
 --   mutation = cy_double      with Hunter Tweaks ours tags inside The Hunter's spawn too (two tags): must FAIL
@@ -99,11 +99,11 @@ do
       pat, rep = 'if AD.on and entity and entity:is_valid%(%) and ad_is_animal%(entity%) then',
                  'if AD.active() and entity and entity:is_valid() and ad_is_animal(entity) then'
    elseif MUTATION == 'v502_any' then
-      pat, rep = "if AOCP.holds%(fn, 'v502_huntleave.lua'%) then", 'if fn ~= base then'
+      pat, rep = "if PAIRS.holds%(fn, 'v502_huntleave.lua'%) then", 'if fn ~= base then'
    elseif MUTATION == 'v502_unswitched' then
       pat, rep = '   if not AD.active%(%) then\n      return \'switched off', "   if false then\n      return 'switched off"
    elseif MUTATION == 'v502_no_ace' then
-      pat, rep = "   if rawget%(_G, 'stonehearth_ace'%) == nil then\n      return 'with AOC, no ACE", "   if false then\n      return 'with AOC, no ACE"
+      pat, rep = "   if rawget%(_G, 'stonehearth_ace'%) == nil then\n      return 'with the other mod, no ACE", "   if false then\n      return 'with the other mod, no ACE"
    elseif MUTATION == 'cy_double' then
       pat, rep = 'if cy and cy%.ctx == ctx then', 'if false then'
    elseif MUTATION == 'cy_no_leftover' then
@@ -297,15 +297,15 @@ end
 -- loading stock and patched copies ------------------------------------------------------------------------------------
 local function load_stock(k, prefix) return assert(loadstring((prefix or '') .. SRC[k], '@' .. FILES[k]))() end
 local OnExpire = load_stock('X')
--- a function defined at ACE's mission.lua 186-235 (moved: one line lower), and one from a chunk named like AOC's file
+-- a function defined at ACE's mission.lua 186-235 (moved: one line lower), and one from a chunk named like the other mod's file
 local function mission_fn(moved)
    local pad = string.rep('\n', moved and 186 or 185)
    return assert(loadstring(pad .. 'return function(self, ctx, info)' .. string.rep('\n', 49) .. 'return "ace" end',
          '@stonehearth_ace/services/server/game_master/controllers/missions/mission.lua'))()
 end
 local V502_FN = assert(loadstring('return function(self, ctx, info) return "v502" end', '@C:/w/253250/3783969029/aoc/patches/v502_huntleave.lua'))()
-local OTHER_AOC_FN = assert(loadstring('return function(self, ctx, info) return "other" end', '@C:/w/253250/3783969029/aoc/patches/v999_other.lua'))()
--- the first-game-loop callbacks of animal_despawn (with AOC); stonehearth_ace (ACE) present while they run
+local OTHER_TWIN_FN = assert(loadstring('return function(self, ctx, info) return "other" end', '@C:/w/253250/3783969029/aoc/patches/v999_other.lua'))()
+-- the first-game-loop callbacks of animal_despawn (with the other mod); stonehearth_ace (ACE) present while they run
 local function run_ad_loops(ace)
    if ace then _G.stonehearth_ace = {} end
    for _, l in ipairs(W.loops) do
@@ -323,9 +323,9 @@ local function apply(opts)
    local m = { G = load_stock('G', opts.moved == 'G' and '\n'), B = load_stock('B', opts.moved == 'B' and '\n'),
                P = load_stock('P', opts.moved == 'P' and '\n'), D = load_stock('D', opts.moved == 'D' and '\n') }
    m.stock = { cc = m.G.create_citizens, rel = m.B.release, ctp = m.P.convert_to_pet, st = m.D.start_thinking, run = m.D.run }
-   -- V (aoc-best-of-2 (b)): ACE's Mission:_create_party (a stand-in at ACE's span) and the two role classes that copied
-   -- it; opts.v502: AOC's V-502 holds both role slots (a stand-in from a chunk named like AOC's patch file, nothing of
-   -- AOC's code); opts.raid_fn: another function in raid_crops_mission's slot
+   -- V (best-of-2 (b)): ACE's Mission:_create_party (a stand-in at ACE's span) and the two role classes that copied
+   -- it; opts.v502: the other mod's fix holds both role slots (a stand-in from a chunk named like the other mod's patch file, nothing of
+   -- the other mod's code); opts.raid_fn: another function in raid_crops_mission's slot
    m.Mission = { _create_party = mission_fn(opts.mission_moved) }
    local role_fn = opts.v502 and V502_FN or m.Mission._create_party
    m.Spawn = { _create_party = role_fn }
@@ -360,7 +360,7 @@ local function apply(opts)
    setfenv(chunk, env)
    chunk()
    m.AD = env.stonehearth_expanded_bugfix._animal_despawn
-   if opts.aoc_global then _G.aoc = {} end
+   if opts.other_global then _G.aoc = {} end
    if W.required_loaded then W.required_loaded() end
    _G.aoc = nil
    W.Pclass = m.P
@@ -412,8 +412,8 @@ expect(FILE_DEFAULT == true, 'A: defaults.json animal_despawn is true (ON: the b
 local D0 = apply({ cfg = {} })                                       -- no setting: on by default (defaults.json)
 expect(hasl('animal_despawn: applied at load (hunt applied; trap applied; pet applied; guard applied); switch on')
        and D0.G.create_citizens ~= D0.stock.cc and D0.D.start_thinking ~= D0.stock.st and D0.AD.active(), 'A: applied and on by default')
--- R: nothing put in (every part switched off): the pure stock functions, the reference for S. (Until aoc-best-of-2 R was
--- "AOC in the mod list"; with AOC every part goes in now, see F and V.)
+-- R: nothing put in (every part switched off): the pure stock functions, the reference for S. (Until best-of-2 R was
+-- "the other mod in the mod list"; with the other mod every part goes in now, see F and V.)
 local R = apply({ cfg = { animal_despawn = true, animal_despawn_hunt = false, animal_despawn_trap = false,
                           animal_despawn_pet = false, animal_despawn_guard = false } })
 expect(R.G.create_citizens == R.stock.cc and R.B.release == R.stock.rel and R.P.convert_to_pet == R.stock.ctp
@@ -732,27 +732,27 @@ do
    local m = apply({ cfg = { animal_despawn = true, animal_despawn_trap = false } })
    expect(hasl('trap off (mods.stonehearth_expanded_bugfix.animal_despawn_trap = false)') and m.B.release == m.stock.rel
           and m.G.create_citizens ~= m.stock.cc, 'F: one part off')
-   -- aoc-best-of-2 (b): with AOC (in the mod list at load, or its global only at required_loaded) every part goes in and
-   -- acts: AOC has no twin of the trap / pet / guard parts, and its twin of the hunt part (V-502, ACE missions only) is
-   -- taken out at the first game loop (V below). No "AOC is installed" stand-down, no backstop.
+   -- best-of-2 (b): with the other mod (in the mod list at load, or its global only at required_loaded) every part goes in and
+   -- acts: the other mod has no twin of the trap / pet / guard parts, and its twin of the hunt part (the twin, ACE missions only) is
+   -- taken out at the first game loop (V below). No "another mod is installed" stand-down, no backstop.
    m = apply({ mods = { 'radiant', 'stonehearth', 'aoc' } })
    expect(hasl('animal_despawn: applied at load (hunt applied; trap applied; pet applied; guard applied); switch on')
-          and m.G.create_citizens ~= m.stock.cc and m.D.start_thinking ~= m.stock.st and not hasl('AOC is installed'),
-          'F: AOC in the mod list: applied')
-   m = apply({ aoc_global = true })
+          and m.G.create_citizens ~= m.stock.cc and m.D.start_thinking ~= m.stock.st and not hasl('another mod is installed'),
+          'F: the other mod in the mod list: applied')
+   m = apply({ other_global = true })
    expect(hasl('animal_despawn: applied at load') and not hasl('passes straight through') and m.AD.active(),
-          'F: AOC global at required_loaded: applied, no backstop')
+          'F: the other mod global at required_loaded: applied, no backstop')
    W.Pclass = m.P
    local hm = hunt(m, CTX_NA)
-   expect(has(hm[1], AFTER_DAY), 'F: with AOC: hunt animal tagged')
+   expect(has(hm[1], AFTER_DAY), 'F: with the other mod: hunt animal tagged')
    local c = critter()
    local tr, comp = caught(m, c)
    comp:release()
-   expect(has(c, DESPAWN), 'F: with AOC: freed critter tagged')
+   expect(has(c, DESPAWN), 'F: with the other mod: freed critter tagged')
    local q = critter()
    local pc = q:add_component('stonehearth:pet')
    pc:convert_to_pet('player_1')
-   expect(not has(q, DESPAWN) and idle(m, q) == 'no despawn action', 'F: with AOC: a new pet drops the despawn buff')
+   expect(not has(q, DESPAWN) and idle(m, q) == 'no despawn action', 'F: with the other mod: a new pet drops the despawn buff')
    for _, k in ipairs({ 'G', 'B', 'P', 'D' }) do
       m = apply({ moved = k })
       expect(hasl('is not the stock one'), 'F: moved ' .. k .. ' -> refused')
@@ -762,56 +762,56 @@ do
 end
 print('F ok')
 
--- V. AOC's V-502 (aoc-best-of-2 (b)): at the first game loop, in an ACE game with AOC, the two mission role classes get
--- ACE's own Mission:_create_party back where V-502's function holds them; nothing else is touched -------------------
+-- V. The other mod's fix (best-of-2 (b)): at the first game loop, in an ACE game with the other mod, the two mission role classes get
+-- ACE's own Mission:_create_party back where the twin's function holds them; nothing else is touched -------------------
 do
-   local AOC_MODS = { 'radiant', 'stonehearth', 'aoc' }
+   local OTHER_MODS = { 'radiant', 'stonehearth', 'aoc' }
    local function v_loops() local n = 0 for _, l in ipairs(W.loops) do if l.name:find('animal_despawn', 1, true) then n = n + 1 end end return n end
-   -- V1: ACE + AOC, V-502 in both role slots: taken back, ours tags those hunts
-   local m = apply({ mods = AOC_MODS, v502 = true })
-   expect(v_loops() == 1 and m.Spawn._create_party == V502_FN, 'V1: one first-loop callback, V-502 still in place before it')
+   -- V1: ACE + the other mod, the twin in both role slots: taken back, ours tags those hunts
+   local m = apply({ mods = OTHER_MODS, v502 = true })
+   expect(v_loops() == 1 and m.Spawn._create_party == V502_FN, 'V1: one first-loop callback, the twin still in place before it')
    run_ad_loops(true)
    expect(m.Spawn._create_party == m.Mission._create_party and m.Raid._create_party == m.Mission._create_party
-          and hasl('animal_despawn: with AOC: ours took Mission:_create_party back from AOC\'s V-502 (aoc/patches/v502_huntleave.lua) on spawn_enemies_mission, raid_crops_mission'),
-          'V1: ACE + AOC: both role slots get ACE\'s Mission:_create_party back, logged')
+          and hasl('animal_despawn: with the other mod: ours took Mission:_create_party back from the other mod\'s fix (v502_huntleave.lua) on spawn_enemies_mission, raid_crops_mission'),
+          'V1: ACE + the other mod: both role slots get ACE\'s Mission:_create_party back, logged')
    expect(has(hunt(m, CTX_NA)[1], AFTER_DAY), 'V1: hunt animals still tagged by ours')
-   -- V2: the same with AOC's global only at required_loaded
-   m = apply({ aoc_global = true, v502 = true })
+   -- V2: the same with the other mod's global only at required_loaded
+   m = apply({ other_global = true, v502 = true })
    run_ad_loops(true)
-   expect(m.Spawn._create_party == m.Mission._create_party and m.Raid._create_party == m.Mission._create_party, 'V2: AOC global only: taken back too')
-   -- V3: no AOC: no first-loop callback, the slots are not read
+   expect(m.Spawn._create_party == m.Mission._create_party and m.Raid._create_party == m.Mission._create_party, 'V2: the other mod global only: taken back too')
+   -- V3: no other mod: no first-loop callback, the slots are not read
    m = apply({ v502 = true })
-   expect(v_loops() == 0, 'V3: no AOC: no first-loop callback')
-   -- V4: AOC without ACE (V-502 is ACE only): nothing taken
-   m = apply({ mods = AOC_MODS, v502 = true })
+   expect(v_loops() == 0, 'V3: no other mod: no first-loop callback')
+   -- V4: the other mod without ACE (the twin is ACE only): nothing taken
+   m = apply({ mods = OTHER_MODS, v502 = true })
    run_ad_loops(false)
-   expect(m.Spawn._create_party == V502_FN and hasl('animal_despawn: with AOC, no ACE: AOC\'s V-502 is ACE only, nothing to take'),
-          'V4: AOC, no ACE: left alone')
-   -- V5: V-502 off or skipped: ACE's own function in the slots: nothing to take
-   m = apply({ mods = AOC_MODS })
+   expect(m.Spawn._create_party == V502_FN and hasl('animal_despawn: with the other mod, no ACE: the other mod\'s fix is ACE only, nothing to take'),
+          'V4: the other mod, no ACE: left alone')
+   -- V5: the twin off or skipped: ACE's own function in the slots: nothing to take
+   m = apply({ mods = OTHER_MODS })
    run_ad_loops(true)
-   expect(m.Spawn._create_party == m.Mission._create_party and hasl('AOC\'s V-502 does not hold Mission:_create_party (off or skipped): nothing to take'),
-          'V5: V-502 not there: nothing to take')
-   -- V6: the master switch off at the first game loop: V-502 stays
-   m = apply({ mods = AOC_MODS, v502 = true })
+   expect(m.Spawn._create_party == m.Mission._create_party and hasl('the other mod\'s fix does not hold Mission:_create_party (off or skipped): nothing to take'),
+          'V5: the twin not there: nothing to take')
+   -- V6: the master switch off at the first game loop: the twin stays
+   m = apply({ mods = OTHER_MODS, v502 = true })
    m.cfg.animal_despawn = false
    run_ad_loops(true)
-   expect(m.Spawn._create_party == V502_FN and m.Raid._create_party == V502_FN and hasl('AOC\'s V-502 left in place (switched off'),
-          'V6: switch off at the first game loop: V-502 stays')
-   -- V7: the hunt part off: V-502 stays
-   m = apply({ mods = AOC_MODS, v502 = true, cfg = { animal_despawn = true, animal_despawn_hunt = false } })
+   expect(m.Spawn._create_party == V502_FN and m.Raid._create_party == V502_FN and hasl('the other mod\'s fix left in place (switched off'),
+          'V6: switch off at the first game loop: the twin stays')
+   -- V7: the hunt part off: the twin stays
+   m = apply({ mods = OTHER_MODS, v502 = true, cfg = { animal_despawn = true, animal_despawn_hunt = false } })
    run_ad_loops(true)
-   expect(m.Spawn._create_party == V502_FN and hasl('AOC\'s V-502 left in place (the hunt part is not in'), 'V7: hunt part off: V-502 stays')
-   -- V8: Mission:_create_party not ACE's span: V-502 stays
-   m = apply({ mods = AOC_MODS, v502 = true, mission_moved = true })
+   expect(m.Spawn._create_party == V502_FN and hasl('the other mod\'s fix left in place (the hunt part is not in'), 'V7: hunt part off: the twin stays')
+   -- V8: Mission:_create_party not ACE's span: the twin stays
+   m = apply({ mods = OTHER_MODS, v502 = true, mission_moved = true })
    run_ad_loops(true)
-   expect(m.Spawn._create_party == V502_FN and hasl('is not ACE\'s'), 'V8: moved ACE file: V-502 stays')
-   -- V9: another AOC file in one role slot: that slot is left, the other taken
-   m = apply({ mods = AOC_MODS, v502 = true, raid_fn = OTHER_AOC_FN })
+   expect(m.Spawn._create_party == V502_FN and hasl('is not ACE\'s'), 'V8: moved ACE file: the twin stays')
+   -- V9: another file of the other mod in one role slot: that slot is left, the other taken
+   m = apply({ mods = OTHER_MODS, v502 = true, raid_fn = OTHER_TWIN_FN })
    run_ad_loops(true)
-   expect(m.Spawn._create_party == m.Mission._create_party and m.Raid._create_party == OTHER_AOC_FN
-          and hasl('raid_crops_mission:_create_party is neither ACE\'s nor AOC\'s V-502 (left as it is)'),
-          'V9: another function in one slot: only V-502\'s slot taken')
+   expect(m.Spawn._create_party == m.Mission._create_party and m.Raid._create_party == OTHER_TWIN_FN
+          and hasl('raid_crops_mission:_create_party is neither ACE\'s nor the other mod\'s fix (left as it is)'),
+          'V9: another function in one slot: only the twin\'s slot taken')
 end
 print('V ok')
 

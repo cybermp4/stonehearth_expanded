@@ -1,0 +1,9 @@
+SHEXPDIFF 1
+base 40C368CC05AD842749353D9CA4EA209077AB6BEC48C64CDF8E5944CE50E59D2A 775
+result D3C25D69AF6E5ADB54E1EC029E3AF1AAFC58291797CA502F26BB7DB70ED62736 775
+@ 13 1 1
+local stonehearth_expanded_baked_ok, stonehearth_expanded_baked = pcall(require, 'stonehearth.stonehearth_expanded.baked'); stonehearth_expanded_baked_ok = stonehearth_expanded_baked_ok and type(stonehearth_expanded_baked) == 'table'   -- [stonehearth_expanded] (baked.lua explains it)
+@ 538 1 1
+   if stonehearth_expanded_baked_ok and not self._sv.combat_bulletins and stonehearth_expanded_baked.on('camp_contact_late_players') then self._combat_listeners['stonehearth_expanded:players_added'] = radiant.events.listen(_radiant, 'radiant:player_kingdom_changed', function(e) local population = e and e.player_id and self._combat_listeners and not self._combat_listeners[e.player_id] and not self._sv.combat_bulletins and not stonehearth.player:is_player_npc(e.player_id) and stonehearth.population:get_population(e.player_id) if population then self._combat_listeners[e.player_id] = radiant.events.listen(population, 'stonehearth:population:engaged_in_combat', self, self._on_player_combat) stonehearth_expanded_baked.ran('camp_contact_late_players', 'a player added after the camp was armed is listened to as well') end end) end   -- [stonehearth_expanded] camp_contact_late_players: the loop below listens only to the non-NPC players that exist now; a player added later (player_service.lua:74 fires radiant:player_kingdom_changed) gets the same listener, so its own fight with this camp makes the contact bulletin (:549-566) too; _destroy_combat_listeners (:524-529) ends it with the others
+@ 547 1 1
+if stonehearth_expanded_baked_ok then stonehearth_expanded_baked.own('camp_contact_late_players', CreateCamp, '_create_combat_listeners', CreateCamp._create_combat_listeners, { 'v1497_latecontact.lua' }) end   -- [stonehearth_expanded]

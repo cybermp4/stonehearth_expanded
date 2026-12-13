@@ -1,0 +1,12 @@
+SHEXPDIFF 1
+base 612BA8494D95C2F7F45395944B1C2BB9E414AE6AB243DBE925677327B890C636 45
+result F2EFC3E46E316CABF89627A0A437D1C375CC28AF34824B97710BA04290949B4D 45
+@ 6 1 1
+local stonehearth_expanded_baked_ok, stonehearth_expanded_baked = pcall(require, 'stonehearth.stonehearth_expanded.baked'); stonehearth_expanded_baked_ok = stonehearth_expanded_baked_ok and type(stonehearth_expanded_baked) == 'table'   -- [stonehearth_expanded] base-game fixes baked into this file (stonehearth_expanded/baked.lua explains them)
+@ 8 2 2
+   local stonehearth_expanded_who = (stonehearth_expanded_baked_ok and stonehearth_expanded_baked.on('siege_gate')) and entity or self._entity local assaulting = stonehearth.combat:get_assaulting(stonehearth_expanded_who)   -- [stonehearth_expanded] siege_gate: stock asks about self._entity, which this action never sets (nil: never in combat), so a siege breaker in a fight could leave it for a siege object; the comments at :1 and :12 say the check is for the entity itself
+   local defending = stonehearth.combat:get_defending(stonehearth_expanded_who)
+@ 11 1 1
+      if stonehearth_expanded_who ~= self._entity then stonehearth_expanded_baked.ran('siege_gate', 'a siege breaker in a fight stayed in it') end return -- don't interrupt if entity is in combat
+@ 31 1 1
+if stonehearth_expanded_baked_ok then stonehearth_expanded_baked.own('siege_gate', RunToSiege, 'start_thinking', RunToSiege.start_thinking, { 'v379_siegegate.lua' }) end   -- [stonehearth_expanded]

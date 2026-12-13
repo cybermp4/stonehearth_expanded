@@ -1,0 +1,12 @@
+SHEXPDIFF 1
+base 480B2360AAE2FB5B8095171CFFB1819B4780FC8708A4EE20D4CCCC25D6BF7702 503
+result E7C7336990A75D8A856196BBE9B040B6E1483CC62A2B2FFEE395A713378FD700 503
+@ 418 1 1
+local stonehearth_expanded_baked_ok, stonehearth_expanded_baked = pcall(require, 'stonehearth.stonehearth_expanded.baked'); stonehearth_expanded_baked_ok = stonehearth_expanded_baked_ok and type(stonehearth_expanded_baked) == 'table'   -- [stonehearth_expanded] base-game fixes baked into this file (stonehearth_expanded/baked.lua explains them)
+@ 425 2 2
+   local stonehearth_expanded_json = actions; actions = actions or {}
+   if stonehearth_expanded_json and stonehearth_expanded_baked_ok and stonehearth_expanded_baked.on('combat_actions_copy') then actions = {} for k, v in pairs(stonehearth_expanded_json) do actions[k] = v end else stonehearth_expanded_json = nil end   -- [stonehearth_expanded] combat_actions_copy: get_entity_data gives the entity's own JSON list, shared by every entity of that kind; stock appends the equipment's actions to it (:437) and sorts it in place (:454), so each compile (get_combat_actions :277-286, recompile :289-292) added the weapon's actions again for all of them. The equipment goes into a copy
+@ 441 1 1
+   if stonehearth_expanded_json and #actions > #stonehearth_expanded_json then stonehearth_expanded_baked.ran('combat_actions_copy', 'the equipment\'s combat actions went into a copy of the entity\'s own list (stock: into the shared list)') end
+@ 461 1 1
+if stonehearth_expanded_baked_ok then stonehearth_expanded_baked.own('combat_actions_copy', CombatStateComponent, '_compile_combat_actions', CombatStateComponent._compile_combat_actions, {}) end   -- [stonehearth_expanded]

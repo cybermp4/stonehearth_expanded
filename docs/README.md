@@ -119,5 +119,5 @@ show the old ones. The project's earlier name was "shperf" (`shperf_*` files and
 | [rename_stonehearth_expanded.md](rename_stonehearth_expanded.md) | Release | the rename from the project's old name |
 | [discord_join_test.md](discord_join_test.md) | Release | the two-player Join test |
 | [launcher_vanilla_crash.md](launcher_vanilla_crash.md) | Finding | a crash in the clean-install test |
-| [beta_readiness.md](beta_readiness.md), [beta1_verification.md](beta1_verification.md), [beta2_feedback.md](beta2_feedback.md), [beta3_aoc_fixes.md](beta3_aoc_fixes.md) | Release | beta checklists, results and feedback |
+| [beta_readiness.md](beta_readiness.md), [beta1_verification.md](beta1_verification.md), [beta2_feedback.md](beta2_feedback.md), [beta3_other_fixes.md](beta3_other_fixes.md) | Release | beta checklists, results and feedback |
 | [public_release_drafts/](public_release_drafts/) | Release | early drafts of the public README |

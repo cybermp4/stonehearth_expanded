@@ -1,0 +1,9 @@
+SHEXPDIFF 1
+base 852ADAA519009355070F55BA395B68515CBDDC5C103C7DCDD31241D40ADC4CE2 233
+result 8E86A023E8E3621268970CF9EF04FF202E079973EE40B2C3AC9FBFBF83700053 233
+@ 4 1 1
+local stonehearth_expanded_baked_ok, stonehearth_expanded_baked = pcall(require, 'stonehearth.stonehearth_expanded.baked'); stonehearth_expanded_baked_ok = stonehearth_expanded_baked_ok and type(stonehearth_expanded_baked) == 'table'   -- [stonehearth_expanded] base-game fixes baked into this file (stonehearth_expanded/baked.lua explains them)
+@ 115 1 1
+      self._workers[worker:get_id()] = nil   if self._disabled_workers[worker:get_id()] and stonehearth_expanded_baked_ok and stonehearth_expanded_baked.on('remove_worker_disabled') then self._disabled_workers[worker:get_id()] = nil stonehearth_expanded_baked.ran('remove_worker_disabled', 'a worker left a task group with its work order off: its disabled mark goes too') end   -- [stonehearth_expanded] remove_worker_disabled: _disabled_workers holds members only (:41-42); stock kept a leaver's id there, so get_disabled_workers counted a non-member (restock_director.lua:744-750) and a worker added again with its order still off kept the dispatcher add_worker gave it (_check_work_order :205-208 saw no change)
+@ 127 1 1
+if stonehearth_expanded_baked_ok then stonehearth_expanded_baked.own('remove_worker_disabled', TaskGroup, 'remove_worker', TaskGroup.remove_worker, { 'v310_wins.lua' }) end   -- [stonehearth_expanded]

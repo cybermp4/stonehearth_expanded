@@ -1,0 +1,13 @@
+SHEXPDIFF 1
+base F0903ADE595A0312DC0C90EE163C0C31318548F803CE15354C1B79FCD6368A6B 117
+result 950614B8DB173EB6F9472CF4B48FA27D9086ACA8E2BC5E803A8CE37C1A4F85B0 117
+@ 13 1 1
+local stonehearth_expanded_baked_ok, stonehearth_expanded_baked = pcall(require, 'stonehearth.stonehearth_expanded.baked'); stonehearth_expanded_baked_ok = stonehearth_expanded_baked_ok and type(stonehearth_expanded_baked) == 'table'   -- [stonehearth_expanded] base-game fixes baked into this file (stonehearth_expanded/baked.lua explains them)
+@ 24 1 1
+   self._leader_waypoint = PatrolHelpers.get_next_path_point(self._leader)   if not self._leader_waypoint then if stonehearth_expanded_baked_ok then stonehearth_expanded_baked.ran('formation_no_location', 'a party leader with no location: not ready') end return end   -- [stonehearth_expanded] formation_no_location: a leader with no path and no location gives nil here and :26 errors; not ready instead, as :20-23 does for a leader out of its party
+@ 28 1 1
+   if not member_location then if stonehearth_expanded_baked_ok then stonehearth_expanded_baked.ran('formation_no_location', 'a party member with no location: not ready') end return end   -- [stonehearth_expanded] formation_no_location: a member out of the world errors at :35 (distance_to on nil)
+@ 33 1 1
+      if not leader_location then if stonehearth_expanded_baked_ok then stonehearth_expanded_baked.ran('formation_no_location', 'a party leader with no location: not ready') end return end local threshold = member_offset:length() + 4
+@ 41 1 1
+if stonehearth_expanded_baked_ok then stonehearth_expanded_baked.own('formation_no_location', WalkInFormation, 'start_thinking', WalkInFormation.start_thinking, { 'v1530_formation.lua' }, { switch = false }) end   -- [stonehearth_expanded]

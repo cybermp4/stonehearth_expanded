@@ -1,4 +1,4 @@
--- Offline equivalence test for stonehearth_expanded_aifix task_listen_index (written from the stock files only; no AOC code read).
+-- Offline equivalence test for stonehearth_expanded_aifix task_listen_index (written from the stock files only; no other mod code read).
 -- Runs the same random scenario twice on the REAL stock task_action.lua and task.lua (loaded under their real file
 -- names, so the fix's span guard sees the stock code), with an emulation of the engine's EventManager:
 --   listeners keyed by a global listener id, dispatched in a hash order of that id (unspecified, as in the engine),

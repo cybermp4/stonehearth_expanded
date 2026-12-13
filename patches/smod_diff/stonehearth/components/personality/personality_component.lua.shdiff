@@ -1,0 +1,15 @@
+SHEXPDIFF 1
+base 49FAE8D0308F539F2FEBF9E9984B460DE3EF35DAB5B52EACA3914477C5EF8C82 173
+result 0953D2C178EB52BF913F4FC10DDD9C2853529BBC2CD45E3B2449FF14400240F9 173
+@ 4 1 1
+local stonehearth_expanded_baked_ok, stonehearth_expanded_baked = pcall(require, 'stonehearth.stonehearth_expanded.baked'); stonehearth_expanded_baked_ok = stonehearth_expanded_baked_ok and type(stonehearth_expanded_baked) == 'table'   -- [stonehearth_expanded] (the game's require returns nil for a missing module: radiant/lib/env.lua:45-74) base-game fixes baked into this file (stonehearth_expanded/baked.lua explains them)
+@ 7 1 1
+local function stonehearth_expanded_cap_history(days) local cut = 0 if type(days) == 'table' then while #days > 10 do table.remove(days) cut = cut + 1 end end return cut end   -- [stonehearth_expanded] personality_history_cap: keeps the newest 10 days of a _sv._log (index 1 = the newest, see _init_day) and cuts the older ones from the end; returns how many were cut. Stock _init_day (:162-171) puts the finished day at the top of _sv._log every day the citizen gets a journal entry and nothing ever takes one out, while nothing reads _sv._log (stock and ACE Lua and UI: the character sheet shows todays_log, the journal view the old 'log' field that :25 / :30 leave empty), so each citizen's saved history grew by up to one day per game day for the whole game
+@ 37 1 1
+function Personality:restore() if stonehearth_expanded_baked_ok and stonehearth_expanded_baked.on('personality_history_cap') and stonehearth_expanded_cap_history(self._sv._log) > 0 then self.__saved_variables:mark_changed() stonehearth_expanded_baked.ran('personality_history_cap', 'a saved day history longer than 10 days was cut to the newest 10 on load') end   -- [stonehearth_expanded] personality_history_cap: a save made without the cap shrinks once, here (restore runs on load only, after :18-27)
+@ 39 1 1
+if stonehearth_expanded_baked_ok then stonehearth_expanded_baked.own('personality_history_cap', Personality, 'restore', Personality.restore, { }) end   -- [stonehearth_expanded]
+@ 163 1 1
+      table.insert(self._sv._log, 1, self._sv.todays_log) if stonehearth_expanded_baked_ok and stonehearth_expanded_baked.on('personality_history_cap') and stonehearth_expanded_cap_history(self._sv._log) > 0 then stonehearth_expanded_baked.ran('personality_history_cap', 'the oldest day of a citizen\'s day history was cut (the newest 10 are kept)') end   -- [stonehearth_expanded] personality_history_cap: the cap, right after stock's insert (:170 marks the change)
+@ 171 1 1
+if stonehearth_expanded_baked_ok then stonehearth_expanded_baked.own('personality_history_cap', Personality, '_init_day', Personality._init_day, { }) end   -- [stonehearth_expanded]

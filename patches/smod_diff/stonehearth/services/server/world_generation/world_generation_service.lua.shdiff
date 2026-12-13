@@ -1,0 +1,17 @@
+SHEXPDIFF 1
+base BF633E45A3E1BCB6E44FB1AEBB83FDD1E30A855E7FBA11FB93B646BFBEF94290 518
+result EFA56552944F96F6721800C0DD4CAD50CE9E285C2A3CCBF36F5C760F43A5E915 518
+@ 347 1 1
+   self:_yield(true)   -- [stonehearth_expanded] worldgen_fewer_yields: true = the phase before only computed (see _yield, :485-489)
+@ 351 1 1
+   self:_yield(true)   -- [stonehearth_expanded] worldgen_fewer_yields
+@ 358 1 1
+   self:_yield(true)   -- [stonehearth_expanded] worldgen_fewer_yields
+@ 483 3 3
+local stonehearth_expanded_baked_ok, stonehearth_expanded_baked = pcall(require, 'stonehearth.stonehearth_expanded.baked'); stonehearth_expanded_baked_ok = stonehearth_expanded_baked_ok and type(stonehearth_expanded_baked) == 'table'   -- [stonehearth_expanded] (baked.lua explains it)
+function WorldGenerationService:_yield(stonehearth_expanded_pure)
+   if self._async and not (stonehearth_expanded_pure == true and stonehearth_expanded_baked_ok and stonehearth_expanded_baked.on('worldgen_fewer_yields')) then   -- [stonehearth_expanded] worldgen_fewer_yields: _generate_tile_internal yields 6 times per tile (:348-372) and each yield of the World Generation background task (:477-483) waits for the engine's next call of that job. The first 3 phases only compute (the tile's height maps :341-346, a detached Region3 :351, the water region :356-358: landscaper.lua:329-359 cuts that detached region); they touch no world state, so with the switch on their 3 calls (:348, :352, :359 pass true) go on without a yield. The 3 yields after the phases that change the world (terrain :361, flora :365, scenarios :371) stay, so every world query runs after the same yields as in stock; same phases, same order, same seeded RNG
+@ 487 1 1
+   elseif self._async then stonehearth_expanded_baked.ran('worldgen_fewer_yields', 'a world generation phase that only computes went on without a yield') end
+@ 489 1 1
+if stonehearth_expanded_baked_ok then stonehearth_expanded_baked.own('worldgen_fewer_yields', WorldGenerationService, '_yield', WorldGenerationService._yield, { 'v1234_genyield.lua' }) end   -- [stonehearth_expanded]

@@ -1,0 +1,16 @@
+SHEXPDIFF 1
+base 23EE51831A8E5738675B134050E8CE9C39C69F1E4C709A4B80117B9B9A9E32CD 96
+result E2AC3013554F7BB7204177B64A99DBA45BDBA2D6436703D86597436341CCC6BF 96
+@ 3 1 1
+local stonehearth_expanded_baked_ok, stonehearth_expanded_baked = pcall(require, 'stonehearth.stonehearth_expanded.baked'); stonehearth_expanded_baked_ok = stonehearth_expanded_baked_ok and type(stonehearth_expanded_baked) == 'table'   -- [stonehearth_expanded] base-game fixes baked into this file (stonehearth_expanded/baked.lua explains them)
+@ 74 1 1
+      if filter_fn(item) and RaycastLib._is_visible(origin, item, (stonehearth_expanded_baked_ok and stonehearth_expanded_baked.on('kitty_friend_radius')) and radius or nil) then   -- [stonehearth_expanded] kitty_friend_radius: the caller's radius also cuts the sight check (stock: only the sampling cube, :72)
+@ 80 1 1
+if stonehearth_expanded_baked_ok then stonehearth_expanded_baked.own('kitty_friend_radius', RaycastLib, 'get_visible_items_in_radius', RaycastLib.get_visible_items_in_radius, { 'v560_catradius.lua' }) end   -- [stonehearth_expanded]
+@ 82 1 1
+function RaycastLib._is_visible(raycast_origin, target, stonehearth_expanded_radius)   -- [stonehearth_expanded] kitty_friend_radius: the distance limit (nil: stock's appeal radius)
+@ 87 2 2
+   if stonehearth_expanded_radius and stonehearth_expanded_baked_ok and raycast_origin:distance_to(target_point) > stonehearth.constants.appeal.APPEAL_SAMPLE_RADIUS and raycast_origin:distance_to(target_point) <= stonehearth_expanded_radius then stonehearth_expanded_baked.ran('kitty_friend_radius', 'a unit farther than the appeal radius was checked for sight within the caller\'s radius') end
+   if raycast_origin:distance_to(target_point) > (stonehearth_expanded_radius or stonehearth.constants.appeal.APPEAL_SAMPLE_RADIUS) then   -- [stonehearth_expanded] kitty_friend_radius: stock always cut at the appeal radius (7, constants.json:728), so the kitty encounters' 20-block friend search (jacko_script.lua:45) found nobody beyond 7 blocks
+@ 94 1 1
+if stonehearth_expanded_baked_ok then stonehearth_expanded_baked.own('kitty_friend_radius', RaycastLib, '_is_visible', RaycastLib._is_visible, { 'v560_catradius.lua' }) end   -- [stonehearth_expanded]

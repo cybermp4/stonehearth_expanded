@@ -12,7 +12,7 @@
 --     for the destroyed party
 --  D. ACE 0.9.6.21b mixed in (it does not override the function): the same results, in both patch orders
 --  E. ACE shipping its own version (a function from ACE's monkey patch file): patched before us -> NOT applied (span);
---     patched after us -> the first game loop logs that ours is replaced; a moved stock file -> NOT applied; AOC: applied; off
+--     patched after us -> the first game loop logs that ours is replaced; a moved stock file -> NOT applied; the other mod: applied; off
 -- Usage: luarun.exe <lua dll> stock_batch5_behaviour_test.lua <stock stonehearth dir> <ACE stonehearth_ace dir>
 --        <stonehearth_expanded_bugfix_server.lua> [mutation]
 --   mutations (each must FAIL): any_target (the hostile check removed), unkillable (the health check removed),
@@ -70,7 +70,7 @@ local HOSTILE = { ['player_1|goblins'] = true, ['goblins|player_1'] = true }
 local function world(opts)
    opts = opts or {}
    W = { log = {}, cfg = opts.config or {}, next_id = 100, by_id = {}, tasks = {}, effects = {}, loops = {}, listeners = {} }
-   _G.stonehearth_expanded_bugfix, _G.aoc, _G.stonehearth_ace = nil, opts.aoc, opts.ace and {} or nil
+   _G.stonehearth_expanded_bugfix, _G.aoc, _G.stonehearth_ace = nil, opts.other_mod, opts.ace and {} or nil
    _G.class = class
    _G._radiant = { csg = { Point3 = function(x, y, z) return { x = x, y = y, z = z } end }, om = { Entity = Entity } }
    _G.radiant = {
@@ -268,8 +268,8 @@ W.service:party_attack_target_entity(nil, nil, W.party, TARGETS.own_unit())
 expect(rawget(_G, 'FUTURE_CALLS') == 1 and #W.tasks == 0, 'E: ACE\'s version is the one called')
 world({ src = '\n' .. SVC_SRC })
 expect(has('party_attack_hostile_only: NOT applied (CombatServerCommandsService:party_attack_target_entity is not the stock one'), 'E: a moved stock file: not applied')
-world({ aoc = {} })
-expect(has('party_attack_hostile_only: applied'), 'E: AOC: applied (AOC has no fix of this bug)')
+world({ other_mod = {} })
+expect(has('party_attack_hostile_only: applied'), 'E: the other mod: applied (the other mod has no fix of this bug)')
 world({ config = OFF })
 expect(has('party_attack_hostile_only: NOT applied (off (mods.stonehearth_expanded_bugfix.party_attack_hostile_only = false; default true)'), 'E: off when set false')
 world({ config = { ['mods.stonehearth_expanded_bugfix.party_attack_hostile_only'] = 'off' } })

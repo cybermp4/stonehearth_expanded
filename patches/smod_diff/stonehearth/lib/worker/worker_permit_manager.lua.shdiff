@@ -1,0 +1,19 @@
+SHEXPDIFF 1
+base 37C2F6AE2FD817D70B84015B5F721748556BE5F4103AAAB820E6ACF49F33B546 162
+result 45C43FBCC850EBBB7C5C212B7B17A7D45D4C89BE811F3B673F022EDF8FC18D97 162
+@ 1 1 1
+local stonehearth_expanded_baked_ok, stonehearth_expanded_baked = pcall(require, 'stonehearth.stonehearth_expanded.baked'); stonehearth_expanded_baked_ok = stonehearth_expanded_baked_ok and type(stonehearth_expanded_baked) == 'table'   -- [stonehearth_expanded] base-game fixes baked into this file (stonehearth_expanded/baked.lua explains them)
+@ 28 1 1
+   local stonehearth_expanded_on = stonehearth_expanded_baked_ok and stonehearth_expanded_baked.on('permit_wake')   -- [stonehearth_expanded] permit_wake: see :52 and :143
+@ 35 1 1
+      if permit.expire_time and (permit.expire_time < now or (stonehearth_expanded_on and permit.expire_time == now)) then   -- [stonehearth_expanded] permit_wake: a permit whose time ends right now is released too (stock: < only, so a timer that fires exactly at the deadline (:156) released nothing)
+@ 51 1 1
+   end if stonehearth_expanded_on and valid_count >= self._max_workers and not self._expire_timer then self:_start_expire_timer() if self._expire_timer then stonehearth_expanded_baked.ran('permit_wake', 'a full work project kept its timer for its released permits after a permit check') end end   -- [stonehearth_expanded] permit_wake: stock stops the expire timer on every sweep (:28), and is_work_available (:69) and begin_working (:91) sweep a full project without setting it again; so a permit released by end_working (:119-124) while another worker asked stayed for good, the project stayed full and was never reconsidered (:47-51). A project still full gets its timer again here.
+@ 54 1 1
+if stonehearth_expanded_baked_ok then stonehearth_expanded_baked.own('permit_wake', WorkerPermitManager, '_expire_work_permits', WorkerPermitManager._expire_work_permits, { 'v622_permitwake.lua' }) end   -- [stonehearth_expanded]
+@ 142 1 1
+   local stonehearth_expanded_on = stonehearth_expanded_baked_ok and stonehearth_expanded_baked.on('permit_wake') if stonehearth_expanded_on then self:_stop_expire_timer() else assert(not self._expire_timer) end   -- [stonehearth_expanded] permit_wake: begin_working (:104-108) and end_working (:126-130) call this right after a sweep, which may have set the timer again (:52): the old one is stopped (stock: asserts none)
+@ 149 1 1
+         duration = (stonehearth_expanded_on and duration > 0) and math.min(duration, permit.expire_time - now) or math.max(duration, permit.expire_time - now)   -- [stonehearth_expanded] permit_wake: the timer fires when the FIRST released permit ends (stock: the last one, so a full project with several released permits stayed full until the last of them ran out); still full then, :52 sets it for the next one
+@ 160 1 1
+if stonehearth_expanded_baked_ok then stonehearth_expanded_baked.own('permit_wake', WorkerPermitManager, '_start_expire_timer', WorkerPermitManager._start_expire_timer, { 'v973_permitearly.lua' }) WorkerPermitManager._stonehearth_expanded_baked_permit_wake = WorkerPermitManager._start_expire_timer end   -- [stonehearth_expanded] (the marker: stonehearth_expanded_bugfix's permit_earliest_expiry stands down for this file)

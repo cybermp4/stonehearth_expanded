@@ -1,0 +1,9 @@
+SHEXPDIFF 1
+base DE8FEF25370026AED2F51C89094988BEB69F42B3AB11C2BFE8F83391F8976D33 58
+result 2143EEBBF5F4126016B7921CE2501A24D74AFA2D72294826625D157A949C0D66 58
+@ 7 1 1
+local stonehearth_expanded_baked_ok, stonehearth_expanded_baked = pcall(require, 'stonehearth.stonehearth_expanded.baked'); stonehearth_expanded_baked_ok = stonehearth_expanded_baked_ok and type(stonehearth_expanded_baked) == 'table'   -- [stonehearth_expanded] (that file explains it)
+@ 26 1 1
+   if buff._is_restore and stonehearth_expanded_baked_ok and stonehearth_expanded_baked.on('buff_restore_once') then stonehearth_expanded_baked.ran('buff_restore_once', 'a loaded tentacle snare did not post its alert again') return end   --Warn the player about it ([stonehearth_expanded] buff_restore_once: buff.lua runs this again on every load; the alert posted when the buff was added is a saved bulletin, so stock posted a second one per load)
+@ 41 1 1
+if stonehearth_expanded_baked_ok then stonehearth_expanded_baked.own('buff_restore_once', TentacleSnaredDebuffBuff, 'on_buff_added', TentacleSnaredDebuffBuff.on_buff_added, { 'v094_buffrestore.lua' }, { ace_replaces = true }) end   -- [stonehearth_expanded]

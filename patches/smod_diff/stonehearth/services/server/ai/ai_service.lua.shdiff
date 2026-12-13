@@ -1,0 +1,17 @@
+SHEXPDIFF 1
+base 7832952ABB63DD220A90500921CD0DA0574D4A3281716C93F74D984145148B63 810
+result B3A6CA56CBD305EC29FEDA0C8AD172943ABD72B4515B756CDDC0001FE8AB84EE 810
+@ 25 1 1
+local stonehearth_expanded_baked_ok, stonehearth_expanded_baked = pcall(require, 'stonehearth.stonehearth_expanded.baked'); stonehearth_expanded_baked_ok = stonehearth_expanded_baked_ok and type(stonehearth_expanded_baked) == 'table'   -- [stonehearth_expanded] base-game fixes baked into this file (stonehearth_expanded/baked.lua explains them)
+@ 128 1 1
+local stonehearth_expanded_rs_ok, stonehearth_expanded_rs = pcall(require, 'stonehearth.stonehearth_expanded.reconsider_skip')   -- [stonehearth_expanded] (that file explains it)
+@ 130 1 1
+   -- fire all the reconsider callbacks ([stonehearth_expanded] reconsider_skip: a round with nothing reconsidered returns here)
+@ 132 1 1
+   if stonehearth_expanded_rs_ok and stonehearth_expanded_rs.skip(reconsidered) then return end self._reconsidered_entities = {}
+@ 163 1 1
+if stonehearth_expanded_rs_ok then stonehearth_expanded_rs.patched = AiService._call_reconsider_callbacks end   -- [stonehearth_expanded] reconsider_skip: names this function for stonehearth_expanded_aifix
+@ 531 1 1
+            local is_stockpile = container:get_component('stonehearth:stockpile')   -- [stonehearth_expanded] reconsider_stockpile: stock read 'stoneheath:stockpile' (never there), so every reconsider of an item in a stockpile also reconsidered the stockpile, against the comment at :521-524
+@ 546 1 1
+if stonehearth_expanded_baked_ok then stonehearth_expanded_baked.own('reconsider_stockpile', AiService, 'reconsider_entity', AiService.reconsider_entity, { }, { switch = false, ace_replaces = true }) end   -- [stonehearth_expanded]

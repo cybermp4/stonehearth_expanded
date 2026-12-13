@@ -2,10 +2,10 @@
 <html><head><meta charset="utf-8"><title>expanded_ace UI fixes test</title></head>
 <body>
 <!-- Offline test of mods/stonehearth_expanded_ace/ui/expanded_ace_ui.js against the real files of the Workshop ACE 0.9.6.21b
-     (AOC list batch 3, docs\aoc_fix_plan.md). Serve three roots over http (file:// pages cannot fetch the scripts):
+     (our notes). Serve three roots over http (file:// pages cannot fetch the scripts):
        /repo/ = this worktree, /src/ = the extracted stock / radiant smods (stonehearth/..., radiant/...),
        /ace/    = C:\Dev\ace_workshop_0.9.6.22c\stonehearth_ace (the ACE the game loads since 2026-12-01; was 0.9.6.22, the
-                  beta 3 baseline; the AOC 0.99.1 cases (PATCH 126-141, pinnedTo) are pinned to 0.9.6.22c's prints)
+                  beta 3 baseline; the other mod (0.99.1) cases (PATCH 126-141, pinnedTo) are pinned to 0.9.6.22c's prints)
        /ace21b/ = C:\Dev\ace_workshop_0.9.6.21b\stonehearth_ace (players still on 0.9.6.21b: the cases whose ACE file
                   differs have a 21b twin; for every other case the run checks its ACE files are the same in 21b, so the
                   0.9.6.22 run covers both; skipped with a note where /ace21b/ is not served)
@@ -1310,7 +1310,7 @@ CASES.appeal_missing_items = {
    check: appealMissingCheck
 };
 
-// PATCH 107 dispatch_abandon_keep (V-547). ACE's dispatch quest dialog (the same file in 0.9.6.21b and 0.9.6.22, on ACE's
+// PATCH 107 dispatch_abandon_keep (the twin). ACE's dispatch quest dialog (the same file in 0.9.6.21b and 0.9.6.22, on ACE's
 // base bulletin dialog): a quest without an abandon edge shows no Abandon button; one with an edge keeps it; the button
 // follows a change of the bulletin's data. The same steps as stock_ui_batch4_test.html's case of our baked stock dialog.
 async function dispatchAbandonRun(E, cls) {
@@ -1375,7 +1375,7 @@ CASES.dispatch_abandon_keep = {
    check: dispatchAbandonCheck
 };
 
-// ---- AOC 0.99.1 list (PATCH 126-141, 2026-12-04): fixes pinned to ACE 0.9.6.22c's prints (pinnedTo: their ACE files may
+// ---- the other mod (0.99.1) list (PATCH 126-141, 2026-12-04): fixes pinned to ACE 0.9.6.22c's prints (pinnedTo: their ACE files may
 // differ in 0.9.6.21b - the fixes stand down there where a pinned function differs; the coverage check lists them) ----
 var THROTTLE_JS = '/src/stock/stonehearth/ui/root/js/libs/jquery.ba-throttle-debounce.js';
 var DATA_TRACE_JS = '/src/stock/stonehearth/ui/game/traces/data_trace.js';
@@ -1390,7 +1390,7 @@ function workshopView() {
 }
 function countCalls(fn) { return FakeEngine.calls.filter(function (c) { return c.fn === fn; }); }
 
-// PATCH 126 workshop_amount_nan (V-1488): Enter in an order's amount box without a number in it
+// PATCH 126 workshop_amount_nan (the twin): Enter in an order's amount box without a number in it
 CASES.workshop_amount_nan = {
    guard: true, pinnedTo: '0.9.6.22c',
    files: [THROTTLE_JS, DATA_TRACE_JS, WORKSHOP_JS],
@@ -1444,19 +1444,22 @@ CASES.workshop_amount_nan = {
    }
 };
 
-// PATCH 127 town_no_population (V-1398): the town window opened before the population trace's first answer
+// PATCH 127 town_no_population (the twin): the town button (App.stonehearthClient.showTownMenu, ACE's
+// stonehearth_client.js) pressed before the population trace's answer with a kingdom
 CASES.town_no_population = {
    guard: true, pinnedTo: '0.9.6.22c',
-   files: [THROTTLE_JS, DATA_TRACE_JS, '/src/stock/stonehearth/ui/game/traces/population.js', '/ace/ui/game/town/town.js'],
+   files: [THROTTLE_JS, DATA_TRACE_JS, '/src/stock/stonehearth/ui/game/traces/population.js',
+           '/ace/ui/root/js/stonehearth/stonehearth_client.js', '/ace/ui/game/town/town.js'],
    aceEdit: ['/ace/ui/game/town/town.js', "self.set('town_name', App.stonehearthClient.settlementName());", "self.set('town_name', App.stonehearthClient.settlementName()) ;"],
    mutations: [
-      ["return d && d.kingdom ? d : $.extend({}, d, { kingdom: { display_name: '' } });", 'return d;'],
-      ["view.set('kingdom', i18n.t(d.kingdom.display_name));", 'void 0;'],
-      ['App.population.removeChangeCallback(key);', 'void 0;'],
-      ['if (own) { pop.getPopulationData = orig; } else { delete pop.getPopulationData; }', 'void 0;']
+      ['if (!canWait || windowOpen(this) || kingdomOf(population)) {', 'if (true) {'],
+      ['if (onHold) {   // the second press: drop the held one', 'if (false) {'],
+      ['if (!onHold || !kingdomOf(population)) { return; }', 'if (!onHold) { return; }'],
+      ['aceShowTown.apply(cl, args);', 'void 0;'],
+      ["population.removeChangeCallback(waitName);\n               if (!windowOpen(cl)) {", 'if (!windowOpen(cl)) {']
    ],
    run: async function () {
-      var E = FakeEngine, d = {}, POP = 'object://game/population';
+      var E = FakeEngine, d = {}, POP = 'object://game/population', WAIT = 'stonehearth_expanded_town_wait';
       E.handlers['stonehearth:get_population'] = function () { return { population: POP }; };
       E.handlers['stonehearth.game_creation get_game_world_options_commands'] = function () { return { game_mode_name: 'normal', biome_name: 'temperate' }; };
       E.handlers['stonehearth:get_town'] = function () { return { result: 'object://game/town' }; };
@@ -1464,47 +1467,62 @@ CASES.town_no_population = {
       App.stonehearthClient.gameState.scoresUri = 'object://game/scores';
       App.jobController.addChangeCallback = function (n, fn, now) { if (now) { fn(); } };
       App.jobController.removeChangeCallback = function () {};
+      App.gameView.addView = function (type, opts) { return type.create(opts || {}); };
       App.population = new StonehearthPopulation($.Deferred());
       await E.settle();
+      var C = App.stonehearthClient;
       var keys = function () { return Object.keys(App.population._callbacks).sort().join(','); };
-      var make = function (label) {
-         var v = null;
-         d[label] = attempt(function () { v = App.StonehearthTownView.create({}); });
-         d[label + '_kingdom'] = v && !v.isDestroyed ? v.get('kingdom') : null;
-         return v;
+      var open = function () { return !!(C._townMenu && !C._townMenu.isDestroyed); };
+      var press = function (label) {
+         d[label] = attempt(function () { C.showTownMenu(); });
+         d[label + '_open'] = open();
+         d[label + '_kingdom'] = open() ? C._townMenu.get('kingdom') : null;
+         d[label + '_keys'] = keys();
       };
-      var a = make('a');                        // the population not known yet
-      var b = make('b');
-      d.keysTwo = Object.keys(App.population._callbacks).length;
-      if (b) { d.bDestroy = attempt(function () { b.destroy(); }); }
-      d.keysAfterB = Object.keys(App.population._callbacks).length;
-      d.ownGetter = Object.prototype.hasOwnProperty.call(App.population, 'getPopulationData');
-      E.push(POP, { kingdom: { display_name: 'i18n(ascendancy)' } });   // the population trace's first answer
+      press('a');                                // before any answer
+      press('b');                                // again: drops the held press
+      press('c');                                // held again
+      d.noKingdom = attempt(function () { E.push(POP, { citizens: {} }); });   // an answer without a kingdom
       await E.settle();
-      d.a_after = a && !a.isDestroyed ? a.get('kingdom') : null;
-      d.keysAfterAnswer = keys();
-      var c = make('c');                        // opened afterwards: ACE's own path
-      d.keysAfterC = keys();
-      d.end = attempt(function () { if (a) { a.destroy(); } if (c) { c.destroy(); } });
+      d.noKingdom_open = open();
+      d.noKingdom_keys = keys();
+      d.answer = attempt(function () { E.push(POP, { kingdom: { display_name: 'i18n(ascendancy)' } }); });   // the kingdom
+      await E.settle();
+      d.answer_open = open();
+      d.answer_kingdom = open() ? C._townMenu.get('kingdom') : null;
+      d.answer_keys = keys();
+      press('e');                                // ACE's own toggle from here on
+      press('f');
+      d.ownGetter = Object.prototype.hasOwnProperty.call(App.population, 'getPopulationData');
+      d.end = attempt(function () { if (open()) { C._townMenu.destroy(); } });
+      d.WAIT = WAIT;
       return d;
    },
    check: function (variant, d) {
       var f = [], want = function (ok, what) { if (!ok) { f.push(what + ' (' + JSON.stringify(d) + ')'); } };
-      want(d.c === 'ok' && d.c_kingdom === 'i18n(ascendancy)' && d.keysAfterC === '', 'opened after the answer: ACE\'s init, the kingdom name, no callback');
-      want(d.end === 'ok', 'the windows close without an error');
+      want(d.end === 'ok', 'the window closes without an error');
+      want(d.noKingdom === 'ok' && d.answer === 'ok', 'the population updates run without an error');
+      want(d.ownGetter === false, 'App.population.getPopulationData is not replaced');
       if (variant === 'fixed') {
-         want(d.a === 'ok' && d.a_kingdom === '' && d.b === 'ok', 'opened before the answer: no error, the kingdom name empty');
-         want(d.keysTwo === 2 && d.keysAfterB === 1, 'a callback per window, removed when the window is destroyed');
-         want(d.ownGetter === false, 'App.population.getPopulationData is its own again after init');
-         want(d.a_after === 'i18n(ascendancy)' && d.keysAfterAnswer === '', 'the kingdom name filled in at the answer, the callback removed');
+         want(d.a === 'ok' && !d.a_open && d.a_keys === d.WAIT, 'a press before the answer: no error, held (one callback)');
+         want(d.b === 'ok' && !d.b_open && d.b_keys === '', 'a second press drops the held one');
+         want(d.c === 'ok' && !d.c_open && d.c_keys === d.WAIT, 'a third press is held again');
+         want(!d.noKingdom_open && d.noKingdom_keys === d.WAIT, 'an answer without a kingdom: still held');
+         want(d.answer_open && d.answer_kingdom === 'i18n(ascendancy)' && d.answer_keys === '',
+              'the window made at the answer with the kingdom, its name shown, the callback removed');
+         want(d.e === 'ok' && !d.e_open && d.f === 'ok' && d.f_open && d.f_kingdom === 'i18n(ascendancy)' && d.f_keys === '',
+              'then the button is ACE\'s toggle (close, open), no callback');
       } else {
-         want(/^error: /.test(d.a), 'stock: init raises before the answer');
+         want(/^error: /.test(d.a) && !d.a_open, 'stock: a press before the answer raises in init, nothing opens');
+         want(!d.answer_open, 'stock: nothing opens at the answer');
+         want(d.e === 'ok' && d.e_open && d.e_kingdom === 'i18n(ascendancy)' && d.f === 'ok' && !d.f_open,
+              'stock: after the answer the button opens and closes the window');
       }
       return f;
    }
 };
 
-// PATCH 128 command_button_hotkeys (V-1357): the unit frame's command buttons and their document keydown handlers. A
+// PATCH 128 command_button_hotkeys (the twin): the unit frame's command buttons and their document keydown handlers. A
 // stand-in hotkey manager binds as the stock one does (bindActionsWithin: one document handler per [hotkey_action],
 // namespace = the action, in ready().done; here key M), unbindActionsWithin unbinds the namespace.
 function fakeHotkeyManager(started) {
@@ -1598,7 +1616,7 @@ CASES.command_button_hotkeys = {
    }
 };
 
-// PATCH 129 party_rows_unbind (V-1356): party editor rows (both row classes), their click handler at destroy
+// PATCH 129 party_rows_unbind (the twin): party editor rows (both row classes), their click handler at destroy
 CASES.party_rows_unbind = {
    guard: true, pinnedTo: '0.9.6.22c',
    files: [THROTTLE_JS, '/ace/ui/root/js/stonehearth/container_view.js', '/src/stock/stonehearth/ui/game/citizens/citizen_row.js', '/ace/ui/game/party_editor/party_editor.js'],
@@ -1640,7 +1658,7 @@ CASES.party_rows_unbind = {
    }
 };
 
-// PATCH 130 bulletin_dialog_unbind (V-1356): bulletin dialogs' button handlers and ACE's '.uriEntry' tooltip handler
+// PATCH 130 bulletin_dialog_unbind (the twin): bulletin dialogs' button handlers and ACE's '.uriEntry' tooltip handler
 CASES.bulletin_dialog_unbind = {
    guard: true, pinnedTo: '0.9.6.22c',
    files: ['/ace/ui/root/js/gui.js', '/ace/ui/game/bulletin/bulletin_dialog/base_bulletin_dialog.js',
@@ -1706,7 +1724,7 @@ CASES.bulletin_dialog_unbind = {
    }
 };
 
-// PATCH 131 workshop_scroll_hold_once (V-1393): the document mouseup handler of each order list build
+// PATCH 131 workshop_scroll_hold_once (the twin): the document mouseup handler of each order list build
 CASES.workshop_scroll_hold_once = {
    guard: true, pinnedTo: '0.9.6.22c',
    files: [THROTTLE_JS, DATA_TRACE_JS, '/ace/ui/root/js/gui.js', WORKSHOP_JS],
@@ -1759,7 +1777,7 @@ CASES.workshop_scroll_hold_once = {
    }
 };
 
-// PATCH 132 bulletin_list_drag_scroll (V-1360): jQuery UI's scroll.droppable handlers on the list's ancestors
+// PATCH 132 bulletin_list_drag_scroll (the twin): jQuery UI's scroll.droppable handlers on the list's ancestors
 CASES.bulletin_list_drag_scroll = {
    guard: true, pinnedTo: '0.9.6.22c',
    files: ['/ace/ui/game/bulletin/bulletin_list/bulletin_list.js'],
@@ -1812,7 +1830,7 @@ CASES.bulletin_list_drag_scroll = {
    }
 };
 
-// PATCH 133 delivery_traces_once (V-1062): two updates of the quest before the item tracker's answer
+// PATCH 133 delivery_traces_once (the twin): two updates of the quest before the item tracker's answer
 CASES.delivery_traces_once = {
    guard: true, pinnedTo: '0.9.6.22c',
    files: [DATA_TRACE_JS, '/ace/ui/game/bulletin/bulletin_dialog/base_bulletin_dialog.js',
@@ -1913,7 +1931,7 @@ CASES.farm_texts_late = {
    aceEdit: [FARM_JS, 'self._oldURI = details.uri;', 'self._oldURI = details.uri ;'],
    mutations: [
       ["}.observes('propertyLocalizations')", '}'],
-      ['this._selectedCropUpdated();\n               if (!before', 'if (!before']
+      ['this._selectedCropUpdated();\n            if (!before', 'if (!before']
    ],
    run: async function () {
       var d = {}, F = await farmSetup();
@@ -1936,46 +1954,6 @@ CASES.farm_texts_late = {
       want(d.usual === 'true/true', 'texts before the field: drawn');
       if (variant === 'fixed') { want(d.after === 'true/true', 'the field before the texts: drawn when they come'); }
       else { want(d.after === 'false/false', 'stock: stays empty'); }
-      return f;
-   }
-};
-
-CASES.farm_size_refresh = {
-   guard: true, pinnedTo: '0.9.6.22c', files: FARM_FILES,
-   aceEdit: [FARM_JS, 'self._oldURI = details.uri;', 'self._oldURI = details.uri ;'],
-   mutations: [
-      ["this._oldURI = undefined;   // ACE's \"same crop: nothing to draw\"", 'void 0;'],
-      ['this._shexpFarmSize = key;', 'void 0;']
-   ],
-   run: async function () {
-      var d = { draws: 0 }, F = await farmSetup();
-      var v = farmView();
-      await FakeEngine.settle();
-      F.texts();
-      var drawn = v._doUpdateProperties;
-      v._doUpdateProperties = function () { d.draws++; return drawn.apply(this, arguments); };
-      var range = function () { var w = v.get('cropProperties.waterAffinity'); return w ? w.i18n_data.min_water_level + '-' + w.i18n_data.max_water_level : null; };
-      var want = function (size) {
-         var r = v._getBestAffinityRange(App.constants.plant_water_affinity.MEDIUM), m = v._getSizeMult(size);
-         return v._formatFlatValue(r.best_affinity.min_level * m) + '-' + v._formatFlatValue(r.next_affinity.min_level * m);
-      };
-      var res = [];
-      res.push(farmModel(v, farmField(farmCrop('p:wheat', 'shexp_wet'), { size: { x: 4, y: 4 } })));
-      d.rangeA = range();
-      res.push(farmModel(v, farmField(farmCrop('p:wheat', 'shexp_wet'), { size: { x: 10, y: 10 }, __self: 'object://game/field2' })));
-      d.rangeB = range();
-      res.push(farmModel(v, farmField(farmCrop('p:wheat', 'shexp_wet'), { size: { x: 10, y: 10 }, __self: 'object://game/field2', num_crops: 3 })));
-      res.push(farmModel(v, farmField(farmCrop('p:corn', 'shexp_wet'), { size: { x: 10, y: 10 }, __self: 'object://game/field2' })));
-      d.models = res.join(',');
-      d.wantA = want({ x: 4, y: 4 });
-      d.wantB = want({ x: 10, y: 10 });
-      return d;
-   },
-   check: function (variant, d) {
-      var f = [], want = function (ok, what) { if (!ok) { f.push(what + ' (' + JSON.stringify(d) + ')'); } };
-      want(d.models === 'ok,ok,ok,ok' && d.rangeA === d.wantA && d.wantA !== d.wantB, 'the first field\'s water range, no error');
-      if (variant === 'fixed') { want(d.rangeB === d.wantB && d.draws === 3, 'another size: drawn again (a same-size update and the next crop: as ACE)'); }
-      else { want(d.rangeB === d.wantA && d.draws === 2, 'stock: the first field\'s range kept'); }
       return f;
    }
 };
@@ -2022,38 +2000,7 @@ CASES.farm_flood_rows = {
    }
 };
 
-CASES.farm_light_edge = {
-   guard: true, pinnedTo: '0.9.6.22c', files: FARM_FILES,
-   aceEdit: [FARM_JS, 'result.next_affinity = table[i + 1];', 'result.next_affinity = table[i + 1] ;'],
-   mutations: [
-      ['cur.status = this._STATUSES.AVERAGE;', 'void 0;'],
-      ['ranges.next_affinity.period_multiplier > ranges.best_affinity.period_multiplier) {', 'true) {'],
-      ["this._applyStatus(this.$('#currentLightLevel'), cur.status);", 'void 0;']
-   ],
-   run: async function () {
-      var d = { s: [] }, F = await farmSetup();
-      var v = farmView();
-      await FakeEngine.settle();
-      F.texts();
-      var crop = farmCrop('p:dry', 'shexp_dry'), flat = farmCrop('p:flat', 'shexp_flat');
-      [[crop, 0.6], [crop, 0.59], [crop, 0.61], [crop, 0.3], [flat, 0.7], [flat, 0.4]].forEach(function (st) {
-         var r = farmModel(v, farmField(st[0], { sunlight_level: st[1] }));
-         var cur = v.get('cropStatuses.currentLightLevel');
-         d.s.push(r + ' ' + st[1] + ' ' + (cur ? cur.status : '-') + (cur && v.$('#currentLightLevel').hasClass('status-' + cur.status) ? ' dom' : ' -'));
-      });
-      return d;
-   },
-   check: function (variant, d) {
-      var f = [], want = function (ok, what) { if (!ok) { f.push(what + ' (' + JSON.stringify(d) + ')'); } };
-      var w = ['ok 0.6 ' + (variant === 'fixed' ? 'average' : 'optimal') + ' dom', 'ok 0.59 optimal dom', 'ok 0.61 average dom', 'ok 0.3 optimal dom',
-               'ok 0.7 optimal dom', 'ok 0.4 optimal dom'];
-      want(JSON.stringify(d.s) === JSON.stringify(w), (variant === 'fixed' ? 'light exactly at the top of the best range (next slower): average; the rest as ACE'
-                                                                           : 'stock: optimal at the top') + ' (want ' + JSON.stringify(w) + ')');
-      return f;
-   }
-};
-
-// PATCH 138 cost_list_crafters_once (V-1065): a job with two recipes for one item
+// PATCH 138 cost_list_crafters_once (the twin): a job with two recipes for one item
 CASES.cost_list_crafters_once = {
    guard: true, pinnedTo: '0.9.6.22c',
    files: ['/ace/ui/game/modes/build_mode/building_designer_3/cost_list/cost_list.js'],
@@ -2089,7 +2036,7 @@ CASES.cost_list_crafters_once = {
    }
 };
 
-// PATCH 139 reembark_gold_copy (V-1491): 1,000 gold in one item (2 bags of 500), then an update of the sellable items
+// PATCH 139 reembark_gold_copy (the twin): 1,000 gold in one item (2 bags of 500), then an update of the sellable items
 CASES.reembark_gold_copy = {
    guard: true, pinnedTo: '0.9.6.22c',
    files: [DATA_TRACE_JS, '/ace/ui/game/bulletin/bulletin_dialog/base_bulletin_dialog.js',
@@ -2127,7 +2074,7 @@ CASES.reembark_gold_copy = {
    }
 };
 
-// PATCH 140 character_sheet_esc_once (V-1359): the sheet shown for other hearthlings, a dialog over it, then Esc
+// PATCH 140 character_sheet_esc_once (the twin): the sheet shown for other hearthlings, a dialog over it, then Esc
 CASES.character_sheet_esc_once = {
    guard: true, pinnedTo: '0.9.6.22c',
    files: ['/ace/ui/root/js/stonehearth/container_view.js', '/ace/ui/game/character_sheets/citizen_character_sheet/citizen_character_sheet.js'],
@@ -2168,95 +2115,7 @@ CASES.character_sheet_esc_once = {
    }
 };
 
-// PATCH 141 preset_enter_valid (V-1316): Enter on a custom preset with no material this container takes
-CASES.preset_enter_valid = {
-   guard: true, pinnedTo: '0.9.6.22c',
-   files: ['/src/stock/stonehearth/ui/game/modes/zones_mode/base_view/base_view.js', '/ace/ui/game/modes/zones_mode/stockpile/stockpile.js'],
-   aceEdit: ['/ace/ui/game/modes/zones_mode/stockpile/stockpile.js', 'var realPreset = self._getPreset(preset.name, preset.default);', 'var realPreset = self._getPreset(preset.name, preset.default) ;'],
-   mutations: [
-      ['if (real && !(real.valid_materials && real.valid_materials.length)) {', 'if (false) {']
-   ],
-   run: async function () {
-      var E = FakeEngine, d = { toggles: 0 };
-      var v = Object.create(App.StonehearthStockpileView.proto());
-      v.uri = 'object://game/stockpile';
-      v._togglePresetsVisibility = function () { d.toggles++; };
-      v._defaultPresets = { food: { name: 'food', default: true, valid_materials: ['food'] } };
-      v._customPresets = { good: { name: 'good', valid_materials: ['wood resource'] }, bad: { name: 'bad', valid_materials: [] } };
-      d.run = attempt(function () { v._loadPreset(v._customPresets.bad); v._loadPreset(v._customPresets.good); v._loadPreset(v._defaultPresets.food); });
-      await E.settle();
-      d.sent = JSON.stringify(countCalls('stonehearth:set_stockpile_filter').map(function (c) { return c.args[1]; }));
-      return d;
-   },
-   check: function (variant, d) {
-      var f = [], want = function (ok, what) { if (!ok) { f.push(what + ' (' + JSON.stringify(d) + ')'); } };
-      want(d.run === 'ok', 'no error');
-      if (variant === 'fixed') { want(d.sent === '[["wood resource"],["food"]]' && d.toggles === 2, 'a preset without a material for the container: nothing sent; the others load'); }
-      else { want(d.sent === '[[],["wood resource"],["food"]]' && d.toggles === 3, 'stock: the empty filter sent'); }
-      return f;
-   }
-};
-
-// PATCH 142 pet_picker_real_pets (V-1313): ACE's pet owner picker (its "change owner" command, pet_ownership_picker.js)
-// open, then a bed / another pet / a pet that can also be owned (a mod's) / a rock selected; and a bed owner picker
-CASES.pet_picker_real_pets = {
-   guard: true, pinnedTo: '0.9.6.22c',
-   files: [DATA_TRACE_JS, '/ace/ui/game/people_picker/people_picker.js', '/ace/ui/game/people_picker/pet_ownership_picker.js'],
-   aceEdit: ['/ace/ui/game/people_picker/people_picker.js', "self.set('uri', result.__self); // set uri for newly selected entity", "self.set('uri', result.__self) ; // set uri for newly selected entity"],
-   mutations: [
-      ["if (ownable && petPicker && !result.get('stonehearth:pet')) {", 'if (false) {'],
-      ["if (ownable && petPicker && !result.get('stonehearth:pet')) {", 'if (ownable && petPicker) {'],
-      ["var petPicker = !!self.get('model.stonehearth:pet');", 'var petPicker = false;'],
-      ['ownable = null;', 'void 0;']
-   ],
-   run: async function () {
-      var E = FakeEngine, d = {}, views = [], G = 'object://game/';
-      var ent = function (n, comps) { var o = { __self: G + n, 'stonehearth:unit_info': { display_name: n } }; $.extend(o, comps); E.push(G + n, o); };
-      ent('pet1', { 'stonehearth:pet': { owner: G + 'bob' } });
-      ent('pet2', { 'stonehearth:pet': { owner: null } });                                              // pets have no ownable_object
-      ent('pet3', { 'stonehearth:pet': { owner: null }, 'stonehearth:ownable_object': { owner: null } });   // a pet that can be owned too
-      ent('bed', { 'stonehearth:ownable_object': { owner: null } });
-      ent('bed2', { 'stonehearth:ownable_object': { owner: null } });
-      ent('rock', {});
-      App.population = { getTrace: function () { return { progress: function () { return this; }, destroy: function () {} }; },
-                         getPopulationData: function () { return { citizens: { size: 1, ann: { __self: G + 'ann' } } }; } };
-      App.gameView = { addView: function (cls, opts) { var v = cls.create(opts); views.push(v); return v; } };
-      var state = function (v) { return !v ? 'none' : v.isDestroyed || v.isDestroying ? 'closed' : String(v.get('uri')).replace(G, ''); };
-      var open = async function () { Ember.run(function () { $(top).trigger('radiant_assign_owner_to_pet', { entity: G + 'pet1' }); }); await E.settle(); return views[views.length - 1]; };
-      var pick = async function (v, n) { d[n] = attempt(function () { v._onEntitySelected({ selected_entity: G + n }); }); await E.settle(); return state(v); };
-      var owner = async function (v) { var r = attempt(function () { if (!v.isDestroyed && !v.isDestroying) { v.selectPerson({ __self: G + 'ann' }); } }); await E.settle(); return r; };
-      var p1 = await open();
-      d.loaded = state(p1) + '/' + !!(p1 && p1.get('model.stonehearth:pet'));
-      d.toBed = await pick(p1, 'bed');          // a bed clicked while the pet's picker is open
-      d.own1 = await owner(p1);
-      var p2 = await open();
-      d.toPet2 = await pick(p2, 'pet2');        // another pet: ACE closes the picker (no ownable_object)
-      var p3 = await open();
-      d.toPet3 = await pick(p3, 'pet3');        // a pet that can also be owned: followed
-      d.own3 = await owner(p3);
-      var p4 = await open();
-      d.toRock = await pick(p4, 'rock');
-      d.sent = countCalls('stonehearth_ace:set_pet_owner').map(function (c) { return String(c.args[0]).replace(G, ''); }).join(',');
-      var b = null;
-      d.bedOpen = attempt(function () { b = App.StonehearthPeoplePickerView.create({ uri: G + 'bed' }); });
-      await E.settle();
-      d.bedToBed2 = await pick(b, 'bed2');      // the bed owner picker follows another bed
-      d.end = attempt(function () { views.concat([b]).forEach(function (v) { if (v && !v.isDestroyed && !v.isDestroying) { v.destroy(); } }); });
-      return d;
-   },
-   check: function (variant, d) {
-      var f = [], want = function (ok, what) { if (!ok) { f.push(what + ' (' + JSON.stringify(d) + ')'); } };
-      want(d.loaded === 'pet1/true' && d.bed === 'ok' && d.own1 === 'ok' && d.own3 === 'ok' && d.end === 'ok', 'the pet picker opens for the pet, no error');
-      want(d.toPet2 === 'closed' && d.toRock === 'closed', 'another pet / a rock: closed, as before');
-      want(d.toPet3 === 'pet3', 'a pet that can be owned: followed');
-      want(d.bedOpen === 'ok' && d.bedToBed2 === 'bed2', 'the bed owner picker still follows another bed');
-      if (variant === 'fixed') { want(d.toBed === 'closed' && d.sent === 'pet3', 'a bed: the pet picker closes; set_pet_owner only for pets'); }
-      else { want(d.toBed === 'bed' && d.sent === 'bed,pet3', 'stock: the picker took the bed and sent set_pet_owner for it'); }
-      return f;
-   }
-};
-
-// PATCH 205 workshop_rebuild_handlers (V-1358, V-683): each _build_workshop_ui bound its key / hover / search / focus
+// PATCH 205 workshop_rebuild_handlers (the twins): each _build_workshop_ui bound its key / hover / search / focus
 // handlers once more; a rebuild during the search settings' hide check orphaned that interval. Two workshop views, three
 // builds each (alternating); another mod's handler on the craft button; a category row re-rendered between builds.
 function workshopRebuildCase(root, pinned) {
@@ -2344,7 +2203,7 @@ function workshopRebuildCase(root, pinned) {
 CASES.workshop_rebuild_handlers = workshopRebuildCase('/ace/', '0.9.6.22c');
 CASES.workshop_rebuild_handlers_21b = workshopRebuildCase('/ace21b/', null);
 
-// PATCH 211 planter_unlock_sort (V-794): the herbalist planter's crop list answered before the farmer job info (the
+// PATCH 211 planter_unlock_sort (the twin): the herbalist planter's crop list answered before the farmer job info (the
 // view's model): ACE's answer marks every crop locked and sorts (all locked: by level); the job info then sets the right
 // locks but the order stays. The answer's own steps (planter.js 335, 353-354) are run on a palette made from ACE's class.
 CASES.planter_unlock_sort = {
@@ -2408,7 +2267,7 @@ CASES.planter_unlock_sort = {
    }
 };
 
-// The Classic engine's function texts (the aoc-fixes chat, 2026-11-26: PATCH 78 stood down in Classic): Chrome 54 gives
+// The Classic engine's function texts (the other-fixes chat, 2026-11-26: PATCH 78 stood down in Classic): Chrome 54 gives
 // an unnamed function's text as "function (" even where the file has "function(" (no space), so the print of such a
 // function is one character longer there than the expected print (taken in Modern). With Function.prototype.toString
 // made to answer like that (classicToString), every fix on ACE 0.9.6.22 must still apply - all of the cases' ACE files

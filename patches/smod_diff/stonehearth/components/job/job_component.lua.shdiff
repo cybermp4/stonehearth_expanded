@@ -1,0 +1,9 @@
+SHEXPDIFF 1
+base D02D6F08E221491AD009298149888BB9DB20C8688DCE4934D22ED1995CC4EEED 911
+result 374EB593F1B45798398FDAB0C724C515D1021B29CEFDD8A5069631C5A10A07B7 911
+@ 514 1 1
+local stonehearth_expanded_baked_ok, stonehearth_expanded_baked = pcall(require, 'stonehearth.stonehearth_expanded.baked'); stonehearth_expanded_baked_ok = stonehearth_expanded_baked_ok and type(stonehearth_expanded_baked) == 'table'   -- [stonehearth_expanded] base-game fixes baked into this file (stonehearth_expanded/baked.lua explains them)
+@ 518 1 1
+   if not (self._entity and self._entity:is_valid()) then if stonehearth_expanded_baked_ok then stonehearth_expanded_baked.ran('stance_retry_destroyed', 'the entity is gone: its stance retry stops') end return end if self._job_json then   -- [stonehearth_expanded] stance_retry_destroyed: for an entity destroyed before its job JSON loaded, stock retried every 20 ms (:522-525) for the rest of the session
+@ 527 1 1
+if stonehearth_expanded_baked_ok then stonehearth_expanded_baked.own('stance_retry_destroyed', JobComponent, 'reset_to_default_combat_stance', JobComponent.reset_to_default_combat_stance, { 'v1541_errguards3.lua' }, { switch = false }) end   -- [stonehearth_expanded]

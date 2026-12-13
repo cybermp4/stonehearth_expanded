@@ -1,4 +1,4 @@
--- Offline test for stonehearth_expanded_aifix task_wait_wake (catalogue E1 + E2; written from the stock files only, no AOC code).
+-- Offline test for stonehearth_expanded_aifix task_wait_wake (catalogue E1 + E2; written from the stock files only, no other mod code).
 -- Loads the REAL stock task_action.lua and task.lua under their real file names and runs fixed scenarios in three
 -- worlds: stock (no mod), wake (task_wait_wake on its own copy of _start_stop_thinking) and index (task_listen_index
 -- carrying task_wait_wake). Engine emulation as in task_listen_index_test: listeners keyed by id, snapshot at dispatch,

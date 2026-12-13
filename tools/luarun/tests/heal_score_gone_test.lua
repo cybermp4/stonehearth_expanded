@@ -1,4 +1,4 @@
--- Offline test for stonehearth_expanded_bugfix heal_score_gone (error path only; AOC list V-940, catalogue E16).
+-- Offline test for stonehearth_expanded_bugfix heal_score_gone (error path only; catalogue E16).
 -- Loads the real stock 1.1.0.949 stonehearth/ai/observers/find_healable_target_observer.lua (its _update_target_score,
 -- _calculate_target_cost_benefit and _update_highest_scored_target run as they are) and stonehearth_expanded_bugfix, then:
 --  A. applied; 3,000 random steps (set / remove table values, sight in / out, suspended, no mob, leash on / off,
@@ -6,7 +6,7 @@
 --     (scored table, highest target, highest score)
 --  B. a value removed before its async 'modify' arrives, patient in sight: stock raises "arithmetic on nil"; patched
 --     scores it 0, one log line for the first time, not one per call
---  C. off by setting, AOC installed, moved stock function: not applied
+--  C. off by setting, the other mod installed, moved stock function: not applied
 --  D. (with an ACE mixin file that has its own _calculate_target_cost_benefit, ACE 0.9.6.22) the same A and B with ACE's
 --     function mixed in, as ACE does: ACE still raises on a missing value, the guard applies, and wherever ACE's works the
 --     state is the same. ACE 0.9.6.21b's mixin has no such function: D is skipped (stock's function runs there).
@@ -34,7 +34,7 @@ local function world(opts)
    opts = opts or {}
    W = { log = {}, listen = {}, config = opts.config or {} }
    _G.stonehearth_expanded_bugfix = nil
-   _G.aoc = opts.aoc
+   _G.aoc = opts.other_mod
    _G.class = class
    _G._radiant = { csg = { Point3 = function(p) return P(p.x, p.y, p.z) end } }
    _G.require = function(p)
@@ -163,8 +163,8 @@ end
 -- C
 world({ config = { ['mods.stonehearth_expanded_bugfix.heal_score_gone'] = false } })
 expect(W.FHT._update_target_score == W.stock_uts and has('heal_score_gone: NOT applied (off'), 'C: off')
-world({ aoc = {} })   -- since aoc-best-of-2 ours runs with AOC too (AOC's V-688 scorer in the slot: aoc_best_of2_bf_test)
-expect(W.FHT._update_target_score ~= W.stock_uts and has('heal_score_gone: applied') and not has('heal_score_gone: NOT applied'), 'C: AOC -> ours runs')
+world({ other_mod = {} })   -- since best-of-2 ours runs with the other mod too (the other mod's scorer in the slot: other_best_of2_bf_test)
+expect(W.FHT._update_target_score ~= W.stock_uts and has('heal_score_gone: applied') and not has('heal_score_gone: NOT applied'), 'C: the other mod -> ours runs')
 world({ src = '\n' .. STOCK_SRC })
 expect(W.FHT._update_target_score == W.stock_uts and has('heal_score_gone: NOT applied (FindHealableTargetObserver is not the stock one'), 'C: moved')
 

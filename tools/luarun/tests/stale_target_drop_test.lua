@@ -11,8 +11,8 @@
 --     3 the raider comes into sight during the grace: targets re-scored first, the cougar now 40 / 300, the raider is
 --       taken
 --     4 a fight in sight (no target leaves sight): the same targets, scores and tasks as with the fix off
---  C. stand-downs: off by default; the other observer's file -> not applied (ACE fix on stock, stock fix on ACE); AOC
---     (bugfix): applied, AOC has no fix of this bug; a number switch sets the grace
+--  C. stand-downs: off by default; the other observer's file -> not applied (ACE fix on stock, stock fix on ACE); the other mod
+--     (bugfix): applied, the other mod has no fix of this bug; a number switch sets the grace
 -- Usage: luarun.exe <lua dll> stale_target_drop_test.lua <ACE find_target_observer.lua> <stock find_target_observer.lua>
 --        <stonehearth_expanded_ace_server.lua> <stonehearth_expanded_bugfix_server.lua>
 local ACE_PATH, STOCK_PATH, ACEFIX_PATH, BUGFIX_PATH = arg[1], arg[2], arg[3], arg[4]
@@ -104,9 +104,9 @@ local function load_observer(src, chunk)
    _G.require = real_require
    return FTO
 end
-local function apply(src, chunk, FTO, cfg, aoc)
+local function apply(src, chunk, FTO, cfg, other_mod)
    W.log, W.cfg = {}, cfg or {}
-   _G.aoc = aoc and {} or nil
+   _G.aoc = other_mod and {} or nil
    _G.stonehearth_expanded_ace, _G.stonehearth_expanded_bugfix = nil, nil
    radiant.mods = { load_script = function(uri)
                        if uri == 'stonehearth:observers:find_target' or uri == 'stonehearth/ai/observers/find_target_observer.lua' then return FTO end
@@ -297,7 +297,7 @@ for _, C in ipairs(CASES) do
       local Fa = load_observer(C.src, C.chunk)
       local sa = Fa._calculate_target_cost_benefit
       apply(C.fix_src, C.fix_chunk, Fa, cfg_of(C, C.on), true)
-      expect(has('stale_target_drop: applied') and Fa._calculate_target_cost_benefit ~= sa, 'stock C: AOC: applied (AOC has no fix of this bug)')
+      expect(has('stale_target_drop: applied') and Fa._calculate_target_cost_benefit ~= sa, 'stock C: the other mod: applied (the other mod has no fix of this bug)')
    end
    print(C.name .. ' C ok')
 end

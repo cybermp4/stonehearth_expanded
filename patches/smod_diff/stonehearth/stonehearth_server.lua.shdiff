@@ -1,20 +1,35 @@
 SHEXPDIFF 1
 base 67003D5E88556E4FBF4B2B3698F3495D54BA9107AE677EA820983EC4A9A0F03E 145
-result 994D973B285E2E90561626AE7FA49B899AADA051C8510F5BEEB5FCAA079B989F 160
+result 2C740C1EDBE853A55F924ABA2BC33449059A0910A9D23A81BBF1129EBA09C35A 175
 eol lf
-@ 144 0 15
+@ 144 0 30
 -- Stonehearth Expanded (Stonehearth Expanded): our exact runtime fixes for the AI and Lua position traces, our builder fixes and our
 -- stock bug guards (stonehearth/stonehearth_expanded/*.lua, sources in the Stonehearth Expanded repo: mods\stonehearth_expanded_aifix, mods\stonehearth_expanded_tracefix,
 -- mods\stonehearth_expanded_buildfix, mods\stonehearth_expanded_bugfix; stock code only, ACE fixes live in the separate mod stonehearth_expanded_ace),
 -- and our world markers (mods\stonehearth_expanded_markers: the hammer sign over a building that needs materials).
 -- aifix, buildfix, bugfix and markers apply at radiant:required_loaded; tracefix
--- applies right here, before stonehearth's radiant:init creates the services (required_loaded if AOC is listed). Each one
--- stands down by itself (AOC installed, function not the stock one, or switched off in user_settings.json).
-for _, path in ipairs({ 'stonehearth.stonehearth_expanded.aifix_server', 'stonehearth.stonehearth_expanded.tracefix_server',
-                        'stonehearth.stonehearth_expanded.buildfix_server', 'stonehearth.stonehearth_expanded.bugfix_server',
-                        'stonehearth.stonehearth_expanded.markers_server' }) do
+-- applies right here, before stonehearth's radiant:init creates the services (required_loaded if the other mod is listed). Each one
+-- stands down by itself (the other mod installed, function not the stock one, or switched off in user_settings.json).
+local stonehearth_expanded_files = { 'stonehearth.stonehearth_expanded.aifix_server', 'stonehearth.stonehearth_expanded.tracefix_server',
+                                     'stonehearth.stonehearth_expanded.buildfix_server', 'stonehearth.stonehearth_expanded.bugfix_server',
+                                     'stonehearth.stonehearth_expanded.markers_server' }
+local stonehearth_expanded_loaded = 0
+for _, path in ipairs(stonehearth_expanded_files) do
    local ok, err = pcall(require, path)
-   if not ok then
+   if ok then
+      stonehearth_expanded_loaded = stonehearth_expanded_loaded + 1
+   else
       radiant.log.write('stonehearth', 0, 'stonehearth_expanded: %s not loaded: %s', path, tostring(err))
    end
+end
+-- Stonehearth Expanded: one line saying that it runs and which version (user 2026-12-08), so a player's log shows it at a
+-- glance ("Play without Expanded" has no such line). Once per server Lua start: at the title screen and again for each
+-- game loaded. The version is stonehearth/stonehearth_expanded/version.json (launcher\test\offline_test.ps1 keeps it
+-- equal to the launcher's).
+do
+   local ok, v = pcall(radiant.resources.load_json, 'stonehearth/stonehearth_expanded/version.json', true, false)
+   v = ok and type(v) == 'table' and v or {}
+   local name = type(v.display_name) == 'string' and v.display_name ~= '' and (' ("' .. v.display_name .. '")') or ''
+   radiant.log.write('stonehearth', 0, 'Stonehearth Expanded %s%s initialized (server: %d of %d fix files loaded)',
+         type(v.version) == 'string' and v.version or '(version unknown)', name, stonehearth_expanded_loaded, #stonehearth_expanded_files)
 end

@@ -1,11 +1,11 @@
--- Offline test for stonehearth_expanded_bugfix ladder_worker_unplaced (error path only; AOC list V-1120, catalogue F8).
+-- Offline test for stonehearth_expanded_bugfix ladder_worker_unplaced (error path only; catalogue F8).
 -- Loads the real stock 1.1.0.949 ai/actions/build_ladder_adjacent_action.lua and teardown_ladder_adjacent_action.lua with
 -- a fake ladder (base / top cells, grows or shrinks two blocks per step), then stonehearth_expanded_bugfix:
 --  A. a worker in the world, 400 random cases (at the base, at the top, next to it, away from it, perk or not, ladder
 --     already finished, ladder heights): run makes the same calls in the same order as stock, for both actions
 --  B. a worker not in the world: stock raises indexing the nil location; patched aborts before touching the ladder,
 --     one log line (first time and every 100th)
---  C. off: not applied (AOC installed, its fix of this bug not in the slot: applied; aoc_best_of_test); one action moved: the other one is still guarded (logged); both moved: not applied
+--  C. off: not applied (the other mod installed, its fix of this bug not in the slot: applied; other_best_of_test); one action moved: the other one is still guarded (logged); both moved: not applied
 -- Usage: luarun.exe <lua dll> ladder_worker_unplaced_test.lua <stock build_ladder_adjacent_action.lua>
 --        <stock teardown_ladder_adjacent_action.lua> <stonehearth_expanded_bugfix_server.lua>
 local BUILD_PATH, TEAR_PATH, MOD_PATH = arg[1], arg[2], arg[3]
@@ -35,7 +35,7 @@ local function world(opts)
    opts = opts or {}
    W = { log = {}, listen = {}, calls = {}, config = opts.config or {} }
    _G.stonehearth_expanded_bugfix = nil
-   _G.aoc = opts.aoc
+   _G.aoc = opts.other_mod
    _G.class = class
    _G._radiant = { om = { Entity = 'Entity' }, csg = { Point3 = setmetatable({ unit_y = P(0, 1, 0) }, { __call = function(_, x, y, z) return P(x, y, z) end }) } }
    _G.require = function(p)
@@ -140,8 +140,8 @@ expect(count('a ladder while not in the world; aborted instead of a script error
 -- C
 world({ config = { ['mods.stonehearth_expanded_bugfix.ladder_worker_unplaced'] = false } })
 expect(W.BLA.run == W.stock_build and has('ladder_worker_unplaced: NOT applied (off'), 'C: off')
-world({ aoc = {} })
-expect(W.BLA.run ~= W.stock_build and has('ladder_worker_unplaced: applied'), 'C: AOC installed, its V-1120 not in the slot: ours applies (aoc_best_of_test)')
+world({ other_mod = {} })
+expect(W.BLA.run ~= W.stock_build and has('ladder_worker_unplaced: applied'), 'C: the other mod installed, its fix not in the slot: ours applies (other_best_of_test)')
 world({ build_src = '\n' .. BUILD_SRC })
 expect(W.BLA.run == W.stock_build and W.TLA.run ~= W.stock_tear and has('ladder_worker_unplaced: only part applied (build: not the stock one') and has('ladder_worker_unplaced: applied'), 'C: build moved -> teardown still guarded')
 world({ tear_src = '\n' .. TEAR_SRC })

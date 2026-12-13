@@ -1,0 +1,9 @@
+SHEXPDIFF 1
+base ECEDEE14D7CAB73FAD8CB176E5BFA9D4C2EBAECF02CC548A08C037F86742F433 419
+result E8FEC6015A12C748F43F1FCB0178C0C0583A8022E3547A02197EEACED772DF4D 419
+@ 9 1 1
+local stonehearth_expanded_baked_ok, stonehearth_expanded_baked = pcall(require, 'stonehearth.stonehearth_expanded.baked') stonehearth_expanded_baked_ok = stonehearth_expanded_baked_ok and type(stonehearth_expanded_baked) == 'table'   -- [stonehearth_expanded] (the game's require answers nil for a missing module: radiant/lib/env.lua:45-74)
+@ 379 1 1
+            if stonehearth_expanded_baked_ok and stonehearth_expanded_baked.on('storage_owner_change') then inventory:remove_stockpile(self._entity) stonehearth_expanded_baked.ran('storage_owner_change', 'a stockpile changed owner: it left the old inventory\'s stockpile list (stock stockpile_component.lua:376-381)') else inventory:remove_storage(self._entity) end   -- [stonehearth_expanded] storage_owner_change: stock passes the entity to remove_storage, which takes an id (inventory.lua:427), and the stockpile was added with add_stockpile (:385-386), so it stayed in the old inventory's stockpile list and a move back asserted (inventory.lua:527); ours undoes the add_stockpile
+@ 391 1 1
+if stonehearth_expanded_baked_ok then stonehearth_expanded_baked.own('storage_owner_change', StockpileComponent, '_assign_to_player', StockpileComponent._assign_to_player, { 'v375_ownership.lua' }) end   -- [stonehearth_expanded]

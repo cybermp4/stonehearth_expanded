@@ -143,33 +143,96 @@ To upload (the user, when ready):
 
 '@
 $want['..\workshop_description.txt'] = @'
-[h1]Stonehearth Expanded 1.0[/h1]
-Stonehearth Expanded makes Stonehearth run faster and use less memory, and fixes many bugs and memory leaks of the base game and of Stonehearth ACE. It works with and without ACE, and your saves stay compatible with the base game.
+[h1]Stonehearth Expanded 1.1[/h1]
+Stonehearth Expanded makes Stonehearth run faster, stutter less, use less memory and load quicker, and fixes many bugs, crashes and memory leaks of the base game and of Stonehearth ACE. It works with and without ACE, and your saves stay compatible with the base game.
+
+[b]Subscribing to this item does not install Stonehearth Expanded.[/b] Most of its work happens in the game's program files, which a Workshop mod cannot change, so it is a separate download with its own small launcher: [url=https://github.com/cybermp4/stonehearth_expanded/releases]get it on GitHub[/url].
 
 [h2]Highlights[/h2]
 [list]
-[*][b]Faster:[/b] our test towns ran 27-32 % faster than the base game (200 hearthlings at 4x: 3.15x instead of 2.39x).
-[*][b]Less memory:[/b] 2.9-4.5 GB less in those towns, and many memory leaks fixed.
+[*][b]Higher frame rate (new in 1.1):[/b] about 100 frames per second instead of the base game's 69 in a 200-hearthling town, 131 instead of 82 in a 100-hearthling town.
+[*][b]Faster:[/b] our test towns ran 27-32 % faster than the base game.
+[*][b]Smoother:[/b] about 30 % fewer stuttering frames in a 200-hearthling town, almost none left in a 100-hearthling town.
+[*][b]Less memory:[/b] 3.1-4.6 GB less in those towns, and many memory leaks fixed.
 [*][b]Faster loading:[/b] a big save loads in about 40 seconds instead of 2 minutes.
-[*][b]Fewer problems:[/b] dozens of crashes, script errors and stuck states fixed: stuck buildings, ignored move orders, items dropped on the ground, music that goes silent and more.
-[*][b]New options:[/b] ranged kiting, compact command buttons, a building template grid, hearthling names on Left Alt, a chat sound and emojis, and on / off rows for the Building, Combat and Pet Expansion and Improved Follow Camera mods.
-[*][b]Modern interface:[/b] an up-to-date browser for the game's UI, plus Discord status and invites.
+[*][b]Fewer problems:[/b] no more black screen at start-up, and dozens of crashes and stuck states fixed.
+[*][b]Modern interface:[/b] an up-to-date browser for the game's UI, new graphics options, Discord status and invites.
+[/list]
+
+[h2]Measured against the base game[/h2]
+Same PC, same saves, ACE on, 15 minutes each. Your numbers depend on your PC and your town.
+[table]
+[tr][th] [/th][th]Base game[/th][th]Stonehearth Expanded 1.1[/th][/tr]
+[tr][td]200 hearthlings at speed 1: frames per second[/td][td]69[/td][td]100 (44 % more)[/td][/tr]
+[tr][td]100 hearthlings at speed 1: frames per second[/td][td]82[/td][td]131 (60 % more)[/td][/tr]
+[tr][td]200 hearthlings at 4x: speed reached[/td][td]2.39x[/td][td]3.15x (32 % faster)[/td][/tr]
+[tr][td]200 hearthlings: frames under 15 fps[/td][td]21.8 %[/td][td]15.2 %[/td][/tr]
+[tr][td]200 hearthlings: memory used[/td][td]11.2 GB[/td][td]6.6 GB[/td][/tr]
+[tr][td]100 hearthlings at 1x: speed reached[/td][td]0.77x[/td][td]0.97x (27 % faster)[/td][/tr]
+[tr][td]100 hearthlings: frames under 15 fps[/td][td]20.6 %[/td][td]1.2 %[/td][/tr]
+[tr][td]100 hearthlings: memory used[/td][td]8.7 GB[/td][td]5.5 GB[/td][/tr]
+[/table]
+
+[h2]Bug fixes[/h2]
+[list]
+[*][b]Crashes:[/b] engine crashes while building and in long sessions, and the black screen at start-up.
+[*][b]Carrying:[/b] hearthlings no longer drop what they carry on the way to a task; backpacks are unloaded into storage, not onto the ground.
+[*][b]Building:[/b] walls with tall door or window holes, digs that stopped until you loaded the save again, and cancelled furniture no longer stall a building.
+[*][b]Combat:[/b] move orders work in big towns, soldiers can rescue downed hearthlings again, chases follow enemies round corners, and with ACE ranged units back away again.
+[*][b]Sound:[/b] music no longer goes silent in long or busy sessions.
+[*][b]Interface:[/b] the black screen after Load Game, windows dragged off the top of the screen, the Mods screen's "Open folder" button, empty crafter windows.
+[*][b]Memory leaks[/b] in the engine, the game's scripts and the interface (sleep alarms, building templates, ACE windows and more).
+[*][b]ACE:[/b] script errors, stuck quests, hauling, the Firstbloom egg hunt, healers, and soldiers going back to bed in a loop.
+[/list]
+Everything is listed in the [url=https://github.com/cybermp4/stonehearth_expanded/releases]release notes[/url].
+
+[h2]New options[/h2]
+In the game's Settings, Gameplay tab, "Stonehearth Expanded" block; each one can be switched on or off:
+[list]
+[*][b]Ranged kiting:[/b] ranged units back away from melee enemies before their next shot.
+[*][b]Leftover animals leave:[/b] hunt animals nobody hunted leave after a day.
+[*][b]Compact command buttons[/b] for hearthlings with many commands.
+[*][b]Template grid with folders[/b] for building templates.
+[*][b]Chat sound and emojis[/b] in multiplayer.
+[*][b]On / off rows[/b] for the Building, Combat and Pet Expansion and Improved Follow Camera Workshop mods.
+[*][b]Unreachable storage warning[/b] (off until you turn it on).
+[/list]
+Also new: tap [b]Left Alt[/b] to show your hearthlings' names, a [b]Refresh[/b] button on the Mods screen, and a choice of script memory manager for PCs with 16 GB or more (System tab).
+
+[h2]The launcher[/h2]
+[list]
+[*]Installs and updates with one button, and backs up your saves first.
+[*][b]Uninstall[/b] puts every game file back, byte for byte.
+[*][b]Play without Expanded[/b] starts the base game (your other mods still load).
+[*]Tells you when a new release is out, and writes a bug report for you.
+[*]In English or Russian.
+[/list]
+
+[h2]Works with[/h2]
+[list]
+[*][b]ACE[/b] (optional): the current Workshop version is supported.
+[*][b]Mods that fix the same bugs:[/b] both can be installed together. When both fix the same bug, only one fix runs. There is nothing to set. This is still a work in progress ([url=https://github.com/cybermp4/stonehearth_expanded/issues/11]what's next[/url]).
+[*][b]Other mods[/b], and [b]multiplayer[/b] (for gameplay options, the host's settings count).
+[*][b]Your saves[/b] stay compatible with the base game.
+[*][b]Translation mods:[/b] all of Stonehearth Expanded's in-game texts are in one file, so a translation mod can translate them too ([url=https://github.com/cybermp4/stonehearth_expanded/blob/public/docs/translating.md]translator's guide[/url]).
 [/list]
 
 [h2]Get Stonehearth Expanded[/h2]
-[url=https://github.com/cybermp4/stonehearth_expanded/releases]github.com/cybermp4/stonehearth_expanded/releases[/url]
-Download the setup (or the zip) and run it, press INSTALL, then PLAY. It installs into your Stonehearth folder and backs up your saves first; Settings -> Uninstall puts every game file back. Windows 10 or 11, 64-bit.
+[olist]
+[*]Download the setup (or the zip) from [url=https://github.com/cybermp4/stonehearth_expanded/releases]github.com/cybermp4/stonehearth_expanded/releases[/url] and run it.
+[*]Press [b]INSTALL[/b]. Your saves are backed up first.
+[*]Press [b]PLAY[/b].
+[/olist]
+You need Windows 10 or 11 (64-bit) and Stonehearth from Steam. The files are not code-signed yet, so Windows may warn: click "More info", then "Run anyway".
 
 [h2]What this Workshop item does[/h2]
-[b]This Workshop item is only a reminder.[/b] Most of Stonehearth Expanded's work happens in the game's program files, which a Workshop mod cannot change, so it is a separate download with its own small launcher. This item shows a short message on the title screen and a "Get Stonehearth Expanded" button under Mods when the launcher is not installed, both to the download page. With an older version installed, it says that a new version is out. Once the current version is installed, this item stays silent, and you can unsubscribe from it.
+It is only a reminder. Without the launcher, it shows a short message on the title screen and a "Get Stonehearth Expanded" button under Mods, both to the download page ("Don't show again" turns the message off). With an older version installed, it says that a new version is out. Once the current version is installed, it stays silent, and you can unsubscribe from it.
+If you chose "Play without Expanded" in the launcher, the message appears too: that start is the game without Stonehearth Expanded.
 
-[h2]Notes[/h2]
-[list]
-[*]The message can be turned off with its "Don't show again" button.
-[*]If you have the launcher and chose "Play without Expanded", the message appears too: that start is the game without Stonehearth Expanded (your other mods still load).
-[*]Not affiliated with or endorsed by Radiant Entertainment or Riot Games.
-[/list]
+[h2]Problems and ideas[/h2]
+Press [b]Bug report[/b] in the launcher, then post it on [url=https://github.com/cybermp4/stonehearth_expanded/issues]GitHub[/url] or on our [url=https://discord.com/invite/GmRGnuyyxT]Discord[/url].
 
+Not affiliated with or endorsed by Radiant Entertainment or Riot Games. Stonehearth Expanded is a standalone project, not affiliated with ACE (Authorized Community Expansion) or its team.
 '@
 $bad = 0
 foreach ($k in $want.Keys) {

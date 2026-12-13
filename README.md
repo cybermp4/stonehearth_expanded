@@ -3,40 +3,49 @@
 Stonehearth Expanded makes **Stonehearth** run better and use less memory. It fixes engine-level bugs and memory leaks
 of the base game, and includes optional bug fixes for the **Stonehearth ACE** mod.
 
-### ⬇ [Download the latest release](https://github.com/cybermp4/stonehearth_expanded/releases) (currently 1.0)
+### ⬇ [Download the latest release](https://github.com/cybermp4/stonehearth_expanded/releases) (currently 1.1)
 
 ## Highlights
 
+- **Higher frame rate (new in 1.1):** about 100 frames per second instead of the base game's 69 in our 200-hearthling
+  town, and 131 instead of 82 in the 100-hearthling town.
 - **Faster:** our test towns ran 27–32 % faster than the base game.
-- **Less memory:** 2.9–4.5 GB less in those towns, and many memory leaks fixed.
+- **Less memory:** 3.1–4.6 GB less in those towns, and many memory leaks fixed.
 - **Faster loading:** loading a big save takes about 40 seconds instead of 2 minutes.
 - **Fewer problems:** no more black screen at start-up, and dozens of crashes and stuck states fixed.
 - **Modern interface:** an up-to-date browser for the game's UI, plus new graphics options and Discord invites.
 - **Better gameplay fixes:** hearthlings no longer drop what they carry on the way, move orders work in big towns,
   stuck buildings carry on, and new options in Settings (ranged kiting, compact command buttons, a template grid and
-  more). Everything new in 1.0 is in the [release notes](https://github.com/cybermp4/stonehearth_expanded/releases).
+  more). Everything new in 1.1 is in the [release notes](https://github.com/cybermp4/stonehearth_expanded/releases).
 - **Works with ACE and without it.** Your saves stay compatible with the base game.
 
 ## Measured against the base game
 
-Same PC, same saves, ACE on, 15 minutes each (Beta 4 with ACE 0.9.6.22b, 1.0 with ACE 0.9.6.22c). Your numbers depend
-on your PC and your town. The difference column compares 1.0 with the base game.
+Same PC, same saves, ACE on, 15 minutes each (Beta 4 with ACE 0.9.6.22b, 1.0 with ACE 0.9.6.22c, 1.1 with ACE
+0.9.6.23). Your numbers depend on your PC and your town. The difference column compares 1.1 with the base game.
 
 **Big town: 200 hearthlings at 4x speed**
 
-| | Base game | Beta 4 | 1.0 | Difference |
-|---|---|---|---|---|
-| Speed reached (4x is the goal) | 2.39x | 3.20x | 3.15x | **32 % faster** |
-| Stuttering frames (under 15 fps) | 21.8 % | 15.0 % | 12.6 % | about 40 % fewer |
-| Memory used | 11.2 GB | 7.0 GB | 6.7 GB | **4.5 GB less** |
+| | Base game | Beta 4 | 1.0 | 1.1 | Difference |
+|---|---|---|---|---|---|
+| Speed reached (4x is the goal) | 2.39x | 3.20x | 3.15x | 3.15x | **32 % faster** |
+| Stuttering frames (under 15 fps) | 21.8 % | 15.0 % | 12.6 % | 15.2 % | about 30 % fewer |
+| Memory used | 11.2 GB | 7.0 GB | 6.7 GB | 6.6 GB | **4.6 GB less** |
 
 **Medium town: 100 hearthlings at 1x speed**
 
-| | Base game | Beta 4 | 1.0 | Difference |
+| | Base game | Beta 4 | 1.0 | 1.1 | Difference |
+|---|---|---|---|---|---|
+| Speed reached (1x is the goal) | 0.77x | 0.98x | 0.97x | 0.97x | **27 % faster** |
+| Stuttering frames (under 15 fps) | 20.6 % | 1.1 % | 1.2 % | 1.2 % | almost none left |
+| Memory used | 8.7 GB | 6.1 GB | 5.8 GB | 5.5 GB | **3.1 GB less** |
+
+**Frames per second** (game speed 1, Ultra shadows; measured on 1.1 development builds)
+
+| | Base game | 1.0 | 1.1 | Difference |
 |---|---|---|---|---|
-| Speed reached (1x is the goal) | 0.77x | 0.98x | 0.97x | **27 % faster** |
-| Stuttering frames (under 15 fps) | 20.6 % | 1.1 % | 1.2 % | almost none left |
-| Memory used | 8.7 GB | 6.1 GB | 5.8 GB | **2.9 GB less** |
+| Big town (200 hearthlings) | 69 fps | 61 fps | 100 fps | **44 % more** |
+| Medium town (100 hearthlings) | 82 fps | 79 fps | 131 fps | **60 % more** |
 
 ## Install
 
@@ -54,7 +63,7 @@ You need Windows 10 or 11 (64-bit) and Stonehearth from Steam. ACE is optional.
 <summary><b>More install details</b></summary>
 
 - The game folder's path must be at most about 110 characters (`D:\SteamLibrary\steamapps\common\Stonehearth` is fine).
-- ACE: Workshop 0.9.6.22c (the current one) is supported; 0.9.6.22, 0.9.6.22b and 0.9.6.21b work too.
+- ACE: Workshop 0.9.6.23 (the current one) is supported; 0.9.6.22 (up to 0.9.6.22c) and 0.9.6.21b work too.
 - Save backups go to `Documents\Stonehearth Expanded\Save backups`.
 - **Play without Expanded** in the launcher starts the base game (your other mods still load).
 - No game files are shipped: the launcher patches your own installation and keeps the original files, so it can
@@ -102,6 +111,9 @@ Where the files are (game folder = `<Steam library>/steamapps/common/Stonehearth
 <details>
 <summary><b>Speed and loading</b></summary>
 
+- **Drawing (new in 1.1):** each frame does much less work (objects and shadows that are not on screen are skipped,
+  results that did not change are reused), with the same picture: about 64 % more frames per second than 1.0.
+- **Start-up (new in 1.1):** the game keeps the item catalog it builds at start and reuses it at the next start.
 - Faster pathfinding: the engine's path searches do much less repeated work.
 - A faster script engine: the game's Lua rebuilt from source with a faster memory allocator and cheaper object
   handling; many hot engine and script paths made cheaper (sensors, regions, navigation, AI planning).
@@ -188,8 +200,8 @@ Most of these fix a base-game bug.
 <details>
 <summary><b>Stonehearth ACE fixes</b> (optional, load only with ACE)</summary>
 
-All ACE fixes are in their own mod, `stonehearth_expanded_ace`. It checks your ACE version (0.9.6.22b, 0.9.6.22,
-0.9.6.21b) and steps aside wherever ACE has fixed something itself.
+All ACE fixes are in their own mod, `stonehearth_expanded_ace`. It checks your ACE version (0.9.6.23,
+0.9.6.22 up to 0.9.6.22c, 0.9.6.21b) and steps aside wherever ACE has fixed something itself.
 
 - **Performance and memory:** restock errands leaking a search cache and background job each; old restock directors
   kept in memory; shop stocking stalls of over a second; cached path, building-cost and harvest lookups; the item

@@ -6,7 +6,7 @@
 -- on a small model: towns A and B with inventories (adding an item sets its player id, as stock Inventory:_add_item_internal
 -- does), a player without an inventory ('critters'), a hearthling with a carry block, a backpack (stock storage add_item:
 -- the given owner's inventory, else the backpack's own town's) and a work player ("Working for").
---  A. the guard: applied by default; off with false; a moved function (either one) -> stands down (AOC: applied), nothing replaced
+--  A. the guard: applied by default; off with false; a moved function (either one) -> stands down (the other mod: applied), nothing replaced
 --  B. the bug, stock vs fixed: (1) working for B with a home-town item in hand (after an old-town errand picked it up past the switch,
 --     which itself drops the hands), the next pickup for the new town stows it under the new town; (2) switched back while carrying a work-town item; (3) a lent hearthling stows a
 --     work-town item with no owner given (goes to its home town); (4) a lent hearthling's pickup without an owner
@@ -107,7 +107,7 @@ local function world(opts)
    W.config['mods.stonehearth_expanded_bugfix.animal_despawn'] = W.config['mods.stonehearth_expanded_bugfix.animal_despawn'] or false
    W.inv = { A = make_inventory('A'), B = make_inventory('B') }   -- 'critters' has none
    _G.stonehearth_expanded_bugfix = nil
-   _G.aoc = opts.aoc
+   _G.aoc = opts.other_mod
    _G.stonehearth_ace = nil
    local nolog = setmetatable({}, { __index = function() return function() end end })
    _G.stonehearth = {
@@ -181,15 +181,15 @@ expect(has('lent_worker_items: NOT applied (off (mods.stonehearth_expanded_bugfi
 expect(W.PCB.run == W.stock_run and radiant.entities.pickup_item == W.stock_pickup, 'A: off -> both stock')
 world({ config = { ['mods.stonehearth_expanded_bugfix.lent_worker_items'] = 'off' } })
 expect(has('lent_worker_items: NOT applied (off'), 'A: "off" (the switch rule) is off')
-world({ aoc = {} })
-expect(has('lent_worker_items: applied') and W.PCB.run ~= W.stock_run, 'A: AOC: applied (AOC has no fix of this bug)')
+world({ other_mod = {} })
+expect(has('lent_worker_items: applied') and W.PCB.run ~= W.stock_run, 'A: the other mod: applied (the other mod has no fix of this bug)')
 world({ pcb_src = '\n' .. PCB_SRC })
 expect(has('lent_worker_items: NOT applied (PutCarryingInBackpack:run is not the stock one') and W.PCB.run == W.stock_run
        and radiant.entities.pickup_item == W.stock_pickup, 'A: moved put_carrying_in_backpack -> nothing replaced')
 world({ pickup_src = PICKUP_SRC:gsub('^local entities = %.%.%.\n', 'local entities = ...\n\n', 1) })
 expect(has('lent_worker_items: NOT applied (radiant.entities.pickup_item is not the stock one') and W.PCB.run == W.stock_run
        and radiant.entities.pickup_item == W.stock_pickup, 'A: moved pickup_item -> nothing replaced')
-print('A ok (default on; off; AOC; moved functions stand down)')
+print('A ok (default on; off; the other mod; moved functions stand down)')
 
 -- B: the four ways an item went to the wrong town, stock vs fixed -----------------------------------------------------------
 local function case_switch_carried(fixed)          -- (1) home item in hand, "Working for" -> B, next B pickup clears the hands

@@ -1,0 +1,17 @@
+SHEXPDIFF 1
+base 3F174D5C81EE902F9DF19D183DF8BC55A5B46940777F82E06867753E9E3C723F 114
+result 7624C8FFD34C8F135EC94AA930C1A32893F5E498BA121D4104E4EF256A3BB300 114
+@ 25 1 1
+local stonehearth_expanded_baked_ok, stonehearth_expanded_baked = pcall(require, 'stonehearth.stonehearth_expanded.baked'); stonehearth_expanded_baked_ok = stonehearth_expanded_baked_ok and type(stonehearth_expanded_baked) == 'table'   -- [stonehearth_expanded] base-game fixes baked into this file (stonehearth_expanded/baked.lua explains them)
+@ 27 1 1
+local function stonehearth_expanded_pool(options) if not (stonehearth_expanded_baked_ok and stonehearth_expanded_baked.on('proxy_pool_mode')) then return '' end return '|' .. (options.destination_region and 'd' or '-') .. (options.adjacent_region and 'a' or '-') end   -- [stonehearth_expanded] proxy_pool_mode: the pool key also names the regions a proxy was made with (radiant entities.lua:52-59 sets them at creation only), see :35
+@ 34 1 1
+   self._use_cached = args.options.cached   self._stonehearth_expanded_pool = self._use_cached and stonehearth_expanded_pool(args.options) or ''   -- [stonehearth_expanded] proxy_pool_mode: stock pools proxies by uri only (:38, :98-105), so a proxy made for a run that stops next to the spot (no regions, run_to_location_action.lua:30-34) served a run that must end on the spot, and the reverse
+@ 37 1 1
+      local entities = _entity_cache[args.uri .. self._stonehearth_expanded_pool]
+@ 68 1 1
+if stonehearth_expanded_baked_ok then stonehearth_expanded_baked.own('proxy_pool_mode', CreateEntity, 'start_thinking', CreateEntity.start_thinking, { 'v602_typed_pool.lua' }) end   -- [stonehearth_expanded]
+@ 97 1 1
+         local uri = self._new_entity:get_uri() .. (self._stonehearth_expanded_pool or '')   -- [stonehearth_expanded] proxy_pool_mode: back into the pool it was taken for
+@ 112 1 1
+if stonehearth_expanded_baked_ok then stonehearth_expanded_baked.own('proxy_pool_mode', CreateEntity, '_destroy_proxy_entity', CreateEntity._destroy_proxy_entity, { 'v602_typed_pool.lua' }) end   -- [stonehearth_expanded]

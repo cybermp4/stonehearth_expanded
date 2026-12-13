@@ -1,0 +1,9 @@
+SHEXPDIFF 1
+base 618B176D874D3E4AFA22E7C07E59248AF4104080F27932FABDA217F228BD8F62 168
+result FD5A6EAE62DABD0F3E24692FBCC82D442D2E6D2A414897A5DC4939C896EB30DA 168
+@ 3 1 1
+local stonehearth_expanded_baked_ok, stonehearth_expanded_baked = pcall(require, 'stonehearth.stonehearth_expanded.baked'); stonehearth_expanded_baked_ok = stonehearth_expanded_baked_ok and type(stonehearth_expanded_baked) == 'table'   -- [stonehearth_expanded] (baked.lua explains it)
+@ 55 1 1
+   if stonehearth_expanded_baked_ok and self._sv.timer then stonehearth_expanded_baked.ran('net_worth_wait_continue', 'continue() without suspend(): the running net-worth timer was kept') return end if self._sv._remaining_time >= 0 then   -- [stonehearth_expanded] net_worth_wait_continue: suspend() (:46-53) destroys the timer and keeps the rest of it; a continue() while _sv.timer still runs (an encounter started while its town was suspended, MP) made a second timer over it, and the first one went on checking and triggering with no owner
+@ 62 1 1
+if stonehearth_expanded_baked_ok then stonehearth_expanded_baked.own('net_worth_wait_continue', WaitForNetWorthEncounter, 'continue', WaitForNetWorthEncounter.continue, { 'v1556_errguards2.lua' }, { switch = false }) end   -- [stonehearth_expanded]

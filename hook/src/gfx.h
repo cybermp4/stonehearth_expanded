@@ -49,8 +49,14 @@ struct Opt {
     int anim = 1;       // animation: 0 = CPU (stock), 1 = CPU multi-threaded (client_perf.h anim_mode; exact, 6+ cores).
                         // Default multi-threaded since 2026-11-22 (user: all fixes on by default), the same as app.js's
                         // row; a saved 0 keeps CPU. Without pose workers (under 6 cores) it runs as CPU (am_wanted_mode).
-    bool pipeEq(const Opt& o) const { return scale == o.scale && ao == o.ao; }
-    bool eq(const Opt& o) const { return pipeEq(o) && fps == o.fps && vsync == o.vsync && particles == o.particles && anim == o.anim; }
+    int lod0 = 0;       // distant detail: 0 = the game's two levels of detail (stock), 1 = full detail at every distance
+                        // (client_perf.h lod0: one LOD 0 pass instead of the LOD 0 / LOD 1 slices). A look change, off by
+                        // default (the user said yes for RC 3, 2026-12-12)
+    int fog = -1;       // distance fog (fog_mode): -1 = features.ini gfx_fog_screen, 0 = the game's pass, 1 = one screen pass,
+                        // 2 = no distance fog (a test reference only). 0..2 only from test scripts (the gfx command key q);
+                        // the settings screen never sends it
+    bool pipeEq(const Opt& o) const { return scale == o.scale && ao == o.ao && fog == o.fog; }
+    bool eq(const Opt& o) const { return pipeEq(o) && fps == o.fps && vsync == o.vsync && particles == o.particles && anim == o.anim && lod0 == o.lod0; }
 };
 // The ambient occlusion row offers two choices (user, 2026-11-20): Game default / Enhanced. kAoOn is the step
 // "Enhanced" stands for - the only place it is set: the hook sends it to the settings screen with the availability
@@ -65,6 +71,12 @@ static const uint32_t kRvaResMan = 0x3965A78;           // Modules::resMan() poi
 static SRWLOCK g_lock = SRWLOCK_INIT;
 static Opt g_opt;                                       // wanted (settings file + overrides)
 static Opt g_applied;                                   // vsync / fps actually in effect (render thread)
+// distant detail (Opt.lod0): client_perf.h's drawGeometry + lodLevels hooks read g_lod0 on the render thread; it is
+// set there once per frame (hk_SwapBuffers) from the wanted value, and only while both hooks are in place
+static volatile LONG g_lod0;
+static bool g_lod0Hooked;                               // set by client_perf.h's install (both hooks in place)
+static bool lod0_wanted() { return g_feat.gfx && g_feat.gfxLod0 != 0; }   // gfx_lod0=0: kill switch, hooks not installed
+static bool lod0_active() { return g_lod0 != 0; }
 static bool g_haveFile;
 static std::wstring g_settingsPath;
 static FILETIME g_settingsTime;
@@ -88,6 +100,8 @@ static void sanitize(Opt& o) {
     o.fps = o.fps <= 0 ? 0 : clampi(o.fps, 20, 500); o.vsync = clampi(o.vsync, -1, 1); o.ao = clampi(o.ao, 0, 3);
     o.particles = clampi(o.particles, 0, 3);
     o.anim = clampi(o.anim, 0, 1);
+    o.lod0 = clampi(o.lod0, 0, 1);
+    o.fog = clampi(o.fog, -1, 2);
 }
 // tolerant reader for one flat JSON object: "key" : number | true | false
 static bool json_int(const std::string& obj, const char* key, int& out) {
@@ -107,6 +121,7 @@ static void apply_overrides(Opt& o) {                     // features.ini (scrip
     if (g_feat.gfxVsync != -999) o.vsync = g_feat.gfxVsync;
     if (g_feat.gfxParticles != -999) o.particles = g_feat.gfxParticles;
     if (g_feat.gfxAo != -999) o.ao = g_feat.gfxAo;
+    if (g_feat.gfxLod0 > 0) o.lod0 = g_feat.gfxLod0;      // (gfx_lod0=0 is the kill switch: lod0_wanted)
     sanitize(o);
 }
 static void log_opt(const char* what, const Opt& o);
@@ -134,6 +149,7 @@ static bool read_settings(Opt& o, bool requireKey) {
         o.ao = o.ao > 0 ? kAoOn : 0;                     // two-choice row: a saved older step is Enhanced
                                                           // (a saved gi_quality is ignored: GI was removed)
         json_int(obj, "anim_mode", o.anim);
+        json_int(obj, "lod0", o.lod0);
         // the game's own VSync box (GLFW 3.0 never applies it while DWM composition is on, i.e. always since Windows 8):
         // only once the player has CHANGED it in the settings screen (app.js writes vsync_managed 2 then). The stock
         // default is "unticked", and applying that would turn a driver-default VSync off for players who never touched
@@ -153,9 +169,10 @@ static void ui_cmd(const char* path, size_t n, char* reply, size_t replyCap) {
     size_t slash = p.find('/', sizeof(brand::kGfx) - 1);
     if (slash == std::string::npos) {                    // availability ping; the reply says which optional rows to show
         // "anim=<0|1>_a<Enhanced step>" (fits brand.h's 16-byte reply)
-        if (reply && replyCap) snprintf(reply, replyCap, "anim=%d_a%d", g_animAvail ? 1 : 0, kAoOn);
-        logf("gfx: settings screen asked whether the options are available - answered yes (anim=%d, Enhanced AO step %d)",
-             g_animAvail ? 1 : 0, kAoOn);
+        // "_l1": the distant detail row can run (both of its hooks are in place)
+        if (reply && replyCap) snprintf(reply, replyCap, "anim=%d_a%d_l%d", g_animAvail ? 1 : 0, kAoOn, g_lod0Hooked ? 1 : 0);
+        logf("gfx: settings screen asked whether the options are available - answered yes (anim=%d, Enhanced AO step %d, distant detail %s)",
+             g_animAvail ? 1 : 0, kAoOn, g_lod0Hooked ? "available" : "not available");
         return;
     }
     const char* s = p.c_str() + slash + 1;
@@ -173,6 +190,8 @@ static void ui_cmd(const char* path, size_t n, char* reply, size_t replyCap) {
         else if (k == 'a') o.ao = (int)v;
         // ('g', the removed global illumination, and any other key: ignored)
         else if (k == 'm') o.anim = (int)v;
+        else if (k == 'l') o.lod0 = (int)v;
+        else if (k == 'q') o.fog = (int)v;            // test scripts only (fog_on)
         s = end; while (*s == '_') s++;
     }
     apply_overrides(o);
@@ -184,8 +203,8 @@ static void ui_cmd(const char* path, size_t n, char* reply, size_t replyCap) {
     if (pipe && !g_disabled) InterlockedExchange(&g_reload, 1);
 }
 static void log_opt(const char* what, const Opt& o) {
-    logf("gfx: %s render_scale=%d%% fps_limit=%d vsync=%d particles=%d ao_quality=%d anim_mode=%d", what, o.scale, o.fps, o.vsync,
-         o.particles, o.ao, o.anim);
+    logf("gfx: %s render_scale=%d%% fps_limit=%d vsync=%d particles=%d ao_quality=%d anim_mode=%d lod0=%d fog=%d", what, o.scale, o.fps, o.vsync,
+         o.particles, o.ao, o.anim, o.lod0, o.fog);
 }
 static void poll_settings() {                                                // render thread, about once a second
     if (g_noUser) return;
@@ -274,6 +293,38 @@ static std::string seam_chain(bool up) {
     return up ? s + post_chain("ShExpSeam") : s;
 }
 
+// Distance fog as one screen pass (features.ini gfx_fog_screen; RC 3, user 2026-12-12 "the fog thing we can include
+// here for this coming build"). The high-quality pipeline's Fog stage draws every opaque object with a FOG context
+// again in the far part of the view (DrawGeometry class="~Translucent" context="FOG" frustum_start="0.7": a scene query
+// over the grid cells plus one batch per object; pass_cull.h already skips the objects nearer than farPlane / sqrt 2,
+// which cannot change a pixel). Here the stage's DrawGeometry becomes one DrawQuad (stonehearth_expanded/fog_screen):
+// the same fog formula (utilityLib/fog.glsl calcFogFac), the same sky colour (SkyTemp, same coordinates), the same
+// blend state, but the depth of the pixel's visible surface read from the G-buffer (colour buffer 0 .r = -viewPos.z,
+// written by the attribute pass; 0 where nothing was drawn). The one difference: objects whose material has no FOG
+// context but writes the G-buffer (buildings: building.material.json) now fade into the fog like the terrain next to
+// them. The stage keeps its id, so whatever switches the stock Fog stage off at run time switches this off too. The
+// low-quality pipeline (no G-buffer) keeps the stock pass. A shader that does not compile falls back to the stock
+// pipeline (g_checkFrames).
+static int fog_mode(const Opt& o) { return g_disabled ? 0 : o.fog >= 0 ? o.fog : (g_feat.gfxFogScreen ? 1 : 0); }
+static bool fog_on(const Opt& o) { return fog_mode(o) != 0; }
+static bool fog_quad(std::string& x, size_t s, size_t& e, bool none) {
+    size_t g = x.find("<DrawGeometry", s);
+    if (g == std::string::npos || g >= e) return false;
+    size_t ge = x.find("/>", g);
+    if (ge == std::string::npos || ge >= e) return false;
+    ge += 2;
+    std::string el = x.substr(g, ge - g);
+    if (el.find("context=\"FOG\"") == std::string::npos || el.find("class=\"~Translucent\"") == std::string::npos) return false;
+    if (x.find("<DrawGeometry", ge) < e) return false;                     // exactly one draw in the stage
+    size_t sky = x.find("sampler=\"skySampler\" sourceRT=\"SkyTemp\"", s);
+    if (sky == std::string::npos || sky > g) return false;                 // the sky colour is bound before the draw
+    std::string rep = "<BindBuffer sampler=\"depths\" sourceRT=\"GBuffers\" bufIndex=\"0\" />\n"
+                      "         <DrawQuad material=\"materials/stonehearth_expanded_post.material.json\" context=\"SHEXP_FOG\" />";
+    if (none) rep = "<!-- no distance fog (gfx command q2: a test reference) -->";
+    x.replace(g, ge - g, rep); e += rep.size() - (ge - g);
+    return true;
+}
+
 enum { PIPE_HQ = 0, PIPE_LQ = 1, PIPE_N = 2 };
 static const char* kPipeNames[PIPE_N] = { "forward_postprocess", "forward" };
 
@@ -348,11 +399,19 @@ static std::string transform(const std::string& in, const Opt& o, int kind = PIP
         if (ok) { x.swap(t); logf("gfx: pipeline: enhanced ambient occlusion, step %d (%d samples, radius %.2f, strength %.2f)", o.ao, st.samples, st.radius, st.strength); }
         else logf("gfx: pipeline: enhanced ambient occlusion NOT applied (stage text differs from the stock layout)");
     }
+    if (fog_on(o)) {
+        std::string t = x; size_t s, e;
+        if (find_stage(t, "Fog", s, e) && fog_quad(t, s, e, fog_mode(o) == 2)) {
+            x.swap(t);
+            if (fog_mode(o) == 2) logf("gfx: pipeline: NO distance fog (test reference, gfx command q2)");
+            else logf("gfx: pipeline: distance fog as one screen pass (fog_screen: the Fog stage reads the G-buffer depth instead of drawing the distant objects again)");
+        } else logf("gfx: pipeline: fog_screen NOT applied (Fog stage text differs from the stock layout; the game's fog pass stays)");
+    }
     return x;
 }
 
 // the low-quality pipeline has no G-buffers (no SSAO): only the render scale and the seam fill switch change it
-static bool is_identity(const Opt& o, int kind) { return o.scale == 100 && (kind == PIPE_LQ ? !seam_fill() : o.ao == 0); }
+static bool is_identity(const Opt& o, int kind) { return o.scale == 100 && (kind == PIPE_LQ ? !seam_fill() : o.ao == 0 && !fog_on(o)); }
 static bool same_pipe(const Opt& a, const Opt& b, int kind) {
     return (is_identity(a, kind) && is_identity(b, kind)) || (kind == PIPE_LQ ? a.scale == b.scale : a.pipeEq(b));
 }
@@ -705,6 +764,42 @@ static PROC WINAPI hk_wglGetProcAddress(LPCSTR name) {
 }
 
 static int64_t qpc() { LARGE_INTEGER t; QueryPerformanceCounter(&t); return t.QuadPart; }
+
+// ---- title / loading screen frame cap (menu_fps, user 2026-12-12 "You can do it for rc3";
+// written from the engine's bytes, not another mod's code). With no world to show the client loop presents as fast as it can
+// (another mod measured 692 FPS and 2.4 cores on the title screen). The engine's current UI screen is Client+0x5FC, set only by
+// SetUIScreen (0x180238D90: `cmp edx,[rcx+5FCh]` at +0x1B) and named by the table at 0x1823F30F8 ("title_screen",
+// "game_screen", "loading_screen", "mod_sync_screen" = 0..3; _radiant.client.get_current_ui_screen 0x18021E550 reads the
+// same field). The Client object comes from the UI request dispatcher (brand.h g_client). Screens 0 / 2 / 3 are capped at
+// menu_fps (or the player's own lower limit); the game screen (1) never is. Unknown (no Client seen yet, another engine
+// build, a value outside 0..3): no cap.
+static bool g_menuCapOk;                                    // the engine's bytes and the name table checked at install
+static const uint32_t kRvaSetUIScreen = 0x238D90, kRvaScreenNames = 0x23F30F8;
+static const uint8_t kSetUIScreenHead[] = { 0x40,0x57,0x48,0x83,0xEC,0x60,0x48,0xC7,0x44,0x24,0x20,0xFE,0xFF,0xFF,0xFF,0x48,
+                                            0x89,0x5C,0x24,0x78,0x41,0x0F,0xB6,0xF8,0x48,0x8B,0xD9,0x3B,0x91,0xFC,0x05,0x00,0x00 };
+static int read_ui_screen_seh(const uint8_t* client) {
+    __try { return *(const volatile int*)(client + 0x5FC); } __except (EXCEPTION_EXECUTE_HANDLER) { return -1; }
+}
+static int ui_screen() {                                    // 0 title, 1 game, 2 loading, 3 mod sync; -1 unknown
+    const uint8_t* c = (const uint8_t*)brand::g_client;
+    if (!g_menuCapOk || !c) return -1;
+    int s = read_ui_screen_seh(c);
+    return s >= 0 && s <= 3 ? s : -1;
+}
+static const char* const kScreenNames[4] = { "title_screen", "game_screen", "loading_screen", "mod_sync_screen" };
+static bool screen_names_seh(uint8_t* eng) {
+    __try {
+        const char* const* t = (const char* const*)(eng + kRvaScreenNames);
+        for (int i = 0; i < 4; i++) if (!t[i] || strcmp(t[i], kScreenNames[i]) != 0) return false;
+        return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) { return false; }
+}
+static bool menu_cap_check(uint8_t* eng) {
+    return memcmp(eng + kRvaSetUIScreen, kSetUIScreenHead, sizeof(kSetUIScreenHead)) == 0 && screen_names_seh(eng);
+}
+static int g_menuScreen = -2;                               // the screen the limiter saw last (-2: none yet)
+static int64_t g_menuSince, g_menuFrames;                   // since that screen began: start time, frames
+
 static void wait_until(int64_t target) {
     int64_t now = qpc();
     double ms = (target - now) * 1000.0 / g_qpf.QuadPart;
@@ -902,8 +997,30 @@ static BOOL WINAPI hk_SwapBuffers(HDC dc) {
         g_applied.fps = o.fps; g_next = 0;
         logf("gfx: frame limiter %s", o.fps ? (std::to_string(o.fps) + " FPS").c_str() : "off");
     }
-    if (o.fps > 0) {
-        int64_t period = g_qpf.QuadPart / o.fps;
+    if (o.lod0 != g_applied.lod0) {                         // distant detail: read by client_perf.h's draw hooks (this thread)
+        g_applied.lod0 = o.lod0; InterlockedExchange(&g_lod0, o.lod0 && g_lod0Hooked ? 1 : 0);
+        logf("gfx: distant detail %s", !o.lod0 ? "as the game draws it (LOD 0 near, LOD 1 far)" :
+             g_lod0Hooked ? "full (LOD 0 at every distance)" : "full wanted, but its hooks are not installed: no effect");
+    }
+    int fps = o.fps;                                        // the limit for this frame
+    if (g_menuCapOk) {                                      // screens tracked (and logged) also with menu_fps=0, for comparisons
+        int scr = ui_screen();
+        bool menu = g_feat.menuFps > 0 && (scr == 0 || scr == 2 || scr == 3);
+        if (menu && (fps == 0 || fps > g_feat.menuFps)) fps = g_feat.menuFps;
+        if (scr != g_menuScreen) {                          // a screen change (rare): one line, with the screen before
+            double secs = g_menuSince ? (now - g_menuSince) / (double)g_qpf.QuadPart : 0;
+            char before[96] = "";
+            if (g_menuScreen >= -1 && secs > 0)
+                snprintf(before, sizeof(before), " (the screen before: %lld frames in %.1f s = %.0f FPS)", (long long)g_menuFrames, secs, g_menuFrames / secs);
+            const std::string what = menu ? "frames capped at " + std::to_string(fps) + " FPS"
+                                           : o.fps ? "the player's limit (" + std::to_string(o.fps) + " FPS)" : std::string("no frame cap");
+            logf("gfx: UI screen %s: %s%s", scr >= 0 ? kScreenNames[scr] : "unknown", what.c_str(), before);
+            g_menuScreen = scr; g_menuSince = now; g_menuFrames = 0; g_next = 0;
+        }
+        g_menuFrames++;
+    }
+    if (fps > 0) {
+        int64_t period = g_qpf.QuadPart / fps;
         if (g_next == 0 || now > g_next + period) g_next = now;   // first frame, or more than a frame late: no catch-up burst
         else { wait_until(g_next); g_waitMs += (qpc() - now) * 1000.0 / g_qpf.QuadPart; }
         g_next += period;
@@ -1013,6 +1130,12 @@ static bool install(uint8_t* eng, HMODULE engMod) {
         logf("gfx: client_probe: terrain frame update %s, update animation %s -> client_probe.tsv", g_terrainOrig ? "ON" : "MISSING", g_animOrig ? "ON" : "MISSING");
     }
     brand::g_gfxCmd = ui_cmd;
+    g_menuCapOk = menu_cap_check(eng);                      // (the screen is tracked and logged also with menu_fps=0)
+    if (!g_menuCapOk)
+        logf("gfx: menu_fps=%d: NOT applied (SetUIScreen 0x238D90 or the screen-name table 0x23F30F8 is not the expected one: other engine build?)", g_feat.menuFps);
+    else if (g_feat.menuFps > 0)
+        logf("gfx: menu_fps=%d: title / loading / mod sync screens capped at %d FPS (the game screen never; Client+0x5FC)", g_feat.menuFps, g_feat.menuFps);
+    else logf("gfx: menu_fps=0: no title / loading screen cap (screens still logged)");
     logf("gfx: hooks: pipeline load %s, SwapBuffers %s, wglGetProcAddress %s, %s timer; particle hook %s, icon-size hook %s%s",
          "ON", sw ? "ON" : "MISSING", gp ? "ON" : "MISSING", g_timer ? "high-resolution" : "no",
          g_spawnOrig ? "ON" : "on first use", g_commitOrig ? "ON" : "on first use", g_feat.gfxDiag ? "; gfx_diag: frame statistics + test screenshots" : "");

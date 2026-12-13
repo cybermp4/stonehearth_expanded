@@ -7,10 +7,11 @@
 --     item, the count is logged. Fix on: the field stays empty and the next call chooses again
 --  B. a target in the world: the search keeps running after the constructor, stored as ACE does, in both modes, no count
 --  C. PATCH 14 without PATCH 5: not applied
---  E. PATCH 193 restock_extra_items_compact (aoc0992-fixes, AOC list V-567): of four extra items found, one destroyed and
+--  E. PATCH 193 restock_extra_items_compact (other0992-fixes): of four extra items found, one destroyed and
 --     one taken by another errand before the search ends: ACE's trim leaves holes, so the errand's list (ipairs) has one
 --     item and the fourth is not marked as covered; compacted: both remaining items, in order, both covered; the same
---     space lease (1 + 2) in both. Without PATCH 5: not applied (AOC's V-567 named when its fix holds the function)
+--     space lease (1 + 2) in both. Without PATCH 5: not applied
+--  F. another mod loaded first (stand-ins for the twins): PATCH 5 takes the twin's slot, 14 / 15 / 193 apply with it
 -- Usage: luarun.exe <lua dll> restock_sync_search_test.lua <ACE restock_director.lua> <ACE nearby_item_search.lua>
 --        <stonehearth_expanded_ace_server.lua> [mutation]
 --   mutation = nocompact   PATCH 193 never compacts: must FAIL
@@ -214,6 +215,8 @@ for _, uncover in ipairs({ false, true }) do
    W.no_room = false
    expect(d2._errands[id2] == nil and d2._active_nearby_item_search == nil, 'D2: no errand, search done')
    expect((d2._covered_items[t2:get_id()] == nil) == uncover, 'D2: covered mark ' .. (uncover and 'released' or 'kept (ACE)'))
+   -- (2026-12-12, as the other mod's fix) on: the released target goes on the failed list, so ACE's requeue tries it again
+   expect((d2._failed_items[t2:get_id()] == t2) == uncover, 'D2: on the failed list ' .. (uncover and '(on)' or 'not (ACE)'))
    -- D3: an errand is made: nothing to release, not counted
    local t3 = entity({ x = 3, y = 0, z = 3 })
    local d3 = director(RD, t3)
@@ -262,17 +265,66 @@ for _, compact in ipairs({ false, true }) do
    end
 end
 W.compact = nil
-do                                                                -- without PATCH 5: not applied; AOC's V-567 named when it holds the slot
+do                                                                -- without PATCH 5: not applied; the other mod's fix named when it holds the slot
    local RD, NIS = load_classes('\n' .. NIS_SRC)
    apply(RD, NIS, 1)
    expect(has('restock_extra_items_compact: NOT applied (needs restock_cache_leak (PATCH 5)'), 'E: needs PATCH 5')
-   RD, NIS = load_classes()
-   local make = assert(loadstring('local inner = ...\nreturn function(...) return inner(...) end', '@aoc/patches/v567_restockholes.lua'))
-   RD._generate_next_errand = make(RD._generate_next_errand)      -- a stand-in (ours) named like AOC's fix
-   apply(RD, NIS, 1)
-   expect(has('restock_extra_items_compact: NOT applied (AOC\'s V-567 fix holds'), 'E: AOC\'s fix in the slot: not applied, AOC named')
 end
 print('E ok (trim holes: off = ACE, one item listed, one uncovered; on = compacted)')
+
+-- F (2026-12-12, D.0): another mod loaded first. Stand-ins (our own counting pass-throughs in chunks named like the other mod's files): the twin
+-- on _generate_next_errand, the twins on NearbyItemSearch.__init. PATCH 5 takes the slot (the twin never called) and
+-- goes over the __init chain (it runs); PATCH 14 / 15 / 193 apply with it; F1: the trim holes compacted as in E; F2: no
+-- room: the target released and on the failed list as in D2. Another mod's _generate_next_errand: not applied, and
+-- PATCH 193 names the other mod only when the twin holds the slot
+do
+   local calls = {}
+   local function wrap(T, name, file)
+      T[name] = assert(loadstring('local f, c, k = ...; return function(...) c[k] = (c[k] or 0) + 1; return f(...) end',
+                                  '@aoc/patches/' .. file))(T[name], calls, file)
+   end
+   local RD, NIS = load_classes()
+   wrap(RD, '_generate_next_errand', 'v567_restockholes.lua')
+   wrap(NIS, '__init', 'v417_fix.lua'); wrap(NIS, '__init', 'v334_searchowner.lua')
+   apply(RD, NIS, 1)
+   expect(has('restock_cache_leak: applied') and has('restock_cache_leak: on (another mod loaded first: ours replaced its fix of the same bug in RestockDirector._generate_next_errand') and has('; over its wrappers on NearbyItemSearch.__init (another bug\'s fix, kept)')
+          and has('restock_sync_search: applied') and has('restock_uncover: applied') and has('restock_extra_items_compact: applied'),
+          'F: PATCH 5 takes the slot from the twin, over the __init chain; 14 / 15 / 193 applied')
+   local target = entity({ x = 1, y = 0, z = 1 })
+   local d = director(RD, target)
+   d._is_higher_priority_for_item = function() return true end
+   d._is_restockable_predicate = function() return true end
+   local id = d._current_errand_id
+   d:_generate_next_errand()
+   local search = d._active_nearby_item_search
+   local i1, i2, i4 = entity({ x = 2, y = 0, z = 2 }), entity({ x = 3, y = 0, z = 3 }), entity({ x = 5, y = 0, z = 5 })
+   local i3 = entity({ x = 4, y = 0, z = 4 })
+   search:_add_result(i1); search:_add_result(i2); search:_add_result(i3)
+   i2.valid = false
+   d._covered_items[i3:get_id()] = 77
+   search:_add_result(i4)
+   local errand = d._errands[id]
+   local seen = {}
+   for _, it in ipairs(errand and errand.extra_items or {}) do seen[#seen + 1] = it == i1 and 'i1' or it == i4 and 'i4' or '?' end
+   expect(errand ~= nil and table.concat(seen, ',') == 'i1,i4' and d._covered_items[i4:get_id()] == id, 'F1: errand made through ours, compacted (' .. table.concat(seen, ',') .. ')')
+   W.no_room = true
+   local t2 = entity({ x = 6, y = 0, z = 6 })
+   local d2 = director(RD, t2)
+   local id2 = d2._current_errand_id
+   d2:_generate_next_errand()
+   d2._active_nearby_item_search:_done_searching()
+   W.no_room = false
+   expect(d2._errands[id2] == nil and d2._covered_items[t2:get_id()] == nil and d2._failed_items[t2:get_id()] == t2, 'F2: no room: released, on the failed list')
+   expect((calls['v567_restockholes.lua'] or 0) == 0 and (calls['v334_searchowner.lua'] or 0) == 2 and (calls['v417_fix.lua'] or 0) == 2,
+          string.format('F: the twin never called (%d), the __init chain ran under ours (the twin %d, the twin %d)',
+                calls['v567_restockholes.lua'] or 0, calls['v334_searchowner.lua'] or 0, calls['v417_fix.lua'] or 0))
+   RD, NIS = load_classes()
+   RD._generate_next_errand = assert(loadstring('local f = ...; return function(...) return f(...) end', '@other_mod/rd.lua'))(RD._generate_next_errand)
+   apply(RD, NIS, 1)
+   expect(has('restock_cache_leak: NOT applied (RestockDirector._generate_next_errand is not the ACE') and has('restock_extra_items_compact: NOT applied (needs restock_cache_leak (PATCH 5)'),
+          'F: another mod\'s _generate_next_errand: not applied')
+end
+print('F ok (the other mod first: the twin\'s slot taken, the twins __init chain kept; 14 / 15 / 193 with it)')
 
 -- C
 local RD, NIS = load_classes('\n' .. NIS_SRC)

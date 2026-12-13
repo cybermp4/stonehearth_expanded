@@ -7,7 +7,7 @@
 --  B. the leader at its waypoint, the member elsewhere: +inf, capped by stock at :66: both the cap
 --  C. both at their waypoints (0/0): stock gives the mover NaN (the bug); patched the patrol cap; log line 1st / 100th
 --  D. a NaN leader speed: stock NaN, patched the cap
---  E. on by default; set false / a moved stock function: not applied (AOC installed: applied, AOC has no fix of this bug; aoc-best-of)
+--  E. on by default; set false / a moved stock function: not applied (the other mod installed: applied, the other mod has no fix of this bug; best-of)
 -- Usage: luarun.exe <lua dll> formation_speed_nan_test.lua <extracted stonehearth.smod root> <stonehearth_expanded_bugfix_server.lua> [mutation]
 --   mutation = no_guard   the NaN check never fires: must FAIL
 local ROOT, MOD_PATH, MUTATION = arg[1], arg[2], arg[3]
@@ -65,7 +65,7 @@ local function apply(opts)
    local fac = load_action(opts.moved and '\n')
    local stock = fac._base_action._get_intercept_speed
    radiant.mods = { load_script = function(p) if p == FILE then return fac end error('not stubbed ' .. p) end, require = function() return nil end }
-   _G.aoc = opts.aoc and {} or nil
+   _G.aoc = opts.other_mod and {} or nil
    _G.stonehearth_expanded_bugfix = nil
    assert(loadstring(MOD_SRC, '@stonehearth/stonehearth_expanded/bugfix_server.lua'))()
    W.required_loaded()
@@ -102,8 +102,8 @@ local D0, d0_fn = apply({ cfg = {} })
 expect(has('formation_speed_nan: applied') and D0._get_intercept_speed ~= d0_fn, 'E: applied by default')
 local S, stock_fn = apply({ cfg = { formation_speed_nan = false } })
 expect(has('formation_speed_nan: NOT applied (off (mods.stonehearth_expanded_bugfix.formation_speed_nan = false; default true))') and S._get_intercept_speed == stock_fn, 'E: off when set false')
-local A2, f2 = apply({ aoc = true })
-expect(has('formation_speed_nan: applied') and A2._get_intercept_speed ~= f2, 'E: AOC: applied (AOC has no fix of this bug)')
+local A2, f2 = apply({ other_mod = true })
+expect(has('formation_speed_nan: applied') and A2._get_intercept_speed ~= f2, 'E: the other mod: applied (the other mod has no fix of this bug)')
 local M2, f3 = apply({ moved = true })
 expect(has('formation_speed_nan: NOT applied (WalkInFormation is not the stock one') and M2._get_intercept_speed == f3, 'E: moved')
 local M, mstock = apply()

@@ -7,7 +7,7 @@
 --   ACE stonehearth_ace/monkey_patches/ace_game_master_lib.lua (its create_citizens wrapper, 9-50)
 -- An arc context counts the runs (as arc.lua:399-405 does); a "save + load" gives every context its own copy of its fields
 -- (as the engine stores each context on its own).
---  A. applied by default; off with false; a moved create_citizens -> stands down (AOC: applied); ACE's wrapper accepted
+--  A. applied by default; off with false; a moved create_citizens -> stands down (the other mod: applied); ACE's wrapper accepted
 --  B. no load: 6 runs, stock == fixed, the raid grows with the count (2, 4, 6, ...)
 --  C. load after run 3, then 4 more runs: stock stays at 3 runs' size (the bug); fixed follows the live count; a context
 --     made from the stale one after the load is relinked too; the arc's table itself is never replaced
@@ -21,7 +21,9 @@ local function read(p) local f = assert(io.open(p, 'rb')); local s = f:read('*a'
 local NC_SRC, GML_SRC, ACE_SRC, MOD_SRC = read(NC_PATH), read(GML_PATH), read(ACE_PATH), read(MOD_PATH)
 debug.getupvalue, debug.setupvalue, debug.sethook, debug.getregistry, debug.setlocal = nil, nil, nil, nil, nil
 if MUTATION == 'norelink' then
-   MOD_SRC = MOD_SRC:gsub('\n         sv%.arc_encounters = live\n', '\n', 1)
+   local hits
+   MOD_SRC, hits = MOD_SRC:gsub('\n%s*sv%.arc_encounters = live\n', '\n', 1)
+   assert(hits == 1, 'mutation norelink did not apply')
 end
 
 local fails = 0
@@ -32,7 +34,7 @@ local function world(opts)
    opts = opts or {}
    W = { log = {}, listen = {}, config = opts.config or {}, made = 0 }
    _G.stonehearth_expanded_bugfix = nil
-   _G.aoc = opts.aoc
+   _G.aoc = opts.other_mod
    local function class() local c = {}; c.__index = c; return c end
    _G.class = class
    local nolog = setmetatable({}, { __index = function() return function() end end })
@@ -134,13 +136,13 @@ expect(has('raid_count_after_load: applied') and W.GML.create_citizens ~= W.stoc
 world({ config = { ['mods.stonehearth_expanded_bugfix.raid_count_after_load'] = false } })
 expect(has('raid_count_after_load: NOT applied (off (mods.stonehearth_expanded_bugfix.raid_count_after_load = false; default true))')
        and W.GML.create_citizens == W.pre, 'A: off when set false')
-world({ aoc = {} })
-expect(has('raid_count_after_load: applied') and W.GML.create_citizens ~= W.pre, 'A: AOC: applied (AOC has no fix of this bug)')
+world({ other_mod = {} })
+expect(has('raid_count_after_load: applied') and W.GML.create_citizens ~= W.pre, 'A: the other mod: applied (the other mod has no fix of this bug)')
 world({ gml_src = '\n' .. GML_SRC })
 expect(has('raid_count_after_load: NOT applied (game_master_lib.create_citizens is not the stock one') and W.GML.create_citizens == W.pre, 'A: moved -> stands down')
 world({ ace_first = true })
 expect(has('raid_count_after_load: applied'), 'A: ACE\'s wrapper accepted')
-print('A ok (default on; off; AOC; moved; ACE wrapper)')
+print('A ok (default on; off; the other mod; moved; ACE wrapper)')
 
 -- B / C ----------------------------------------------------------------------------------------------------------------------
 local function scenario(opts)

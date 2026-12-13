@@ -106,9 +106,30 @@ class lua_exception {
   explicit lua_exception (int s) : status(s) {}
 };
 
+/*
+** [Stonehearth Expanded] panic report (2026-12-12, roadmap 1.1 F "Find what causes the crash dumps"): an error raised
+** outside any protected call ends the game (the engine's panic function logs "lua panic. forcing application exit",
+** then exit). Its Lua stack was never logged: two such ends (runs 20261118_184605, 20261205_080227) left no cause. The
+** hook registers a report function (export radiant_set_panic_report); it runs once, before the engine's panic function,
+** with the stack as the error left it. No report function (the hook absent or older): exactly as before. A Lua error
+** inside the report itself skips the report (radiant_panic_reporting) and ends as before.
+*/
+typedef void (*radiant_panic_report_t) (lua_State *L, int errcode);
+static radiant_panic_report_t volatile radiant_panic_report_fn = NULL;
+static volatile long radiant_panic_reporting = 0;
+
+extern "C" void radiant_set_panic_report (radiant_panic_report_t fn) {
+  radiant_panic_report_fn = fn;
+}
+
 void luaD_throw (lua_State *L, int errcode) {
   if (L->errorJmp)
     throw lua_exception(errcode);
+  radiant_panic_report_t report = radiant_panic_report_fn;
+  if (report != NULL && !radiant_panic_reporting) {
+    radiant_panic_reporting = 1;
+    report(L, errcode);
+  }
   G(L)->panic(L);
   exit(EXIT_FAILURE);
 }

@@ -12,7 +12,7 @@
 --   datastore);
 -- - after the flush comes the client send (snapshot + changed flags);
 -- - then the game loop.
---  A. on by default; set false / a moved stock function / no TraceCategories: not applied (AOC installed: applied, AOC has no fix of this bug; aoc-best-of)
+--  A. on by default; set false / a moved stock function / no TraceCategories: not applied (the other mod installed: applied, the other mod has no fix of this bug; best-of)
 --  B. 300 random scripts (2 players + an NPC + the total territory; structures, buildings that toggle active, territory
 --     banners, plain entities; 6 flushes each with removals of valid and destroyed entities, adds, active toggles and
 --     readers interleaved, sometimes a cascade round): every reader result, every end-of-flush snapshot (region cubes in
@@ -102,7 +102,7 @@ function R3:project_onto_xz_plane() return r2_of(self.cubes) end
 local W
 local function new_world(opts)
    W = { log = {}, cfg = opts.cfg or {}, listeners = {}, loop_once = {}, ds_traces = {}, rebuilds = 0, now = 0, opts = opts }
-   _G.aoc = opts.aoc and {} or nil
+   _G.aoc = opts.other_mod and {} or nil
    _G._radiant = { csg = { Point2 = Point2, Cube2 = {}, Region2 = Region2,
                            get_triangle_winding = function(a, b, c) return (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x) end },
                    dm = opts.no_tc and {} or { TraceCategories = { ASYNC_TRACE = 1, SYNC_TRACE = 2 } }, om = { Entity = {} } }
@@ -340,15 +340,15 @@ do
    expect(has('territory_batch: applied') and not has('territory_batch: NOT applied ('), 'A: applied by default')
    new_world({ patched = true, cfg = { territory_batch = false } })
    expect(has('territory_batch: NOT applied (off (mods.stonehearth_expanded_bugfix.territory_batch = false; default true))'), 'A: off when set false')
-   new_world({ patched = true, cfg = ON, aoc = true })
-   expect(has('territory_batch: applied'), 'A: AOC: applied (AOC has no fix of this bug)')
+   new_world({ patched = true, cfg = ON, other_mod = true })
+   expect(has('territory_batch: applied'), 'A: the other mod: applied (the other mod has no fix of this bug)')
    new_world({ patched = true, cfg = ON, moved = true })
    expect(has('territory_batch: NOT applied (Territory is not the stock one (' .. TFILE .. ' remove_entity :94-103))'), 'A: moved span')
    new_world({ patched = true, cfg = ON, no_tc = true })
    expect(has('territory_batch: NOT applied (no _radiant.dm.TraceCategories.ASYNC_TRACE)'), 'A: no TraceCategories')
    new_world({ patched = true, cfg = ON })
    expect(has('territory_batch: applied'), 'A: applied when on')
-   print('A on by default; set false / AOC / moved span / no TraceCategories: not applied; on: applied')
+   print('A on by default; set false / the other mod / moved span / no TraceCategories: not applied; on: applied')
 end
 
 -- B --------------------------------------------------------------------------------------------------------------------

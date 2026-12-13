@@ -746,6 +746,33 @@ FAILS (6 new). New cases:
   - later, the install line with both wrappers `hooked`;
   - no `REFUSED lt_uaf_guard`, also on a no-ACE / fast load.
 
+## Guard `rescue_firepit_filter` (stonehearth_expanded_bugfix, stock code only; ON by default, gameplay compatibility; 2026-12-10)
+Roadmap 1.1 "Rescue without a free bed" (`docs\roadmap_1.1.md`). Stock's rescue has three places to take a downed
+hearthling: its own bed, a free unowned bed, else the fire pit (`return_carried_citizen_to_hearth_site_action.lua:15-22`,
+priority 0). The fire-pit step gets its filter from the activity `stonehearth:material_to_filter_fn` (material `firepit`,
+the citizen's player). Swamp Goblins (Workshop 1620908839) replaces that action file through its manifest; its version
+also rejects every placed item (meant for picking up materials), so a fire pit in the world never passes: with no free
+bed nobody is rescued until a bed frees. Seen in game 2026-12-10 on the ACE save with the user's mod set
+(`runs\_rescue\20261210_150820`): the filter returned false for the town hearth and a fresh fire pit, the step's path
+search stayed "searching...", the AI debug tree showed every `return_carried_citizen_to_town` choice thinking and none
+ready, and `_radiant.res.convert_to_canonical_path` resolved the stock action to the Swamp Goblins file. Not ACE (ACE
+keeps its pickup filter as its own action), not stock.
+With `mods.stonehearth_expanded_bugfix.rescue_firepit_filter = true` (default), and only when the stock
+material_to_filter_fn path resolves to another mod's file, the fire-pit step's action makes stock's filter itself
+(material `firepit` + owner, stock's lines 18-29, under its own filter key `stonehearth_expanded:rescue_firepit_filter`)
+as its own think output, and the `material_to_filter_fn` step is dropped from its sequence; goto_entity_type (reads
+`ai.PREV.filter_fn`, as stock's owned-bed step reads its own think output) and drop_carried_citizen are stock's objects
+unchanged. With stock's file in place the log says `NOT applied (not needed ...)` and nothing changes. Applies only to
+stock's shape (3 steps, the material, no start_thinking of its own); AOC patches the material_to_filter_fn action itself
+(a key cache, V-290 z4), not this step: no overlap. Offline `tools\luarun\tests\rescue_firepit_filter_test.lua` (real
+stock hearth-site, material_to_filter_fn and compound factory files): not needed with stock's filter (step objects
+unchanged); with a mod's placed-rejecting stand-in (the bug reproduced) the fix's filter gives stock's answer for 6 items
+x 3 owners, one filter per player under its own key, the mod's cached filter untouched, stock's description, steps 2-3
+stock's own objects; off / another shape -> not applied. In game 2026-12-10 on our build (`tools\rescue_game_test.ps1
+-OurBuild`): without other mods "not needed", stock's rescues (both by the fire pit with no bed; bed + fire pit with
+one); on the ACE save with the user's mod set "on", 4 trials, every rescue set off at once and ended in a bed or by the
+fire pit, none waited for a bed (before: 55 s to over 4 minutes). Details in the roadmap item.
+
 ## v2 backlog: `find_healable_target_observer.lua:595` heal_score nil (stock race, harmless)
 Seen once, in rs4xc2 (no heal patch).
 - `TargetTable:set_value` fires `'modify'` with `trigger_async` (`target_table.lua:118`). If the entry is removed

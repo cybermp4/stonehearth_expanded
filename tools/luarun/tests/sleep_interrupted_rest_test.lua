@@ -1,4 +1,4 @@
--- Offline test for stonehearth_expanded_bugfix sleep_interrupted_rest (on by default, gameplay; AOC list V-958, catalogue E8).
+-- Offline test for stonehearth_expanded_bugfix sleep_interrupted_rest (on by default, gameplay; catalogue E8).
 -- Loads the real stock 1.1.0.949 ai/observers/sleepiness_observer.lua (start_sleeping, resume_sleeping, finish_sleeping,
 -- _update_sleepiness run as they are; bed, attribute and thought helpers stubbed), optionally with ACE 0.9.6.21b's
 -- mixin (monkey_patches/ace_sleepiness_observer.lua), then:
@@ -6,12 +6,26 @@
 --  B. on, 2,000 random steps (lie down, sleep some hours, stop, stop again without lying down, resume after a "load"):
 --     every finish that follows a lie-down gives the same sleepiness, thoughts and event as stock; a finish without a
 --     new lie-down (the interrupted chain) changes nothing in the patched one, while stock rests from the old start
---  C. AOC / moved: not applied
+--  C. moved: not applied; the other mod installed without its fix in the slot: applied (no stand-down since D.0)
+--  D. (D.0 2026-12-12) ACE: a stale start of an old save (start time, no asleep flag) is no rest; a sleep across a save is
+--  E. (D.0) the other mod first: its fix in finish_sleeping (a stand-in: our own pass-through named like its file) is replaced
+--     by the function under it (ACE's from ACE's module / stock's captured at file load) and never called
 -- Usage: luarun.exe <lua dll> sleep_interrupted_rest_test.lua <stock sleepiness_observer.lua> <ACE ace_sleepiness_observer.lua>
---        <stonehearth_expanded_bugfix_server.lua>
-local STOCK_PATH, ACE_PATH, MOD_PATH = arg[1], arg[2], arg[3]
+--        <stonehearth_expanded_bugfix_server.lua> [mutation: stale | take958 | capture]
+local STOCK_PATH, ACE_PATH, MOD_PATH, MUTATION = arg[1], arg[2], arg[3], arg[4]
 local function read(p) local f = assert(io.open(p, 'rb')); local s = f:read('*a'); f:close(); return (s:gsub('\r', '')) end
 local STOCK_SRC, ACE_SRC, MOD_SRC = read(STOCK_PATH), read(ACE_PATH), read(MOD_PATH)
+local MUTATIONS = {
+   stale = { "if sv.started_sleeping_time ~= nil and sv.asleep ~= true and type(self.is_asleep) == 'function' then", 'if false then' },
+   take958 = { "local took_v958 = PAIRS.holds(SO.finish_sleeping, 'v958_sleepreset.lua')", 'local took_v958 = false' },
+   capture = { '      stonehearth_expanded_bugfix._sleep_stock_finish = SO.finish_sleeping\n', '' },
+}
+if MUTATION then
+   local m = assert(MUTATIONS[MUTATION], 'unknown mutation ' .. tostring(MUTATION))
+   local i, j = MOD_SRC:find(m[1], 1, true)
+   assert(i, 'mutation anchor not found: ' .. MUTATION)
+   MOD_SRC = MOD_SRC:sub(1, i - 1) .. m[2] .. MOD_SRC:sub(j + 1)
+end
 debug.getupvalue, debug.setupvalue, debug.sethook, debug.getregistry, debug.setlocal = nil, nil, nil, nil, nil
 
 local W
@@ -24,7 +38,8 @@ local function world(opts)
    opts = opts or {}
    W = { log = {}, listen = {}, calls = {}, config = opts.config or {}, now = 0 }
    _G.stonehearth_expanded_bugfix = nil
-   _G.aoc = opts.aoc
+   _G.aoc = opts.other_mod
+   _G.stonehearth_ace = opts.ace and {} or nil
    _G.class = class
    _G._radiant = { math = { get_default_rng = function() return { get_int = function() return 1 end } end }, csg = { Point3 = {}, Cube3 = {} } }
    _G.stonehearth = { calendar = { get_elapsed_time = function() return W.now end },
@@ -43,6 +58,7 @@ local function world(opts)
       get_realtime = function() return 0 end,
       mods = { require = function(p)
          if p == 'stonehearth.ai.observers.sleepiness_observer' then return W.SO end
+         if p == 'stonehearth_ace.monkey_patches.ace_sleepiness_observer' then return W.ACE end
          return nil
       end },
    }
@@ -54,11 +70,14 @@ local function world(opts)
    end
    W.SO = assert(loadstring(opts.src or STOCK_SRC, '@stonehearth/ai/observers/sleepiness_observer.lua'))()
    if opts.ace then
-      local Ace = assert(loadstring(ACE_SRC, '@stonehearth_ace/monkey_patches/ace_sleepiness_observer.lua'))()
+      local Ace = assert(loadstring(opts.ace_src or ACE_SRC, '@stonehearth_ace/monkey_patches/ace_sleepiness_observer.lua'))()
+      W.ACE = Ace
       for k, v in pairs(Ace) do if type(v) == 'function' then W.SO[k] = v end end
    end
    W.stock_update = W.SO._update_sleepiness
+   W.stock_finish = W.SO.finish_sleeping
    assert(loadstring(MOD_SRC, '@stonehearth/stonehearth_expanded/bugfix_server.lua'))()
+   if opts.before_apply then opts.before_apply() end              -- (the other mod's install, after our file load)
    for _, l in ipairs(W.listen) do if l.ev == 'radiant:required_loaded' then l.fn() end end
 end
 local function has(s) for _, l in ipairs(W.log) do if l:find(s, 1, true) then return true end end return false end
@@ -149,9 +168,71 @@ for _, with_ace in ipairs({ false, true }) do
 end
 
 -- C
-world({ config = ON, aoc = {} })
-expect(W.SO._update_sleepiness == W.stock_update and has('sleep_interrupted_rest: NOT applied (AOC'), 'C: AOC')
+world({ config = ON, other_mod = {} })
+expect(W.SO._update_sleepiness ~= W.stock_update and has('sleep_interrupted_rest: applied') and not has('with the other mod'),
+       'C: the other mod installed, its fix not in the slot (off): ours applies')
 world({ config = ON, src = '\n' .. STOCK_SRC })
 expect(W.SO._update_sleepiness == W.stock_update and has('sleep_interrupted_rest: NOT applied (SleepinessObserver is not the stock one'), 'C: moved')
+
+-- D (D.0 2026-12-12): ACE, a stale start of a save made without the fix
+for _, cfg in ipairs({ ON, { ['mods.stonehearth_expanded_bugfix.sleep_interrupted_rest'] = false } }) do
+   local fixed = cfg == ON
+   world({ config = cfg, ace = true })
+   W.now = 100000
+   local o = observer()
+   o._sv.started_sleeping_time, o._sv.sleep_duration, o._sv.asleep = 10000, 3600, nil   -- old save: start kept, not asleep
+   o._res.v = 80
+   W.calls = {}
+   o:finish_sleeping()                                              -- the first stop after loading, without lying down
+   if fixed then
+      expect(o._res.v == 80 and not table.concat(W.calls, '|'):find('finished_thoughts', 1, true) and o._sv.started_sleeping_time == nil
+             and stonehearth_expanded_bugfix._sleep_interrupted_rest.stale == 1,
+             'D: ACE, a stale start of an old save: no rest, no thoughts, start cleared (' .. o._res.v .. ', ' .. table.concat(W.calls, '|') .. ')')
+   else
+      expect(o._res.v == 0 and table.concat(W.calls, '|'):find('finished_thoughts', 1, true), 'D: stock + ACE: the stale start gives a full rest')
+   end
+   world({ config = cfg, ace = true })
+   W.now = 100000
+   o = observer()
+   o._sv.started_sleeping_time, o._sv.sleep_duration, o._sv.asleep = 100000 - 1800, 3600, true   -- asleep across the save
+   o._res.v = 80
+   W.calls = {}
+   o:finish_sleeping()
+   expect(o._res.v == 40 and table.concat(W.calls, '|'):find('finished_thoughts', 1, true),
+          'D: ACE, a sleep across a save (asleep flag kept): half a sleep, as stock (' .. o._res.v .. ', ' .. tostring(fixed) .. ')')
+end
+world({ config = ON })
+W.now = 100000
+local od = observer()
+od._sv.started_sleeping_time, od._sv.sleep_duration = 10000, 3600
+od._res.v = 80
+od:finish_sleeping()
+expect(od._res.v == 0, 'D: without ACE (no saved flag) an old save\'s stale start still counts once, as before')
+
+-- E (D.0): the other mod first, its fix in finish_sleeping
+local function v958(prev, asked)
+   return assert(loadstring('local prev, asked = ...; return function(...) asked.n = asked.n + 1; return prev(...) end',
+         '@aoc/patches/v958_sleepreset.lua'))(prev, asked)
+end
+for _, with_ace in ipairs({ true, false }) do
+   local asked = { n = 0 }
+   world({ config = ON, other_mod = {}, ace = with_ace, before_apply = function() W.SO.finish_sleeping = v958(W.SO.finish_sleeping, asked) end })
+   local want = with_ace and rawget(W.ACE, 'finish_sleeping') or W.stock_finish
+   expect(W.SO.finish_sleeping == want and W.SO._update_sleepiness ~= W.stock_update
+          and has('; with the other mod: ours replaced its fix (v958_sleepreset.lua, the same fix) in finish_sleeping'),
+          'E (' .. (with_ace and 'ACE' or 'stock') .. '): ours takes finish_sleeping from the twin (the function under it is back)')
+   local o = observer()
+   W.now = 1000
+   o:start_sleeping(nil)
+   W.now = 1000 + 3600
+   o:finish_sleeping()
+   o:finish_sleeping()
+   expect(asked.n == 0 and o._res.v == 0, 'E (' .. (with_ace and 'ACE' or 'stock') .. '): the twin never called; the sleep rests as stock')
+end
+local shifted = '\n' .. ACE_SRC
+local asked = { n = 0 }
+world({ config = ON, other_mod = {}, ace = true, ace_src = shifted, before_apply = function() W.SO.finish_sleeping = v958(W.SO.finish_sleeping, asked) end })
+expect(has('sleep_interrupted_rest: NOT applied (the other mod\'s fix holds SleepinessObserver:finish_sleeping') and W.SO._update_sleepiness == W.stock_update,
+       'E: the twin over a changed ACE function: ours stands down, the twin does the fix')
 
 print('PASS')

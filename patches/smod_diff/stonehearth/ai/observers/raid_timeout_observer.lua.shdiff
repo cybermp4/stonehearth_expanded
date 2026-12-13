@@ -1,0 +1,9 @@
+SHEXPDIFF 1
+base 264D21E41EE7307EB2192EB0B0299799E1696838A6DC1860DE5BB20300EC6851 98
+result 4AAE6C43DC3A277C898F65F611549CAF07C85F1308E987B9C48A386049856D03 98
+@ 1 1 1
+local stonehearth_expanded_baked_ok, stonehearth_expanded_baked = pcall(require, 'stonehearth.stonehearth_expanded.baked'); stonehearth_expanded_baked_ok = stonehearth_expanded_baked_ok and type(stonehearth_expanded_baked) == 'table'   -- [stonehearth_expanded] base-game fixes baked into this file (stonehearth_expanded/baked.lua explains them)
+@ 56 1 1
+   if self._sv.entity and self._sv.entity:is_valid() then self:_create_depart_task() elseif stonehearth_expanded_baked_ok then stonehearth_expanded_baked.ran('raid_timeout_gone', 'a raid timer ran out after its raider was gone: no depart task') end   -- [stonehearth_expanded] raid_timeout_gone: stock's _create_depart_task (:60-64) calls add_component on the raider without a validity test, which raised for a raider already destroyed
+@ 58 1 1
+if stonehearth_expanded_baked_ok then stonehearth_expanded_baked.own('raid_timeout_gone', RaidTimeoutObserver, '_on_timer_expire', RaidTimeoutObserver._on_timer_expire, {}, { switch = false }) end   -- [stonehearth_expanded]

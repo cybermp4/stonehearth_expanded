@@ -1,0 +1,9 @@
+SHEXPDIFF 1
+base 98414C9283F43A4C94AE3BFD8F72F264DF63C21D9A63B75518F650914C3D6E9D 57
+result CD84E408DC0DCF5ED647BEFA1AA815766D09A112F7F8D4B96DFDDF523488CC8E 57
+@ 3 1 1
+local stonehearth_expanded_baked_ok, stonehearth_expanded_baked = pcall(require, 'stonehearth.stonehearth_expanded.baked'); stonehearth_expanded_baked_ok = stonehearth_expanded_baked_ok and type(stonehearth_expanded_baked) == 'table'   -- [stonehearth_expanded] (that file explains it)
+@ 16 1 1
+   if self._tuning.pulse_immediately and buff._is_restore and stonehearth_expanded_baked_ok and stonehearth_expanded_baked.on('buff_restore_once') then stonehearth_expanded_baked.ran('buff_restore_once', 'a loaded buff skipped its first pulse (it ran when the buff was added)') elseif self._tuning.pulse_immediately then   -- [stonehearth_expanded] buff_restore_once: buff.lua _create_buff :93-111 runs this again for every buff in a loaded game (restore :52 sets _is_restore); stock pulsed again at every load (hit_by_titanstorm: -50 % health per load). On: the first pulse only when the buff is added, as buff.lua :94-106 does for its own first-time effects
+@ 20 1 1
+if stonehearth_expanded_baked_ok then stonehearth_expanded_baked.own('buff_restore_once', PeriodicHealthModificationBuff, 'on_buff_added', PeriodicHealthModificationBuff.on_buff_added, { 'v094_buffrestore.lua' }, { ace_replaces = true }) end   -- [stonehearth_expanded] (ACE mixes in a wrapper of this function, ace_periodic_health_modification.lua:6-11, which calls this one: in ACE games the slot holds that wrapper and is not taken back)

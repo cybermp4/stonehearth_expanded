@@ -1,13 +1,31 @@
 SHEXPDIFF 1
 base CFE3FDD95C73AC04D5D46E0AA333FBD3EC84B80289191EAED99896D60A5BCC9E 107
-result 9D128B212591FFA4A23206369B83AE1FA5D429AC1C9A4F2860ABC8A6FA903A06 116
-@ 106 0 9
+result CC321426310EE2FAD9AF6FBE4F03C581E6CEBF7BD88DACCB73D2F9BB1FD38CF9 134
+@ 106 0 27
 
 -- Stonehearth Expanded (Stonehearth Expanded): our stock client bug guards (stonehearth/stonehearth_expanded/bugfix_client.lua, source in the Stonehearth Expanded
 -- repo: mods\stonehearth_expanded_bugfix; stock code only, ACE fixes live in the separate mod stonehearth_expanded_ace). It applies
--- at radiant:required_loaded and stands down by itself (AOC or ACE installed, function not the stock one, or switched off
+-- at radiant:required_loaded and stands down by itself (the other mod or ACE installed, function not the stock one, or switched off
 -- in user_settings.json).
 local stonehearth_expanded_ok, stonehearth_expanded_err = pcall(require, 'stonehearth.stonehearth_expanded.bugfix_client')
 if not stonehearth_expanded_ok then
    radiant.log.write('stonehearth', 0, 'stonehearth_expanded: stonehearth.stonehearth_expanded.bugfix_client not loaded: %s', tostring(stonehearth_expanded_err))
+end
+-- Stonehearth Expanded: the grid_trace fix of stonehearth/stonehearth_expanded/tracefix_server.lua runs on the client too (same file:
+-- radiant.entities.trace_grid_location, same decisions, no table / Transform per call; 1.1 B.2: it was two thirds of the
+-- Lua time in the client's per-batch trace flush). It applies at load and stands down by itself (the other mod, not the stock
+-- function, or mods.stonehearth_expanded_tracefix.grid_trace = false).
+local stonehearth_expanded_tf_ok, stonehearth_expanded_tf_err = pcall(require, 'stonehearth.stonehearth_expanded.tracefix_server')
+if not stonehearth_expanded_tf_ok then
+   radiant.log.write('stonehearth', 0, 'stonehearth_expanded: stonehearth.stonehearth_expanded.tracefix_server not loaded on the client: %s', tostring(stonehearth_expanded_tf_err))
+end
+-- Stonehearth Expanded: one line saying that it runs and which version (user 2026-12-08), as stonehearth_server.lua
+-- writes it for the server (once per client Lua start; version from stonehearth/stonehearth_expanded/version.json).
+do
+   local ok, v = pcall(radiant.resources.load_json, 'stonehearth/stonehearth_expanded/version.json', true, false)
+   v = ok and type(v) == 'table' and v or {}
+   local name = type(v.display_name) == 'string' and v.display_name ~= '' and (' ("' .. v.display_name .. '")') or ''
+   radiant.log.write('stonehearth', 0, 'Stonehearth Expanded %s%s initialized (client: %d of 2 fix files loaded)',
+         type(v.version) == 'string' and v.version or '(version unknown)', name,
+         (stonehearth_expanded_ok and 1 or 0) + (stonehearth_expanded_tf_ok and 1 or 0))
 end

@@ -36,6 +36,7 @@ public class MainForm : Form {
     string msgTitle, msgText; List<W> msgButtons;
     bool keepLogs = false, withDumps;   // coordinator decision 2026-11-22: a clean uninstall leaves nothing (the bug report comes before it)
     string reportPath;
+    List<FileInfo> reportDumps; DateTime reportDumpsAt;   // the report page's crash dumps (BugReport.ReportDumps), listed every few seconds
     BugReport.Saved reportSaved;          // the saved zip (with reportPath): its size, the crash dumps in it and left out
     BugReport.Plan reportPlan;            // the preview: built, not written yet
     LastRun.Verdict lastRunVerdict;       // how the last game session ended, when it ended unexpectedly
@@ -827,16 +828,28 @@ public class MainForm : Form {
         AddClose(Rc(LW - 56 - 42, 75, 33, 33), () => Go(Page.Main));
         float by = 70 + 300 - 56;
         if (reportPath == null && reportPlan == null) {
-            Body(g, L.T("ui.report_intro", "Collects the launcher and game logs, your Windows, CPU, GPU and antivirus name, with user, folder, town, hearthling and Steam names removed. You see everything before it is saved. The zip goes to your desktop and your browser opens a new GitHub bug report. The launcher sends nothing itself."), Rc(x0, y, x1 - x0, 100), 12.5f);
+            Body(g, L.T("ui.report_intro", "Collects the launcher and game logs, your Windows, CPU, GPU and antivirus name, with user, folder, town, hearthling and Steam names removed. You see everything before it is saved. The zip is saved in the game folder (stonehearth_expanded\\bug_reports, the last 3 are kept) and your browser opens a new GitHub bug report. The launcher sends nothing itself."), Rc(x0, y, x1 - x0, 100), 12.5f);
             y += 106;
-            Check(ref y, L.T("ui.report_dumps", "Include the last 2 crash dumps (they can contain game memory)"), withDumps, v => withDumps = v, x0);
+            // only the crash dumps of the report's runs or the last 24 hours (BugReport.ReportDumps), with their times; none:
+            // no tick box (1.1: a two-day-old dump once filled a sleeping bug's zip). Listed again every few seconds.
+            if (reportDumps == null || (DateTime.Now - reportDumpsAt).TotalSeconds > 5) {
+                try { reportDumps = BugReport.ReportDumps(m.Game); } catch (Exception e) { Log.W("bug report: crash dumps not listed: " + e.Message); reportDumps = new List<FileInfo>(); }
+                reportDumpsAt = DateTime.Now;
+            }
+            if (reportDumps.Count > 0) {
+                Check(ref y, L.N("ui.report_dumps_recent", "Include the crash dump below (it can contain game memory)", "Include the {0} crash dumps below (they can contain game memory)", reportDumps.Count),
+                      withDumps, v => withDumps = v, x0);
+                Body(g, L.F("ui.report_dumps_when", "Written {0} (during the runs in this report or the last 24 hours)", string.Join(", ", reportDumps.Select(BugReport.When))),
+                     Rc(x0 + 34, y - 4, x1 - x0 - 34, 24), 11f);
+            }
+            else Body(g, L.T("ui.report_no_recent_dumps", "No crash dump from these runs or the last 24 hours, so none goes in."), Rc(x0, y, x1 - x0, 24), 11.5f);
             Button(Rc(x1 - 170, by, 170, 40), L.T("ui.btn_preview", "Preview"), "gold", 16, DoReportPreview, !busy);
         } else if (reportPath == null) {
             // the preview (pre-beta idea 4): what goes in, after redaction; nothing is written yet
-            var p = reportPlan; int dumps = withDumps ? BugReport.RecentDumps(2).Count() : 0;
+            var p = reportPlan; int dumps = withDumps ? p.Dumps.Count : 0;
             string what = L.T("ui.report_what", "What goes in, names and paths already removed:") + "\n" +
                           L.N("ui.report_files", "{0} files, {1} KB of logs and settings", "{0} files, {1} KB of logs and settings", p.Texts.Count, Math.Max(1, p.TextBytes / 1024)) +
-                          (withDumps ? (dumps > 0 ? L.N("ui.report_dumps_fit", ", and {0} crash dump if it fits in GitHub's 25 MB limit", ", and up to {0} crash dumps, as many as fit in GitHub's 25 MB limit", dumps) : " " + L.T("ui.report_no_dumps_found", "(no crash dumps found)")) : L.T("ui.report_no_dumps", ", no crash dumps")) + ".\n" +
+                          (dumps > 0 ? L.N("ui.report_dumps_fit", ", and {0} crash dump if it fits in GitHub's 25 MB limit", ", and up to {0} crash dumps, as many as fit in GitHub's 25 MB limit", dumps) : L.T("ui.report_no_dumps", ", no crash dumps")) + ".\n" +
                           L.F("ui.report_removed", "Removed: {0} paths and user / folder names, {1} town, hearthling and Steam names.", p.Removed.Paths, p.Removed.Names) + "\n" +
                           (p.Errors.Count == 0 ? L.T("ui.report_errors_none", "Script errors in the game log: none.")
                                                : L.N("ui.report_errors", "Script errors in the game log: {0} kind(s), {1} in all.", "Script errors in the game log: {0} kind(s), {1} in all.", p.Errors.Count, p.Errors.Sum(e => e.Count)));
@@ -854,7 +867,7 @@ public class MainForm : Form {
                 "Left out to stay under GitHub's 25 MB limit: {0} crash dumps ({1}). They stay in {2}. Send them only if we ask.",
                 left.Count, string.Join("; ", left.Select(d => d.Name + ", " + BugReport.Mb(d.Length))), Platform.Shown(left[0].DirectoryName));
             Body(g, L.F("ui.report_saved", "Saved: {0}", Platform.Shown(reportPath) + (sv != null ? " (" + BugReport.Mb(sv.Bytes) + ")" : "")) + leftOut + "\n\n" +
-                    L.T("ui.report_saved_next", "A new GitHub bug report is open in your browser (needs a free GitHub account). Describe what happened, then drag the zip into its text box."),
+                    L.T("ui.report_saved_next", "A new GitHub bug report is open in your browser (needs a free GitHub account). Describe what happened, then drag the zip into its text box. \"Show the file\" opens its folder with the zip selected."),
                  Rc(x0, y, x1 - x0, by - 8 - y), left.Count > 0 ? 11.5f : 12.5f);
             Button(Rc(x0, 70 + 300 - 56, 130, 40), L.T("ui.btn_show_file", "Show the file"), "grey", 14, () => { LetOthersUp(); Process.Start(SysExe.Explorer, "/select," + GameStarter.Q(reportPath)); }, true);
             Button(Rc(x0 + 138, 70 + 300 - 56, 150, 40), L.T("ui.btn_open_github", "Open GitHub"), "grey", 14, OpenIssuePage, true);

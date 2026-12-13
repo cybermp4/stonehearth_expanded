@@ -1,0 +1,12 @@
+SHEXPDIFF 1
+base E3C27AFE255FED06BDC8025B6DF4A4C846BCCB5967FD9F1F306151D433EE4515 103
+result DB1B2926CAAB0F65566E3414A5EF18F7E8FEF97FA7DCDEEAA41D6E71A97CA547 103
+@ 2 1 1
+local stonehearth_expanded_baked_ok, stonehearth_expanded_baked = pcall(require, 'stonehearth.stonehearth_expanded.baked'); stonehearth_expanded_baked_ok = stonehearth_expanded_baked_ok and type(stonehearth_expanded_baked) == 'table'   -- [stonehearth_expanded] base-game fixes baked into this file (stonehearth_expanded/baked.lua explains them)
+@ 62 2 2
+      animations = animations and animations[result]   -- [stonehearth_expanded] conversation_conclusion_fallback: a talker whose conversation effects have no conclusion animation for this result (or sentiment) raised here (stock indexes nil) or in the manager's pick (conversation_manager.lua:320); such a talker now gets the empty animation, which the manager skips (conversation_manager.lua:323-326, :283-290)
+      if sentiment_string and animations then   -- [stonehearth_expanded] conversation_conclusion_fallback (:63)
+@ 65 1 1
+      end if animations == nil then animations = { '' } if stonehearth_expanded_baked_ok then stonehearth_expanded_baked.ran('conversation_conclusion_fallback', 'a talker without a conclusion animation for the result skipped it') end end
+@ 82 1 1
+if stonehearth_expanded_baked_ok then stonehearth_expanded_baked.own('conversation_conclusion_fallback', conversation_lib, 'get_talk_effects_for_stage', conversation_lib.get_talk_effects_for_stage, {}, { switch = false }) end   -- [stonehearth_expanded]

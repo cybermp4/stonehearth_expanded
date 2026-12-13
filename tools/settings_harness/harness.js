@@ -68,6 +68,13 @@
    var tlSaved = tlQ === undefined ? undefined : tlQ === '1' ? true : tlQ === '0' ? false : tlQ === 'on' || tlQ === 'off' ? tlQ : 'maybe';
    var tlMod = /[?&]tlmod=1/.test(q), tlSent = [];
    window.stonehearthExpandedTemplateLayout = { set: function (v) { tlSent.push(v); }, modLayout: function () { return tlMod; } };
+   // "Reload button (modding)" (1.1, interface only: reload_button.js; System tab): ?rb=1 true saved, ?rb=0 false saved,
+   // ?rb=on / ?rb=off the word written by hand, ?rb=x no switch value (the default), without it nothing saved (the
+   // default: Off, from the real defaults.json). The script's set() (what OK hands the new value to) records here.
+   var rbQ = (/[?&]rb=(0|1|on|off|x)/.exec(q) || [])[1];
+   var rbSaved = rbQ === undefined ? undefined : rbQ === '1' ? true : rbQ === '0' ? false : rbQ === 'on' || rbQ === 'off' ? rbQ : 'maybe';
+   var rbSent = [];
+   window.stonehearthExpandedReload = { set: function (v) { rbSent.push(v); } };
    // The user's Workshop mods (1.0: "Enable Building Expansion (ACE only)", "Enable Combat Expansion (ACE only)",
    // "Enable Pet Expansion (ACE only)", "Enable Improved Follow Camera"; each switched with the game's own mod switches
    // mods.<type>.<name>.enabled): radiant:get_all_mods holds, for each of the four, ?bemod=ws the Workshop copy, on and
@@ -102,7 +109,8 @@
                'mods.stonehearth.stonehearth_expanded_lua_gc': gcSaved, 'mods.stonehearth.stonehearth_expanded_event_menu_music': mmSaved,
                'mods.stonehearth_expanded_bugfix.animal_despawn': adSaved,
                'mods.stonehearth.stonehearth_expanded_compact_commands': ccSaved,
-               'mods.stonehearth.stonehearth_expanded_chat_sound': csSaved, 'mods.stonehearth.stonehearth_expanded_template_layout': tlSaved };
+               'mods.stonehearth.stonehearth_expanded_chat_sound': csSaved, 'mods.stonehearth.stonehearth_expanded_template_layout': tlSaved,
+               'mods.stonehearth.stonehearth_expanded_reload_button': rbSaved };
    if (beQ === 'dev') WS_MODS.forEach(function (m) {   // (as in the user's user_settings.json 2026-12-06 for Building Expansion)
       cfg['mods.steam_workshop.' + m.name + '.enabled'] = false;
       cfg['mods.steam_uploads.' + m.name + '.enabled'] = false;
@@ -143,7 +151,7 @@
    App.constants = { mods: { mod_type: { BASE_MODULE: 0, ZIP_MODULE: 1, DIRECTORY_MODULE: 2, WORKSHOP_MODULE: 3, STEAM_UPLOADS_MODULE: 4 },
                              mod_type_string: ['base', 'zip', 'directory', 'steam_workshop', 'steam_uploads'] } };
    window.Ember = { View: { views: {} } };
-   // ?foreign=css|all: another mod's Settings layer, our own stand-in for GitHub issue #5 (AOC was read only to learn the
+   // ?foreign=css|all: another mod's Settings layer, our own stand-in for GitHub issue #5 (the other mod was read only to learn the
    // mechanism; nothing of it is used). css: a stylesheet with !important hides every child of the Graphics tab except
    // the stand-in's own box and the tab's heading; the box is drawn again a moment later; its didInsertElement calls
    // _super, so the layers below run. all: the same, but its didInsertElement does NOT call _super (neither the game's
@@ -155,7 +163,7 @@
    var realAjax = $.ajax;
    $.ajax = function (o) {
       var url = typeof o === 'string' ? o : o.url, d = $.Deferred();
-      if (/stonehearth_expanded_hook\/gfx$/.test(url)) d.resolve('anim=1_a2');
+      if (/stonehearth_expanded_hook\/gfx$/.test(url)) d.resolve('anim=1_a2_l1');   // _l1: the distant detail hooks are in place
       else if (/stonehearth_expanded_hook\/memmode$/.test(url)) { memAsked++; d.reject(); }   // removed: must not be asked
       else if (/stonehearth_expanded_hook\/netcomp$/.test(url)) d.resolve('z' + netRun);   // net_zlib.h reply
       else if (/stonehearth_expanded_hook\/luagc$/.test(url)) d.resolve('g' + (gcAvail ? 1 : 0) + 's' + (gcRun ? 1 : 0));   // lua_gc_mode.h reply
@@ -260,7 +268,7 @@
          view.oldConfig = view.getGraphicsConfig(false);
       }, 150);
    }
-   function aoChecked() { var r = $('input[name="shexpOpt_ao_quality"]:checked'); return r.length ? $('label[for="' + r.attr('id') + '"]').text() : '(none)'; }
+   function ambientChecked() { var r = $('input[name="shexpOpt_ao_quality"]:checked'); return r.length ? $('label[for="' + r.attr('id') + '"]').text() : '(none)'; }
    function clickLabel(rowKey, text) { $('#shexpRow_' + rowKey + ' label').filter(function () { return $(this).text() === text; }).click(); }
    function later(ms, fn) { setTimeout(fn, ms); }
 
@@ -276,12 +284,19 @@
             ['particles', 'ao_quality', 'anim_mode'].every(function (k) { return $('#shexpRow_' + k + ' .shexpSpeedNote').text() === 'changes speed, not memory'; }) &&
             $('#shexpDrawDistNote').text() === 'changes speed, not memory');
       check('saved choices shown (particles Reduced)', $('#shexpRow_particles input:checked').next('label').text() === 'Reduced');
+      // distant detail (RC 3): two radios, Game default checked (nothing saved), its own note (a look change)
+      check('Distant detail: Game default / Full, Game default checked, look note',
+            $('#shexpRow_lod0 label').map(function () { return $(this).text(); }).get().join('/') === 'Game default/Full' &&
+            $('#shexpRow_lod0 input:checked').next('label').text() === 'Game default' &&
+            /changes the look far away/.test($('#shexpRow_lod0 .shexpSpeedNote').text()),
+            $('#shexpRow_lod0 label').map(function () { return $(this).text(); }).get().join('/') + ' | ' + $('#shexpRow_lod0 .shexpSpeedNote').text());
       var animLabel = $('#shexpRow_anim_mode input:checked').next('label').text();
       check('Animation starts as ' + (animSaved === undefined ? 'the default, CPU multi-threaded (nothing saved)' : 'saved (' + animSaved + ')'),
             animLabel === (animWant === 1 ? 'CPU multi-threaded' : 'CPU (game default)'), animLabel);
       var syncs = sent.filter(function (u) { return /\/sync_/.test(u); });
-      check('startup sync sends the hook m' + animWant, syncs.length > 0 && /_m(\d)$/.exec(syncs[syncs.length - 1])[1] === String(animWant), syncs[syncs.length - 1]);
-      check('AO starts as the save says', aoChecked() === (ssaoSaved ? 'Game default' : 'Off'), aoChecked());
+      check('startup sync sends the hook m' + animWant + ' / l0 (distant detail: nothing saved)', syncs.length > 0 && /_m(\d)_l0$/.test(syncs[syncs.length - 1]) &&
+            /_m(\d)_l0$/.exec(syncs[syncs.length - 1])[1] === String(animWant), syncs[syncs.length - 1]);
+      check('AO starts as the save says', ambientChecked() === (ssaoSaved ? 'Game default' : 'Off'), ambientChecked());
       var ms = $('#maxShadowsSlider');
       check('Maximum Number of Shadows: slider up to 20, the saved 18 shown (not trimmed to 16)', ms.slider('option', 'max') === 20 && ms.slider('value') === 18 &&
             $('#maxShadowsDescription').text() === '18' && view.getGraphicsConfig(false).max_shadows === 18,
@@ -295,27 +310,27 @@
          check('Off: the game\'s box unticked, getGraphicsConfig().enable_ssao false', !$('#opt_enableSsao').is(':checked') && view.getGraphicsConfig(false).enable_ssao === false);
          clickLabel('ao_quality', 'Enhanced');
          later(120, function () {
-            check('Enhanced: box ticked, ao_quality 2', $('#opt_enableSsao').is(':checked') && gfxValues().pending.ao_quality === 2 && aoChecked() === 'Enhanced');
+            check('Enhanced: box ticked, ao_quality 2', $('#opt_enableSsao').is(':checked') && gfxValues().pending.ao_quality === 2 && ambientChecked() === 'Enhanced');
             $('#opt_useMinimumGraphics').click();
             later(120, function () {
-               check('preset turning the box off -> Off shown', aoChecked() === 'Off', aoChecked());
+               check('preset turning the box off -> Off shown', ambientChecked() === 'Off', ambientChecked());
                check('... Enhanced remembered while off', gfxValues().pending.ao_quality === 2);
                $('#opt_useUltraGraphics').click();
                later(120, function () {
-                  check('preset turning it on -> Enhanced again', aoChecked() === 'Enhanced', aoChecked());
+                  check('preset turning it on -> Enhanced again', ambientChecked() === 'Enhanced', ambientChecked());
                   $('#opt_useMinimumGraphics').click();
                   later(80, function () {
                      $('#useRecommendedGraphicsButton').click();
                      later(120, function () {
-                        check('"Use recommended" (box on) -> Enhanced', aoChecked() === 'Enhanced', aoChecked());
+                        check('"Use recommended" (box on) -> Enhanced', ambientChecked() === 'Enhanced', ambientChecked());
                         view.set('context.enable_ssao', false); $('#opt_enableSsao').prop('checked', false); view.set('context.enable_ssao', false);
                         later(120, function () {
-                           check('Ember value change (observer) -> Off', aoChecked() === 'Off', aoChecked());
+                           check('Ember value change (observer) -> Off', ambientChecked() === 'Off', ambientChecked());
                            $('#opt_enableSsao').prop('checked', true);
                            $('#opt_disableDeferredRenderer').prop('checked', true).click().prop('checked', true);
                            later(120, function () {
                               var dis = $('#shexpRow_ao_quality input').toArray().every(function (i) { return i.disabled; });
-                              check('fallback renderer on: AO greyed out with the note, choice kept', dis && aoChecked() === 'Enhanced' &&
+                              check('fallback renderer on: AO greyed out with the note, choice kept', dis && ambientChecked() === 'Enhanced' &&
                                     $('#shexpRow_ao_quality .sliderDescription').not('.shexpSpeedNote').is(':visible'));
                               $('#opt_disableDeferredRenderer').prop('checked', false).click().prop('checked', false);
                               later(120, function () {
@@ -336,6 +351,7 @@
       clickLabel('particles', 'Minimal');
       var animPick = animWant === 1 ? 0 : 1;                  // the other choice: the player can switch either way
       clickLabel('anim_mode', animPick === 1 ? 'CPU multi-threaded' : 'CPU (game default)');
+      clickLabel('lod0', 'Full');
       later(100, function () {
          sets.length = 0; sent.length = 0;
          view.applySettings();
@@ -353,7 +369,8 @@
          $('#shadowResSlider').slider('value', was);
          check('... shadows off (slider 0): both false', off.enable_shadows === false && off.shadows_enabled === false,
                'enable_shadows ' + off.enable_shadows + ', shadows_enabled ' + off.shadows_enabled);
-         check('OK sends the hook p2 / a2 / m' + animPick, sent.length && new RegExp('_p2_a2_m' + animPick + '$').test(sent[sent.length - 1]), sent[sent.length - 1]);
+         check('OK sends the hook p2 / a2 / m' + animPick + ' / l1', sent.length && new RegExp('_p2_a2_m' + animPick + '_l1$').test(sent[sent.length - 1]), sent[sent.length - 1]);
+         check('OK saves distant detail Full (stonehearth_expanded_gfx.lod0 = 1)', saved['stonehearth_expanded_gfx.lod0'] === 1, JSON.stringify(saved));
          if (vsyncManaged) {
             check('VSync managed before: OK with the box untouched sends the box (v1), no new marker', /_v1_/.test(sent[sent.length - 1]) && !('stonehearth_expanded_gfx.vsync_managed' in saved),
                   sent[sent.length - 1]);
@@ -519,8 +536,8 @@
       var checked = function () { var r = row().find('input:checked'); return r.length ? r.next('label').text() : '(none)'; };
       var note = function () { return sys.find('.shexpRestartNote').is(':visible'); };
       var saveNow = function () { sets.length = 0; view.applySettings(); var s = {}; sets.forEach(function (x) { s[x[0]] = x[1]; }); return s; };
-      check('row right after "Lua garbage collector": On / Off', row().length === 1 && labels === 'On/Off' &&
-            row().prev().find('.shexpLabel').text() === 'Lua garbage collector', labels);
+      check('row right after "Reload button (modding)": On / Off', row().length === 1 && labels === 'On/Off' &&
+            row().prev().find('.shexpLabel').text() === 'Reload button (modding)', labels);
       check('the hint warns against turning it off in large towns', /^Off is not recommended for large towns: /.test(row().find('.shexpNote').text()),
             row().find('.shexpNote').text());
       var tips = [row().find('.shexpLabel'), row().find('label').eq(0), row().find('label').eq(1)].map(function ($e) { return $e.attr('title') || ''; });
@@ -646,6 +663,38 @@
       s = saveNow();
       check('back to ' + want + ': OK saves ' + (want === 'On') + ', the chat told again', s[KEY] === (want === 'On') && JSON.stringify(csSent) === JSON.stringify([want === 'On']) && !note(),
             JSON.stringify(s) + ' sent ' + JSON.stringify(csSent));
+   }
+   function reloadButtonRow(sys) {
+      log('--- Reload button (modding) (System tab)');
+      var KEY = 'mods.stonehearth.stonehearth_expanded_reload_button';
+      var row = function () { return sys.find('#shexpSysRows .shexpSetting').filter(function () { return $(this).find('.shexpLabel').text() === 'Reload button (modding)'; }); };
+      var labels = row().find('label').map(function () { return $(this).text(); }).get().join('/');
+      var checked = function () { var r = row().find('input:checked'); return r.length ? r.next('label').text() : '(none)'; };
+      var note = function () { return sys.find('.shexpRestartNote').is(':visible'); };
+      var saveNow = function () { sets.length = 0; rbSent.length = 0; view.applySettings(); var s = {}; sets.forEach(function (x) { s[x[0]] = x[1]; }); return s; };
+      check('row right after "Lua garbage collector": On / Off', row().length === 1 && labels === 'On/Off' &&
+            row().prev().find('.shexpLabel').text() === 'Lua garbage collector', labels);
+      var tips = [row().find('.shexpLabel'), row().find('label').eq(0), row().find('label').eq(1)].map(function ($e) { return $e.attr('title') || ''; });
+      check('the tooltips (row: modders, Escape menu, single player, this PC; On: own slot; Off: base game) and no restart',
+            /For modders/.test(tips[0]) && /Escape menu/.test(tips[0]) && /Single player only/.test(tips[0]) && /This PC only/.test(tips[0]) && !/restart/.test(tips[0]) &&
+            /^Reload button \(modding\): On: Saves into its own slot/.test(tips[1]) &&
+            /^Reload button \(modding\): Off: Base game: no Reload button/.test(tips[2]), tips.join(' || '));
+      // shown the way the script reads it: true / "on" = On, false / "off" = Off, nothing / a junk word = Off (the default)
+      var want = rbSaved === true || rbSaved === 'on' ? 'On' : 'Off';
+      check('starts as the script reads it (' + (rbSaved === undefined ? 'nothing saved: Off, the default' : JSON.stringify(rbSaved) + ' -> ' + want) + ')', checked() === want, checked());
+      check('no restart note', !note());
+      var s = saveNow();
+      check('OK without a change: nothing saved, the script not told', !s.hasOwnProperty(KEY) && rbSent.length === 0, JSON.stringify(s) + ' sent ' + JSON.stringify(rbSent));
+      var other = want === 'On' ? 1 : 0;
+      row().find('input').eq(other).prop('checked', true).trigger('change');
+      check((other ? 'Off' : 'On') + ' picked: still no restart note (applies at once)', !note());
+      s = saveNow();
+      check('OK saves ' + KEY + ' = ' + (other ? 'false' : 'true') + ' and hands it to the script at once', s[KEY] === !other && JSON.stringify(rbSent) === JSON.stringify([!other]),
+            JSON.stringify(s) + ' sent ' + JSON.stringify(rbSent));
+      row().find('input').eq(1 - other).prop('checked', true).trigger('change');
+      s = saveNow();
+      check('back to ' + want + ': OK saves ' + (want === 'On') + ', the script told again', s[KEY] === (want === 'On') && JSON.stringify(rbSent) === JSON.stringify([want === 'On']) && !note(),
+            JSON.stringify(s) + ' sent ' + JSON.stringify(rbSent));
    }
    function templateLayoutRow(sys) {
       log('--- Template grid and folders (Gameplay entries; System block on a page without a Gameplay tab)');
@@ -828,6 +877,7 @@
       memoryUseGone(sys);
       netCompression(sys);
       luaGcRow(sys);
+      reloadButtonRow(sys);
       speedCap(sys);
       animalDespawnRow(sys);
       compactCommandsRow(sys);
@@ -841,7 +891,7 @@
                                 options: [{ value: 1, label: 'Ask me', ram: 0, vram: 0, text: 'a' }, { value: 0, label: 'Off', ram: 0, vram: 0, text: 'b' }] });
       $('#stonehearth_expanded_ui_host_0').prop('checked', true).trigger('change');
       later(100, function () {
-         check('a late system entry appears at the next redraw', sys.find('#shexpSysRows .shexpLabel').map(function () { return $(this).text(); }).get().join('/') === 'Discord status/Multiplayer compression/Lua garbage collector/' + GP_ROWS + '/Join through Discord',
+         check('a late system entry appears at the next redraw', sys.find('#shexpSysRows .shexpLabel').map(function () { return $(this).text(); }).get().join('/') === 'Discord status/Multiplayer compression/Lua garbage collector/Reload button (modding)/' + GP_ROWS + '/Join through Discord',
                sys.find('#shexpSysRows .shexpLabel').map(function () { return $(this).text(); }).get().join('/'));
          check('no script errors', errors.length === 0, errors.join(' | '));
          $('#systemTab').hide(); $('#graphicsTab').show();
@@ -982,7 +1032,7 @@
       var $sys = once('shexpSysSettings');
       check('System tab: our block once, on the tab' + (foreign === 'all' ? ' (drawn again by the stand-in)' : '') + ', shown, every row',
             $sys.length === 1 && $sys.parent().is('#systemTab') && $sys.is(':visible') &&
-            labels($sys) === 'Discord status/Multiplayer compression/Lua garbage collector/' + GP_ROWS, $sys.length + ': ' + labels($sys));
+            labels($sys) === 'Discord status/Multiplayer compression/Lua garbage collector/Reload button (modding)/' + GP_ROWS, $sys.length + ': ' + labels($sys));
       if (foreign === 'all') check('... the stand-in\'s own System rows there too', $('#systemTab').children().not($sys).length > 0);
       $('#systemTab').hide(); $('#soundTab').show();
       var $snd = once('shexpSoundSettings');

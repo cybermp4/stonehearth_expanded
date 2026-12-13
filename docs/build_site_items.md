@@ -57,6 +57,14 @@ How the fix works:
     (`goto_location`) and then lies down as stock.
   - Off any site, or with no connected spot, it does nothing and the citizen lies down where it stands, as stock.
     buildfix `unveil_rescue` remains the backstop.
+- **One walk per exhaustion (1.1, 2026-12-10):** the topology's "connected" does not promise a path (doors, drops,
+  colours behind a building change, the path search's cost limit). Before, a walk with no way off failed and started
+  again at once, or waited for a path forever: the citizen never lay down, and sleep outranks work then (player report
+  "hearthlings stop working", GitHub issue #12).
+  - A watchdog gives the walk up when the citizen has not moved for 1 hour of pathfinder time (game time divided by the
+    game speed), or has stood still for 30 minutes after moving; the AI is aborted and it is counted.
+  - A citizen whose walk did not arrive (given up, failed, stopped) lies down where it stands at every run within 6
+    game hours, as stock. A walk that arrives is forgotten. Nothing of it is saved.
 - **Switches:**
   - bugfix `sleep_off_build_site` for the stock compound;
   - expanded ACE PATCH 108 `pass_out_off_build_site` for ACE's pass-out.
@@ -70,14 +78,16 @@ How the fix works:
 - `mods.stonehearth.stonehearth_expanded_pass_out_off_build_site`
 - `mods.stonehearth.stonehearth_expanded_drop_equipment_off_build_site`
 
-All four stand down with AOC.
+None of the four checks for AOC: they run in AOC games too (the code sweep of 2026-12-10; the walks in
+GitHub issue #12 were logged in an AOC game).
 
 ## Tests
 `tools/luarun/tests/build_site_items_test.lua` runs the real stock and ACE texts at their own lines.
 - Cases A-H: stand-downs per piece; the site boxes; every drop path on and off a site; creatures; no spot; the sleep
-  step in both compounds; the hook once; the walk when connected; nothing when not connected; ACE applying first.
+  step in both compounds; the hook once; the walk when connected; nothing when not connected; one walk per
+  exhaustion (a failed walk, the watchdog at 1x and 4x, a stop, an arrival); ACE applying first.
 - Case I: 500 random drops against a re-typed reference.
-- 11 mutations, each FAILs.
+- 14 mutations, each FAILs.
 - Result: PASS on ACE 0.9.6.21b and 0.9.6.22 and on both Lua DLLs.
 
 ## In-game check (next update)
@@ -87,7 +97,8 @@ All four stand down with AOC.
   - `pass_out_off_build_site: applied` and `drop_equipment_off_build_site: applied` (ACE games).
 - **The once-a-minute count lines:**
   - `build_site_drops: N items put down on an active build site placed outside it instead`;
-  - `sleep_off_build_site: N exhausted citizens walked off an active build site before lying down`.
+  - `sleep_off_build_site: N exhausted citizens walked off an active build site before lying down (G walks given up:
+    no way off; A lay down there after their walk did not get off); S had no connected spot outside`.
 - **Repro:**
   1. A big building in progress, with builders carrying materials.
   2. Interrupt them: a raid, eating time, night without beds.

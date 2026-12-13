@@ -1,0 +1,9 @@
+SHEXPDIFF 1
+base B00267004E6AE35BEA2E92F53007BE8B7A783DF662302A0B99A58AEE03B8EFB3 114
+result A594C4660BE5D2591ED74769612CF314D33AED2096C27C690FB394758FEAF26D 114
+@ 2 1 1
+local stonehearth_expanded_baked_ok, stonehearth_expanded_baked = pcall(require, 'stonehearth.stonehearth_expanded.baked'); stonehearth_expanded_baked_ok = stonehearth_expanded_baked_ok and type(stonehearth_expanded_baked) == 'table'   -- [stonehearth_expanded] (that file explains it)
+@ 89 1 1
+   if ref_count > 0 and not remove_all_stacks and stonehearth_expanded_baked_ok and stonehearth_expanded_baked.on('buff_unstack') then self._sv.ref_counts[uri] = ref_count self.__saved_variables:mark_changed() stonehearth_expanded_baked.ran('buff_unstack', 'one reference of a buff added more than once was removed') end   -- [stonehearth_expanded] buff_unstack: stock worked out the lowered count (:89) but stored it only when it reached 0 (:92), so a buff added twice never went away one reference at a time (add_buff_action.lua:30 removes one ref); on: the lowered count is stored
+@ 102 1 1
+if stonehearth_expanded_baked_ok then stonehearth_expanded_baked.own('buff_unstack', BuffsComponent, 'remove_buff', BuffsComponent.remove_buff, nil, { ace_replaces = true }) end   -- [stonehearth_expanded] (nil: no other file's function is taken back from this slot)

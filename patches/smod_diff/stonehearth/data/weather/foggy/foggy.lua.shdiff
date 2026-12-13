@@ -1,0 +1,11 @@
+SHEXPDIFF 1
+base 46B3BE91D493CA01B473164339A8085A23A01E99C06BC26859EC9AFFD20C5545 117
+result 5EB37A551973BB6911017A0DF0A4E693DF3896AFA434A9F14A2EFB04672FC0BB 117
+@ 4 1 1
+local stonehearth_expanded_baked_ok, stonehearth_expanded_baked = pcall(require, 'stonehearth.stonehearth_expanded.baked'); stonehearth_expanded_baked_ok = stonehearth_expanded_baked_ok and type(stonehearth_expanded_baked) == 'table'   -- [stonehearth_expanded] (baked.lua explains it)
+@ 84 3 3
+         local location = radiant.terrain.get_point_on_terrain(Point3(x, 0, y)) local stonehearth_expanded_wet = stonehearth_expanded_baked_ok and stonehearth_expanded_baked.on('fog_spawn_dry') and next(radiant.terrain.get_entities_in_cube(_radiant.csg.Cube3(location + Point3(-10, -2, -10), location + Point3(11, 3, 11)), function(e) return e:get_component('stonehearth:water') ~= nil end)) ~= nil   -- [stonehearth_expanded] fog_spawn_dry: each member of the group is placed within range 10 of this point (:98-100, game_master_lib.lua:343-349 find_placement_point), and a point on a lake bed put the undead in the water. Water in that 21 x 21 square, 2 blocks up and down (the water test of thunderstorm.lua:90-96): the point is skipped and the loop draws another (the same tries, :81 and :89)
+         if not stonehearth_expanded_wet then self:_spawn_monsters(location)
+         num_groups_left_to_spawn = num_groups_left_to_spawn - 1 elseif stonehearth_expanded_baked_ok then stonehearth_expanded_baked.ran('fog_spawn_dry', 'a fog spawn point with water around it was skipped') end
+@ 91 1 1
+if stonehearth_expanded_baked_ok then stonehearth_expanded_baked.own('fog_spawn_dry', FoggyWeather, '_find_spawn_point_and_spawn_monsters', FoggyWeather._find_spawn_point_and_spawn_monsters, { 'v327_fogspawn.lua' }) end   -- [stonehearth_expanded]

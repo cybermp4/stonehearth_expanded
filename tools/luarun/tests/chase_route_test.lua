@@ -1,5 +1,5 @@
--- Offline test for stonehearth_expanded_bugfix chase_continue_path (V-584) and chase_far_route (V-868 / V-925), both on by
--- default (gameplay; docs\aoc_gameplay_fixes_stock.md, branch aoc-gp-stock), written from the stock file only. Loads the
+-- Offline test for stonehearth_expanded_bugfix chase_continue_path (the twin) and chase_far_route (the twins), both on by
+-- default (gameplay; our notes, branch other-gp-stock), written from the stock file only. Loads the
 -- REAL stock chase_entity_action.lua (stonehearth.smod 1.1.0.949) with the fake world of chase_repath_test.lua (points,
 -- paths, direct / A* path finders, follow_path movers, target traces, an AI thread in a coroutine), plus ground speed
 -- (radiant.terrain.get_movement_speed_modifier) and hostility.
@@ -11,11 +11,17 @@
 --     new mover on the route); a target move near the route's end keeps the route; a move far from it: stock's re-aim
 --  C. at most one route search per 4 s; a pending search is not doubled; exhausted: dropped; given up after 10 s
 --  D. no faster route (no mud): the straight line is kept; near targets and non-hostile chases: no search; a solve outside
---     the leash: ignored; stop during a search stops it and a late solve changes nothing; the callbacks hold no path finder
---  E. switches off, a changed stock file, AOC with ACE (AOC's chase family runs: both stand down), AOC without ACE (applied)
+--     the leash: ignored; stop during a search stops it and a late solve changes nothing; the callbacks hold no path finder;
+--     the far (16) and near-the-end (8) distances at their exact edges
+--  E. switches off, a changed stock file, the other mod with ACE (the other mod's chase family runs: both stand down), the other mod without ACE (applied)
+--  F. walk_time on random game-like paths (block-to-block steps, height changes, long straight or 45-degree steps) over
+--     random ground (roads, crops, ground slower than the floor, a non-number answer) equals a reference that integrates
+--     the ground pace exactly between half-block crossings; random far chases take the route exactly when the reference
+--     says it is at least 15 % faster
 -- Usage: luarun.exe <lua dll> chase_route_test.lua <stock chase_entity_action.lua> <stonehearth_expanded_bugfix_server.lua> [mutation]
 --   mutation = continue_assign | continue_here | route_gain | route_keep | route_hostile | route_speed | route_destroy |
---              route_interval | ace_row  (each must FAIL)
+--              route_interval | ace_row | route_half | route_cut | route_floor | route_far | route_far_edge | route_stale
+--              (each must FAIL)
 local ACT_PATH, MOD_PATH, MUTATION = arg[1], arg[2], arg[3]
 local function read(p) local f = assert(io.open(p, 'rb')); local s = f:read('*a'); f:close(); return (s:gsub('\r', '')) end
 local ACT_SRC, MOD_SRC = read(ACT_PATH), read(MOD_PATH)
@@ -31,10 +37,16 @@ local MUTATIONS = {
    route_gain = { 'if not t_route or (t_straight and t_route > ROUTE_GAIN * t_straight) then', 'if true then' },
    route_keep = { 'return nil                                -- [stonehearth_expanded] keep walking the faster route', 'return path' },
    route_hostile = { 'return stonehearth.player:are_entities_hostile(entity, target) == true', 'return true' },
-   route_speed = { 's = tonumber(s) or 1\n', 's = 1\n' },
+   route_speed = { 'local speed = tonumber(radiant.terrain.get_movement_speed_modifier(spot))', 'local speed = 1' },
    route_destroy = { '         pcall(pf.stop, pf)\n      end\n      self._stonehearth_expanded_route_path = nil', '      end\n      self._stonehearth_expanded_route_path = nil' },
    route_interval = { 'if since and now - since < ROUTE_INTERVAL_MS then', 'if false then' },
-   ace_row = { "chase_far_route = R('ace', 'V-868 / V-925'", "chase_far_route = R('pair', 'V-868 / V-925'" },
+   ace_row = { "chase_far_route = R('ace', 'the twins'", "chase_far_route = R('pair', 'the twins'" },
+   route_half = { 'blocks = blocks + piece_len * 0.5 * (from_pace + at_pace)', 'blocks = blocks + piece_len * from_pace' },
+   route_cut = { 'local pieces = math.max(1, math.ceil(math.max(math.abs(dx), math.abs(dz))))', 'local pieces = 1' },
+   route_floor = { 'if not (speed >= SLOWEST_GROUND) then', 'if speed < 0 then' },
+   route_far = { 'if not (a and b) or ground_gap_sq(a, b) <= ROUTE_FAR_SQ then', 'if not (a and b) then' },
+   route_far_edge = { 'if not (a and b) or ground_gap_sq(a, b) <= ROUTE_FAR_SQ then', 'if not (a and b) or ground_gap_sq(a, b) < ROUTE_FAR_SQ then' },
+   route_stale = { 'ground_gap_sq(finish, target_loc) <= ROUTE_STALE_SQ', 'ground_gap_sq(finish, target_loc) <= ROUTE_FAR_SQ' },
 }
 if MUTATION then
    local m = assert(MUTATIONS[MUTATION], 'unknown mutation ' .. tostring(MUTATION))
@@ -179,7 +191,7 @@ local function load_action(src) return assert(loadstring(src or ACT_SRC, ACT_NAM
 local function apply(cls, opts)
    opts = opts or {}
    W.log, W.cfg = {}, opts.cfg or {}
-   _G.aoc = opts.aoc and {} or nil
+   _G.aoc = opts.other_mod and {} or nil
    _G.stonehearth_ace = opts.ace and {} or nil
    _G.stonehearth_expanded_bugfix = nil
    radiant.mods = { load_script = function(p) if p:find('chase_entity_action', 1, true) then return cls end error('not stubbed ' .. p) end,
@@ -192,7 +204,7 @@ end
 local function has(s) for _, l in ipairs(W.log) do if l:find(s, 1, true) then return true end end return false end
 local fails, passes = 0, 0
 local function expect(c, m) if c then passes = passes + 1 else fails = fails + 1; print('FAIL: ' .. m) end end
-local function st() return stonehearth_expanded_bugfix._aoc_gameplay.route end
+local function st() return stonehearth_expanded_bugfix._other_gameplay.route end
 
 -- a chase: the walker at `from`, the target at `to`; W.direct decides the first path (a direct one, else the stock A*,
 -- which the test solves with `first`)
@@ -227,7 +239,7 @@ local function start_chase(cls, from, to, first)
    return c
 end
 
--- A. chase_continue_path (V-584) ------------------------------------------------------------------------------------------
+-- A. chase_continue_path (the twin) ------------------------------------------------------------------------------------------
 -- no direct path to the target itself (a wall in the way); direct paths to its older spots exist
 local function partial_case(cls)
    reset()
@@ -286,7 +298,7 @@ do
 end
 print('A done')
 
--- B. chase_far_route (V-868) ------------------------------------------------------------------------------------------------
+-- B. chase_far_route (the twin) ------------------------------------------------------------------------------------------------
 -- mud on the straight line (x 5..35, |z| <= 2: speed 0.5); the route over (20, 0, 10) is firm ground (speed 1)
 local function mud(p) if p.x >= 5 and p.x <= 35 and math.abs(p.z) <= 2 then return 0.5 end return 1 end
 local function straight(ent, dest) local to = rawget(dest, 'loc') or dest; return path('S', ent.loc, to) end
@@ -304,11 +316,15 @@ local Act = load_action()
 apply(Act, {})
 expect(has('chase_far_route: on (a hostile chase more than 16 blocks away') and has('chase_far_route: applied'), 'B: applied by default, load line')
 do
-   local GP = stonehearth_expanded_bugfix._aoc_gameplay
-   local tr, ts = GP.route_time(ROUTE()), GP.route_time(path('S', P(0, 0, 0), P(40, 0, 0)))
+   local GP = stonehearth_expanded_bugfix._other_gameplay
+   local tr, ts = GP.walk_time(ROUTE()), GP.walk_time(path('S', P(0, 0, 0), P(40, 0, 0)))
+   expect(math.abs(tr - 2 * math.sqrt(500)) < 1e-9 and math.abs(ts - 40) < 1e-9, string.format('B: walk times on firm ground %.3f (route) / %.3f (straight)', tr, ts))
    W.speed = mud
-   tr, ts = GP.route_time(ROUTE()), GP.route_time(path('S', P(0, 0, 0), P(40, 0, 0)))
-   expect(math.abs(tr - 2 * math.sqrt(500)) < 0.5 and math.abs(ts - 70) < 1.5, string.format('B: route times %.1f (route) / %.1f (straight through 30 blocks of mud)', tr, ts))
+   tr, ts = GP.walk_time(ROUTE()), GP.walk_time(path('S', P(0, 0, 0), P(40, 0, 0)))
+   -- straight: the mud blocks x = 5..35 (31 of them) at pace 2, x = 1..4 and 36..39 at pace 1, the two ends half each
+   expect(math.abs(tr - 2 * math.sqrt(500)) < 1e-9 and math.abs(ts - 71) < 1e-9, string.format('B: walk times %.3f (route) / %.3f (straight through the mud)', tr, ts))
+   expect(GP.walk_time(path('one', P(3, 0, 3))) == 0 and GP.walk_time({ get_points = function() return {} end }) == nil
+          and GP.walk_time({ get_points = function() error('no points (test)') end }) == nil, 'B: one point: 0; no points or an error: nil')
    W.speed = nil
 end
 local c = far_chase(Act)
@@ -401,10 +417,26 @@ do
    expect(pf.cb and pf.ecb and not holds(pf.cb, pf, 4) and not holds(pf.ecb, pf, 4), 'D: the search\'s callbacks hold no path finder')
    far_chase(Act, { fail = true })
    expect(has('chase_far_route: a route search failed to start: add_destination failed (test)'), 'D: a failed start is logged, the chase goes on')
+   -- the two distances at their exact edges (across the ground; the height difference does not count)
+   far_chase(Act, { to = P(16, 0, 0) })
+   expect(#routes('chase entity route') == 0, 'D: a target exactly 16 blocks away: no route search (more than 16 needed)')
+   far_chase(Act, { to = P(16, 0, 1) })
+   expect(#routes('chase entity route') == 1, 'D: a target just over 16 blocks away: a route search')
+   far_chase(Act, { to = P(12, 20, 0) })
+   expect(#routes('chase entity route') == 0, 'D: a target 20 blocks up and 12 across: not far (height left out)')
+   d = far_chase(Act)
+   routes('chase entity route')[1].cb(ROUTE())
+   d.resume()
+   d.walker.loc = P(5, 0, 3)
+   local kept = st().kept_route
+   d.move(P(48, 0, 0))                                   -- exactly 8 blocks from the route's end (40, 0, 0)
+   expect(d.act._path.tag == 'R' and st().kept_route == kept + 1, 'D: a target exactly 8 blocks from the route\'s end: the route is kept')
+   d.move(P(48, 0, 1))                                   -- just over 8
+   expect(d.act._path.tag == 'S' and st().kept_route == kept + 1, 'D: a target just over 8 blocks from the route\'s end: stock\'s re-aim')
 end
 print('D done')
 
--- E. switches, stock check, AOC ------------------------------------------------------------------------------------------------
+-- E. switches, stock check, the other mod ------------------------------------------------------------------------------------------------
 do
    local Off = load_action()
    apply(Off, { cfg = { chase_far_route = false } })
@@ -418,14 +450,14 @@ do
           and moved._should_start == fns[2] and moved._destroy_path_finder == fns[3], 'E: a changed chase_entity_action.lua: both stand down')
    local A2 = load_action()
    local f2 = { A2._try_recalculate_path, A2._should_start, A2._destroy_path_finder }
-   apply(A2, { aoc = true, ace = true })
-   expect(has('chase_far_route: NOT applied (AOC is installed') and has('chase_continue_path: NOT applied (AOC is installed')
+   apply(A2, { other_mod = true, ace = true })
+   expect(has('chase_far_route: NOT applied (another mod is installed') and has('chase_continue_path: NOT applied (another mod is installed')
           and A2._should_start == f2[2] and A2._destroy_path_finder == f2[3],
-          'E: AOC with ACE (AOC\'s V-584 / V-868 / V-1495 / V-1016 / V-869 family runs): both stand down, slots untouched')
+          'E: the other mod with ACE (the other mod\'s fixes family runs): both stand down, slots untouched')
    local A3 = load_action()
    local f3 = A3._should_start
-   apply(A3, { aoc = true })
-   expect(has('chase_far_route: applied') and has('chase_continue_path: applied') and A3._should_start ~= f3, 'E: AOC without ACE (no AOC twin): both applied')
+   apply(A3, { other_mod = true })
+   expect(has('chase_far_route: applied') and has('chase_continue_path: applied') and A3._should_start ~= f3, 'E: the other mod without ACE (no other mod twin): both applied')
    local A4 = load_action()
    apply(A4, { cfg = { chase_repath = false } })
    expect(has('chase_far_route: applied') and has('chase_continue_path: applied'), 'E: chase_repath off: both applied over stock\'s _try_recalculate_path')
@@ -433,6 +465,155 @@ do
    expect(s4.next == 'to10,5', 'E: chase_repath off: the continue fix works alone')
 end
 print('E done')
+
+-- F. walk_time on random game-like paths, and the decisions it leads to --------------------------------------------------------
+do
+   local Act6 = load_action()
+   apply(Act6, {})
+   local GP = stonehearth_expanded_bugfix._other_gameplay
+   math.randomseed(20261212)
+   local rnd = math.random
+   local function closest(v) return math.floor(v + 0.5) end
+   -- ground: one speed per column (x, z), from random patches (roads 1.2, crops 0.5, gates 0.2, ground below the 0.1
+   -- floor, a non-number answer), 1 elsewhere; a spot is looked up by the block it rounds to
+   local KINDS = { 1.2, 1.2, 0.5, 0.5, 0.4, 0.2, 0.05, 0, 'x' }
+   local function ground(slow_at)
+      local patches = {}
+      for i = 1, rnd(2, 10) do
+         local x0, z0 = rnd(-40, 40), rnd(-40, 40)
+         patches[i] = { x0, z0, x0 + rnd(0, 12), z0 + rnd(0, 12), KINDS[rnd(1, #KINDS)] }
+      end
+      if slow_at then                                  -- a slow field of random size around this spot, last: on top
+         local rx, rz = rnd(2, 12), rnd(2, 12)
+         patches[#patches + 1] = { slow_at.x - rx, slow_at.z - rz, slow_at.x + rx, slow_at.z + rz, ({ 0.5, 0.4, 0.2 })[rnd(1, 3)] }
+      end
+      return function(p)
+         local x, z, s = closest(p.x), closest(p.z), 1
+         for _, q in ipairs(patches) do
+            if x >= q[1] and x <= q[3] and z >= q[2] and z <= q[4] then s = q[5] end
+         end
+         return s
+      end
+   end
+   -- the reference, exact per segment: the ground under a straight segment can only change where x or z passes a half
+   -- block (the lookup rounds to the nearest block), so each segment is split at those crossings and every part is
+   -- walked at the pace found at its own midpoint (seconds per block = 1 / speed; speed below 0.1 = 0.1, no number = 1)
+   local function pace_here(speed, x, y, z)
+      local v = tonumber(speed(P(x, y, z)))
+      if v == nil then return 1 end
+      return 1 / math.max(v, 0.1)
+   end
+   local function half_block_cuts(from, to, cuts)    -- segment fractions where one coordinate passes k + 0.5
+      if from == to then return end
+      for k = math.ceil(math.min(from, to) - 0.5), math.floor(math.max(from, to) - 0.5) do
+         local t = (k + 0.5 - from) / (to - from)
+         if t > 0 and t < 1 then cuts[#cuts + 1] = t end
+      end
+   end
+   local function reference(pts, speed)
+      local sum, seg = 0, 1
+      while pts[seg + 1] do
+         local p, q = pts[seg], pts[seg + 1]
+         local ex, ey, ez = q.x - p.x, q.y - p.y, q.z - p.z
+         local seg_len = math.sqrt(ex * ex + ey * ey + ez * ez)
+         local cuts = { 0, 1 }
+         half_block_cuts(p.x, q.x, cuts)
+         half_block_cuts(p.z, q.z, cuts)
+         table.sort(cuts)
+         for j = 2, #cuts do
+            local t0, t1 = cuts[j - 1], cuts[j]
+            if t1 > t0 then
+               local tm = (t0 + t1) / 2
+               sum = sum + (t1 - t0) * seg_len * pace_here(speed, p.x + ex * tm, p.y + ey * tm, p.z + ez * tm)
+            end
+         end
+         seg = seg + 1
+      end
+      return sum
+   end
+   -- what the engine's path finders give: one block per step, to any of the 8 columns around, up 1 or down 1 to 3
+   local function steps_path(n)
+      local x, y, z = rnd(-30, 30), rnd(-5, 5), rnd(-30, 30)
+      local pts = { P(x, y, z) }
+      for i = 1, n do
+         local dx, dz = 0, 0
+         while dx == 0 and dz == 0 do dx, dz = rnd(-1, 1), rnd(-1, 1) end
+         local r = rnd(1, 10)
+         local dy = (r <= 6 and 0) or (r <= 8 and 1) or (r == 9 and -1) or -rnd(2, 3)
+         x, y, z = x + dx, y + dy, z + dz
+         pts[#pts + 1] = P(x, y, z)
+      end
+      return pts
+   end
+   -- hand-made paths: straight or 45-degree steps of up to 12 blocks
+   local function long_path(n)
+      local DX, DZ = { 1, -1, 0, 0, 1, 1, -1, -1 }, { 0, 0, 1, -1, 1, -1, 1, -1 }
+      local x, y, z = rnd(-30, 30), 0, rnd(-30, 30)
+      local pts = { P(x, y, z) }
+      for i = 1, n do
+         local len, dir = rnd(1, 12), rnd(1, 8)
+         x, y, z = x + DX[dir] * len, y + rnd(-1, 1), z + DZ[dir] * len
+         pts[#pts + 1] = P(x, y, z)
+      end
+      return pts
+   end
+   local bad, worst = 0, 0
+   for c = 1, 300 do
+      local speed = ground()
+      W.speed = speed
+      local pts = (c % 4 == 0) and long_path(rnd(1, 6)) or steps_path(rnd(1, 80))
+      local got, want = GP.walk_time(path('F', unpack(pts))), reference(pts, speed)
+      local err = math.abs(got - want) / math.max(1, want)
+      if not (err < 1e-9) then
+         bad = bad + 1
+         if bad <= 3 then print(string.format('  F: path %d (%d points): walk_time %.6f, reference %.6f', c, #pts, got, want)) end
+      end
+      if err > worst then worst = err end
+   end
+   expect(bad == 0, string.format('F: walk_time equals the reference on 300 random paths (%d differ, worst relative error %.2g)', bad, worst))
+   -- far chases over random ground: the straight line as a direct path finder gives it, the A* route via a random spot
+   local function line_pts(a, b)
+      local n = math.max(math.abs(b.x - a.x), math.abs(b.z - a.z))
+      local pts = { P(a.x, 0, a.z) }
+      for i = 1, n do
+         pts[#pts + 1] = P(closest(a.x + (b.x - a.x) * i / n), 0, closest(a.z + (b.z - a.z) * i / n))
+      end
+      return pts
+   end
+   local CHASES = 150
+   local agree, took_n, kept_n, ties = 0, 0, 0, 0
+   for c = 1, CHASES do
+      local to = P((rnd(0, 1) == 0 and -1 or 1) * rnd(17, 40), 0, rnd(-20, 20))
+      local mid = P(closest(to.x / 2), 0, closest(to.z / 2))
+      local speed = ground(rnd(1, 3) > 1 and mid or nil)
+      local ch = far_chase(Act6, { speed = speed, to = to })
+      W.direct = function(ent, dest) return path('S', unpack(line_pts(ent.loc, rawget(dest, 'loc') or dest))) end
+      local side = rnd(4, 25) * (rnd(0, 1) == 0 and -1 or 1)   -- around the middle, off to one side
+      local via = P(mid.x - closest(to.z * side / 40), 0, mid.z + closest(to.x * side / 40))
+      local rp = line_pts(ch.walker.loc, via)
+      local tail = line_pts(via, to)
+      for i = 2, #tail do rp[#rp + 1] = tail[i] end
+      local want_r, want_s = reference(rp, speed), reference(line_pts(ch.walker.loc, to), speed)
+      local search = routes('chase entity route')[1]
+      local before = st().taken
+      if search then search.cb(path('R', unpack(rp))) end
+      local took = st().taken > before
+      if math.abs(want_r - 0.85 * want_s) < 1e-6 * want_s then
+         ties = ties + 1                                -- on the line itself: either answer is right
+      elseif search and took == (want_r <= 0.85 * want_s) then
+         agree = agree + 1
+         if took then took_n = took_n + 1 else kept_n = kept_n + 1 end
+      elseif agree + ties == c - 1 then
+         print(string.format('  F: chase %d: route %.3f, straight %.3f, took %s', c, want_r, want_s, tostring(took)))
+      end
+   end
+   expect(agree + ties == CHASES and took_n >= 10 and kept_n >= 10,
+          string.format('F: %d random far chases decide as the reference: %d took the route, %d kept the straight line (%d on the line)',
+                CHASES, took_n, kept_n, ties))
+   W.speed = nil
+   print(string.format('  F: %d chases took the route, %d kept the straight line, %d on the line', took_n, kept_n, ties))
+end
+print('F done')
 
 print(string.format('%d passed, %d failed', passes, fails))
 if fails > 0 then print('FAILED') os.exit(1) else print('PASS') end

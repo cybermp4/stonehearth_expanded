@@ -1,0 +1,13 @@
+SHEXPDIFF 1
+base FDAC456F357F8476174730E4ECD69ED6997692E5E8D88294EFCAAE8E6F1D2693 253
+result E8C63EC72F04A7D343F22F5A6ED927F6BBFFCEE5AE2B0659472BBDFACF4C78CE 253
+@ 1 1 1
+local stonehearth_expanded_baked_ok, stonehearth_expanded_baked = pcall(require, 'stonehearth.stonehearth_expanded.baked'); stonehearth_expanded_baked_ok = stonehearth_expanded_baked_ok and type(stonehearth_expanded_baked) == 'table'   -- [stonehearth_expanded] (baked.lua explains it)
+@ 57 1 1
+      local stonehearth_expanded_new = stonehearth_expanded_baked_ok and stonehearth_expanded_baked.on('traveler_attraction_events') and not town:has_traveler_attraction(entity) town:add_traveler_attraction(entity) if stonehearth_expanded_new and town:has_traveler_attraction(entity) then radiant.events.trigger(self, 'stonehearth:traveler:attraction_added', { entity = entity }) stonehearth_expanded_baked.ran('traveler_attraction_events', 'a new attraction was announced to the waiting travelers') end   -- [stonehearth_expanded] traveler_attraction_events: ai/actions/traveler/visit_attraction_action.lua:24-31, 57-63 listen on this service for attraction_added / attraction_removed, and nothing fired them: a traveler with nothing to visit waited until its AI restarted, and a removed attraction stayed its target
+@ 60 1 1
+if stonehearth_expanded_baked_ok then stonehearth_expanded_baked.own('traveler_attraction_events', TravelerService, 'add_attraction', TravelerService.add_attraction, { 'v390_travelerevents.lua' }) end   -- [stonehearth_expanded]
+@ 64 1 1
+      local stonehearth_expanded_was = stonehearth_expanded_baked_ok and stonehearth_expanded_baked.on('traveler_attraction_events') and town:has_traveler_attraction(entity) town:remove_traveler_attraction(entity) if stonehearth_expanded_was and not town:has_traveler_attraction(entity) then radiant.events.trigger(self, 'stonehearth:traveler:attraction_removed', { entity = entity }) stonehearth_expanded_baked.ran('traveler_attraction_events', 'a removed attraction was announced to the travelers') end   -- [stonehearth_expanded] traveler_attraction_events (the removal half)
+@ 67 1 1
+if stonehearth_expanded_baked_ok then stonehearth_expanded_baked.own('traveler_attraction_events', TravelerService, 'remove_attraction', TravelerService.remove_attraction, { 'v390_travelerevents.lua' }) end   -- [stonehearth_expanded]

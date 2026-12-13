@@ -1,4 +1,4 @@
--- Offline test for stonehearth_expanded_bugfix path_backoff_per_target (on by default, gameplay timing; AOC list V-821, catalogue D1).
+-- Offline test for stonehearth_expanded_bugfix path_backoff_per_target (on by default, gameplay timing; catalogue D1).
 -- Loads the real stock 1.1.0.949 ai/actions/find_path_to_entity.lua (start_thinking, _start_pathfinder, stop_thinking run
 -- as they are) with a fake pathfinder that succeeds for reachable destinations and exhausts for the others, and records
 -- the wait each start_thinking asks for before its search (the backoff timer), then:
@@ -10,7 +10,7 @@
 --     a run of unreachable items, a reachable one waits 0 in the patched version and long in stock
 --  D. more than 256 failing destinations: the memory starts over (never a longer wait than stock); destroyed
 --     destinations are dropped once the memory passes 32; an instance that never fails keeps no memory; the counter line
---  E. AOC / moved: not applied
+--  E. The other mod / moved: not applied
 -- Usage: luarun.exe <lua dll> path_backoff_per_target_test.lua <stock find_path_to_entity.lua> <stonehearth_expanded_bugfix_server.lua>
 local STOCK_PATH, MOD_PATH = arg[1], arg[2]
 local function read(p) local f = assert(io.open(p, 'rb')); local s = f:read('*a'); f:close(); return (s:gsub('\r', '')) end
@@ -28,7 +28,7 @@ local function world(opts)
    opts = opts or {}
    W = { log = {}, listen = {}, config = opts.config or {}, waits = {}, timer = nil }
    _G.stonehearth_expanded_bugfix = nil
-   _G.aoc = opts.aoc
+   _G.aoc = opts.other_mod
    _G.class = class
    _G._radiant = { sim = { Path = 'Path' }, om = { Entity = 'Entity' },
                    math = { get_default_rng = function() return { get_real = function(_, lo, hi) return lo + FRACTION * (hi - lo) end } end } }
@@ -170,8 +170,8 @@ for _, l in ipairs(W.log) do if l:find('path_backoff_per_target: %d+ searches so
 expect(lines == 1 and stonehearth_expanded_bugfix._path_backoff_per_target.shorter >= 0, 'D: one counter line (' .. lines .. ')')
 
 -- E
-world({ config = ON.config, aoc = {} })
-expect(W.FPE.start_thinking == W.stock_start and has('path_backoff_per_target: NOT applied (AOC'), 'E: AOC')
+world({ config = ON.config, other_mod = {} })
+expect(W.FPE.start_thinking == W.stock_start and has('path_backoff_per_target: NOT applied (another mod is installed'), 'E: the other mod')
 world({ config = ON.config, src = '\n' .. STOCK_SRC })
 expect(W.FPE.start_thinking == W.stock_start and has('path_backoff_per_target: NOT applied (FindPathToEntity is not the stock one'), 'E: moved')
 

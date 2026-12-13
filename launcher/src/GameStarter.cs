@@ -248,6 +248,21 @@ public class GameStarter {
     // it goes on to the start's error handling, where CreateProcess and ShellExecute are stand-ins)
     static bool TestNoGame() { return Environment.GetEnvironmentVariable("SHEXP_TEST_NO_GAME") != null; }
 #endif
+    // 1.1 log limits (user 2026-12-08: the game's log for the last 2 launches): the game empties stonehearth.log when it
+    // starts, before the hook loads, so the launcher keeps the previous one as stonehearth_prev.log just before it starts
+    // the game (PLAY and Play without Expanded; a start without the launcher keeps only the game's own). An empty log (a
+    // start that wrote nothing) does not replace the kept one; a held log (the game still running) stays where it is.
+    // Never stops a start. The bug report sends it; Uninstall removes it (unless the logs are kept).
+    public const string PrevLogName = "stonehearth_prev.log";
+    public static void KeepPreviousLog(string game) {
+        try {
+            string log = Path.Combine(game, "stonehearth.log"), prev = Path.Combine(game, PrevLogName);
+            var fi = new FileInfo(log);
+            if (!fi.Exists || fi.Length == 0 || Fs.IsLink(log)) return;
+            if (Fs.MoveOnce(log, prev)) Log.W("start: kept the previous game log as " + PrevLogName + " (" + (fi.Length + 1023) / 1024 + " KB)");
+            else Log.W("start: the previous game log stays as it is (rename refused: " + Marshal.GetLastWin32Error() + ")");
+        } catch (Exception e) { Log.W("start: the previous game log stays as it is (" + e.Message + ")"); }
+    }
     // the launcher's environment with the changes; names compared without case, as Windows does
     public static Dictionary<string, string> EnvironmentWith(IDictionary<string, string> set, IEnumerable<string> remove = null) {
         var env = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
@@ -345,6 +360,7 @@ public class GameStarter {
             // as Steam sets them, so SteamAPI_Init works without Steam's Play button (kept when Steam started us)
             foreach (var k in new[] { "SteamAppId", "SteamGameId" })
                 if (!env.ContainsKey(k) || string.IsNullOrEmpty(env[k])) env[k] = "253250";
+            KeepPreviousLog(Game);   // stonehearth.log -> stonehearth_prev.log (1.1 log limits)
             GameProcess game; string notStarted;
             // (hashed again from the held file: the bytes checked are the bytes started, S3)
             // (an exe set to run as administrator: through Windows' prompt for the stock game alone, never with the hook)

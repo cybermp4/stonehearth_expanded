@@ -1,0 +1,10 @@
+SHEXPDIFF 1
+base BA3F1B334A2A9A980D677426E06CEC8E1F43E9BD00FA05D3C5C70C44FDB6D3EB 354
+result 9AA72363C70D8E630F683CB124B9824DA6C2B64AC57AFDE85D3915AB9ED49E95 354
+@ 18 0 1
+local stonehearth_expanded_baked_ok, stonehearth_expanded_baked = pcall(require, 'stonehearth.stonehearth_expanded.baked'); stonehearth_expanded_baked_ok = stonehearth_expanded_baked_ok and type(stonehearth_expanded_baked) == 'table'   -- [stonehearth_expanded] base-game fixes baked into this file (baked.lua explains the lines)
+@ 19 1 0
+@ 40 1 1
+   if radiant.is_server and not (self._sv._ladders and self._sv._ladder_mask) then self._sv._ladders = self._sv._ladders or _radiant.sim.alloc_point2_map() self._sv._ladder_mask = self._sv._ladder_mask or _radiant.sim.alloc_point2_map() if stonehearth_expanded_baked_ok then stonehearth_expanded_baked.ran('scaffolding_maps_restore', 'a loaded scaffolding without its ladder maps got empty ones') end end end   -- [stonehearth_expanded] scaffolding_maps_restore: only create (:35-38) made the maps, while destroy (:59-62), _clear_ladders (:94-97) and the ladder code index them, so a loaded scaffolding without them threw at building completion; nil = empty, as ladder_builder.lua:59-63 fixes up its own maps in restore
+@ 91 1 1
+if stonehearth_expanded_baked_ok then stonehearth_expanded_baked.own('scaffolding_maps_restore', Scaffolding, 'restore', Scaffolding.restore, { 'v478_fix.lua' }, { switch = false }) end   -- [stonehearth_expanded]

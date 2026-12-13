@@ -1,8 +1,8 @@
 SHEXPDIFF 1
 base 9CED6DCB5E1B6B3145A951401F172A2283272C7FAC0ABFF994568DDA3C57E003 705
-result 8633F589B8C0E83C3BCB417C7AD2B4B2A48C214C9AB9A331DC42D02CBDE16C81 764
+result 4C3FBBCF9B43D78C8DCFEE1BBC7FAAAE6243DB8AA7FC31E3630265EC68B727A8 764
 @ 0 0 35
-// Stonehearth Expanded command_button_hotkeys (AOC list V-1357, our words; a leak, on by default): the unit frame's command
+// Stonehearth Expanded command_button_hotkeys (our words; a leak, on by default): the unit frame's command
 // buttons are made again at every selection. App.View's didInsertElement binds a document keydown handler for each
 // button's hotkey (App.hotkeyManager.bindActionsWithin); the button's own willDestroyElement replaces App.View's, so
 // nothing unbound it: every selection left its buttons' handlers on the document for the session (each holding its

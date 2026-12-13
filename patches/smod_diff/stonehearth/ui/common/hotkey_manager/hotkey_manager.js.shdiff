@@ -1,8 +1,8 @@
 SHEXPDIFF 1
 base F0D02F858294F221DDE434598B0699185953CA31C306231D10E26873305B5511 223
-result 5409AA25EA2B1999ED9186C37E6BD5DCBB62163BD7622A5698C55368DCB6E9D8 282
+result CB2070F34689FA119B49C8BA9DA6059F26871D7FA0253E8574E4F23B21191D22 282
 @ 8 0 24
-   // Stonehearth Expanded hotkeys_start_retry (AOC list V-720, our words; on by default): the hotkeys start when three start-up calls
+   // Stonehearth Expanded hotkeys_start_retry (our words; on by default): the hotkeys start when three start-up calls
    // have answered (the definitions, the categories, the player's bindings); every bindActionsWithin /
    // unbindActionsWithin waits for that start. Stock sent each call once, so one lost answer (the Classic engine's
    // start-up race, docs\ui_startup_race.md) left the session without hotkeys, and every window opened from then on added

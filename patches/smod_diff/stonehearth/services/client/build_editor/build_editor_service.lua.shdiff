@@ -1,0 +1,11 @@
+SHEXPDIFF 1
+base 1855C049D7020FEC59F516BFA26FC8326538F7A8736968E39792F00CB4A3F1D8 531
+result E26910FF3FCD3476C89E8CF8BFCA090FDA3DEC2D9CE7DFE4135D169E5BB877BE 531
+@ 37 1 1
+local stonehearth_expanded_baked_ok, stonehearth_expanded_baked = pcall(require, 'stonehearth.stonehearth_expanded.baked'); stonehearth_expanded_baked_ok = stonehearth_expanded_baked_ok and type(stonehearth_expanded_baked) == 'table' local stonehearth_expanded_first_skip = true   -- [stonehearth_expanded] base-game fixes baked into this file (baked.lua explains the lines)
+@ 120 1 1
+-- [stonehearth_expanded] build_editor_input (exact, no switch): initialize (:52-57) captures every mouse event for good, and this handler ran _radiant.client.query_scene (a scene ray) and walked its results on each of them whenever no tool was active, most of normal play. Only a left press does anything (:157-171; the drag code :173-211 is commented out), and nothing before it writes, so every other event now returns right after the tool check, with the same (nil) result.
+@ 127 1 1
+   if not e:down(1) then if stonehearth_expanded_first_skip and stonehearth_expanded_baked_ok then stonehearth_expanded_first_skip = false stonehearth_expanded_baked.ran('build_editor_input', 'a mouse event other than a left press: no scene query (said once)') end return end   -- [stonehearth_expanded] build_editor_input: only a left press acts (:157); the rest of this function only reads
+@ 212 1 1
+if stonehearth_expanded_baked_ok then stonehearth_expanded_baked.own('build_editor_input', BuildEditorService, '_on_mouse_event', BuildEditorService._on_mouse_event, { 'v558_inputquery.lua' }, { switch = false }) end

@@ -6,7 +6,7 @@
 -- plain class() and with ACE's own class library + ACE's real ace_presence_renderer.lua mixed in (what an ACE client
 -- has). A fake client answers the two server calls (is_camp_placed_command, get_player_banners_command) when the test
 -- flushes them, gives a banner a render entity only once the test "streams" it, and fires real-time timers on tick.
---  A. on by default (applied), off with the switch, stand-down on a moved file / no class (AOC: applied)
+--  A. on by default (applied), off with the switch, stand-down on a moved file / no class (the other mod: applied)
 --  B. banners of two other players, one not rendered yet: stock raises the user's error in the answer's callback; fixed:
 --     no error, the rendered one's beacon at once, the other's after it is streamed and the timer fired, each once
 --  C. the camp is placed while waiting: the timer is cancelled (none alive), stock's stop ends the started beacon, and no
@@ -51,7 +51,7 @@ local fails = 0
 local function expect(c, m, W) if not c then fails = fails + 1; print('FAIL: ' .. m .. (W and ('\n   log: ' .. table.concat(W.log, ' / ')) or '')) end end
 
 -- one world: opts.fixed (load our client file), opts.ace (ACE's class library + ACE's renderer patch), opts.cfg, opts.src,
--- opts.aoc, opts.no_class
+-- opts.other_mod, opts.no_class
 local function new_world(opts)
    local W = { log = {}, calls = {}, pending = {}, timers = {}, rendered = {}, effects = {}, errors = {}, required = {},
                banners = {}, camp_placed = false, next_effect = 0 }
@@ -118,7 +118,7 @@ local function new_world(opts)
       env.radiant.mixin(W.PR, setfenv(assert(loadstring(ACE_PR_SRC, '@stonehearth_ace/monkey_patches/ace_presence_renderer.lua')), env)())
    end
    if opts.fixed then
-      env.aoc = opts.aoc and {} or nil
+      env.aoc = opts.other_mod and {} or nil
       env.stonehearth_expanded_bugfix_client = nil
       setfenv(assert(loadstring(CLIENT_SRC, '@stonehearth/stonehearth_expanded/bugfix_client.lua')), env)()
       for _, f in ipairs(W.required) do f() end
@@ -182,8 +182,8 @@ for _, ace in ipairs({ false, true }) do
    end
    F = new_world({ fixed = true, ace = ace, src = '\n' .. PR_SRC })
    expect(has(F, 'presence_beacon_wait: NOT applied (PresenceRenderer is not the stock one'), 'A: moved file' .. tag, F)
-   F = new_world({ fixed = true, ace = ace, aoc = true })
-   expect(has(F, 'presence_beacon_wait: applied'), 'A: AOC: applied (AOC has no fix of this bug)' .. tag, F)
+   F = new_world({ fixed = true, ace = ace, other_mod = true })
+   expect(has(F, 'presence_beacon_wait: applied'), 'A: the other mod: applied (the other mod has no fix of this bug)' .. tag, F)
    F = new_world({ fixed = true, ace = ace, no_class = true })
    expect(has(F, 'presence_beacon_wait: NOT applied (PresenceRenderer not found)'), 'A: no class' .. tag, F)
 end

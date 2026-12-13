@@ -2,7 +2,11 @@
 -- Runs the same random scenario twice: (A) stock ipf_search.lua with one listener per search, dispatched like the
 -- engine's EventManager (snapshot of the listener table at dispatch start, a listener destroyed meanwhile is skipped,
 -- each call protected, registration order), and (B) the same file patched by stonehearth_expanded_aifix. Every observable call
--- (_on_leased_solution_ready, solved callbacks, errors) is logged; the two logs must be identical.
+-- (_on_leased_solution_ready, solved callbacks, errors) is logged; the two logs must be identical, except stock's
+-- "ERR ASSERT" lines: an ignore-leases search's listener reaching _on_leased_solution_ready's assert (234) with nothing
+-- done; the fix makes no listener for those searches (D.0 2026-12-12, the other mod's fix), so the patched log has none.
+-- Two lease-name modes: 'ai_reservation' (the field set) and nil (the real game: stonehearth.ai.RESERVATION_LEASE_NAME is
+-- never set, and ChunkPermits releases with lease_name nil, which the stock listener takes: nil == nil).
 -- Usage: luarun.exe <lua dll> ipf_lease_index_test.lua <stock ipf_search.lua> <stonehearth_expanded_aifix_server.lua> [seeds] [steps]
 --        [adversarial]   adversarial=1 lets solved callbacks run another query's solved callback synchronously (an
 --                        engine behaviour the fix assumes never happens): the logs may then differ and verify must count it.
@@ -30,7 +34,11 @@ local function make_rng(seed)
    end
 end
 
-local RES = 'ai_reservation'
+local RES = 'ai_reservation'      -- (set per mode below)
+local function errtag(err)
+   local s = tostring(err)
+   return s:match('INJECTED%d*') or (s:find('assertion failed', 1, true) and 'ASSERT') or 'other'
+end
 
 -- Stock code iterates tables keyed by functions / objects with pairs(), whose order depends on memory addresses; the
 -- two worlds allocate differently, so both run with a pairs() that orders keys by a stable rank instead.
@@ -66,7 +74,11 @@ end
 local function run_world(patched, seed, verify)
    pairs = det_pairs
    local log = {}
-   local function L(...) log[#log + 1] = table.concat({ ... }, ' ') end
+   local function L(...)
+      local t = { ... }
+      for i = 1, select('#', ...) do t[i] = tostring(t[i]) end
+      log[#log + 1] = table.concat(t, ' ')
+   end
    local rnd = make_rng(seed)
 
    -- fake engine event manager (stock semantics)
@@ -92,7 +104,7 @@ local function run_world(patched, seed, verify)
       for _, e in ipairs(snap) do
          if e.alive then
             local ok, err = pcall(e.fn, ...)
-            if not ok then L('ERR', (tostring(err):match('INJECTED%d*') or 'other')) end
+            if not ok then L('ERR', errtag(err)) end
          end
       end
       -- prune dead entries (order kept)
@@ -134,7 +146,7 @@ local function run_world(patched, seed, verify)
       shallow_copy = function(t) local r = {}; for k, v in pairs(t) do r[k] = v end; return r end,
       xpcall = function(fn)
          return xpcall(fn, function(err)
-            L('ERR', (tostring(err):match('INJECTED%d*') or 'other'))
+            L('ERR', errtag(err))
             return err
          end)
       end,
@@ -150,7 +162,9 @@ local function run_world(patched, seed, verify)
 
    local IpfSearch = assert(loadstring(IPF_SRC, '@stonehearth/components/pathfinder/ipf_search.lua'))()
    radiant.mods = { require = function(name)
-      assert(name == 'stonehearth.components.pathfinder.ipf_search')
+      if name ~= 'stonehearth.components.pathfinder.ipf_search' then
+         return nil                               -- (bfs_search: the fix's BfsSearch half is tested elsewhere)
+      end
       return IpfSearch
    end }
    if patched then
@@ -164,7 +178,7 @@ local function run_world(patched, seed, verify)
    -- observe the per-search reaction
    local orig_ready = IpfSearch._on_leased_solution_ready
    IpfSearch._on_leased_solution_ready = function(self, dst_id)
-      L('READY', self._uid, dst_id)
+      L(self._ignore_leases and 'READY_IGNORE' or 'READY', self._uid, dst_id)   -- (ignore-leases: the assert follows)
       return orig_ready(self, dst_id)
    end
 
@@ -344,9 +358,23 @@ end
 
 local total_lines, total_ready, diffs = 0, 0, 0
 local vtot = { v_events = 0, v_missing = 0, v_extra = 0, v_late = 0, calls = 0, events = 0 }
+local asserts, patched_asserts = 0, 0
+for _, mode in ipairs({ 'ai_reservation', 'nil' }) do
+RES = (mode ~= 'nil') and mode or nil
 for seed = 1, SEEDS do
-   local a = run_world(false, seed, false)
+   local a0 = run_world(false, seed, false)
    local b, st = run_world(true, seed, true)
+   local a = {}
+   for _, l in ipairs(a0) do
+      if l == 'ERR ASSERT' then
+         asserts = asserts + 1
+      elseif not l:find('^READY_IGNORE ') then
+         a[#a + 1] = l
+      end
+   end
+   for _, l in ipairs(b) do
+      if l == 'ERR ASSERT' or l:find('^READY_IGNORE ') then patched_asserts = patched_asserts + 1 end
+   end
    for k in pairs(vtot) do vtot[k] = vtot[k] + (st[k] or 0) end
    local n = math.max(#a, #b)
    local first
@@ -358,14 +386,15 @@ for seed = 1, SEEDS do
    if first then
       diffs = diffs + 1
       if diffs <= 3 then
-         print(string.format('seed %d: logs differ at line %d: stock=%s  fixed=%s', seed, first, tostring(a[first]), tostring(b[first])))
+         print(string.format('%s seed %d: logs differ at line %d: stock=%s  fixed=%s', mode, seed, first, tostring(a[first]), tostring(b[first])))
       end
    end
 end
-print(string.format('%s: %d seeds x %d steps, %d log lines, %d READY calls, %d differing seeds',
-   ADVERSARIAL and 'ADVERSARIAL' or 'equivalence', SEEDS, STEPS, total_lines, total_ready, diffs))
+end
+print(string.format('%s: 2 lease-name modes x %d seeds x %d steps, %d log lines, %d READY calls, %d differing seeds; stock ignore-leases asserts %d (fixed: %d)',
+   ADVERSARIAL and 'ADVERSARIAL' or 'equivalence', SEEDS, STEPS, total_lines, total_ready, diffs, asserts, patched_asserts))
 print(string.format('verify counters (fixed world): events %d, calls %d, missing %d, extra %d, late %d',
    vtot.events, vtot.calls, vtot.v_missing, vtot.v_extra, vtot.v_late))
-if not ADVERSARIAL and (diffs > 0 or vtot.v_missing + vtot.v_extra + vtot.v_late > 0) then
+if not ADVERSARIAL and (diffs > 0 or vtot.v_missing + vtot.v_extra + vtot.v_late > 0 or patched_asserts > 0 or asserts == 0) then
    os.exit(1)
 end

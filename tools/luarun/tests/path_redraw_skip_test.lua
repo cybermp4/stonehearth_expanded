@@ -5,7 +5,7 @@
 -- It then drives both with the same random operations. Each seed runs with a plain class() and with ACE's own class
 -- library (<ACE dir>/radiant/lib/unclasslib.lua, which an ACE game uses for every class() class).
 -- A fake debug-shape node records its lines and what create_buffers last uploaded.
---  A. on by default (applied), off with the switch, stand-down on a moved file / AOC / no class.
+--  A. on by default (applied), off with the switch, stand-down on a moved file / the other mod / no class.
 --  B. random differential: renderers for hearthlings and NPCs are created, get paths, step, lose their location,
 --     change visibility and player colour, and are destroyed; "show hearthling paths" is toggled through
 --     on_config_changed (as the settings call handler does); show_npc_paths is set per seed at load. After every
@@ -122,7 +122,7 @@ local function new_world(fixed, ace, cfg, opts)
    local src = opts.src or PR_SRC
    W.PR = setfenv(assert(loadstring(src, '@stonehearth/renderers/pathfinder/pathfinder_renderer.lua')), env)()
    if fixed then
-      env.aoc = opts.aoc and {} or nil
+      env.aoc = opts.other_mod and {} or nil
       env.stonehearth_expanded_bugfix_client = nil
       setfenv(assert(loadstring(CLIENT_SRC, '@stonehearth/stonehearth_expanded/bugfix_client.lua')), env)()
       for _, f in ipairs(W.required) do f() end
@@ -148,8 +148,8 @@ do
    end
    F = new_world(true, false, {}, { src = '\n' .. PR_SRC })
    expect(has(F, 'path_redraw_skip: NOT applied (PathfinderRenderer is not the stock one'), 'A: moved file', F)
-   F = new_world(true, false, {}, { aoc = true })
-   expect(has(F, 'path_redraw_skip: NOT applied (AOC is installed)'), 'A: AOC', F)
+   F = new_world(true, false, {}, { other_mod = true })
+   expect(has(F, 'path_redraw_skip: NOT applied (another mod is installed)'), 'A: the other mod', F)
    F = new_world(true, false, {}, { no_class = true })
    expect(has(F, 'path_redraw_skip: NOT applied (PathfinderRenderer not found)'), 'A: no class', F)
 end

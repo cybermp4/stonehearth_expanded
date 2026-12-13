@@ -1,4 +1,4 @@
--- Offline test for stonehearth_expanded_ace PATCH 80-84 and 98-100 (AOC 0.97.9 / ACE upstream batch 4, all on by default) on the
+-- Offline test for stonehearth_expanded_ace PATCH 80-84 and 98-100 (the other mod (0.97.9) / ACE upstream batch 4, all on by default) on the
 -- real Workshop ACE 0.9.6.21b files and the stock files they patch, loaded under their real names so the span checks see
 -- the real code and lines. Each case runs ACE's code (switch 0) and the patched code (default) on the same mocks, and a
 -- changed ACE file (every line one lower) must stand the fix down with its reason:
@@ -10,13 +10,13 @@
 -- 100 egg_hunt_nil_spot         an egg try near a hearthling not in the world / with no landing location: ACE raises in
 --                               find_closest_standable_point_to; fixed: that egg destroyed, another try placed; no spot
 --                               ever: no egg after 60 tries, no egg entity left unplaced; normal spot the same
--- 197 egg_hunt_spacing          (aoc0992-fixes, AOC list V-842; on by default since 2026-12-05, off with its switch at
+-- 197 egg_hunt_spacing          (other0992-fixes, on by default since 2026-12-05, off with its switch at
 --                               0) ACE's start_hunt fills the egg list from
 --                               its top, so _create_egg's 15-block check never sees an egg: four tries 2 blocks apart are
 --                               all taken; on: each egg sees the ones before it, spaced eggs, ACE's final order (the last
 --                               made first); a tight map: at most 30 spacing retries per egg, then the next dry spot;
---                               needs PATCH 100's copy; AOC's V-842 / V-1160 stand-ins already in _create_egg (AOC
---                               loaded first): PATCH 100 takes the slot, 197 applies, AOC's stand-ins are never called
+--                               needs PATCH 100's copy; the other mod's fixes stand-ins already in _create_egg (the other mod
+--                               loaded first): PATCH 100 takes the slot, 197 applies, the other mod's stand-ins are never called
 --  80 party_destroy_patrol      a party destroyed with members (ACE's class library, as in game): ACE raises in
 --                               unregister_patroller, members stay, no disband; fixed: all removed, disbanded, timer
 --                               table nil again
@@ -27,7 +27,7 @@
 --                               all-requirements event as ACE; a live bulletin the same row
 --  83 universal_storage_transfer_typo  the load-time transfer: ACE adds the items and clears the queues but never resets
 --                               a filter cache (its reset loop never runs); fixed: one reset per filled storage; works
---                               together with PATCH 67; a storage not activated yet (no filter caches; aoc0992-fixes nil
+--                               together with PATCH 67; a storage not activated yet (no filter caches; other0992-fixes nil
 --                               guard) is skipped without an error, the others reset
 --  84 craft_order_self_list     linked orders (ACE's class library): ACE keeps each destroyed order's own list, itself
 --                               included; fixed: dropped after ACE's destroy, the live orders' lists as ACE
@@ -247,13 +247,29 @@ local function stood_down(status) return type(status) == 'string' and status:fin
 -- 98 ----------------------------------------------------------------------------------------------------------------------
 local WATER = 'stonehearth_ace/monkey_patches/ace_water_component.lua'
 local SPONGE = 'stonehearth_ace/components/water_tools/water_sponge_component.lua'
-local function water_case(config, ace_src)
+local function water_case(config, ace_src, o)
+   o = o or {}
    world(config)
    local WC = {}                                                      -- the stock water component (only ACE's functions run here)
    W.modules['stonehearth.components.water.water_component'] = WC
    mixin(WC, load(A .. '/monkey_patches/ace_water_component.lua', WATER, ace_src))
    local WSC = load(A .. '/components/water_tools/water_sponge_component.lua', SPONGE)
+   local loops = {}
+   if o.other_mod then
+      _G.aoc = {}
+      radiant.on_game_loop_once = function(_, fn) loops[#loops + 1] = fn end
+   end
+   -- stand-in: our own pass-through in a chunk named like the other mod's file (it answers what the function under it answers)
+   local function v1222(fn) return assert(loadstring('local f = ...; return function(...) return f(...) end', '@aoc/patches/v1222_spongerain.lua'))(fn) end
+   if o.v1222 == 'first' then WC.evaporate = v1222(WC.evaporate) end
    local status = load_mod().water_rain_evaporate()
+   if o.v1222 == 'after' then
+      o.ace_at_other = (debug.getinfo(WC.evaporate, 'S').source == '@' .. WATER)
+      WC.evaporate = v1222(WC.evaporate)
+   end
+   for _, fn in ipairs(loops) do fn() end
+   radiant.on_game_loop_once, _G.aoc = nil, nil
+   o.slot = debug.getinfo(WC.evaporate, 'S').source
    local function body(wetting)                                       -- a water body with only a wetting layer (height 0)
       local wc = setmetatable({ _sv = {} }, { __index = WC })
       wc.get_height = function() return 0 end
@@ -298,13 +314,29 @@ do
    expect(word.status and word.status:find('off', 1, true), '98: "off" also turns it off: ' .. tostring(word.status))
    local sd = water_case({}, shifted(A .. '/monkey_patches/ace_water_component.lua'))
    expect(stood_down(sd.status), '98: a changed ACE file stands it down: ' .. tostring(sd.status))
+   -- The other mod (2026-12-12): decided at the first game loop. The twin (the same answer; stand-in: a plain pass-through, so the
+   -- slot answers as ACE's here) holds evaporate in either order -> ours stays out of the slot (the other mod's fix keeps working);
+   -- not there -> ours goes in at the first loop and answers "nothing taken"
+   for _, when in ipairs({ 'first', 'after' }) do
+      local o = { other_mod = true, v1222 = when }
+      local k = water_case({}, nil, o)
+      expect(k.status == nil and o.slot == '@aoc/patches/v1222_spongerain.lua' and (k.n == nil or k.n.rain == 0) and (when == 'first' or o.ace_at_other)
+             and logs():find('water_rain_evaporate: with another mod\'s fix present: its fix of this bug holds WaterComponent:evaporate', 1, true) ~= nil,
+             '98 (the twin ' .. when .. '): ours stays out of the slot, the twin holds it (' .. tostring(k.status) .. ', ' .. tostring(o.slot) .. ')')
+   end
+   local o2 = { other_mod = true }
+   local na = water_case({}, nil, o2)
+   expect(na.status == nil and na.rain_wet == '2' and na.rain_dry == '2' and o2.slot ~= '@' .. WATER
+          and logs():find('water_rain_evaporate: with another mod\'s fix present: applied at the first game loop', 1, true) ~= nil,
+          '98 (the other mod without the twin): ours goes in at the first loop (' .. na.rain_wet .. ', ' .. tostring(o2.slot) .. ')')
 end
 
 -- 99 ----------------------------------------------------------------------------------------------------------------------
 local DROP = 'stonehearth_ace/ai/actions/fabrication/drop_off_building_material.lua'
-local function drop_case(config, delivery, ace_src)                  -- delivery: 'there' | 'nil' | 'invalid'
+local function drop_case(config, delivery, ace_src, pre)             -- delivery: 'there' | 'nil' | 'invalid'
    world(config)
    local DO = load(A .. '/ai/actions/fabrication/drop_off_building_material.lua', DROP, ace_src)
+   if pre then pre(DO) end
    W.modules['stonehearth_ace:actions:fabrication:drop_off_building_material'] = DO
    local status = load_mod().drop_off_delivery_gone()
    local container
@@ -336,6 +368,27 @@ do
    end
    local sd = drop_case({}, 'there', shifted(A .. '/ai/actions/fabrication/drop_off_building_material.lua'))
    expect(stood_down(sd.status), '99: a changed ACE file stands it down: ' .. tostring(sd.status))
+   -- 2026-12-12: another mod loaded first holds run with its fix (a stand-in: our own pass-through in a chunk named like the other mod's
+   -- file, counting the calls that reach it with the delivery point gone): ours goes over it and aborts first; a normal
+   -- drop-off goes through it; another mod's run: not applied
+   local reached_gone = 0
+   local function v590(DO)
+      DO.run = assert(loadstring('local f, note = ...; return function(self, ai, entity, args, ...) note(args); return f(self, ai, entity, args, ...) end',
+            '@aoc/patches/v590_bankafter.lua'))(DO.run, function(args)
+               local c = args.building:get_component('stonehearth:build2:building'):get_resource_delivery_entity()
+               if not (c and c:is_valid()) then reached_gone = reached_gone + 1 end
+            end)
+   end
+   local over = drop_case({}, 'there', nil, v590)
+   expect(over.status == nil and over.result == 'ok' and over.banked == 4, '99 over the twin: applied, a normal drop-off goes through it (' .. tostring(over.status) .. ')')
+   for _, what in ipairs({ 'nil', 'invalid' }) do
+      local fix = drop_case({}, what, nil, v590)
+      expect(fix.result == 'abort: building has no resource delivery entity' and fix.banked == 0 and fix.item_kept and reached_gone == 0,
+             '99 over the twin (' .. what .. '): aborted first, the twin not reached with it (' .. reached_gone .. ')')
+   end
+   local other = drop_case({}, 'there', nil, function(DO)
+      DO.run = assert(loadstring('local f = ...; return function(...) return f(...) end', '@other_mod/drop.lua'))(DO.run) end)
+   expect(stood_down(other.status), '99: another mod\'s run: not applied: ' .. tostring(other.status))
 end
 
 -- 100 ---------------------------------------------------------------------------------------------------------------------
@@ -392,9 +445,9 @@ do
    expect(stood_down(sd.status), '100: a changed ACE file stands it down: ' .. tostring(sd.status))
 end
 
--- 197 (aoc0992-fixes; on by default since 2026-12-05) ---------------------------------------------------------------------
+-- 197 (other0992-fixes; on by default since 2026-12-05) ---------------------------------------------------------------------
 local SPACING_OFF = { ['mods.stonehearth.stonehearth_expanded_egg_hunt_spacing'] = 0 }
--- tries: { {x, z}, ... } wild spots (placement 6, egg kind 1); o: no100, aoc, src
+-- tries: { {x, z}, ... } wild spots (placement 6, egg kind 1); o: no100, other mod, src
 local function hunt_case(config, tries, amount, o)
    o = o or {}
    world(config)
@@ -402,14 +455,14 @@ local function hunt_case(config, tries, amount, o)
    local EH = load(A .. '/services/server/game_master/controllers/encounters/firstbloom/egg_hunt_encounter.lua', EGG, o.src)
    W.modules['stonehearth_ace.services.server.game_master.controllers.encounters.firstbloom.egg_hunt_encounter'] = EH
    local fixes = load_mod()
-   local aoc_calls = { n = 0 }
-   if o.aoc then                         -- AOC loaded first: stand-ins (ours) named like AOC's V-842, V-1160 over it
+   local twin_calls = { n = 0 }
+   if o.other_mod then                         -- another mod loaded first: stand-ins (ours) named like the other mod's fixes over it
       local make = function(file)
          local f = assert(loadstring('local inner, c = ...\nreturn function(...) c.n = c.n + 1; return inner(...) end', '@aoc/patches/' .. file))
-         return f(EH._create_egg, aoc_calls)
+         return f(EH._create_egg, twin_calls)
       end
       EH._create_egg = make('v842_eggspacing.lua')
-      if o.aoc == 'both' then EH._create_egg = make('v1160_eggplace.lua') end
+      if o.other_mod == 'both' then EH._create_egg = make('v1160_eggplace.lua') end
    end
    local s100 = fixes.egg_hunt_nil_spot()
    local status = fixes.egg_hunt_spacing()
@@ -429,7 +482,7 @@ local function hunt_case(config, tries, amount, o)
    end
    table.sort(spots)
    return { s100 = s100, status = status, result = ok and 'ok' or ('error: ' .. tostring(err)), order = table.concat(xs, ','), min_gap = min_gap,
-            spots = table.concat(spots, ','), aoc_calls = aoc_calls.n, log = logs(),
+            spots = table.concat(spots, ','), twin_calls = twin_calls.n, log = logs(),
             n = stonehearth_expanded_ace._egg_hunt_spacing, capped = stonehearth_expanded_ace._egg_spacing_capped or 0, rng = W.rng_calls }
 end
 do
@@ -450,15 +503,15 @@ do
    expect(no100.status and no100.status:find('needs egg_hunt_nil_spot (PATCH 100)', 1, true) and no100.spots == '10,12,40,42',
           '197 without PATCH 100: not applied, ACE\'s eggs: ' .. tostring(no100.status))
    for _, which in ipairs({ 'v842', 'both' }) do
-      local aoc = hunt_case({}, TRIES, 4, { aoc = which })
-      expect(aoc.s100 == nil and aoc.status == nil and aoc.order == '90,70,40,10' and aoc.aoc_calls == 0
-             and aoc.log:find('AOC loaded first: ours took EggHunt:_create_egg', 1, true),
-             '197 + 100, AOC loaded first (' .. which .. '): ours take the slot, spaced eggs, AOC\'s stand-ins never called ('
-             .. tostring(aoc.s100) .. ' / ' .. tostring(aoc.status) .. '; ' .. aoc.order .. '; AOC calls ' .. aoc.aoc_calls .. ')')
+      local other_mod = hunt_case({}, TRIES, 4, { other_mod = which })
+      expect(other_mod.s100 == nil and other_mod.status == nil and other_mod.order == '90,70,40,10' and other_mod.twin_calls == 0
+             and other_mod.log:find('another mod loaded first: ours took EggHunt:_create_egg', 1, true),
+             '197 + 100, another mod loaded first (' .. which .. '): ours take the slot, spaced eggs, the other mod\'s stand-ins never called ('
+             .. tostring(other_mod.s100) .. ' / ' .. tostring(other_mod.status) .. '; ' .. other_mod.order .. '; the other mod calls ' .. other_mod.twin_calls .. ')')
    end
-   local aoc_off = hunt_case(SPACING_OFF, TRIES, 4, { aoc = 'both' })
-   expect(aoc_off.s100 == nil and aoc_off.spots == '10,12,40,42' and aoc_off.aoc_calls == 0,
-          '197 off, AOC loaded first: PATCH 100 still holds the slot, no spacing fix (' .. aoc_off.spots .. ')')
+   local other_off = hunt_case(SPACING_OFF, TRIES, 4, { other_mod = 'both' })
+   expect(other_off.s100 == nil and other_off.spots == '10,12,40,42' and other_off.twin_calls == 0,
+          '197 off, another mod loaded first: PATCH 100 still holds the slot, no spacing fix (' .. other_off.spots .. ')')
    local sd = hunt_case({}, TRIES, 4, { src = shifted(A .. '/services/server/game_master/controllers/encounters/firstbloom/egg_hunt_encounter.lua') })
    expect(sd.status and sd.status:find(' not the ACE', 1, true), '197: a changed ACE file stands it down: ' .. tostring(sd.status))
 end
@@ -466,7 +519,7 @@ end
 -- 80 ----------------------------------------------------------------------------------------------------------------------
 local PARTY_ACE = 'stonehearth_ace/monkey_patches/ace_party_component.lua'
 local PARTY_STOCK = 'stonehearth/components/party/party_component.lua'
-local function party_case(config, ace_src)
+local function party_case(config, ace_src, other_first)
    world(config)
    _G.class = ACE_CLASS                                               -- as in game: ACE's class library builds both
    local PC = load(K .. '/components/party/party_component.lua', PARTY_STOCK)
@@ -475,8 +528,13 @@ local function party_case(config, ace_src)
    _G.class = class
    mixin(PC, ACEP)
    local wrapped = rawget(PC, 'destroy') == nil and debug.getinfo(PC.destroy, 'S').source:find('unclasslib', 1, true) ~= nil
+   local v1199 = { calls = 0 }
+   if other_first then                                                  -- The other mod's fix (a stand-in of our own: a pass-through counting its calls)
+      PC.unregister_patroller = assert(loadstring('local inner, n = ...; return function(...) n.calls = n.calls + 1; return inner(...) end',
+                                                  '@aoc/patches/v1198_titanace.lua'))(PC.unregister_patroller, v1199)
+   end
    local status = load_mod().party_destroy_patrol()
-   local r = { status = status, wrapped = wrapped, disbanded = 0, tg = 0, lease = 0, timer = 0 }
+   local r = { status = status, wrapped = wrapped, disbanded = 0, tg = 0, lease = 0, timer = 0, v1199 = v1199 }
    W.unit_controller = { disband_party = function() r.disbanded = r.disbanded + 1 end }
    local party = setmetatable({ _sv = { members = { [5] = { entity = ent('unit5', { _id = 5 }) }, [6] = { entity = ent('unit6', { _id = 6 }) } },
                                         party_size = 2, player_id = 'A', id = 3 },
@@ -503,15 +561,39 @@ do
           '80: fixed: all members removed, task group destroyed, disbanded, timer table nil again (' .. fix.result .. ', members ' .. fix.members .. ', disband ' .. fix.disbanded .. ')')
    local sd = party_case({}, shifted(A .. '/monkey_patches/ace_party_component.lua'))
    expect(stood_down(sd.status), '80: a changed ACE file stands it down: ' .. tostring(sd.status))
+   -- D.0 (2026-12-11): another mod loaded first, its fix around ACE's unregister_patroller: ours goes in all the same
+   local other_mod = party_case({}, nil, true)
+   expect(other_mod.status == nil and other_mod.result == 'ok' and other_mod.members == 0 and other_mod.disbanded == 1 and other_mod.tg == 1 and other_mod.timers_nil
+          and other_mod.v1199.calls >= 1 and logs():find('another mod loaded first: its guard on unregister_patroller stays under ours', 1, true),
+          '80: another mod loaded first: ours applies over the twin, all members removed, disbanded (' .. tostring(other_mod.status) .. ', ' .. other_mod.result
+          .. ', the twin calls ' .. other_mod.v1199.calls .. ')')
 end
 
 -- 81 ----------------------------------------------------------------------------------------------------------------------
 local CI = 'stonehearth_ace/services/server/crafter_info/crafter_info_controller.lua'
-local function crafter_case(config, with_population, ace_src)
+-- o.v789: 'first' | 'after' (the other mod's stand-in put in before / after our apply; the other mod installed, game loop run after)
+local function crafter_case(config, with_population, ace_src, o)
+   o = o or {}
    world(config)
    local CIC = load(A .. '/services/server/crafter_info/crafter_info_controller.lua', CI, ace_src)
    W.modules['stonehearth_ace.services.server.crafter_info.crafter_info_controller'] = CIC
+   local loops = {}
+   if o.v789 then
+      _G.aoc = {}
+      radiant.on_game_loop_once = function(_, fn) loops[#loops + 1] = fn end
+   end
+   W.v789_nopop = 0
+   local function v789(fn)                     -- our own pass-through in a chunk named like the other mod's file; counts no-population calls
+      return assert(loadstring('local f, note = ...; return function(self, ...) note(self); return f(self, ...) end',
+            '@aoc/patches/v789_crafteralias.lua'))(fn, function(self)
+               if stonehearth.population:get_population(self._sv.player_id) == nil then W.v789_nopop = W.v789_nopop + 1 end end)
+   end
+   if o.v789 == 'first' then CIC._create_maps = v789(CIC._create_maps) end
+   if o.other then CIC._create_maps = assert(loadstring('local f = ...; return function(...) return f(...) end', '@other_mod/crafter.lua'))(CIC._create_maps) end
    local status = load_mod().crafter_info_no_population()
+   if o.v789 == 'after' then CIC._create_maps = v789(CIC._create_maps) end   -- ours waited: the other mod's pin sees ACE's
+   for _, fn in ipairs(loops) do fn() end
+   radiant.on_game_loop_once, _G.aoc = nil, nil
    if with_population then
       W.pops = { B = { get_job_index = function() return 'jobs/index.json' end } }
       W.json['jobs/index.json'] = { jobs = { ['stonehearth:jobs:carpenter'] = {} } }
@@ -541,15 +623,50 @@ do
           '81: with a population as ACE (' .. ace_p.lists .. ' / ' .. fix_p.lists .. ')')
    local sd = crafter_case({}, false, shifted(A .. '/services/server/crafter_info/crafter_info_controller.lua'))
    expect(stood_down(sd.status), '81: a changed ACE file stands it down: ' .. tostring(sd.status))
+   -- 2026-12-12: the other mod installed, its fix (a stand-in) in the slot before our apply (the game session) or put in after it
+   -- (ours waited for the first game loop): applied over it at the first game loop; no-population calls answered by ours
+   -- (the twin's part not reached), a population's calls go through it; another mod's function: not applied
+   for _, when in ipairs({ 'first', 'after' }) do
+      local f = crafter_case({}, false, nil, { v789 = when })
+      expect(f.status == nil and logs():find('crafter_info_no_population: with another mod\'s fix present: applied at the first game loop, after that mod\'s install, over that mod\'s cost fix', 1, true) ~= nil,
+             '81 (the twin ' .. when .. '): applied over the twin at the first game loop (' .. tostring(f.status) .. ')')
+      expect(f.load == 'ok' and f.kingdom == 'ok' and f.lists == '' and W.v789_nopop == 0,
+             '81 (the twin ' .. when .. '): no population: ours answers, the twin not reached with it (' .. W.v789_nopop .. ')')
+      local p = crafter_case({}, true, nil, { v789 = when })
+      expect(p.load == 'ok' and p.lists == 'carpenter_orders', '81 (the twin ' .. when .. '): with a population as ACE (' .. p.lists .. ')')
+   end
+   local x = crafter_case({}, false, nil, { other = true })
+   expect(stood_down(x.status), '81: another mod\'s _create_maps: not applied: ' .. tostring(x.status))
 end
 
 -- 82 ----------------------------------------------------------------------------------------------------------------------
 local QS = 'stonehearth_ace/components/quest_storage/quest_storage_component.lua'
-local function quest_case(config, kind, ace_src)
+local function quest_case(config, kind, ace_src, o)
+   o = o or {}
    world(config)
    local QSC = load(A .. '/components/quest_storage/quest_storage_component.lua', QS, ace_src)
    W.modules['stonehearth_ace.components.quest_storage.quest_storage_component'] = QSC
+   local loops = {}
+   if o.v1032 then
+      _G.aoc = {}
+      radiant.on_game_loop_once = function(_, fn) loops[#loops + 1] = fn end
+   end
+   W.v1032_calls = 0
+   local function v1032(fn)                    -- our own counting pass-through in a chunk named like the other mod's file
+      return assert(loadstring('local f, note = ...; return function(...) note(); return f(...) end', '@aoc/patches/v1032_queststorage.lua'))(
+            fn, function() W.v1032_calls = W.v1032_calls + 1 end)
+   end
+   if o.v1032 == 'first' then QSC._evaluate_requirements_satisfied = v1032(QSC._evaluate_requirements_satisfied) end
+   if o.other then
+      QSC._evaluate_requirements_satisfied = assert(loadstring('local f = ...; return function(...) return f(...) end', '@other_mod/qs.lua'))(QSC._evaluate_requirements_satisfied)
+   end
    local status = load_mod().quest_storage_bulletin_gone()
+   if o.v1032 == 'after' then                  -- ours waited: the other mod's pin sees ACE's function
+      o.ace_at_other = (debug.getinfo(QSC._evaluate_requirements_satisfied, 'S').source == '@' .. QS)
+      QSC._evaluate_requirements_satisfied = v1032(QSC._evaluate_requirements_satisfied)
+   end
+   for _, fn in ipairs(loops) do fn() end
+   radiant.on_game_loop_once, _G.aoc = nil, nil
    local rows = {}
    local bulletin
    if kind == 'live' then
@@ -567,7 +684,8 @@ local function quest_case(config, kind, ace_src)
    local result = outcome(pcall(q.set_bulletin, q, bulletin))        -- ace_game_master_lib.lua:88 / collection quest :103
    local events = 0
    for _, c in ipairs(W.calls) do if c == 'trigger stonehearth_ace:quest_storage:all_requirements_satisfied' then events = events + 1 end end
-   return { status = status, result = result, quantity = s.quantity, satisfied = s.satisfied, rows = table.concat(rows, ','), events = events }
+   return { status = status, result = result, quantity = s.quantity, satisfied = s.satisfied, rows = table.concat(rows, ','), events = events,
+            v1032 = W.v1032_calls, ace_at_other = o.ace_at_other }
 end
 do
    local ace_l, fix_l = quest_case(off('stonehearth_expanded_quest_storage_bulletin_gone'), 'live'), quest_case({}, 'live')
@@ -594,6 +712,20 @@ do
           '82 (destroyed bulletin): ACE writes into it; fixed: not (' .. ace_d.rows .. ' / ' .. fix_d.rows .. ')')
    local sd = quest_case({}, 'live', shifted(A .. '/components/quest_storage/quest_storage_component.lua'))
    expect(stood_down(sd.status), '82: a changed ACE file stands it down: ' .. tostring(sd.status))
+   -- The other mod (2026-12-12): its fix (a cost fix of another bug) installs in either order; ours is the outer guard over it
+   for _, when in ipairs({ 'first', 'after' }) do
+      local g = quest_case({}, 'dead_tracked', nil, { v1032 = when })
+      expect(g.status == nil and logs():find('quest_storage_bulletin_gone: with another mod\'s fix present: applied at the first game loop, after that mod\'s install, over that mod\'s cost fix', 1, true) ~= nil,
+             '82 (the twin ' .. when .. '): applied over the twin at the first game loop (' .. tostring(g.status) .. ')')
+      expect(g.result == 'ok' and g.quantity == 2 and g.satisfied and g.events == 1 and g.rows == '' and g.v1032 == 0,
+             '82 (the twin ' .. when .. '): a gone bulletin: ours answers, the twin not reached (' .. g.result .. ', ' .. g.v1032 .. ')')
+      local l = quest_case({}, 'live', nil, { v1032 = when })
+      expect(l.result == 'ok' and l.rows == 'req_1=fullyCached' and l.events == 1 and l.v1032 == 1,
+             '82 (the twin ' .. when .. '): a live bulletin goes through the twin (' .. l.rows .. ', ' .. l.v1032 .. ')')
+      if when == 'after' then expect(l.ace_at_other, '82 (the twin after): the other mod\'s install still found ACE\'s function in the slot') end
+   end
+   local x = quest_case({}, 'live', nil, { other = true })
+   expect(stood_down(x.status), '82: another mod\'s function: not applied: ' .. tostring(x.status))
 end
 
 -- 83 ----------------------------------------------------------------------------------------------------------------------
@@ -641,7 +773,7 @@ do
    expect(both.s67 == nil and both.status == nil and both.resets == 'us_a,us_b', '83: together with PATCH 67: ' .. tostring(both.s67) .. ' / ' .. tostring(both.status))
    local sd = transfer_case({}, false, shifted(A .. '/services/server/universal_storage/universal_storage.lua'))
    expect(stood_down(sd.status), '83: a changed ACE file stands it down: ' .. tostring(sd.status))
-   -- nil guard (aoc0992-fixes): us_b has not activated yet (no filter caches): skipped, no error, us_a still reset
+   -- nil guard (other0992-fixes): us_b has not activated yet (no filter caches): skipped, no error, us_a still reset
    local early = transfer_case({}, false, nil, 'us_b')
    expect(early.result == 'ok' and early.added == ADDED and early.resets == 'us_a' and early.queues
           and early.n and early.n.refreshed == 1 and early.n.not_active == 1,
@@ -653,14 +785,16 @@ end
 -- 84 ----------------------------------------------------------------------------------------------------------------------
 local CO_STOCK = 'stonehearth/components/workshop/craft_order.lua'
 local CO_ACE = 'stonehearth_ace/monkey_patches/ace_craft_order.lua'
-local function order_case(config, ace_src)
+local function order_case(config, ace_src, pre)
    world(config)
    _G.class = ACE_CLASS                                               -- as in game: ACE's class library builds both
    local CO = load(K .. '/components/workshop/craft_order.lua', CO_STOCK)
    W.modules['stonehearth.components.workshop.craft_order'] = CO
    local ACO = load(A .. '/monkey_patches/ace_craft_order.lua', CO_ACE, ace_src)
+   W.modules['stonehearth_ace.monkey_patches.ace_craft_order'] = ACO
    _G.class = class
    mixin(CO, ACO)
+   if pre then pre(CO) end
    local status = load_mod().craft_order_self_list()
    local r = { status = status, list_changed = 0 }
    local list = { _on_order_list_changed = function() r.list_changed = r.list_changed + 1 end, remove_from_reserved_ingredients = function() end }
@@ -699,6 +833,22 @@ do
           '84: the live orders\' lists as ACE (' .. fix.p1 .. ' / ' .. fix.c2_1 .. ' / ' .. fix.c2 .. '), stock destroy ran twice in both')
    local sd = order_case({}, shifted(A .. '/monkey_patches/ace_craft_order.lua'))
    expect(stood_down(sd.status), '84: a changed ACE file stands it down: ' .. tostring(sd.status))
+   -- another mod loaded first (2026-12-12): its fix holds the destroy slot over ACE's (stand-in: our own counting pass-through in
+   -- a chunk named like the other mod's file): ours takes ACE's destroy from ACE's module, the twin is never called, the result as above
+   local v1237_calls = 0
+   local function v1237(CO)
+      CO.destroy = assert(loadstring('local f, note = ...; return function(...) note(); return f(...) end', '@aoc/patches/v1237_craftorderdead.lua'))(
+            rawget(CO, '__user_destroy') or CO.destroy, function() v1237_calls = v1237_calls + 1 end)
+   end
+   local av = order_case({}, nil, v1237)
+   expect(av.status == nil and logs():find('another mod loaded first: ours replaced its fix of the same bug over ACE\'s own destroy', 1, true) ~= nil, '84 (the twin first): applied over it: ' .. tostring(av.status))
+   expect(av.first == 'ok' and av.second == 'ok' and av.c1 == 'none' and av.p == 'none' and av.p1 == fix.p1 and av.c2 == fix.c2
+          and av.list_changed == fix.list_changed and v1237_calls == 0,
+          '84 (the twin first): as the fix without the other mod, the twin never called (' .. av.c1 .. ' / ' .. av.p .. ' / ' .. v1237_calls .. ')')
+   local om = order_case({}, nil, function(CO)
+      CO.destroy = assert(loadstring('local f = ...; return function(...) return f(...) end', '@other_mod/craft_order.lua'))(rawget(CO, '__user_destroy') or CO.destroy)
+   end)
+   expect(stood_down(om.status), '84: another mod\'s destroy: not applied: ' .. tostring(om.status))
 end
 
 -- registration: every new fix is in ORDER and APPLY -----------------------------------------------------------------------

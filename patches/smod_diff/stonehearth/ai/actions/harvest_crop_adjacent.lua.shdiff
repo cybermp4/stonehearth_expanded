@@ -1,0 +1,13 @@
+SHEXPDIFF 1
+base ECC26847C3039EC79970D6E08C6D74DD1CD204B66FA1FDD265F8C3E52A4A0D32 237
+result EB5309A3726A79FCFBCDA751054D3C6E72FF1EDF16CFF17E120507AF91286B53 237
+@ 2 1 1
+local stonehearth_expanded_baked_ok, stonehearth_expanded_baked = pcall(require, 'stonehearth.stonehearth_expanded.baked'); stonehearth_expanded_baked_ok = stonehearth_expanded_baked_ok and type(stonehearth_expanded_baked) == 'table'   -- [stonehearth_expanded] (that file explains it)
+@ 173 1 1
+   local stonehearth_expanded_full = stonehearth_expanded_baked_ok and stonehearth_expanded_baked.on('harvest_full_basket')   -- [stonehearth_expanded] harvest_full_basket: stock's >= below refused the harvest that fills the basket exactly (set_stacks, stacks_component.lua:32-38, takes max), so it was put down one short; on: > (stock's comment :70 "make sure we can pick up more")
+@ 175 1 1
+   if not stacks_component or (stonehearth_expanded_full and stacks_component:get_stacks() + self._spawn_count > stacks_component:get_max_stacks()) or (not stonehearth_expanded_full and stacks_component:get_stacks() + self._spawn_count >= stacks_component:get_max_stacks()) then
+@ 178 1 1
+   if stonehearth_expanded_full and stacks_component:get_stacks() + self._spawn_count == stacks_component:get_max_stacks() then stonehearth_expanded_baked.ran('harvest_full_basket', 'a basket took the harvest that fills it to its max') end return true
+@ 180 1 1
+if stonehearth_expanded_baked_ok then stonehearth_expanded_baked.own('harvest_full_basket', HarvestCropAdjacent, '_can_carry_more', HarvestCropAdjacent._can_carry_more, { 'v1053_harvestfit.lua' }) end   -- [stonehearth_expanded]

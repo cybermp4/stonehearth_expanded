@@ -11,7 +11,7 @@
 --     ACE's; get_path_points: ACE once per callback, on once per mover, verify once per callback (as ACE)
 --  C. verify catches a mover whose points change after it was made (a mismatch is logged); on (1) then follows the
 --     points it read first (what the patch assumes: they never change)
---  D. stand-downs: the stock run (no ACE), a moved ACE file, AOC
+--  D. stand-downs: the stock run (no ACE), a moved ACE file, the other mod
 --  E. no leaked movers with an engine-like mover: callbacks rooted in a fake registry until the mover's __gc, as the
 --     engine's FollowPath holds them (2026-11-28, docs\path_vector_leak.md). ACE's run, on (1) and verify (2): after the
 --     stock stop and a full collect every mover is gone; same calls as ACE; the mover census (switch, off by default)
@@ -131,9 +131,9 @@ local function load_fpa(with_ace, ace_src)
    _G.require = real_require
    return FPA
 end
-local function apply(FPA, cfg, aoc)
+local function apply(FPA, cfg, other_mod)
    W.modlog, W.cfg = {}, cfg or {}
-   _G.aoc = aoc and {} or nil
+   _G.aoc = other_mod and {} or nil
    _G.stonehearth_expanded_ace = nil
    radiant.mods = { load_script = function(p) if p == 'stonehearth/ai/actions/follow_path_action.lua' then return FPA end error('not stubbed ' .. tostring(p)) end,
                     require = function(p)
@@ -307,7 +307,7 @@ do
    local Fa = load_fpa(true)
    local ra = Fa.run
    apply(Fa, { ['mods.stonehearth.stonehearth_expanded_path_points_reuse'] = 1 }, true)
-   expect(has('path_points_reuse: NOT applied (AOC is installed)') and Fa.run == ra, 'D: AOC -> not applied')
+   expect(has('path_points_reuse: NOT applied (another mod is installed)') and Fa.run == ra, 'D: the other mod -> not applied')
 end
 print('D ok')
 

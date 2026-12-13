@@ -1,0 +1,15 @@
+SHEXPDIFF 1
+base 7F7C0E869EE5A577DF350215F6A304041710797ED10977C91500DA59050CDB4A 126
+result 960AB8EECCCDAB97B2FD2E4293348FF09DC45CE65DDD8FF6FCCC0E9269B61B3D 126
+@ 4 1 1
+local stonehearth_expanded_baked_ok, stonehearth_expanded_baked = pcall(require, 'stonehearth.stonehearth_expanded.baked'); stonehearth_expanded_baked_ok = stonehearth_expanded_baked_ok and type(stonehearth_expanded_baked) == 'table'   -- [stonehearth_expanded] base-game fixes baked into this file (baked.lua explains the lines)
+@ 25 1 1
+-- [stonehearth_expanded] windy_anchor_release (leak fix, no switch): activate (:37-38) puts a client-only gust anchor entity into the world, and stock's destroy (:27-34) never removed it: one leaked entity per windy weather. Its clock answer (:40-50) could also arrive after destroy and start a clock trace nobody destroys, so gusts went on in later weather. Now destroy marks the renderer destroyed, stops new gusts (_spawn_gust_at :110-112 returns while there is no anchor) and destroys the anchor 10 s later (realtime), after the last gust started has played out (wind_breeze*_effect.json: 2 s of emitters, particles live up to 5.5 s); a clock answer after destroy starts no trace.
+@ 31 1 1
+   self._stonehearth_expanded_destroyed = true local stonehearth_expanded_anchor = self._gust_anchor self._gust_anchor = nil if stonehearth_expanded_anchor then if stonehearth_expanded_baked_ok then stonehearth_expanded_baked.ran('windy_anchor_release', 'the gust anchor of a windy weather is released 10 s after the weather ends') end radiant.set_realtime_timer('stonehearth_expanded windy gust anchor release', 10000, function() radiant.entities.destroy_entity(stonehearth_expanded_anchor) end) end   -- [stonehearth_expanded] windy_anchor_release
+@ 34 1 1
+if stonehearth_expanded_baked_ok then local f = rawget(WindyWeatherRenderer, '__user_destroy') ~= nil and '__user_destroy' or 'destroy' stonehearth_expanded_baked.own('windy_anchor_release', WindyWeatherRenderer, f, rawget(WindyWeatherRenderer, f), { 'v470_client.lua' }, { switch = false }) end   -- (ACE's class library keeps a class's own destroy as __user_destroy)
+@ 40 1 1
+         if self._stonehearth_expanded_destroyed then return end local clock_object = o.clock_object   -- [stonehearth_expanded] windy_anchor_release: no clock trace for a renderer destroyed meanwhile
+@ 53 1 1
+if stonehearth_expanded_baked_ok then stonehearth_expanded_baked.own('windy_anchor_release', WindyWeatherRenderer, 'activate', WindyWeatherRenderer.activate, { 'v470_client.lua' }, { switch = false }) end

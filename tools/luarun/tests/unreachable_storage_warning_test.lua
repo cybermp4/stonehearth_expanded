@@ -1,5 +1,5 @@
 -- Offline test for stonehearth_expanded_bugfix unreachable_storage_warning (Beta 4: on by default, a warning only, strict-
--- aware; AOC list C13 / V-844; user decision 2026-11-26: the warning only in the storage's own window). Loads the REAL
+-- aware; the twin; user decision 2026-11-26: the warning only in the storage's own window). Loads the REAL
 -- stonehearth_expanded_bugfix_server.lua and calls the fix directly. The fake topology follows the engine's own rules
 -- (RE 2026-11-28): every cell has a colour (>= 0), -1 (its colouring is queued) or no nav subspace (nil);
 --   point / point (0xB02310): a cell without a subspace -> false; a queued colour -> not strict; else colours equal;
@@ -19,7 +19,7 @@
 --  E. picked up (out of the world), out of the inventory list: the field removed; destroyed: dropped without errors
 --  F. a load: a storage saved with the field and still unreachable keeps it (no off / on flicker); reachable -> removed
 --  G. nobody in the world: an island storage -> no verdict, nothing changes; a walled-in one -> warned (it needs nobody)
---  H. switched off: not applied, the fields of earlier sessions removed at the first game loop; AOC: applied (V-844 is a different fix)
+--  H. switched off: not applied, the fields of earlier sessions removed at the first game loop; the other mod: applied (the twin is a different fix)
 --  I. no bulletin, no effect, no sound: the fix never calls them
 --  J. the default (switch unset) is what defaults.json says: OFF (opt-in, user 2026-11-28)
 --  K. a town that recolours (every citizen's colour queued): a walled-in storage is still warned after two checks, with
@@ -432,7 +432,7 @@ mod = load_mod()
 _G.aoc = {}
 why = apply(mod)
 _G.aoc = nil
-ok(why == nil, 'H: AOC -> applied (AOC has no fix of this bug; got ' .. tostring(why) .. ')')
+ok(why == nil, 'H: the other mod -> applied (the other mod has no fix of this bug; got ' .. tostring(why) .. ')')
 
 -- J ---------------------------------------------------------------------------------------------------------------------
 -- unset: the package default from defaults.json (the real file next to the mod: OFF from Beta 4, opt-in)

@@ -5,7 +5,7 @@
 -- point form = both cells need a subspace, uncoloured = connected (non-strict), else equal colours; entity form
 -- (unit, proxy) = the unit's cell against the proxy's cell, clipped to a cell the unit can stand on; strict = both
 -- coloured and equal. The probe's A* is a mock pathfinder the test answers (solved with a path / exhausted / never).
---  A. off by default / a changed start_thinking: NOT applied with its line, nothing wrapped (AOC, opted in: applied)
+--  A. off by default / a changed start_thinking: NOT applied with its line, nothing wrapped (the other mod, opted in: applied)
 --  B. on: applied + the on line; start_thinking wrapped; the heartbeat guard; a connected order, a wait for something
 --     else than the unit's order spot, a unit without an order: no probe
 --  C. cut off: the unit in a 4x4 pocket, the spot in the town: CUT OFF, the pocket ENCLOSED 16 cells with its box,
@@ -218,7 +218,7 @@ local function world(opts)
    W.WUR_REF = load_file(wur_path, wur_chunk)
    W.wur_orig = W.WUR.start_thinking
    W.scripts[wur_chunk] = W.WUR
-   _G.aoc = opts.aoc and {} or nil
+   _G.aoc = opts.other_mod and {} or nil
    _G.stonehearth_expanded_bugfix = nil
    assert(loadstring(BF_SRC, '@stonehearth/stonehearth_expanded/bugfix_server.lua'))()
    W.bf_required_loaded()
@@ -262,8 +262,8 @@ for _, case in ipairs({ { what = 'default', opts = { cfg = {} }, line = 'topo_pr
    expect(has(case.line), 'A ' .. case.what .. ': the NOT applied line')
    expect(W.WUR.start_thinking == W.wur_orig and #W.topo == 0, 'A ' .. case.what .. ': nothing wrapped, no heartbeat')
 end
-world({ aoc = true })
-expect(has('topo_probe: applied'), 'A AOC: opted in, applied (a diagnostic; AOC has no twin)')
+world({ other_mod = true })
+expect(has('topo_probe: applied'), 'the other mod: opted in, applied (a diagnostic; the other mod has no twin)')
 
 -- B ------------------------------------------------------------------------------------------------------------------
 world()

@@ -1,0 +1,9 @@
+SHEXPDIFF 1
+base 96D6043A56B41C04010C97E05407017534379ECAC25D13985493368E5A78BE58 306
+result 596CD18A11002734015C1211E439D776AE2CAAF7E7E397588F552F5BA1187DDB 306
+@ 8 1 1
+local stonehearth_expanded_baked_ok, stonehearth_expanded_baked = pcall(require, 'stonehearth.stonehearth_expanded.baked'); stonehearth_expanded_baked_ok = stonehearth_expanded_baked_ok and type(stonehearth_expanded_baked) == 'table'   -- [stonehearth_expanded] base-game fixes baked into this file (stonehearth_expanded/baked.lua explains them)
+@ 44 1 1
+               if stonehearth_expanded_baked_ok and stonehearth_expanded_baked.on('loop_reject') then stonehearth_expanded_baked.ran('loop_reject', 'a step in a loop rejected: the loop rejects through its own ai') self:_destroy_think_timer() self._ai:reject(...) else self:_loop_reject(...) end   -- [stonehearth_expanded] loop_reject: no file defines _loop_reject (an AI error); the reject goes to the loop's own ai as abort does (:41-43), and the loop's break timer (:277-287) stops
+@ 73 1 1
+if stonehearth_expanded_baked_ok then stonehearth_expanded_baked.own('loop_reject', LooperAction, '__init', LooperAction.__init, { 'v1529_loopreject.lua' }) end   -- [stonehearth_expanded]

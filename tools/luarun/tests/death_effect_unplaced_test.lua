@@ -8,7 +8,7 @@
 --  B. a death outside the world: stock throws the engine error after making a proxy that is never placed or destroyed (the
 --     leak); patched makes no entity at all and aborts; one log line for the 1st and every 100th
 --  C. the same unit back in the world: patched plays the death as stock
---  D. switched off (= false) / moved stock function: not applied, stock untouched (AOC installed, its fix of this bug not in the slot: applied; aoc_best_of_test)
+--  D. switched off (= false) / moved stock function: not applied, stock untouched (the other mod installed, its fix of this bug not in the slot: applied; other_best_of_test)
 -- Usage: luarun.exe <lua dll> death_effect_unplaced_test.lua <stock run_death_effect_action.lua> <stonehearth_expanded_bugfix_server.lua>
 local ACT_PATH, MOD_PATH = arg[1], arg[2]
 local function read(p) local f = assert(io.open(p, 'rb')); local s = f:read('*a'); f:close(); return (s:gsub('\r', '')) end
@@ -56,7 +56,7 @@ local function load_action(src) return assert(loadstring(src or ACT_SRC, ACT_NAM
 local function apply(cls, opts)
    opts = opts or {}
    W.log, W.switch = {}, opts.switch
-   _G.aoc = opts.aoc and {} or nil
+   _G.aoc = opts.other_mod and {} or nil
    _G.stonehearth_expanded_bugfix = nil
    radiant.mods = { load_script = function(p) if p:find('run_death_effect_action', 1, true) then return cls end error('not stubbed ' .. p) end,
                     require = function() return nil end }
@@ -134,8 +134,8 @@ apply(Off, { switch = false })
 expect(has('death_effect_unplaced: NOT applied (off (mods.stonehearth_expanded_bugfix.death_effect_unplaced = false))') and Off.run == off_run, 'D: off')
 local A2 = load_action()
 local a2_run = A2.run
-apply(A2, { aoc = true })
-expect(has('death_effect_unplaced: applied') and A2.run ~= a2_run, 'D: AOC installed, its V-689 not in the slot: ours applies (aoc_best_of_test)')
+apply(A2, { other_mod = true })
+expect(has('death_effect_unplaced: applied') and A2.run ~= a2_run, 'D: the other mod installed, its fix not in the slot: ours applies (other_best_of_test)')
 local Moved = load_action('\n' .. ACT_SRC)
 local moved_run = Moved.run
 apply(Moved, {})

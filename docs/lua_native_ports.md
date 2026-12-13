@@ -68,6 +68,8 @@ game_speed_service, chunk / chunk_permits / scaffolding (buildfix), and others; 
 ## 3. Ports
 
 ### 3.1 `ln_scp`: PathFinderComponent:set_current_path (stock pathfinder_component.lua:293-306)
+- **RC 3 (2026-12-12):** the round-3 fix path_stream_skip (baked into stock pathfinder_component.lua) changed
+  set_current_path's text, so this port stands down (its text hash no longer matches; not re-hashed).
 - **Stock:** a new table with `points[index..stop_index]` (`table.insert`, so nils are skipped), assigned to
   `self._sv.current_path`, then `self.__saved_variables:mark_changed()`, `return self`. Called on every path point by
   follow_path / chase_entity (stock) and ACE's `pursuing_changed_cb`.
@@ -98,7 +100,7 @@ game_speed_service, chunk / chunk_permits / scaffolding (buildfix), and others; 
   - verify: 51,804 compared, 0 mismatches.
   - Planted bugs: no nil skip gives 30 differences; one point for an empty range gives 28. Verify counts mismatches
     in both.
-- **In game (lnverify_200, `runs‚61121_083036`, 200 save, 1x, 15 min, ln_scp=2):** 209,312 calls, all native
+- **In game (lnverify_200, `runs\20261121_083036`, 200 save, 1x, 15 min, ln_scp=2):** 209,312 calls, all native
   (0 fallbacks), 209,312 verified, **0 mismatches**. But native 1,302 ms vs Lua 1,110 ms in total (6.2 vs 5.3 us per call,
   native first so it meets the cold caches): **no gain**. The whole function costs ~0.06 ms/tick (11.8 calls per tick, short
   remaining paths, `mark_changed` dominating), not the sampler's 0.65. **Stays off; not proposed as a default.**

@@ -1,0 +1,9 @@
+SHEXPDIFF 1
+base 5D8A5D4EB4CF3507AA0D84457D9D44479D1BC77006D485C7C766713671865B40 235
+result CDD7A6D8A82E6AD9F81876B649FEF26CE8680B14F1DCCCD19A5F579AB0A4FB1A 235
+@ 131 1 1
+local stonehearth_expanded_baked_ok, stonehearth_expanded_baked = pcall(require, 'stonehearth.stonehearth_expanded.baked'); stonehearth_expanded_baked_ok = stonehearth_expanded_baked_ok and type(stonehearth_expanded_baked) == 'table'   -- [stonehearth_expanded] (baked.lua explains it)
+@ 138 1 1
+            local child_nodes = {} for i, n in ipairs(arc._sv.child_nodes or {}) do child_nodes[i] = n end if stonehearth_expanded_baked_ok and #child_nodes > 1 then stonehearth_expanded_baked.ran('campaign_teardown', 'an arc with several nodes was torn down whole') end   -- [stonehearth_expanded] campaign_teardown: a copy of the list; destroy_tree (lib/game_master/game_master_lib.lua:137-145) removes each visited node from arc._sv.child_nodes, so stock's ipairs over that list skipped every second node (their timers and listeners lived on)
+@ 154 1 1
+if stonehearth_expanded_baked_ok then stonehearth_expanded_baked.own('campaign_teardown', Campaign, 'destroy_campaign', Campaign.destroy_campaign, { 'v503_campaignteardown.lua' }, { switch = false }) end   -- [stonehearth_expanded]

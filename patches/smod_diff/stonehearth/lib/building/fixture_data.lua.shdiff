@@ -1,0 +1,13 @@
+SHEXPDIFF 1
+base B19C7B7B97F2A357356096E168A9AD35236CE07F57A406B6E01532EF2E3D386F 386
+result F440AB139264D78B05221EB5893EB9FCCC7946335F5CA42AE7F39D1274135E88 386
+@ 15 1 1
+local stonehearth_expanded_baked_ok, stonehearth_expanded_baked = pcall(require, 'stonehearth.stonehearth_expanded.baked'); stonehearth_expanded_baked_ok = stonehearth_expanded_baked_ok and type(stonehearth_expanded_baked) == 'table'   -- [stonehearth_expanded] base-game fixes baked into this file (baked.lua explains the lines)
+@ 24 1 1
+   local new_direction = Point3(direction.x, direction.y, direction.z)   -- [stonehearth_expanded] fixture_direction_copy: stock turned the given point itself (:27-39), which is the old fixture data's own direction (an undo step, the building's copy; every copy _new :330 made shares it); a fixture with the default direction (:54) turned the Point3.unit_z object it was given
+@ 202 1 1
+if stonehearth_expanded_baked_ok then stonehearth_expanded_baked.own('fixture_direction_copy', FixtureData, 'dangerous_rotate', FixtureData.dangerous_rotate, { 'v521_fixturedirection.lua' }, { switch = false }) end   -- [stonehearth_expanded] _get_new_cw_direction is local: its three callers stand for it
+@ 369 1 1
+if stonehearth_expanded_baked_ok then stonehearth_expanded_baked.own('fixture_direction_copy', FixtureData, 'translate_to_and_rotate', FixtureData.translate_to_and_rotate, { 'v521_fixturedirection.lua' }, { switch = false }) end   -- [stonehearth_expanded]
+@ 384 1 1
+if stonehearth_expanded_baked_ok then stonehearth_expanded_baked.own('fixture_direction_copy', FixtureData, 'rotate', FixtureData.rotate, { 'v521_fixturedirection.lua' }, { switch = false }) end   -- [stonehearth_expanded]

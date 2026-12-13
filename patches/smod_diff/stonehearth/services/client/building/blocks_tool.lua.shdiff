@@ -1,0 +1,11 @@
+SHEXPDIFF 1
+base 61D9DE68041500E8425FE5C3B71C575EDB89B6F32E1C396F99897873D649A195 91
+result B507D1911F371E54A1CEC462877F5A91894B78A463DB993F2966DFC69E0B208A 91
+@ 12 1 1
+local stonehearth_expanded_baked_ok, stonehearth_expanded_baked = pcall(require, 'stonehearth.stonehearth_expanded.baked'); stonehearth_expanded_baked_ok = stonehearth_expanded_baked_ok and type(stonehearth_expanded_baked) == 'table'   -- [stonehearth_expanded] base-game fixes baked into this file (baked.lua explains the lines)
+@ 77 1 1
+-- [stonehearth_expanded] blocks_tool_nobrush (error guard, no switch): the blocks tool opened before a brush was picked calls this with brush = nil from __init (:34), and string.upper(nil) (:80) threw after the structure tool had started (:24-33), so the error left that tool running. No brush now takes the non-colour branch (:83), the green cursor; a brush is handled as in stock.
+@ 79 1 1
+   if not brush and stonehearth_expanded_baked_ok then stonehearth_expanded_baked.ran('blocks_tool_nobrush', 'blocks tool without a brush: the plain cursor colour') end if brush and Color3.is_color(string.upper(brush)) then   -- [stonehearth_expanded] blocks_tool_nobrush
+@ 85 1 1
+if stonehearth_expanded_baked_ok then stonehearth_expanded_baked.own('blocks_tool_nobrush', BlocksTool, '_set_cursor_color', BlocksTool._set_cursor_color, {}, { switch = false }) end

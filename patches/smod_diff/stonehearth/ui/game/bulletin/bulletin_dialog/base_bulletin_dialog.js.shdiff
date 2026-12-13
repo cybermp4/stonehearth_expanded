@@ -1,8 +1,8 @@
 SHEXPDIFF 1
 base B9756E70D3BA2C01349F6337C5455EABD3153B28D1EEF82126C5B62C918BB554 131
-result 48942BCE7DB7F6F289C826C3B065DEBC13B5EB355E700066D3F4D495D0331107 158
+result 0C5E3330922F15AA0F2E2FFCFA8E40D7F1E0E86799558A435108F4416ADC8CE4 158
 @ 0 0 21
-// Stonehearth Expanded bulletin_dialog_unbind (AOC list V-1356, our words; a leak, on by default): every bulletin dialog
+// Stonehearth Expanded bulletin_dialog_unbind (our words; a leak, on by default): every bulletin dialog
 // binds its buttons' click handlers on its .bulletinDialog element (_wireButtonToCallback: OK / Next / Accept / Decline and
 // each dialog's own; the dispatch dialog binds one more there directly) and never unbinds them. Ember takes a view's
 // elements out of the page without jQuery, so jQuery's data store kept those handlers, and through them the closed dialog

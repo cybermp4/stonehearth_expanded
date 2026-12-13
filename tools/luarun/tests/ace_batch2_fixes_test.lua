@@ -1,4 +1,4 @@
--- Offline test for stonehearth_expanded_ace PATCH 40-44, 46, 48, 49 + 51 (AOC batch 2; all on by default since 2026-11-22) on the real
+-- Offline test for stonehearth_expanded_ace PATCH 40-44, 46, 48, 49 + 51 (the other mod batch 2; all on by default since 2026-11-22) on the real
 -- Workshop ACE 0.9.6.21b files (loaded under their real names, so the span checks see ACE's code), the stock files ACE mixes
 -- into, and radiant's effect manager. Each case runs ACE's own code (switch 0) and the patched code (switch on) on the same mocks:
 --  40 storage_rating_free     a storage whose matches are all reserved rates 0 (ACE: 1 / the best item's rating)
@@ -11,7 +11,9 @@
 --  44 best_item_consistent    a better item found after the search ran out is not replaced by the old item at the next
 --                             exhausted(); an identical re-publish is skipped
 --  46 consumable_use_once     the consumable is destroyed before the use effect (ACE: after)
---  48 cistern_roof_recheck    a roof built / removed during rain changes the fill rate at the next 30-minute check;
+--  48 cistern_roof_recheck    a roof built / removed during rain changes the fill rate at the next game loop after the
+--                             change in the terrain's water-tight region over its column (D.0 2026-12-12), else at the
+--                             next 30-minute check; the other mod first: ACE's _startup back in place of its fix (stand-in);
 --                             the tap state is not touched; the check stops with the rain
 --  49 graze_needs_feed        the grazing filter turns down the seed (no feed data), keeps ACE's other answers, and the
 --                             AI service's filter_from_key is restored
@@ -21,6 +23,8 @@
 --   mutation = rating   PATCH 40 counts reserved items again: must FAIL;  realign   PATCH 44 does not realign: must FAIL
 --   mutation = space    PATCH 42 ignores "has room again": must FAIL
 --   mutation = destroyspan  PATCH 48 reads WSC.destroy again (ACE's class library's wrapper): must FAIL
+--   mutation = roofall | roofnow | v368 | traceleak  PATCH 48: every change re-checks every cistern / at once in the trace /
+--              keeps _startup / the trace stays after the rain: must FAIL
 -- PATCH 48 also runs with WaterSpongeComponent built by ACE's own class library (<ACE dir>/radiant/lib/unclasslib.lua,
 -- which ACE puts in place of radiant's, so in game every class() class is built by it): there a class's own destroy sits
 -- at __user_destroy and WSC.destroy answers with the library's wrapper (83-89, 284-295).
@@ -36,6 +40,11 @@ if MUTATION == 'rating' then mutate("                  if not stonehearth.ai:can
 elseif MUTATION == 'realign' then mutate('         self._best_item, self._best_rating = item, rating\n         self._stonehearth_expanded_rating = rating', '         self._stonehearth_expanded_rating = rating')
 elseif MUTATION == 'space' then mutate('               else\n                  room_again(self, key)\n', '')
 elseif MUTATION == 'destroyspan' then mutate("(rawget(WSC, '__user_destroy') or WSC.destroy)", 'WSC.destroy')
+elseif MUTATION == 'roofall' then mutate("if not okb or b == nil or touches(b, self) then", "if true then")
+elseif MUTATION == 'roofnow' then mutate("pending_loop = radiant.on_game_loop_once('stonehearth_expanded_ace cistern roof change', function()",
+                                         "pending_loop = (function(_, f) f() end)('now', function()")
+elseif MUTATION == 'v368' then mutate("if twin_holds(WSC._startup, 'v368_cistern.lua') then", "if false then")
+elseif MUTATION == 'traceleak' then mutate("      if trace and next(raining_set) == nil then\n         trace:destroy()", "      if false then\n         trace:destroy()")
 elseif MUTATION then error('unknown mutation') end
 debug.getupvalue, debug.setupvalue, debug.sethook, debug.getregistry, debug.setlocal = nil, nil, nil, nil, nil
 
@@ -92,10 +101,13 @@ local function ent(name, extra)
    if not e.get_player_id then function e:get_player_id() return self._player or 'player_1' end end
    return e
 end
+local PRE                                -- (the other mod cases) a function(W) run just before the mod file loads
+local MID                                -- (the other mod cases) a function(W) run after the mod file loads, before the fixes apply
 local function world(on, ace_cls)
    W = { log = {}, listen = {}, modules = {}, made = {}, loops = {}, events = {}, timers = {}, now = 0, calls = {}, lease_free = {},
          config = {}, json = {} }
    _G.stonehearth_expanded_ace, _G.aoc = nil, nil
+   W.traces = {}
    _G.class = class
    _G._radiant = { om = { Entity = 'Entity' }, sim = { Path = 'Path', topology = { are_connected = function() return true end } },
                    csg = { Point3 = function(x, y, z) return { x = x, y = y, z = z } end, Cube3 = function() return {} end, Region3 = function() return {} end },
@@ -117,7 +129,14 @@ local function world(on, ace_cls)
       on_game_loop_once = on_loop,
       set_realtime_interval = function() return { destroy = function() end } end,
       gamestate = { now = function() return 0 end },
-      terrain = { is_supported = function() return true end },
+      terrain = { is_supported = function() return true end,
+                  get_terrain_component = function()                     -- PATCH 48: the water-tight region's delta trace
+                     return { trace_water_tight_region_delta = function(_, name, cat)
+                        local tr = { alive = true, name = name }
+                        W.traces[#W.traces + 1] = tr
+                        return { on_changed = function(self, fn) tr.fn = fn; return self end, destroy = function() tr.alive = false end }
+                     end }
+                  end },
       events = {
          listen = function(obj, ev, a, b)
             local fn = b and function(...) return b(a, ...) end or a
@@ -242,7 +261,9 @@ local function world(on, ace_cls)
          W.config['mods.stonehearth.stonehearth_expanded_' .. name] = on and 1 or 0
       end
    end
+   if PRE then PRE(W) end
    assert(loadstring(MOD_SRC, '@stonehearth_expanded_ace_server.lua'))()
+   if MID then MID(W) end                                          -- (the other mod cases) the other mod's install: after our file load, before our apply
    local apply = stonehearth_expanded_ace._fixes
    for _, name in ipairs({ 'storage_rating_free', 'storage_lease_wake', 'restock_wake_on_space', 'restock_watchdog_spread',
                            'best_item_consistent', 'consumable_use_once',
@@ -288,13 +309,14 @@ local function storage_with(list)
    local comp = { eval_best_passing_item = function(_, filter, fn) for i, it in ipairs(list) do if fn(i, it) then return end end end }
    return ent('crate', { _comps = { ['stonehearth:storage'] = comp }, _loc = { x = 0 } })
 end
-local function rate(on, reserved_all, rating_fn)
+local function rate(on, reserved_all, rating_fn, description)
    world(on)
    local a, b = ent('log_a'), ent('log_b')
    if reserved_all then W.lease_free[a], W.lease_free[b] = false, false else W.lease_free[a] = false end
    local out
    local ai = { set_think_output = function(_, o) out = o end }
-   W.FRS._base_action.start_thinking(setmetatable({}, W.FRS._base_action), ai, ent('hauler'), { filter_fn = function() return true end, rating_fn = rating_fn })
+   W.FRS._base_action.start_thinking(setmetatable({}, W.FRS._base_action), ai, ent('hauler'),
+         { filter_fn = function() return true end, rating_fn = rating_fn, description = description })
    return out.storage_rating_fn(storage_with({ a, b }), ent('hauler'))
 end
 local half = function() return 0.5 end
@@ -302,6 +324,30 @@ expect(rate(false, true) == 1 and rate(true, true) == 0, 'PATCH 40: all reserved
 expect(rate(false, false) == 1 and rate(true, false) == 1, 'PATCH 40: one free match: 1 both')
 expect(rate(false, true, half) == 0.5 and rate(true, true, half) == 0, 'PATCH 40: all reserved, item rating: ACE 0.5, ours 0')
 expect(rate(true, false, half) == 0.5, 'PATCH 40: one free match with rating: 0.5')
+-- ACE's gold-coin chain takes coins without a reservation: it keeps ACE's rating (2026-12-12, as the other mod's fix)
+expect(rate(true, true, nil, 'stonehearth:loot:gold') == 1 and rate(false, true, nil, 'stonehearth:loot:gold') == 1
+       and rate(true, true, nil, 'stonehearth:resources:wood') == 0, 'PATCH 40: the gold-coin chain keeps ACE\'s rating (reserved coins can still be taken)')
+-- another mod loaded first (2026-12-12): its fix holds start_thinking (stand-in: our own counting pass-through in a chunk named
+-- like the other mod's file): ours takes the slot, rates as above, the twin never called; another mod: not applied
+do
+   local v566_calls = 0
+   PRE = function(W)
+      local B = W.FRS._base_action
+      B.start_thinking = assert(loadstring('local f, note = ...; return function(...) note(); return f(...) end', '@aoc/patches/v566_fix.lua'))(
+            B.start_thinking, function() v566_calls = v566_calls + 1 end)
+   end
+   local r1, line1 = rate(true, true), has('storage_rating_free: applied') and has('with a free match; another mod loaded first: ours replaced its fix of the same bug)')
+   local r2 = rate(true, false, half)
+   PRE = function(W)
+      local B = W.FRS._base_action
+      B.start_thinking = assert(loadstring('local f = ...; return function(...) return f(...) end', '@other_mod/frs.lua'))(B.start_thinking)
+   end
+   world(true)
+   local other = has('storage_rating_free: NOT applied (FindReachableStorageContainingBestEntityType is not the ACE')
+   PRE = nil
+   expect(line1 and r1 == 0 and r2 == 0.5 and v566_calls == 0, 'PATCH 40 (the twin first): ours takes the slot, rates 0 / 0.5, the twin never called (' .. v566_calls .. ')')
+   expect(other, 'PATCH 40: another mod\'s start_thinking: not applied')
+end
 
 -- 41 ----------------------------------------------------------------------------------------------------------------------
 local function pick(on, stop_first)
@@ -331,6 +377,29 @@ expect(b0 == 0 and o0 == '', 'PATCH 41: ACE: no output, no wake: ' .. o0)
 expect(b1 == 0 and s1 == 0 and o1 == 'plank_2' and live1 == 0, 'PATCH 41: woken one loop after the release, picks plank_2, no listener left: ' .. o1 .. ' / ' .. tostring(live1))
 local _, _, o2, live2 = pick(true, true)
 expect(o2 == '' and live2 == 0, 'PATCH 41: stop_thinking before the loop: no output, no listener: ' .. o2)
+-- another mod loaded first (2026-12-12): its fix holds start_thinking and adds stop_thinking (stand-ins: our own counting
+-- pass-throughs in a chunk named like the other mod's file): ours replaces both, the case above as ours, the twin never called
+do
+   local v1048_calls = 0
+   local mk = assert(loadstring('local f, note = ...; return function(...) note(); if f then return f(...) end end', '@aoc/patches/v1048_leasewake.lua'))
+   PRE = function(W)
+      _G.aoc = {}
+      W.FETS.start_thinking = mk(W.FETS.start_thinking, function() v1048_calls = v1048_calls + 1 end)
+      W.FETS.stop_thinking = mk(nil, function() v1048_calls = v1048_calls + 1 end)
+   end
+   local b3, s3, o3, live3 = pick(true)
+   local line = has('storage_lease_wake: applied') and has('instead of idling; another mod loaded first: ours replaced its fix of the same bug)')
+   local _, _, o4, live4 = pick(true, true)
+   PRE = function(W)
+      W.FETS.start_thinking = assert(loadstring('local f = ...; return function(...) return f(...) end', '@other_mod/fets.lua'))(W.FETS.start_thinking)
+   end
+   world(true)
+   local other = has('storage_lease_wake: NOT applied (FindEntityTypeInStorage is not the ACE')
+   PRE = nil
+   expect(line and b3 == 0 and s3 == 0 and o3 == 'plank_2' and live3 == 0 and o4 == '' and live4 == 0 and v1048_calls == 0,
+          'PATCH 41 (the twin first): ours replaces it, woken one loop after the release, stop drops the wait, the twin never called (' .. o3 .. ', ' .. v1048_calls .. ')')
+   expect(other, 'PATCH 41: another mod\'s start_thinking: not applied')
+end
 
 -- 42 ----------------------------------------------------------------------------------------------------------------------
 local function director(on)
@@ -401,6 +470,35 @@ expect(t1 and t2 and t1 ~= t2 and tonumber(t1) >= 60 and tonumber(t1) <= 1740 an
 expect(n1 == 2, 'PATCH 43: both intervals running after their offsets')
 expect(n2 == 0, 'PATCH 43: destroy() before the start stops both')
 expect(restored, "PATCH 43: the calendar's set_interval is its own again after the call")
+-- another mod loaded first (2026-12-12): its fix wraps the factory (stand-in: our own pass-through in a chunk named like the other mod's
+-- file that counts whether the calendar had its own set_interval field when it was called; the calendar's methods sit in
+-- its class, as in game): ours goes over it, the field is there, the watchdogs are spread as above
+do
+   local handed, alone = 0, 0
+   PRE = function(W)
+      _G.aoc = {}
+      local cal = stonehearth.calendar
+      local CAL = {}
+      for k, v in pairs(cal) do CAL[k] = v end
+      for k in pairs(CAL) do cal[k] = nil end
+      setmetatable(cal, { __index = CAL })
+      W.INV._create_restock_directors = assert(loadstring(
+            'local f, a, b = ...; return function(self, ...) if rawget(stonehearth.calendar, "set_interval") ~= nil then a() else b() end; return f(self, ...) end',
+            '@aoc/patches/v288_dephase.lua'))(W.INV._create_restock_directors, function() handed = handed + 1 end, function() alone = alone + 1 end)
+   end
+   local w3, n3, restored3 = watchdogs(true)
+   local line = has('restock_watchdog_spread: applied') and has('at different times; another mod loaded first: ours goes over its fix of the same bug')
+   PRE = function(W)
+      W.INV._create_restock_directors = assert(loadstring('local f = ...; return function(...) return f(...) end', '@other_mod/inv.lua'))(W.INV._create_restock_directors)
+   end
+   world(true)
+   local other = has('restock_watchdog_spread: NOT applied (Inventory._create_restock_directors is not the ACE')
+   PRE = nil
+   local u1, u2 = w3:match('^timer@(%d+) timer@(%d+)$')
+   expect(line and u1 and u2 and u1 ~= u2 and n3 == 2 and restored3 and handed == 1 and alone == 0,
+          'PATCH 43 (the twin first): ours over it, the twin hands over, spread offsets ' .. w3 .. ' (handed ' .. handed .. ', alone ' .. alone .. ')')
+   expect(other, 'PATCH 43: another mod\'s factory: not applied')
+end
 
 -- 44 ----------------------------------------------------------------------------------------------------------------------
 local function best(on)
@@ -506,6 +604,82 @@ for _, case in ipairs({ { false, false, '0/0 weather effects channel true' }, { 
                         { false, true, '0/0 weather effects channel true' }, { true, true, '1/0 weather effects channel true' } }) do
    local got = cistern_destroy(case[1], case[2])
    expect(got == case[3], 'PATCH 48 destroy (on=' .. tostring(case[1]) .. ', ACE class library=' .. tostring(case[2]) .. '): check stopped, ACE\'s destroy ran once: ' .. got)
+end
+
+-- at the roof change (D.0 2026-12-12): the water-tight region's delta trace marks the raining cisterns whose column the
+-- change's bounds reach (its own and the next ones, up to 16 above); they are checked at the next game loop
+local function roof_change(x0, y0, z0, x1, y1, z1)                     -- bounds: min inclusive, max exclusive (Cube3)
+   for _, tr in ipairs(W.traces) do
+      if tr.alive and tr.fn then
+         tr.fn({ get_bounds = function() return { min = { x = x0, y = y0, z = z0 }, max = { x = x1, y = y1, z = z1 } } end })
+      end
+   end
+end
+local function cistern_event(on, ace_cls)
+   world(on, ace_cls)
+   W.rain, W.sheltered = true, false
+   local sponge = setmetatable({ _json = { output_rate = 10, height_offset = 0 }, _rainfall_based = true, _sv = {},
+                                 _entity = ent('cistern', { _loc = { x = 0, y = 5, z = 0 } }),
+                                 __saved_variables = { mark_changed = function() end } }, { __index = W.WSC })
+   sponge._update_commands = function() end
+   sponge._update_effects = function() end
+   local rates = {}
+   local function rate() rates[#rates + 1] = sponge:get_output_rate() end
+   sponge:_update_weather()
+   rate()
+   W.sheltered = true
+   roof_change(-3, 9, -3, 4, 10, 4)                                     -- a roof over it
+   rate()                                                               -- (not yet: the next game loop)
+   run_loops()
+   rate()
+   W.sheltered = false
+   roof_change(40, 9, 40, 45, 10, 45)                                   -- far away: not checked (the roof stays noticed)
+   run_loops()
+   rate()
+   roof_change(1, 7, 1, 2, 8, 2)                                        -- over the next column: checked (roof gone)
+   run_loops()
+   rate()
+   W.sheltered = true
+   roof_change(0, 0, 0, 1, 4, 1)                                        -- below it: not checked
+   run_loops()
+   rate()
+   fire_due(1800)                                                       -- the 30-minute check still sees it
+   rate()
+   local made = #W.traces
+   W.rain = false
+   sponge:_update_weather()                                             -- the rain ends
+   local live = 0
+   for _, tr in ipairs(W.traces) do if tr.alive then live = live + 1 end end
+   for _, t in ipairs(W.timers) do if t.alive then live = live + 1 end end
+   return table.concat(rates, ' '), made, live
+end
+do
+   local r0, m0 = cistern_event(false)
+   expect(r0 == '5 5 5 5 5 5 5' and m0 == 0, 'PATCH 48 off: ACE keeps the rate through the rain, no trace: ' .. r0 .. ' / ' .. m0)
+   for _, cls in ipairs({ false, true }) do
+      local r1, m1, live1 = cistern_event(true, cls)
+      expect(r1 == '5 5 0 0 5 5 0' and m1 == 1 and live1 == 0,
+             'PATCH 48 (ACE class library ' .. tostring(cls) .. '): a roof change over the column is noticed at the next game loop, others not, the 30-minute check stays, trace and check gone with the rain: '
+             .. r1 .. ' / traces ' .. m1 .. ' / live ' .. live1)
+   end
+   -- another mod loaded first: its fix holds _startup (a stand-in of ours in a chunk named like its file): ACE's _startup back
+   local v368_calls = 0
+   MID = function(W)
+      _G.aoc = {}
+      W.WSC._startup = assert(loadstring('local f, note = ...; return function(...) note(); return f(...) end', '@aoc/patches/v368_cistern.lua'))(
+            W.WSC._startup, function() v368_calls = v368_calls + 1 end)
+   end
+   local r2, m2, live2 = cistern_event(true, true)
+   local i = debug.getinfo(W.WSC._startup, 'S')
+   local took = has('ours took WaterSpongeComponent:_startup back from its fix of the same bug (v368_cistern.lua)') and i.linedefined == 170
+         and i.source:find('water_sponge_component', 1, true) ~= nil
+   expect(took and r2 == '5 5 0 0 5 5 0' and v368_calls == 0,
+          'PATCH 48 (the twin first): ACE\'s _startup back in its slot, the same as ours alone: ' .. r2 .. ' / ' .. tostring(took))
+   PRE = function(W) W.WSC._startup = assert(loadstring('local f = ...; return function(...) return f(...) end', '@other_mod/sponge.lua'))(W.WSC._startup) end
+   world(true, true)
+   local kept = has('another mod loaded first: its fix keeps WaterSpongeComponent:_startup') and debug.getinfo(W.WSC._startup, 'S').source:find('v368', 1, true) ~= nil
+   PRE, MID = nil, nil
+   expect(kept, 'PATCH 48 (the twin first over another mod\'s _startup): the twin keeps the slot, said in the log: ' .. table.concat(W.log, ' / '))
 end
 
 -- 49 ----------------------------------------------------------------------------------------------------------------------

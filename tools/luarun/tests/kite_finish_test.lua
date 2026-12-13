@@ -19,7 +19,7 @@
 --  G. an attack waiting for its weapon cooldown (stock's 1 s retry timer) when the walk starts: the retry is held, the
 --     wake thinks again (output if ready, else stock's next 1 s retry)
 --  H. the setting turned off during a hold: the hold runs to its end; the next walk holds nothing
---  I. changed AttackRanged spans / a kite class with a start of its own (not the probe's): NOT applied, untouched (AOC installed: applied)
+--  I. changed AttackRanged spans / a kite class with a start of its own (not the probe's): NOT applied, untouched (the other mod installed: applied)
 --  The trims of 2026-12-05 (play test; notes kite_review_20261205.md), stock and ACE kite:
 --  J. (1) a step that puts the unit 12 blocks from its target ends the hold (woken one game loop later, not inside the
 --     trace; timer / trace / listener down; still one hold per shot); 11.9 blocks or a target that follows: held; a
@@ -243,7 +243,7 @@ local function world(opts)
    W.AR_REF = ar()
    W.scripts = { ['stonehearth:actions:combat:idle:kite'] = W.kite_factory, ['stonehearth/ai/actions/combat/combat_idle_kite_action.lua'] = W.kite_factory,
                  [AR_FILE] = W.AR }
-   _G.aoc = opts.aoc and {} or nil
+   _G.aoc = opts.other_mod and {} or nil
    _G.stonehearth_expanded_bugfix = nil
    assert(loadstring(BF_SRC, '@stonehearth/stonehearth_expanded/bugfix_server.lua'))()
    W.bf_required_loaded()
@@ -565,9 +565,9 @@ for _, case in ipairs({ { what = 'changed _choose_attack_action', opts = { ace =
           'I ' .. case.what .. ': AttackRanged untouched')
    expect(case.opts.kite_own_start or rawget(W.KITE, 'start') == nil, 'I ' .. case.what .. ': no start added to the kite')
 end
-world({ ace = true, aoc = true, cfg = { kite_finish = true } })
-expect(has('kite_finish: applied'), 'I AOC: applied (AOC has no fix of this bug)')
-print('I ok (pins, AOC applies, a foreign kite start)')
+world({ ace = true, other_mod = true, cfg = { kite_finish = true } })
+expect(has('kite_finish: applied'), 'I the other mod: applied (the other mod has no fix of this bug)')
+print('I ok (pins, the other mod applies, a foreign kite start)')
 
 if failures > 0 then
    print(failures .. ' FAILED')

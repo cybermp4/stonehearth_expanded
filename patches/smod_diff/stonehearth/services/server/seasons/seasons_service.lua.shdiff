@@ -1,0 +1,9 @@
+SHEXPDIFF 1
+base 4FD7D975ACD33C98E5ED0D12767265F0F7C4350F2E94DD261693BCE8D2B9A0B5 228
+result C1A65A8850AA7B89F86CBF9FB95908A3501842B3B8AAA197350176B9EFF56714 228
+@ 59 1 1
+local stonehearth_expanded_baked_ok, stonehearth_expanded_baked = pcall(require, 'stonehearth.stonehearth_expanded.baked'); stonehearth_expanded_baked_ok = stonehearth_expanded_baked_ok and type(stonehearth_expanded_baked) == 'table'   -- [stonehearth_expanded] (baked.lua explains it)
+@ 65 1 1
+      local day_of_year = ((stonehearth_expanded_baked_ok and stonehearth_expanded_baked.on('season_planner_day')) and 0 or 1) + day_since_epoch % DAYS_PER_YEAR   -- [stonehearth_expanded] season_planner_day: start_day is zero-based (checked 0 .. DAYS_PER_YEAR-1 at :113-114) and the live season uses the zero-based day (_update_transition :176-187); stock's 1 + made the weather planner (weather_service.lua:92, :119, :132) take the next season one day early
+@ 75 1 1
+if stonehearth_expanded_baked_ok then stonehearth_expanded_baked.own('season_planner_day', SeasonsService, 'get_season_for_day', SeasonsService.get_season_for_day, { 'v249_seasons.lua' }) end   -- [stonehearth_expanded]

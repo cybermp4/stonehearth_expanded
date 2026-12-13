@@ -1,6 +1,6 @@
 SHEXPDIFF 1
 base 2BEFC5307F81083DB2A0C1660C084F3C08F867FECFF1D8DD669FAAFBACD2731E 394
-result 6418E3A9F5C50CC6DC24406C8909DF18C145D6F867BE1D6AEB70B9EDACCB6EDB 1729
+result DD08EF0EA5FB8F09AD836F823D843DAA8ACFD131135F7844DD9A6A12C91C1B31 1737
 eol lf
 @ 0 0 13
 // Stonehearth Expanded: our own texts can be translated (docs\translation.md). stonehearthExpandedText(key, English,
@@ -705,7 +705,7 @@ window.stonehearthExpandedText = function(key, english, values) {
                 self._shexpVisionResync();   // Stonehearth Expanded: the slice / x-ray buttons follow the state restored from the save
 @ 64 0 1
                 self._shexpWorkshopCheck();  // Stonehearth Expanded: crafter window counts: missing inventory trackers asked again
-@ 90 0 536
+@ 90 0 544
     // Stonehearth Expanded (user request 2026-11-18): "STONEHEARTH / EXPANDED" logo and the Max Citizens slider up to 150 (200 until 2026-11-19) - ONLY while
     // our hook DLL is loaded. The hook answers /stonehearth/ui/stonehearth_expanded_hook/ping (feature ui_brand, it serves an
     // existing tiny file for that one path); without the hook that request fails with a 404 and nothing here changes.
@@ -938,11 +938,13 @@ window.stonehearthExpandedText = function(key, english, values) {
     // Gameplay tab.
     _shexpGfx: function() {
       var base = '/stonehearth/ui/stonehearth_expanded_hook/gfx';
-      var keys = ['render_scale', 'fps_limit', 'particles', 'ao_quality', 'anim_mode'];
+      var keys = ['render_scale', 'fps_limit', 'particles', 'ao_quality', 'anim_mode', 'lod0'];
       // Animation defaults to CPU multi-threaded (user 2026-11-22: all fixes on by default; the hook's gfx.h Opt has the
-      // same default); a saved choice, CPU too, is kept
-      var defaults = { render_scale: 100, fps_limit: 0, particles: 0, ao_quality: 0, anim_mode: 1 };
+      // same default); a saved choice, CPU too, is kept. Distant detail (lod0) is a look change: Game default unless the
+      // player picks Full (user 2026-12-12, RC 3)
+      var defaults = { render_scale: 100, fps_limit: 0, particles: 0, ao_quality: 0, anim_mode: 1, lod0: 0 };
       var animAvail = false;                                 // the hook answers "anim=1" when "CPU multi-threaded" can run (6+ cores)
+      var lodAvail = false;                                  // ... and "_l1" when its distant detail hooks are in place
       var aoOn = 2;                                          // the step behind "Enhanced" (the hook's reply sets it)
       var current = $.extend({}, defaults);
       var vsync = -1;                                        // the game's own Enable VSync box (-1 = not known yet)
@@ -951,7 +953,7 @@ window.stonehearthExpandedText = function(key, english, values) {
       var send = function(v, sync) {
          $.ajax({ url: base + '/' + (sync ? 'sync_' : '') + 's' + v.render_scale + '_f' + v.fps_limit +
                        '_v' + (managed ? vsync : -1) + '_p' + v.particles + '_a' + v.ao_quality +
-                       '_m' + v.anim_mode,
+                       '_m' + v.anim_mode + '_l' + v.lod0,
                   dataType: 'text', cache: false });
       };
       var load = function(done) {
@@ -981,17 +983,20 @@ window.stonehearthExpandedText = function(key, english, values) {
          particles: [[0, T('graphics.particles.full', 'Full')], [1, T('graphics.particles.reduced', 'Reduced')],
                      [2, T('graphics.particles.minimal', 'Minimal')], [3, OFF]],
          ao_quality: [[0, T('graphics.ao.game_default', 'Game default')], [aoOn, T('graphics.ao.enhanced', 'Enhanced')]],
-         anim_mode: [[0, T('graphics.anim.cpu', 'CPU (game default)')], [1, T('graphics.anim.cpu_threads', 'CPU multi-threaded')]]
+         anim_mode: [[0, T('graphics.anim.cpu', 'CPU (game default)')], [1, T('graphics.anim.cpu_threads', 'CPU multi-threaded')]],
+         lod0: [[0, T('graphics.lod0.game_default', 'Game default')], [1, T('graphics.lod0.full', 'Full')]]
       };
       var labels = {
          render_scale: T('graphics.render_scale.label', 'Render scale (3D view only, the UI stays sharp)'),
          fps_limit: T('graphics.fps_limit.label', 'Frame rate limit'),
          particles: T('graphics.particles.label', 'Particles (smoke, fire, sparkles)'),
          ao_quality: T('graphics.ao.label', 'Ambient occlusion (shading in corners and under objects)'),
-         anim_mode: T('graphics.anim.label', 'Animation (character poses)')
+         anim_mode: T('graphics.anim.label', 'Animation (character poses)'),
+         lod0: T('graphics.lod0.label', 'Distant detail (full shapes far away, no switch to simpler models)')
       };
-      var radioRows = { particles: true, ao_quality: true, anim_mode: true };
+      var radioRows = { particles: true, ao_quality: true, anim_mode: true, lod0: true };
       var SPEED_NOTE = T('graphics.speed_note', 'changes speed, not memory');
+      var notes = { lod0: T('graphics.lod0.note', 'changes the look far away; Game default = as the game draws it') };
       var AO_OFF = -1;                                       // the ambient occlusion row's Off: the game's own box unticked
       var MAX_SHADOWS = 20;                                  // the game's "Maximum Number of Shadows" slider goes up to this
       var indexOf = function(k, value) {
@@ -1002,6 +1007,7 @@ window.stonehearthExpandedText = function(key, english, values) {
       $.ajax({ url: base, dataType: 'text', cache: false }).done(function(text) {
          App.shexpGfxActive = true;
          animAvail = /anim=1/.test(String(text || ''));
+         lodAvail = /_l1/.test(String(text || ''));
          var step = function(re, dflt) { var m = re.exec(String(text || '')); var n = m ? parseInt(m[1], 10) : dflt; return n >= 1 && n <= 3 ? n : dflt; };
          aoOn = step(/_a(\d)/, 2);
          choices.ao_quality[1][0] = aoOn;
@@ -1026,6 +1032,7 @@ window.stonehearthExpandedText = function(key, english, values) {
                var rows = {};
                var shown = ['render_scale', 'fps_limit', 'particles', 'ao_quality'];
                if (animAvail) { shown.push('anim_mode'); }   // only where the hook can run it (6+ cores)
+               if (lodAvail) { shown.push('lod0'); }         // only where its hooks are in place
                var rowChoices = function(k) { return k === 'ao_quality' ? [[AO_OFF, OFF]].concat(choices.ao_quality) : choices[k]; };
                $.each(shown, function(i, k) {
                   var row = $('<div class="setting">').attr('id', 'shexpRow_' + k);
@@ -1037,7 +1044,7 @@ window.stonehearthExpandedText = function(key, english, values) {
                         opts.append($('<label>').attr('for', id).text(c[1]));
                      });
                      row.addClass('shexpChoiceRow').append($('<div class="shexpChoiceLabel">').text(labels[k])).append(opts)
-                        .append($('<div class="sliderDescription shexpSpeedNote">').text(SPEED_NOTE));
+                        .append($('<div class="sliderDescription shexpSpeedNote">').text(notes[k] || SPEED_NOTE));
                   } else {
                      row.append(document.createTextNode(labels[k])).append($('<div>').attr('id', 'shexpSlider_' + k))
                         .append($('<div class="sliderDescription">').attr('id', 'shexpDesc_' + k));
@@ -1174,13 +1181,14 @@ window.stonehearthExpandedText = function(key, english, values) {
            '/stonehearth/ui/stonehearth_expanded/stonehearth_expanded_presence.js',       // Discord Rich Presence texts for the hook (discord.h)
            '/stonehearth/ui/stonehearth_expanded/title_corner.js',          // title screen: version line, Ko-fi / Discord corner, Workshop
            '/stonehearth/ui/stonehearth_expanded/mp_host_left.js',          // multiplayer guest: "the game ended" pop-up on the title screen
-           '/stonehearth/ui/stonehearth_expanded/storage_unreachable.js',   // storage window: "Nobody can reach this storage" (AOC C13)
+           '/stonehearth/ui/stonehearth_expanded/storage_unreachable.js',   // storage window: "Nobody can reach this storage"
            '/stonehearth/ui/stonehearth_expanded/window_bounds.js',         // draggable windows stay reachable (GitHub #6)
            '/stonehearth/ui/stonehearth_expanded/tooltip_scroll.js',        // item pop-ups close when their list scrolls away (1.1 item 20)
            '/stonehearth/ui/stonehearth_expanded/names_toggle.js',          // tap Left Alt: your hearthlings' names above their heads (1.1 item 7)
            '/stonehearth/ui/stonehearth_expanded/mods_refresh.js',          // Mods screen: Refresh = the engine's module reload, then the screen again (1.1 item 10)
            '/stonehearth/ui/stonehearth_expanded/workshop_requests.js',     // title screen: the launcher's Workshop subscribe / unsubscribe requests
            '/stonehearth/ui/stonehearth_expanded/compact_commands.js',      // Settings > Gameplay: compact command buttons (1.1 item 16)
+           '/stonehearth/ui/stonehearth_expanded/reload_button.js',         // Settings > System: Reload button in the Escape menu, for modders (1.1)
            '/stonehearth/ui/stonehearth_expanded/template_layout.js'],      // Settings > Gameplay: template grid and folders (1.0 item 36)
       less: ['/stonehearth/ui/stonehearth_expanded/stonehearth_expanded_settings.less',
              '/stonehearth/ui/stonehearth_expanded/title_corner.less',

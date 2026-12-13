@@ -268,7 +268,7 @@ local function world(opts)
    W.svc, W.svc_ref = service(W.CSCS), service(W.CSCS_REF)
    W.modules = { ['stonehearth.services.server.combat_server_commands.combat_server_commands_service'] = W.CSCS,
                  ['stonehearth.components.party.party_component'] = W.PC }
-   _G.aoc = opts.aoc and {} or nil
+   _G.aoc = opts.other_mod and {} or nil
    _G.stonehearth_expanded_bugfix = nil
    assert(loadstring(BF_SRC, '@stonehearth/stonehearth_expanded/bugfix_server.lua'))()
    if opts.ace == 'first' then mix_ace() end
@@ -472,8 +472,8 @@ for _, case in ipairs({ { what = 'off', opts = { cfg = { party_spot_fallback = f
       expect(task_spot(W.svc, P.members[2]) == x2 and #W.created == 0, 'I ' .. case.what .. ': stock\'s spot')
    end
 end
-world({ aoc = true })
-expect(has('party_spot_fallback: applied'), 'I AOC: applied (AOC has no fix of this bug)')
+world({ other_mod = true })
+expect(has('party_spot_fallback: applied'), 'I the other mod: applied (the other mod has no fix of this bug)')
 
 -- J ------------------------------------------------------------------------------------------------------------------
 world()

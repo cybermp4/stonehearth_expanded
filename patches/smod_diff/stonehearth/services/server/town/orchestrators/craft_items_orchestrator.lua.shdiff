@@ -1,0 +1,9 @@
+SHEXPDIFF 1
+base 4A088B789E29E49A29FC5EBE29D72E49904FDA739CCBA94B038AD20911ACBAF8 373
+result DA67DE1C97FACCBA6B0A07821DAF72314E4AD4329BF1C395C05D85AE9986FEC2 373
+@ 5 1 1
+local stonehearth_expanded_baked_ok, stonehearth_expanded_baked = pcall(require, 'stonehearth.stonehearth_expanded.baked'); stonehearth_expanded_baked_ok = stonehearth_expanded_baked_ok and type(stonehearth_expanded_baked) == 'table'   -- [stonehearth_expanded] base-game fixes baked into this file (stonehearth_expanded/baked.lua explains them)
+@ 214 1 1
+   end   if self._task_group then if self._crafter and self._crafter:is_valid() and self._crafter:get_component('stonehearth:ai') then self._task_group:destroy() if stonehearth_expanded_baked_ok then stonehearth_expanded_baked.ran('craft_task_group', "a crafter's orchestrator ended: its task group is destroyed") end end self._task_group = nil end   -- [stonehearth_expanded] craft_task_group: run makes a task group and adds the crafter (:20-21); stock never destroyed it, so its dispatcher stayed in the crafter's AI after every job change or job work order toggle. TaskGroup:destroy (task_group.lua:63-68) takes it out; a crafter already gone keeps stock's way (as _cleanup_order :365 checks)
+@ 216 1 1
+if stonehearth_expanded_baked_ok then local field = rawget(CraftItemsOrchestrator, '__user_destroy') and '__user_destroy' or 'destroy' stonehearth_expanded_baked.own('craft_task_group', CraftItemsOrchestrator, field, rawget(CraftItemsOrchestrator, field), { 'v330_wins.lua' }, { switch = false, ace_replaces = true }) end   -- [stonehearth_expanded] (ACE's class library keeps destroy as __user_destroy; ACE's destroy calls this one)

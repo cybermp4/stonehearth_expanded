@@ -158,3 +158,5 @@ EXPORTS
     radiant_gcsteps
     ; [perf] extra: GC 2a weak-table cards (lua_gc_weakcards): weak tables re-traversed in atomic(), verify counts
     radiant_gcweak
+    ; [perf] extra: lua panic report (src\ldo.c luaD_throw): the stonehearth_expanded hook logs the Lua stack before the engine's panic exit
+    radiant_set_panic_report

@@ -1,0 +1,21 @@
+SHEXPDIFF 1
+base 2E2821A4F443A227D155ADD905DA070E484F44BE4F326DBA2EEFA9905F087187 748
+result B90FD323A8169CECEC33DB7AA0D1DBA61AFAFA39B071A94873B9CB764A1A9DA3 748
+@ 1 1 1
+local stonehearth_expanded_baked_ok, stonehearth_expanded_baked = pcall(require, 'stonehearth.stonehearth_expanded.baked') stonehearth_expanded_baked_ok = stonehearth_expanded_baked_ok and type(stonehearth_expanded_baked) == 'table'   -- [stonehearth_expanded] (the game's require answers nil for a missing module: radiant/lib/env.lua:45-74)
+@ 60 1 1
+local stonehearth_expanded_replaced_trackers = nil   -- [stonehearth_expanded] storage_replaced_tracker: { storage, tracker } of each tracker restore() replaced during a load (see restore)
+@ 74 1 1
+function StorageComponent._stonehearth_expanded_replaced_tracker(storage, tracker) if not stonehearth_expanded_replaced_trackers then stonehearth_expanded_replaced_trackers = {} radiant.events.listen_once(radiant, 'radiant:game_loaded', function() local list = stonehearth_expanded_replaced_trackers or {} stonehearth_expanded_replaced_trackers = nil for _, e in ipairs(list) do local cur_ok, cur = pcall(function() return e[1]._sv.item_tracker end) local ok, done = pcall(function() if (cur_ok and cur == e[2]) or radiant.is_destroyed_controller(e[2]) then return false end e[2]:destroy() return true end) if ok and done then stonehearth_expanded_baked.ran('storage_replaced_tracker', 'destroyed the item tracker a load restored and restore() replaced (stock storage_component.lua:78-79)') end end end) end table.insert(stonehearth_expanded_replaced_trackers, { storage, tracker }) end   -- [stonehearth_expanded] storage_replaced_tracker: stock restore (78-79) puts a new tracker in _sv.item_tracker and drops the one the save restored without destroying it; the load then activates that one (inventory_tracker.lua:35-37 listens on stonehearth for item_quality_added), the listener keeps it alive all session and every save writes it again (one dead tracker per storage). Ours destroys it (inventory_tracker.lua:39-48 releases the listener) at radiant:game_loaded, after the load has activated it, unless the storage still uses it
+@ 76 1 1
+   if stonehearth_expanded_baked_ok and self._sv.item_tracker then StorageComponent._stonehearth_expanded_replaced_tracker(self, self._sv.item_tracker) end   -- Recreate the tracking data. It isn't actually saved, as the format is not kept backward-compatible. ([stonehearth_expanded] storage_replaced_tracker: the tracker the save restored is handed to the helper above, destroyed after the load)
+@ 83 1 1
+if stonehearth_expanded_baked_ok then stonehearth_expanded_baked.own('storage_replaced_tracker', StorageComponent, '_stonehearth_expanded_replaced_tracker', StorageComponent._stonehearth_expanded_replaced_tracker, nil, { switch = false }) end   -- [stonehearth_expanded] the helper is registered, not restore: stonehearth_expanded_bugfix storage_count_repair wraps restore and calls this one through
+@ 687 1 1
+   local stonehearth_expanded_on = stonehearth_expanded_baked_ok and stonehearth_expanded_baked.on('storage_owner_change')   -- Update inventory   ([stonehearth_expanded] storage_owner_change: on a change of owner stock moves the items (697-704) but the old inventory keeps the storage in its storage list (inventory.lua:410-425, taken out only by remove_storage(id), :427) and keeps each item's container entry (remove_item with keep_in_storage skips it, inventory.lua:623-635), so a move back asserts in _add_item_internal (inventory.lua:587); ours clears both)
+@ 698 1 1
+            old_inventory:remove_item(id, { keep_in_storage = true }) if stonehearth_expanded_on then old_inventory:update_item_container(id, nil) end
+@ 704 1 1
+      if stonehearth_expanded_on and old_inventory and old_inventory ~= self._inventory then old_inventory:remove_storage(self._entity:get_id()) stonehearth_expanded_baked.ran('storage_owner_change', 'a storage changed owner: it left the old inventory (stock storage_component.lua:687-710)') end
+@ 710 1 1
+if stonehearth_expanded_baked_ok then stonehearth_expanded_baked.own('storage_owner_change', StorageComponent, '_update_player_id', StorageComponent._update_player_id, { 'v375_ownership.lua' }) end   -- [stonehearth_expanded]

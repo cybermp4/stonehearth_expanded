@@ -18,7 +18,7 @@
 --     divides (stock's restore), and the renew then leaves it: 1/3, not 1/9
 --  R5 another buff renewed: the weather untouched; no current weather: nothing
 --  ACE only: a first add with extra stacks (ACE's _create_buff calls on_repeat_add right after the first divide): 1/3
---  on by default, off when set to false, a moved function: not applied (AOC installed: applied); ACE in the mod list: the stock part stands down
+--  on by default, off when set to false, a moved function: not applied (the other mod installed: applied); ACE in the mod list: the stock part stands down
 -- Usage: luarun.exe <lua dll> jungle_day_repeat_test.lua <extracted stonehearth.smod root> <Workshop ACE stonehearth_ace dir>
 --        <stonehearth_expanded_bugfix_server.lua> <stonehearth_expanded_ace_server.lua> [mutation]
 --   mutation = no_divide       the stock part never divides: must FAIL
@@ -87,7 +87,7 @@ local function session(opts)
    W = { log = {}, cfg = opts.cfg or {}, events = 0, now = 0, radiant_listeners = {}, ace = opts.ace }
    _G.class = opts.ace and ACE_CLASS or plain_class
    _G.Buff, _G.AttributeModifier = nil, nil
-   _G.aoc = opts.aoc and {} or nil
+   _G.aoc = opts.other_mod and {} or nil
    _G.stonehearth_ace = opts.ace and {} or nil
    _G.stonehearth_expanded_bugfix, _G.stonehearth_expanded_ace = nil, nil
    _G._radiant = { math = { get_default_rng = function() return { get_int = function(_, a) return a end } end }, csg = { Point3 = {} } }
@@ -198,8 +198,8 @@ for _, game in ipairs({ 'stock', 'ace' }) do
    session({ ace = ace, cfg = { jungle_day_repeat = false } })
    expect(count('jungle_day_repeat: NOT applied (off (mods.stonehearth_expanded_bugfix.jungle_day_repeat = false; default true))') == (ace and 2 or 1), game .. ': off when set to false')
    if not ace then
-      session({ cfg = { jungle_day_repeat = true }, aoc = true })
-      expect(has('jungle_day_repeat: applied'), 'stock: AOC: applied (AOC has no fix of this bug)')
+      session({ cfg = { jungle_day_repeat = true }, other_mod = true })
+      expect(has('jungle_day_repeat: applied'), 'stock: the other mod: applied (the other mod has no fix of this bug)')
       session({ cfg = { jungle_day_repeat = true }, moved = true })
       expect(has('jungle_day_repeat: NOT applied (Buff:on_repeat_add is not the stock one'), 'stock: moved')
    else

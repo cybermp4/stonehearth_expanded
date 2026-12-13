@@ -1,4 +1,4 @@
--- Offline test for stonehearth_expanded_ace drop_all_once (PATCH 30, opt-in; AOC list V-1058, catalogue C12).
+-- Offline test for stonehearth_expanded_ace drop_all_once (PATCH 30, opt-in; catalogue C12).
 -- Loads the real ACE 0.9.6.21b monkey_patches/ace_storage_component.lua (workshop 1577375188), mixes it into a fake stock
 -- StorageComponent whose other methods are stubs, so ACE's own drop_all, remove_item and _on_contents_changed run, then:
 --  A. on by default; with the switch at 0: not applied, ACE's drop_all untouched
@@ -24,7 +24,8 @@ local function rec(...) W.calls[#W.calls + 1] = table.concat({ ... }, ' ') end
 
 local function world(opts)
    opts = opts or {}
-   W = { log = {}, listen = {}, calls = {}, outputs = {}, config = opts.config or {}, fail_output = false }
+   W = { log = {}, listen = {}, calls = {}, outputs = {}, config = opts.config or {}, fail_output = false, loop = {} }
+   _G.aoc = opts.other_mod
    _G.stonehearth_expanded_ace = nil
    _G.class = class
    _G.AceStorageComponent = nil
@@ -71,6 +72,7 @@ local function world(opts)
             return {}
          end,
       },
+      on_game_loop_once = function(_, fn) W.loop[#W.loop + 1] = fn; return { destroy = function() end } end,
       mods = { require = function(p)
          if p == 'stonehearth.components.storage.storage_component' then return SC end
          return nil
@@ -83,6 +85,7 @@ local function world(opts)
    W.town = { remove_default_storage = function(_, id) rec('remove_default', tostring(id)) end,
               get_default_storage = function() return nil end, get_landing_location = function() return 'landing' end }
    assert(loadstring(MOD_SRC, '@stonehearth_expanded_ace/stonehearth_expanded_ace_server.lua'))()
+   if opts.before_apply then opts.before_apply() end
    for _, l in ipairs(W.listen) do if l.ev == 'stonehearth_ace:server:required_loaded' then l.fn() end end
 end
 local function has(s) for _, l in ipairs(W.log) do if l:find(s, 1, true) then return true end end return false end
@@ -212,5 +215,75 @@ expect(#r3 == 3 and placements() == 3, 'D: the next drop_all works')
 world({ config = ON, ace_src = '\n' .. ACE_SRC })
 expect(has('drop_all_once: NOT applied (StorageComponent is not the ACE 0.9.6.21b one'), 'E: moved -> not applied')
 expect(W.SC.drop_all == W.ace_drop_all, 'E: untouched')
+
+
+-- F: with the other mod (D.0, 2026-12-11): ours goes in at the first game loop, outermost over the other mod's fix (a stand-in of our own:
+-- a pass-through counting its calls, in a chunk named like the other mod's patch file; nothing of the other mod's code)
+local function v1058_like(inner, file)
+   return assert(loadstring('local inner, W = ...; return function(...) W.v1058 = W.v1058 + 1; return inner(...) end',
+                            '@aoc/patches/' .. (file or 'v1058_draindepth.lua')))(inner, W)
+end
+local function other_case(o)
+   world({ config = ON, other_mod = {}, before_apply = o.other_first and function() W.v1058 = 0; W.SC.drop_all = v1058_like(W.SC.drop_all, o.file) end })
+   local at_apply = W.SC.drop_all
+   if not o.other_first then
+      W.v1058 = 0
+      if o.file ~= false then W.SC.drop_all = v1058_like(W.SC.drop_all, o.file) end   -- The other mod installs after our apply
+   end
+   for _, fn in ipairs(W.loop) do fn() end
+   return at_apply
+end
+for _, first in ipairs({ true, false }) do
+   local tag = first and 'F (the other mod first)' or 'F (ours first)'
+   local at_apply = other_case({ other_first = first })
+   expect(has('drop_all_once: on (another mod is installed: ours goes in at the first game loop'), tag .. ': nothing at apply')
+   expect(first or at_apply == W.ace_drop_all, tag .. ': ACE\'s drop_all left as it was at apply')
+   expect(has('drop_all_once: with another mod\'s fix present: applied at the first game loop, after that mod\'s install (ours goes over that mod\'s drop_all, v1058_draindepth.lua)'),
+          tag .. ': ours goes over the twin')
+   W.outputs = {}
+   local s = storage(8, true)
+   local r = s:drop_all()
+   expect(placements() == 8 and #r == 8 and W.v1058 == 1, tag .. ': 8 items placed once, the twin reached by the outer drain only (' .. placements() .. ' / ' .. W.v1058 .. ')')
+end
+other_case({ file = false })
+expect(has('drop_all_once: with another mod\'s fix present: applied at the first game loop, after that mod\'s install') and not has('ours goes over that mod\'s drop_all'), 'F: the twin off: ours over ACE\'s')
+W.outputs = {}
+local sf = storage(6, true)
+sf:drop_all()
+expect(placements() == 6, 'F: the twin off: fixed')
+other_case({ file = '../../other_mod/x.lua' })
+expect(has('drop_all_once: with another mod\'s fix present: NOT applied at the first game loop'), 'F: another mod over drop_all: ours stays out')
+world({ config = { ['mods.stonehearth.stonehearth_expanded_drop_all_once'] = 0 }, other_mod = {} })
+expect(has('drop_all_once: NOT applied (off') and not has('drop_all_once: on (another mod is installed'), 'F: off with the other mod: nothing deferred')
+
+-- G: the other mod's fix (another bug: restock requeue back-off) wraps remove_item. Seen in game 2026-12-11 (the other mod (0.99.7)): ours
+-- stayed out. Now accepted with the other mod in both orders (a stand-in of our own: a pass-through counting its calls, in a chunk
+-- named like the other mod's patch file; nothing of the other mod's code); another mod there, or the twin's file without the other mod: ours stays out
+-- and the log names the slot.
+local function v848_like(inner, file)
+   return assert(loadstring('local inner, W = ...; return function(...) W.v848 = W.v848 + 1; return inner(...) end',
+                            '@aoc/patches/' .. (file or 'v848_requeueback.lua')))(inner, W)
+end
+for _, first in ipairs({ true, false }) do
+   local tag = first and 'G (the twin before our apply)' or 'G (the twin after our apply)'
+   world({ config = ON, other_mod = {}, before_apply = first and function() W.v848 = 0; W.SC.remove_item = v848_like(W.SC.remove_item) end })
+   if not first then W.v848 = 0; W.SC.remove_item = v848_like(W.SC.remove_item) end
+   W.v1058 = 0; W.SC.drop_all = v1058_like(W.SC.drop_all)          -- too, as in game
+   for _, fn in ipairs(W.loop) do fn() end
+   expect(has('drop_all_once: with another mod\'s fix present: applied at the first game loop, after that mod\'s install (ours goes over that mod\'s drop_all, v1058_draindepth.lua)'),
+          tag .. ': applied over the twin with the twin on remove_item')
+   W.outputs = {}
+   local s = storage(8, true)
+   local r = s:drop_all()
+   expect(placements() == 8 and #r == 8 and W.v1058 == 1 and W.v848 == 8 and s._sv.num_items == 0,
+          tag .. ': 8 items placed once, the twin reached once, the twin on every removal (' .. placements() .. ' / ' .. W.v1058 .. ' / ' .. W.v848 .. ')')
+end
+world({ config = ON, other_mod = {} })
+W.v848 = 0; W.SC.remove_item = v848_like(W.SC.remove_item, '../../other_mod/y.lua')
+for _, fn in ipairs(W.loop) do fn() end
+expect(has('drop_all_once: with another mod\'s fix present: NOT applied at the first game loop') and has('not ACE\'s: remove_item'), 'G: another mod over remove_item: ours stays out, slot named')
+expect(W.SC.drop_all == W.ace_drop_all, 'G: another mod over remove_item: drop_all untouched')
+world({ config = ON, before_apply = function() W.v848 = 0; W.SC.remove_item = v848_like(W.SC.remove_item) end })
+expect(has('drop_all_once: NOT applied (StorageComponent is not') and has('not ACE\'s: remove_item'), 'G: the twin\'s file without the other mod: not accepted')
 
 print('PASS')

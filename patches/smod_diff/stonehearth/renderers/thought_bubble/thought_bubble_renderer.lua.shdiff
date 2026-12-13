@@ -1,0 +1,11 @@
+SHEXPDIFF 1
+base 9939ADE14B15EBD726816FB90567ECF22F1D02765578D591C61EF040969C5CFC 119
+result 0D05680593337DB9DA3FDF3CE1C64B8C21E8B508EE0A3DB74B377FE96D60C00E 119
+@ 1 1 1
+local stonehearth_expanded_baked_ok, stonehearth_expanded_baked = pcall(require, 'stonehearth.stonehearth_expanded.baked'); stonehearth_expanded_baked_ok = stonehearth_expanded_baked_ok and type(stonehearth_expanded_baked) == 'table'   -- [stonehearth_expanded] base-game fixes baked into this file (baked.lua explains the lines)
+@ 43 1 1
+-- [stonehearth_expanded] thought_icon_missing (error guard, no switch): a thought can name an entity uri for its icon (thought_bubble_component.lua:21-31). When that uri does not load any more (its mod was removed), get_entity_data (:54, which reports a missing file) and generate_icon (:59) failed, so the bubble's _show_new_bubble stopped half way, once per bubble. The uri is now tried quietly first (load_json with errors off, as radiant.entities does for its quiet lookups); one that does not load is dropped and the bubble shows without that icon. A uri that loads runs stock's code.
+@ 52 1 1
+   if type(thought_copy.entity) == 'string' and not radiant.resources.load_json(thought_copy.entity, true, false) then if stonehearth_expanded_baked_ok then stonehearth_expanded_baked.ran('thought_icon_missing', 'a thought icon uri that does not load: shown without the icon') end thought_copy.entity = nil end if thought_copy.entity then   -- [stonehearth_expanded] thought_icon_missing
+@ 72 1 1
+if stonehearth_expanded_baked_ok then stonehearth_expanded_baked.own('thought_icon_missing', ThoughtBubbleRenderer, '_show_new_bubble', ThoughtBubbleRenderer._show_new_bubble, { 'thought_icon_guard.lua' }, { switch = false }) end

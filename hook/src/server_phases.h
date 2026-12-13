@@ -439,6 +439,10 @@ static const Site kSiteSensorUpdate = { 0x683C50, {0x48,0x89,0x4C,0x24,0x08,0x55
 static const Site kSiteTraceFlush   = { 0x4CBEE0, {0x48,0x89,0x4C,0x24,0x08,0x55,0x53,0x56,0x57,0x41,0x54,0x41,0x55,0x41,0x56,0x41}, 5, "TracerBufferedWrapper::flush" };
 static const Site kSiteTraceRound   = { 0x4CD580, {0x4C,0x89,0x44,0x24,0x18,0x48,0x89,0x4C,0x24,0x08,0x55,0x53,0x56,0x57,0x41,0x54}, 5, "TracerBuffered::FireRound" };
 static gen4_t g_suOrig, g_tfOrig, g_trOrig;
+// flush_probe.h (1.1 B.2): taps for the CLIENT thread (non-server threads) in the trace flush / round / luabind pcall hooks
+static uint64_t (*g_fpFlushTap)(uint64_t, uint64_t, uint64_t, uint64_t, void* ret);
+static uint64_t (*g_fpRoundTap)(uint64_t, uint64_t, uint64_t, uint64_t);
+static uint64_t (*g_fpPcallTap)(uint64_t, uint64_t, uint64_t, uint64_t);
 static uint64_t g_suCalls; static int64_t g_suTicks, g_suMax;
 
 // ------------------------------------------------------------------------------------------------------------------
@@ -1094,7 +1098,7 @@ static uint64_t hk_sensor_update(uint64_t a, uint64_t b, uint64_t c, uint64_t d)
     return r;
 }
 static uint64_t hk_trace_flush(uint64_t a, uint64_t b, uint64_t c, uint64_t d) {
-    if (!sp_on_server()) return g_tfOrig(a, b, c, d);
+    if (!sp_on_server()) return g_fpFlushTap ? g_fpFlushTap(a, b, c, d, _ReturnAddress()) : g_tfOrig(a, b, c, d);
     if (t_tfDepth) { g_tfNested++; return g_tfOrig(a, b, c, d); }   // a flush inside a flush: counted in the outer one
     const int tt = tf_type(a);
     t_tfDepth = 1; t_tfType = tt; t_tfRounds = 0;
@@ -1109,7 +1113,8 @@ static uint64_t hk_trace_flush(uint64_t a, uint64_t b, uint64_t c, uint64_t d) {
     return r;
 }
 static uint64_t hk_trace_round(uint64_t a, uint64_t b, uint64_t c, uint64_t d) {
-    if (!sp_on_server() || !t_tfDepth) return g_trOrig(a, b, c, d);
+    if (!sp_on_server()) return g_fpRoundTap ? g_fpRoundTap(a, b, c, d) : g_trOrig(a, b, c, d);
+    if (!t_tfDepth) return g_trOrig(a, b, c, d);
     const uint64_t mod = b ? *(uint64_t*)(b + 0x18) : 0;
     const uint64_t des = c ? (*(uint64_t*)(c + 8) - *(uint64_t*)c) / 4 : 0;
     LARGE_INTEGER q0; QueryPerformanceCounter(&q0);
@@ -1374,6 +1379,7 @@ static uint64_t jl_pcall(uint64_t a, uint64_t b, uint64_t c, uint64_t d) {
     return r;
 }
 static uint64_t hk_lcb_pcall(uint64_t a, uint64_t b, uint64_t c, uint64_t d) {
+    if (g_fpPcallTap && !sp_on_server()) return g_fpPcallTap(a, b, c, d);   // flush_probe.h: client-thread pcalls
     if (g_mtActive && sp_on_server()) g_mtWorld++;        // sensor_mt: Lua inside the physics loop (a synchronous trace)
     if (g_jlOn && t_jobNow >= 0 && g_phaseNow == PH_JOBS && sp_on_server()) return jl_pcall(a, b, c, d);
     if (!g_lcbCensus || !sp_on_server()) return pcall_inner(a, b, c, d);
@@ -1464,7 +1470,7 @@ static void pcall_install(uint8_t* eng) {
     HMODULE lua = GetModuleHandleW(L"lua-5.1.5.dll");
     g_lcApiOk = g_lcApi.load(lua);
     if (!g_lcApiOk) { logf("REFUSED pcall hook / lua_noarg: lua-5.1.5.dll exports missing"); return; }
-    if (g_feat.phaseDiag || g_feat.pcallReuse || g_feat.jobLuaDiag || g_feat.sensorMt)   // sensor_mt: its world epoch
+    if (g_feat.phaseDiag || g_feat.pcallReuse || g_feat.jobLuaDiag || g_feat.sensorMt || g_feat.flushProbe)   // sensor_mt: its world epoch
         install_hook(eng + kSiteLuaPcall.rva, kSiteLuaPcall.expect, kSiteLuaPcall.stolen, (void*)hk_lcb_pcall, kSiteLuaPcall.name, (void**)&g_lcbPcallOrig);
     if (g_feat.pcallReuse) {
         const bool handlerOk = *(uint64_t*)(eng + kRvaPcallHandler) == 0 || *(uint64_t*)(eng + kRvaPcallHandler) == (uint64_t)(eng + 0xC6A8E0);
@@ -1657,7 +1663,7 @@ static void sp_install(uint8_t* eng) {
             logf("sensor contents incremental check (re-test only notified tiles / entities of sensors that did not move): %s%s", g_icOn ? "ON" : "OFF",
                  g_icOn && g_icMode >= 2 ? " + verify (every no-change answer checked by the full re-scan)" : "");
     }
-    if (g_feat.phaseDiag || g_feat.pcallReuse || g_feat.luaNoarg || g_feat.jobLuaDiag || g_feat.sensorMt) pcall_install(eng);   // before lcb_install (shared pcall hook)
+    if (g_feat.phaseDiag || g_feat.pcallReuse || g_feat.luaNoarg || g_feat.jobLuaDiag || g_feat.sensorMt || g_feat.flushProbe) pcall_install(eng);   // before lcb_install (shared pcall hook)
     if (g_feat.sensorMt) {
         const bool mtOk = mt_install(eng);
         logf("sensor contents threaded scans (0x662030: scans + decisions on %d worker thread(s), Map changes in list order on the server thread): %s%s",
@@ -1671,6 +1677,10 @@ static void sp_install(uint8_t* eng) {
         logf("server phase diagnostics (sensor updates, trace flush rounds, timer census, Lua callbacks + AI thread wakes -> lua_callbacks.tsv): %s; sensor dirty census: %s",
              g_suOrig && g_tfOrig && g_trOrig && g_lcbPcallOrig && g_lcbWakeOrig && g_lcbSleepOrig ? "ON" : "partly (hook failed)",
              g_scOn ? (g_scChangesOn ? "ON" : "ON without adds / removes") : "OFF (hook failed)");
+    }
+    if (g_feat.flushProbe && !g_feat.phaseDiag) {          // flush_probe.h: the flush / round hooks alone (their server branches count nothing)
+        install_hook(eng + kSiteTraceFlush.rva, kSiteTraceFlush.expect, kSiteTraceFlush.stolen, (void*)hk_trace_flush, kSiteTraceFlush.name, (void**)&g_tfOrig);
+        install_hook(eng + kSiteTraceRound.rva, kSiteTraceRound.expect, kSiteTraceRound.stolen, (void*)hk_trace_round, kSiteTraceRound.name, (void**)&g_trOrig);
     }
     if (g_feat.phaseProf) {
         g_spProf = g_feat.nativeProf >= 2;

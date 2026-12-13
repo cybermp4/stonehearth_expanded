@@ -1,0 +1,14 @@
+SHEXPDIFF 1
+base 26136E3D552E7C90F2315B617A0B029E9F4CFFE91B9802D849338FCDCDDD80AD 234
+result CFBBDD9F58ED5C48A12B3323CEABA4061851AD0E1DFB6701765FF61F8707DE06 234
+@ 7 1 1
+local stonehearth_expanded_baked_ok, stonehearth_expanded_baked = pcall(require, 'stonehearth.stonehearth_expanded.baked'); stonehearth_expanded_baked_ok = stonehearth_expanded_baked_ok and type(stonehearth_expanded_baked) == 'table'   -- [stonehearth_expanded] base-game fixes baked into this file (baked.lua explains the lines)
+@ 9 1 1
+local function stonehearth_expanded_client_catalog() local cc = stonehearth.catalog_client local sv = type(cc) == 'table' and cc._sv local c = type(sv) == 'table' and sv.catalog if type(c) == 'table' and next(c) ~= nil then return c end return nil end   -- [stonehearth_expanded] appeal_catalog_local: the client's own catalog (catalog_client_service.lua:5-12), or nil
+@ 33 1 1
+         local stonehearth_expanded_catalog = stonehearth_expanded_baked_ok and stonehearth_expanded_baked.on('appeal_catalog_local') and stonehearth_expanded_client_catalog() if stonehearth_expanded_catalog then self._catalog_data = stonehearth_expanded_catalog stonehearth_expanded_baked.ran('appeal_catalog_local', 'the appeal heatmap reads the client catalog; no whole-catalog call to the server') else   -- [stonehearth_expanded] appeal_catalog_local
+@ 38 2 2
+      end end)   -- [stonehearth_expanded] (the first end closes appeal_catalog_local's else)
+   -- [stonehearth_expanded] appeal_catalog_local (exact, switch mods.stonehearth.stonehearth_expanded_appeal_catalog_local): at every start and load the stock service asked the server for the WHOLE catalog (catalog_call_handler.lua:14-21, serialised and sent over) and kept that second copy for the session, only to read .category of one uri when the heatmap is shown (:225-226). The client builds the same catalog with the same catalog_lib from the same files (catalog_client_service.lua:5-12; created before this service, SERVICE_CREATION_ORDER in constants.json), and that is read now; the server call stays the fallback when the client catalog is missing or empty, and the switch off runs stock's call.
+@ 42 1 1
+if stonehearth_expanded_baked_ok then stonehearth_expanded_baked.own('appeal_catalog_local', AppealHeatmapService, 'initialize', AppealHeatmapService.initialize, { 'v1368_appealcatalog.lua' }) end

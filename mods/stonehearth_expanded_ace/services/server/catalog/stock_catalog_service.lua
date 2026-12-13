@@ -8,7 +8,7 @@ local catalog_lib = require 'stonehearth.lib.catalog.catalog_lib'
 
 local CatalogService = class()
 
--- [stonehearth_expanded] lazy material id -> uris map (AOC V-1220 memory; StonehearthPerf docs\material_memory.md; exact, on by
+-- [stonehearth_expanded] lazy material id -> uris map (memory; StonehearthPerf docs\material_memory.md; exact, on by
 -- default). The stock initialize below made, for EVERY subset id of every catalog entry's material tags (2^n - 1 per
 -- entry), a table of the entry's iconic uri and alias. The map is read only by key (craft_order.lua:218), one id's uris,
 -- for an order-free result. With the switch on, each entry with materials is recorded (alias, iconic uri, Material
@@ -18,6 +18,16 @@ local CatalogService = class()
 -- same there). Switch in user_settings.json: "mods" : { "stonehearth" : { "stonehearth_expanded_catalog_lazy_materials" : 0 } } =
 -- stock, 2 = verify (the stock map is built too, every lookup is answered from it and compared; mismatches logged).
 -- A census line at the end of initialize gives the mode, the entries and the time it took.
+-- [stonehearth_expanded] the catalog cache (roadmap 1.1 C.1; off by default) lives in the client catalog service file
+-- (stonehearth/services/client/catalog_client/catalog_client_service.lua, which explains it); without it, the stock build.
+local function stonehearth_expanded_catalog_load(catalog, added_cb)
+   local ok, ccs = pcall(require, 'stonehearth.services.client.catalog_client.catalog_client_service')
+   local cache = ok and type(ccs) == 'table' and ccs.stonehearth_expanded_catalog_cache
+   if type(cache) == 'table' and type(cache.load_catalog) == 'function' then
+      return cache.load_catalog('server', catalog_lib, catalog, added_cb)
+   end
+   return catalog_lib.load_catalog(catalog, added_cb)
+end
 local function stonehearth_expanded_lazy_mode()
    local v = radiant.util.get_global_config('mods.stonehearth.stonehearth_expanded_catalog_lazy_materials', nil)
    local s = type(v) == 'string' and v:lower():match('^%s*(.-)%s*$') or v
@@ -119,7 +129,7 @@ function CatalogService:initialize()
    self._all_entity_uris = {}
    self._materials_to_matching_uris = {} -- Map of material id -> uris that provide that material
 
-   catalog_lib.load_catalog(self._catalog, function(full_alias, result)
+   stonehearth_expanded_catalog_load(self._catalog, function(full_alias, result)
       if result and result.catalog_data then
          if result.buyable then
             rawset(self._shop_buyable_items, full_alias, true)

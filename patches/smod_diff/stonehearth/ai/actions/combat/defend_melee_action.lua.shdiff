@@ -1,0 +1,9 @@
+SHEXPDIFF 1
+base 32D2BBB8A1170BDB8D31B56E061403D9135CA7C6B16F2276B792D9AB5BF458E2 187
+result 102FAD437892D62C1E70ED9865E153ED27658A5602B63BAF1ED3DCB2F6479A47 187
+@ 2 1 1
+local stonehearth_expanded_baked_ok, stonehearth_expanded_baked = pcall(require, 'stonehearth.stonehearth_expanded.baked'); stonehearth_expanded_baked_ok = stonehearth_expanded_baked_ok and type(stonehearth_expanded_baked) == 'table'   -- [stonehearth_expanded] base-game fixes baked into this file (stonehearth_expanded/baked.lua explains them)
+@ 122 1 1
+   elseif stonehearth_expanded_baked_ok and stonehearth_expanded_baked.on('defend_rearm') then self:_destroy_defense_timer() self._defense_scheduled = false stonehearth_expanded_baked.ran('defend_rearm', 'a defense planned against an attack that was called off: listening for attacks again') for _, stonehearth_expanded_assault in pairs(stonehearth.combat:get_assault_events(self._entity) or {}) do self:_on_assault(stonehearth_expanded_assault) if self._defense_scheduled then return end end self:_add_assault_listener() end   -- [stonehearth_expanded] defend_rearm: stock does nothing when the attack was called off before its defense was due: _defense_scheduled stays true and the assault listener is gone (:82), so every later attack is ignored (:73-75) until thinking restarts. Here the timer and the flag are cleared and the pending attacks offered again, then the listener added, as start_thinking does (:24-33)
+@ 124 1 1
+if stonehearth_expanded_baked_ok then stonehearth_expanded_baked.own('defend_rearm', DefendMelee, '_on_defense_timer_fired', DefendMelee._on_defense_timer_fired, { 'v969_defendrearm.lua' }) end   -- [stonehearth_expanded]

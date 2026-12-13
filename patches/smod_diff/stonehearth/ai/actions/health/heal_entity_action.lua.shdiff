@@ -1,0 +1,8 @@
+SHEXPDIFF 1
+base D84B8697ED2E0E5E3CEFDBD34CD3746B847AC55564654105C4FD36B7DF8FDBDD 98
+result ABA931C8F2E36CBC94E4FD83CBF493C82864BCE9D32A2FE4AD5AB5A0905F5A34 98
+@ 7 1 1
+local stonehearth_expanded_baked_ok, stonehearth_expanded_baked = pcall(require, 'stonehearth.stonehearth_expanded.baked'); stonehearth_expanded_baked_ok = stonehearth_expanded_baked_ok and type(stonehearth_expanded_baked) == 'table'   -- [stonehearth_expanded] base-game fixes baked into this file (stonehearth_expanded/baked.lua explains them)
+@ 43 2 2
+      local will_revive = guts_percentage >= ((stonehearth_expanded_baked_ok and stonehearth_expanded_baked.on('revive_prefer')) and MIN_GUTS_PERCENTAGE_TO_PREFER / 100 or MIN_GUTS_PERCENTAGE_TO_PREFER)   -- [stonehearth_expanded] revive_prefer: the constant (:9) is a percentage but guts_percentage is a fraction of 1 (:43), so stock never preferred anyone (the comment at :41 says who it meant)
+      if will_revive and stonehearth_expanded_baked_ok and MIN_GUTS_PERCENTAGE_TO_PREFER > 1 then stonehearth_expanded_baked.ran('revive_prefer', 'a healer rated a hearthling about to be revived as preferred') end

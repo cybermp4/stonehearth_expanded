@@ -7,18 +7,21 @@
 -- The real stock client sound_service.lua makes the track choice in case J.
 --  A. off (0): nothing recommended
 --  B. Workshop ACE alone: Firstbloom (ACE's own) -> the egg-hunt song; Candledark / Frostfeast are "inactive" (tier 99)
---  C. Workshop ACE + the Candledark add-on (both on): Firstbloom still wins (ACE's own first); the add-on's mixintos
---     really list Candledark, drop it from "inactive" and lower its start tier to 2
---  D. ACE's own Firstbloom switched off + the add-on: Candledark's night tracks (4), volume 53, "by an add-on"
+--  C. Workshop ACE + the Candledark add-on (both on): Firstbloom (ACE's own); the add-on's mixintos really list
+--     Candledark, drop it from "inactive" and lower its start tier to 2 (noted, not played)
+--  D. ACE's own Firstbloom switched off + the add-on: the game's title track (user 2026-12-08: an add-on's event no
+--     longer changes the menu music; until then Candledark's night tracks played here), the add-on's event noted
 --  E. Frostfeast: an add-on that lists it but keeps ACE's tier 99 -> stays off (noted in the log); one that also lowers
---     the tier -> its day tracks (8), volume 38
+--     the tier -> still the title track (an add-on's)
 --  F. ACE itself switching on Candledark (tier 2) next to Firstbloom: both ACE's own, the EVENTS order (Candledark)
 --     decides; ACE listing it with tier 99 -> Firstbloom
 --  G. nothing switched on: the title track stays
 --  H. preview 'firstbloom' with nothing on: the song, logged as a preview; unknown preview / no sound service: not
 --     applied
---  I. index not readable: not applied; ACE's own index not readable: every switched-on event counts as an add-on's
---     (logged), the EVENTS order decides
+--  I. index not readable: not applied; ACE's own index not readable: not applied (ACE's own events cannot be told)
+--  L. (in the file between I and J) another mod aiming its mixinto at ACE's own index (by alias, by path, a
+--     list value): what it lists there is that mod's; its mixin file unreadable or an override of ACE's index: every
+--     event is that mod's; a mixinto there listing no campaign: ACE's own stay; no mod list: the plain rule, logged
 --  J. the stock sound service picks ours over the game's title track on the title screen (real _choose_best_track), and
 --     the title track again without ours
 -- Usage: luarun.exe <lua dll> event_menu_music_test.lua <stonehearth_expanded_ace_client.lua> <ace_event_data.lua> <stock sound_service.lua>
@@ -32,19 +35,43 @@ local START = 'stonehearth_ace/data/gm/campaigns/%s/arcs/trigger/encounters/wait
 local SONG = 'stonehearth_ace:music:lvlmusic_festival_02'
 local function copy(t) if type(t) ~= 'table' then return t end local c = {} for k, v in pairs(t) do c[k] = copy(v) end return c end
 
--- the engine stand-in. opts: addon (the real add-on's mixintos), extra = { {target, data} } more mixintos,
--- ace = function(index) edits ACE's own index, fail = { [uri] = true } loads that raise
+-- the engine stand-in. opts: addon (the real add-on's mixintos), extra = { {target, data[, key][, value]} } the
+-- mixintos of one more mod "test_addon" (key / value: the manifest's own key and value when they differ from the
+-- target and "file(mix_N.json)"), override_ace_index (test_addon overrides ACE's own index), ace = function(index)
+-- edits ACE's own index, fail = { [uri] = true } loads that raise, no_mod_list (get_mod_list raises).
+-- Mixintos aimed at ACE's own file apply to it, and ACE's own index (with those) is mixed into the stock one.
+-- Returns load_json and the mods (in load order) with their manifests.
 local W
 local function engine(opts)
    local ace = copy(DATA.ace_gm_index)
    if opts.ace then opts.ace(ace) end
-   local mix = {}
-   local function add(target, data) mix[target] = mix[target] or {}; table.insert(mix[target], data) end
-   add(MERGED, ace)                                    -- ACE's manifest: "stonehearth:data:gm_index": "stonehearth_ace:data:gm_index"
-   if opts.addon then for _, m in ipairs(DATA.addon.mixintos) do add(m.target, m.data) end end
-   for _, m in ipairs(opts.extra or {}) do add(m.target, m.data) end
+   local mix, files = {}, {}
+   local mods = { { name = 'radiant', manifest = {} }, { name = 'stonehearth', manifest = {} },
+                  { name = 'stonehearth_ace', manifest = { mixintos = { [MERGED] = ACE_OWN } } } }   -- ACE's manifest line
+   local function add_mod(name, list)
+      local m = { mixintos = {}, overrides = {} }
+      for i, x in ipairs(list) do
+         local rel = 'mix_' .. i .. '.json'
+         files[name .. '/' .. rel] = x.data
+         m.mixintos[x.key or x.target] = x.value or ('file(' .. rel .. ')')
+         mix[x.target] = mix[x.target] or {}
+         table.insert(mix[x.target], x.data)
+      end
+      mods[#mods + 1] = { name = name, manifest = m }
+      return m
+   end
+   if opts.addon then add_mod('ace_candledark', DATA.addon.mixintos) end
+   if opts.extra or opts.override_ace_index then
+      local m = add_mod('test_addon', opts.extra or {})
+      if opts.override_ace_index then m.overrides['stonehearth_ace/data/gm/gm_index.json'] = 'file(gm_index.json)' end
+   end
    local start_by_uri = {}
    for campaign, data in pairs(DATA.start) do start_by_uri[string.format(START, campaign)] = data end
+   local function ace_own()
+      local base = copy(ace)
+      for _, m in ipairs(mix[ACE_OWN] or {}) do L.mixin(base, copy(m)) end
+      return base
+   end
    return function(uri, cache, report_missing)
       if opts.fail and opts.fail[uri] then error('cannot load ' .. uri) end
       if opts.missing and opts.missing[uri] then
@@ -52,28 +79,42 @@ local function engine(opts)
          return nil
       end
       local base
-      if uri == MERGED then base = copy(DATA.stock_gm_index)
-      elseif uri == ACE_OWN then base = copy(ace)        -- add-ons aim at the stock index, not at ACE's file
+      if uri == MERGED then
+         base = copy(DATA.stock_gm_index)
+         L.mixin(base, ace_own())
+      elseif uri == ACE_OWN then return ace_own()
       elseif start_by_uri[uri] then base = copy(start_by_uri[uri])
       elseif uri == SOUND then return { music = DATA.music }
+      elseif files[uri] then return copy(files[uri])
       else error('unexpected load_json ' .. tostring(uri)) end
-      if uri ~= ACE_OWN then
-         for _, m in ipairs(mix[uri] or {}) do L.mixin(base, copy(m)) end
-      end
+      for _, m in ipairs(mix[uri] or {}) do L.mixin(base, copy(m)) end
       return base
-   end
+   end, mods
+end
+-- radiant.resources.convert_to_canonical_path stand-in: the two index aliases, paths with a leading slash
+local CANON = { [MERGED] = '/stonehearth/data/gm/gm_index.json', [ACE_OWN] = '/stonehearth_ace/data/gm/gm_index.json' }
+local function canonical(p)
+   if CANON[p] then return CANON[p] end
+   if p:find(':', 1, true) then return nil end
+   return (p:sub(1, 1) == '/' and p or '/' .. p)
 end
 
 local function world(mode, opts, no_sound)
    W = { log = {}, rec = {}, listen = {} }
-   W.load = engine(opts or {})
+   opts = opts or {}
+   W.load, W.mods = engine(opts)
+   local names, manifests = {}, {}
+   for _, m in ipairs(W.mods) do names[#names + 1] = m.name; manifests[m.name] = m.manifest end
    _G.stonehearth_expanded_ace_client = nil
    _G.stonehearth = no_sound and {} or { sound = { recommend_music = function(self, requestor, screen, channel, info)
       W.rec[#W.rec + 1] = { requestor = requestor, screen = screen, channel = channel, info = info } end } }
    _G.radiant = {
       log = { write_ = function(_, _, m) W.log[#W.log + 1] = m end },
       util = { get_global_config = function(k, d) if k == 'mods.stonehearth.stonehearth_expanded_event_menu_music' then return mode end return d end },
-      resources = { load_json = function(...) return W.load(...) end },
+      resources = { load_json = function(...) return W.load(...) end,
+                    get_mod_list = function() if opts.no_mod_list then error('no mod list here', 0) end return names end,
+                    load_manifest = function(name) return manifests[name] or error('no manifest ' .. tostring(name)) end,
+                    convert_to_canonical_path = canonical },
       events = { listen = function(obj, ev, a, b) if obj == radiant then W.listen[#W.listen + 1] = { ev = ev, fn = function() (b or a)(a) end } end end },
    }
    assert(loadstring(MOD_SRC, '@stonehearth_expanded_ace/stonehearth_expanded_ace_client.lua'))()
@@ -129,22 +170,21 @@ expect(merged.campaigns.candledark_ace and not (merged.inactive or {}).candledar
    'C: the add-on lists Candledark, drops it from inactive, start tier 2')
 world(1, { addon = true })
 i = one_rec('C')
-expect(i.track[1] == SONG and has('firstbloom (switched on by ACE)'), "C: ACE's own Firstbloom before the add-on's Candledark")
-print("C ok (ACE + Candledark add-on: Firstbloom, ACE's own first)")
--- D
+expect(i.track[1] == SONG and has('firstbloom (switched on by ACE)') and has('candledark is switched on by an add-on, not by ACE'),
+   "C: ACE's own Firstbloom; the add-on's Candledark noted, not played")
+print("C ok (ACE + Candledark add-on: Firstbloom, ACE's own)")
+-- D (user 2026-12-08: an add-on's event no longer changes the menu music; until then it played Candledark here)
 world(1, { addon = true, ace = no_firstbloom })
-i = one_rec('D')
-expect(#i.track == 4 and i.track[1]:find('candledark_night_1', 1, true) and i.volume == 53, 'D: candledark night tracks, volume 53')
-expect(has('candledark (switched on by an add-on)'), 'D: log')
-print('D ok (Firstbloom off + add-on: Candledark, 4 night tracks, volume 53)')
+expect(#W.rec == 0 and has('no ACE season event is switched on, the title track stays')
+       and has('candledark is switched on by an add-on, not by ACE (only the events ACE itself switches on change the title music)'),
+   "D: Firstbloom off + the add-on's Candledark: the title track, logged")
+print("D ok (Firstbloom off + add-on: the game's title track, the add-on's Candledark noted)")
 -- E
 world(1, { ace = no_firstbloom, extra = frostfeast_addon(nil) })
 expect(#W.rec == 0 and has('no ACE season event is switched on') and has('frostfeast is listed but kept off (town tier 99)'), 'E: tier 99 keeps it off')
 world(1, { ace = no_firstbloom, extra = frostfeast_addon(2) })
-i = one_rec('E')
-expect(#i.track == 8 and i.track[1]:find('frostfeast_day_1', 1, true) and i.volume == 38, 'E: frostfeast day tracks, volume 38')
-expect(has('frostfeast (switched on by an add-on)'), 'E: log')
-print('E ok (Frostfeast: listed at tier 99 = off; listed at tier 2 = 8 day tracks, volume 38)')
+expect(#W.rec == 0 and has('frostfeast is switched on by an add-on, not by ACE'), 'E: an add-on switching Frostfeast on: the title track, logged')
+print('E ok (Frostfeast by an add-on: listed at tier 99 = off; at tier 2 = still the title track)')
 -- F
 local function ace_candledark(index) index.campaigns.candledark_ace = index.inactive.candledark_ace; index.inactive.candledark_ace = nil end
 world(1, { ace = ace_candledark, extra = { { target = string.format(START, 'candledark_ace'), data = { wait_for_requirements_met_info = { requirements = { city_tier = { value = 2 } } } } } } })
@@ -176,12 +216,40 @@ print('H ok (preview firstbloom; unknown preview = the default with a log line; 
 world(1, { fail = { [MERGED] = true } })
 expect(#W.rec == 0 and has('NOT applied (game-master index not readable)'), 'I: index not readable')
 world(1, { addon = true, fail = { [ACE_OWN] = true } })
-i = one_rec('I')
-expect(i.track[1]:find('candledark_night_1', 1, true) and has('candledark (switched on by an add-on)') and has("ACE's own index not readable"), 'I: own index unreadable')
+expect(#W.rec == 0 and has("NOT applied (ACE's own game-master index not readable)"), "I: ACE's own index unreadable: not applied")
 world(1, { addon = true, missing = { [string.format(START, 'candledark_ace')] = true, [string.format(START, 'firstbloom')] = true } })
 i = one_rec('I3')
 expect(i.track[1] == SONG and not W.missing_reported, 'I: a missing start file counts as on, read without an error report')
-print("I ok (index unreadable: not applied; ACE's own index unreadable: all count as add-on's, logged; missing start file: on, no error report)")
+print("I ok (index unreadable: not applied; ACE's own index unreadable: not applied; missing start file: on, no error report)")
+-- L: another mod aiming at ACE's own index (none known; the Candledark add-on aims at the stock one): what it lists
+-- there is not ACE's own
+local function candledark_in(target, key, value)
+   return { { target = target, key = key, value = value, data = { campaigns = { candledark_ace = { candledark = '/stonehearth_ace/data/gm/campaigns/candledark_ace/candledark_ace_campaign.json' } },
+                                                                   inactive = { mixintypes = { candledark_ace = 'remove' } } } },
+            { target = string.format(START, 'candledark_ace'), data = { wait_for_requirements_met_info = { requirements = { city_tier = { value = 2 } } } } } }
+end
+local own_load = engine({ ace = no_firstbloom, extra = candledark_in(ACE_OWN) })
+expect(own_load(ACE_OWN).campaigns.candledark_ace and own_load(MERGED).campaigns.candledark_ace and tier_of(own_load, 'candledark_ace') == 2,
+   "L: the stand-in mixes test_addon into ACE's own index (and so into the stock one)")
+world(1, { ace = no_firstbloom, extra = candledark_in(ACE_OWN) })
+expect(#W.rec == 0 and has('candledark is switched on by the mod test_addon, not by ACE'), "L: by ACE's alias: the mod's, title track")
+world(1, { ace = no_firstbloom, extra = candledark_in(ACE_OWN, '/stonehearth_ace/data/gm/gm_index.json', { 'file(mix_1.json)' }) })
+expect(#W.rec == 0 and has('candledark is switched on by the mod test_addon'), "L: by ACE's path, a list value: the mod's")
+world(1, { ace = no_firstbloom, extra = candledark_in(ACE_OWN, 'stonehearth_ace/data/gm/gm_index.json', '/test_addon/mix_1.json') })
+expect(#W.rec == 0 and has('candledark is switched on by the mod test_addon'), "L: by ACE's path without a slash, a /path value: the mod's")
+world(1, { extra = candledark_in(ACE_OWN), fail = { ['test_addon/mix_1.json'] = true } })
+expect(#W.rec == 0 and has('firstbloom is switched on by the mod test_addon'), "L: its mixin file does not read: every event counts as the mod's, even ACE's Firstbloom")
+world(1, { override_ace_index = true })
+expect(#W.rec == 0 and has('firstbloom is switched on by the mod test_addon'), "L: an override of ACE's own index: every event counts as the mod's")
+world(1, { extra = { { target = ACE_OWN, data = { inactive = { living_world = { living_world = 'x' } } } } } })
+i = one_rec('L')
+expect(i.track[1] == SONG and has('firstbloom (switched on by ACE)'), "L: a mixinto into ACE's own index that lists no campaign: Firstbloom stays ACE's own")
+world(1, { addon = true, no_mod_list = true })
+i = one_rec('L2')
+expect(i.track[1] == SONG and has("other mods' mixintos into ACE's own index not checked (no mod list here)"), 'L: no mod list: the plain rule, logged')
+world(1, { addon = true })
+expect(not has('test_addon') and not has('by the mod'), "L: the real add-on (stock index) is not counted as one aiming at ACE's own")
+print("L ok (mods aiming at ACE's own index: by alias / path / list value -> theirs; unreadable / override -> all theirs; no campaigns -> ACE's)")
 -- J: the real stock choice between requestors
 _G.class = function() local c = {}; c.__index = c; return c end
 _G._radiant = { math = { get_default_rng = function() return {} end } }

@@ -1,0 +1,9 @@
+SHEXPDIFF 1
+base 7891BB172DD55C357A70B5E03D2363E0E9FCCEF6DEB96B7B99E164BE4AC4642C 159
+result 419382D4DF151C6FA89C7F1D9354A010B3A6991D7C35F4DEA29CCF5547EC5A2F 159
+@ 1 1 1
+local stonehearth_expanded_baked_ok, stonehearth_expanded_baked = pcall(require, 'stonehearth.stonehearth_expanded.baked'); stonehearth_expanded_baked_ok = stonehearth_expanded_baked_ok and type(stonehearth_expanded_baked) == 'table'   -- [stonehearth_expanded] base-game fixes baked into this file (stonehearth_expanded/baked.lua explains them)
+@ 121 1 1
+   local stonehearth_expanded_t, stonehearth_expanded_e = radiant.entities.get_world_grid_location(target), radiant.entities.get_world_grid_location(entity) if not stonehearth_expanded_t or not stonehearth_expanded_e or (stonehearth_expanded_e - stonehearth_expanded_t):length_squared() > stonehearth.constants.conversation.MAX_FRIEND_DISTANCE * stonehearth.constants.conversation.MAX_FRIEND_DISTANCE then return false end   -- [stonehearth_expanded] talk_range_first: the cheap distance test (:132-140) first; stock asks the engine for connectivity (:123) and line of sight (:128) before it, for each candidate partner. Same answers (a unit out of the world: false, as there); stock's tests follow unchanged. -- unreachable
+@ 143 1 1
+if stonehearth_expanded_baked_ok then stonehearth_expanded_baked.own('talk_range_first', ConversationService, '_is_in_range', ConversationService._is_in_range, { 'quick_wins.lua' }, { switch = false }) end   -- [stonehearth_expanded]

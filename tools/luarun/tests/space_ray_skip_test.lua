@@ -1,9 +1,9 @@
--- Offline test for stonehearth_expanded_aifix space_ray_skip (exact; on by default; AOC idea v1326, clean-room;
--- docs\aoc_perf_items.md item 1). Loads stock's REAL ai/observers/open_space_observer.lua twice under its own name (S =
+-- Offline test for stonehearth_expanded_aifix space_ray_skip (exact; on by default; the other mod idea v1326, clean-room;
+-- our notes item 1). Loads stock's REAL ai/observers/open_space_observer.lua twice under its own name (S =
 -- stock, F = with the REAL stonehearth_expanded_aifix_server.lua applied as the baked file), and gives both the same mock
 -- engine: a voxel nav grid and _physics:shoot_ray on one line walker (start block first, end block last; "keep the
 -- blocked block" false: the open blocks up to the first blocked one, the last of them or nil), every call traced.
---  A  applied by default; off with false; a moved stock function; AOC with stock in the slot: applied
+--  A  applied by default; off with false; a moved stock function; the other mod with stock in the slot: applied
 --  B  random worlds and hearthlings (head blocks inside walls, in the open, at corners, fractional points): for every
 --     sample the result of _raycast_base (nil, or the 8 vertices bit for bit), of _estimate_open_space (volume, apex),
 --     and the engine calls are stock's - the same calls in the same order, but for a blocked start only the first of
@@ -158,7 +158,7 @@ local function new_env(config, opts)
    env.stonehearth = {}
    cls = setfenv(assert(loadstring((opts.prefix or '') .. OS_SRC, '@stonehearth/ai/observers/open_space_observer.lua')), env)()
    local stock_fn = cls._raycast_base
-   env.aoc = opts.aoc and {} or nil
+   env.aoc = opts.other_mod and {} or nil
    setfenv(assert(loadstring(MOD_SRC, '@stonehearth/stonehearth_expanded/aifix_server.lua')), env)()
    W.required_loaded()
    env.aoc = nil
@@ -188,8 +188,8 @@ expect(debug.getinfo(Default._raycast_base, 'S').linedefined == 129, 'A: off by 
 local Fixed, MOD = new_env()
 expect(has('space_ray_skip: applied'), 'A: applied when switched on')
 expect(MOD._space_ray_skip and Fixed._raycast_base == MOD._space_ray_skip.raycast_base, 'A: replaced')
-new_env(nil, { aoc = true })
-expect(has('space_ray_skip: applied'), 'A: AOC installed, its V-1326 not in the slot: ours applies (aoc_best_of_test)')
+new_env(nil, { other_mod = true })
+expect(has('space_ray_skip: applied'), 'A: the other mod installed, its fix not in the slot: ours applies (other_best_of_test)')
 new_env(nil, { prefix = '\n' })
 expect(has('space_ray_skip: NOT applied (OpenSpaceObserver._raycast_base is not the stock one'), 'A: moved')
 print('A ok')

@@ -4,7 +4,7 @@
 --  - world F = with the REAL stonehearth_expanded_aifix_server.lua loaded as the baked stonehearth/stonehearth_expanded/aifix_server.lua, switch at
 --    its default.
 -- It then drives both with the same random operations on fake hearthlings.
---  A. on by default: applied, exactly the five marking writers replaced; off with the switch; stand-downs (AOC, a moved
+--  A. on by default: applied, exactly the five marking writers replaced; off with the switch; stand-downs (the other mod, a moved
 --     file, an extra function, no class).
 --  B. random differential, checked after every operation:
 --     - the server _sv (deep, functions by name), the return values, every side effect (async events, listeners),
@@ -112,12 +112,12 @@ local function new_world(seed, fixed, opts)
    W.stock_fns = {}
    for k, v in pairs(SM) do W.stock_fns[k] = v end
    if fixed then
-      env.aoc = opts.aoc and {} or nil
+      env.aoc = opts.other_mod and {} or nil
       env.stonehearth_expanded_aifix = nil
       setfenv(assert(loadstring(MOD_SRC, '@stonehearth/stonehearth_expanded/aifix_server.lua')), env)()
       W.required_loaded()
       env.aoc = nil
-      if W.loop then W.loop() end           -- with AOC: decided at the first game loop (aoc-best-of-2)
+      if W.loop then W.loop() end           -- with the other mod: decided at the first game loop (best-of-2)
       W.mod = env.stonehearth_expanded_aifix
    end
    -- the transform functions an op can set (the same index in both worlds)
@@ -168,12 +168,12 @@ do
       expect(has(F, 'subject_no_stream: NOT applied (off (mods.stonehearth_expanded_aifix.subject_no_stream = false))'), 'A: off with ' .. tostring(off), F)
       for k, v in pairs(F.SM) do expect(v == F.stock_fns[k], 'A: off: ' .. k .. ' untouched', F) end
    end
-   -- aoc-best-of-2: with AOC decided at the first game loop; AOC's V-1379 not in the class -> all five (V-1379 cases:
-   -- aoc_best_of2_ai_test)
-   F = new_world(1, true, { aoc = true })
-   expect(has(F, 'subject_no_stream: AOC is installed: decided at the first game loop') and has(F, 'subject_no_stream: applied at the first game loop'), 'A: AOC', F)
+   -- best-of-2: with the other mod decided at the first game loop; the other mod's fix not in the class -> all five (the twin cases:
+   -- other_best_of2_ai_test)
+   F = new_world(1, true, { other_mod = true })
+   expect(has(F, 'subject_no_stream: another mod is installed: decided at the first game loop') and has(F, 'subject_no_stream: applied at the first game loop'), 'A: the other mod', F)
    for k, v in pairs(F.SM) do
-      if type(v) == 'function' and REPLACED[k] then expect(debug.getinfo(v, 'S').source == '@stonehearth/stonehearth_expanded/aifix_server.lua', 'A: AOC: ' .. k .. ' replaced', F) end
+      if type(v) == 'function' and REPLACED[k] then expect(debug.getinfo(v, 'S').source == '@stonehearth/stonehearth_expanded/aifix_server.lua', 'A: the other mod: ' .. k .. ' replaced', F) end
    end
    F = new_world(1, true, { src = '\n' .. SM_SRC })
    expect(has(F, 'subject_no_stream: NOT applied (SubjectMatterComponent:') and has(F, 'is not the stock one'), 'A: moved file', F)

@@ -3,7 +3,7 @@
 --   stonehearth/services/server/inventory/inventory_tracker.lua (whole file; _on_item_quality_added = 163-197)
 --   stonehearth/services/server/inventory/basic_inventory_tracker_controller.lua (the controller the basic tracker uses)
 -- on a small model (a string map, entities with a quality, the async quality event), then loads stonehearth_expanded_bugfix.
---  A. applied at load by default; off with false; a moved function -> stands down (AOC in the mod list: applied)
+--  A. applied at load by default; off with false; a moved function -> stands down (the other mod in the mod list: applied)
 --  B. 4000 random trackers (1-12 items of one uri, qualities 1-4), each item's quality changed at random, one event per
 --     change: stock raises "invalid key to 'next'" in some of them and leaves the tracker half done; fixed never raises
 --     and its tracker always equals one rebuilt from scratch (count, items, every quality entry's count and items); where
@@ -126,11 +126,11 @@ world({ config = { ['mods.stonehearth_expanded_bugfix.tracker_quality_loop'] = f
 expect(has('tracker_quality_loop: NOT applied (off (mods.stonehearth_expanded_bugfix.tracker_quality_loop = false; default true))')
        and W.IT._on_item_quality_added == W.stock_fn, 'A: off when set false')
 world({ mods = { 'radiant', 'stonehearth', 'aoc' } })
-expect(has('tracker_quality_loop: applied at load') and W.IT._on_item_quality_added ~= W.stock_fn, 'A: AOC in the mod list: applied (AOC has no fix of this bug)')
+expect(has('tracker_quality_loop: applied at load') and W.IT._on_item_quality_added ~= W.stock_fn, 'A: the other mod in the mod list: applied (the other mod has no fix of this bug)')
 world({ it_src = '\n' .. IT_SRC })
 expect(has('tracker_quality_loop: NOT applied (InventoryTracker:_on_item_quality_added is not the stock one')
        and W.IT._on_item_quality_added == W.stock_fn, 'A: moved -> stands down')
-print('A ok (applied at load; off; AOC; moved)')
+print('A ok (applied at load; off; the other mod; moved)')
 
 -- B ------------------------------------------------------------------------------------------------------------------------
 local URI = 'test:thing'

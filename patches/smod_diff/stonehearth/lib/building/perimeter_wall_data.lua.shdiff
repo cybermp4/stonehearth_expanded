@@ -1,0 +1,11 @@
+SHEXPDIFF 1
+base 4BFC9F47A56180F4BE31C459EADF9D52B4C4E61C2C1C83B3B661871592E5C401 342
+result AF6539AFD94345F42DCF2955B295DEF7924443E8AC8A429096BE7E6455F39749 342
+@ 17 2 2
+local stonehearth_expanded_baked_ok, stonehearth_expanded_baked = pcall(require, 'stonehearth.stonehearth_expanded.baked'); stonehearth_expanded_baked_ok = stonehearth_expanded_baked_ok and type(stonehearth_expanded_baked) == 'table'   -- [stonehearth_expanded] base-game fixes baked into this file (baked.lua explains the lines)
+local function stonehearth_expanded_turned(region, point) if not region or region:empty() then return nil end return region_utils.rotate(region, 90, -Point3(point.x, 0, point.y)) end   -- [stonehearth_expanded] wall_rotate_paint: a region turned as dangerous_rotate (:331-332) turns it, for the quarter turn rotate makes (rotate_point_ninety = wall_utils.rotate_point at 90, wall_utils.lua:9-13 and :23-24); nil = nothing to turn
+@ 322 2 2
+   local stonehearth_expanded_hole, stonehearth_expanded_color if stonehearth_expanded_baked_ok and stonehearth_expanded_baked.on('wall_rotate_paint') then stonehearth_expanded_hole, stonehearth_expanded_color = stonehearth_expanded_turned(self.hole_region, point), stonehearth_expanded_turned(self.color_region, point) if stonehearth_expanded_hole or stonehearth_expanded_color then stonehearth_expanded_baked.ran('wall_rotate_paint', 'a rotated wall took its paint and holes along') end end   -- [stonehearth_expanded] wall_rotate_paint: stock turned the end points (:316-317) and the fixtures (:319-322) but kept the paint and holes where they were, while move (:223-239) and dangerous_rotate (:327-340) carry them along
+   return self:_new({p1 = new_p1, p2 = new_p2, hole_region = stonehearth_expanded_hole, color_region = stonehearth_expanded_color})   -- [stonehearth_expanded] nil = the wall's own (_new :119, :121), as stock
+@ 325 1 1
+if stonehearth_expanded_baked_ok then stonehearth_expanded_baked.own('wall_rotate_paint', PerimeterWallData, 'rotate', PerimeterWallData.rotate, { 'v365_rotatefix.lua' }) end   -- [stonehearth_expanded]

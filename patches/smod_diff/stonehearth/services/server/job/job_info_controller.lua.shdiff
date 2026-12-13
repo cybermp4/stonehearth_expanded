@@ -1,0 +1,9 @@
+SHEXPDIFF 1
+base 107CE23BE5F8A5AC199593031DB3FC3CE2DB41A4991D45877FC64C01D3E39CBB 404
+result 198E3502F8D21A735E5F32759BB1D23DD823F6EEB958937B1C1E7D9B7A68A7E9 404
+@ 352 1 1
+local stonehearth_expanded_baked_ok, stonehearth_expanded_baked = pcall(require, 'stonehearth.stonehearth_expanded.baked'); stonehearth_expanded_baked_ok = stonehearth_expanded_baked_ok and type(stonehearth_expanded_baked) == 'table'   -- [stonehearth_expanded] base-game fixes baked into this file (stonehearth_expanded/baked.lua explains them)
+@ 367 1 1
+      local controller = job_component:get_curr_job_controller() local level = controller and controller:get_job_level() or 0 if not controller and stonehearth_expanded_baked_ok then stonehearth_expanded_baked.ran('job_level_no_controller', 'a member without a job controller counts at level 0') end   -- [stonehearth_expanded] job_level_no_controller: stock called get_job_level on nil (an error that stops the activation)
+@ 378 1 1
+if stonehearth_expanded_baked_ok then stonehearth_expanded_baked.own('job_level_no_controller', JobInfoController, '_evaluate_highest_level', JobInfoController._evaluate_highest_level, { }, { switch = false }) end   -- [stonehearth_expanded]

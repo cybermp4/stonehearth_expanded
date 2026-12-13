@@ -1,0 +1,15 @@
+SHEXPDIFF 1
+base 7922B1B18480E9293C5E543346BBC053C2EFD255FCF1F3ED9CE874CBA780EC71 213
+result 8BF719B343D2C5AB9B36AB349A1237FBDD020CC2C01744E8DF8F0D8C1F7F26F3 213
+@ 5 1 1
+local stonehearth_expanded_baked_ok, stonehearth_expanded_baked = pcall(require, 'stonehearth.stonehearth_expanded.baked'); stonehearth_expanded_baked_ok = stonehearth_expanded_baked_ok and type(stonehearth_expanded_baked) == 'table'   -- [stonehearth_expanded] (that file explains it)
+@ 86 1 1
+   if self._sv.is_armed and self._sv.increased_trap_chance == 0 and trapper and trapper:is_valid() and stonehearth_expanded_baked_ok and stonehearth_expanded_baked.on('trap_perk') then local stonehearth_expanded_job = trapper:get_component('stonehearth:job') if stonehearth_expanded_job and stonehearth_expanded_job:curr_job_has_perk('trapper_critter_enhancement') then self._sv.increased_trap_chance = 0.25 self.__saved_variables:mark_changed() stonehearth_expanded_baked.ran('trap_perk', 'a trap set by a trapper with the catch perk got its +0.25 catch chance') end end   -- [stonehearth_expanded] trap_perk: a placed trap starts armed (initialize :11) with no bonus (:15), so :73 skipped the perk read :78-81 and the perk never applied; on: an armed trap without the bonus reads it too
+@ 90 1 1
+if stonehearth_expanded_baked_ok then stonehearth_expanded_baked.own('trap_perk', BaitTrapComponent, 'arm', BaitTrapComponent.arm, { 'v1054_trapperk.lua' }) end   -- [stonehearth_expanded]
+@ 167 1 1
+   if not data or data.catch_chance == nil then if stonehearth_expanded_baked_ok then stonehearth_expanded_baked.ran('trap_data_guard', 'a critter without bait trap data in its entity data walked into a trap: no catch') end return false end local catch_chance = data.catch_chance   -- [stonehearth_expanded] trap_data_guard: stock indexed nil data here (and added nil at :173): a script error, no catch
+@ 179 1 1
+      local triggered = rng:get_real(0, 1) < (data.trigger_trap_on_failure_chance or 0)   -- [stonehearth_expanded] trap_data_guard: no chance in the data = not triggered (stock: a script error here)
+@ 188 1 1
+if stonehearth_expanded_baked_ok then stonehearth_expanded_baked.own('trap_data_guard', BaitTrapComponent, 'try_trap', BaitTrapComponent.try_trap, { 'v1527_baittrap.lua' }, { switch = false }) end   -- [stonehearth_expanded]

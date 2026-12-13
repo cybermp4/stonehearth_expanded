@@ -19,6 +19,9 @@ stonehearth/stonehearth_expanded/bugfix_server.lua <= mods/stonehearth_expanded_
 stonehearth/stonehearth_expanded/bugfix_client.lua <= mods/stonehearth_expanded_bugfix/stonehearth_expanded_bugfix_client.lua
 # Package defaults of switches the server and the Settings page both need (the ONE place: unreachable_storage_warning).
 stonehearth/stonehearth_expanded/defaults.json <= mods/stonehearth_expanded_bugfix/defaults.json
+# The version line (user 2026-12-08): stonehearth_server.lua / stonehearth_client.lua log "Stonehearth Expanded <version> ("<name>") initialized"
+# from this file; launcher\test\offline_test.ps1 keeps it equal to launcher\src\Util.cs Product.Version / DisplayName.
+stonehearth/stonehearth_expanded/version.json <= patches/smod_new/stonehearth/stonehearth_expanded/version.json
 # Graphics options (hook\src\gfx.h): the upscale, enhanced ambient occlusion and fallback-renderer seam fill shaders
 # and their material, used only when the hook rewrites the pipeline (render scale < 100 % / AO on / gfx_seam_fill);
 # unused otherwise. (The global illumination shaders were removed 2026-11-20 with GI itself: branch archive/gi.)
@@ -93,12 +96,20 @@ stonehearth/ui/stonehearth_expanded/compact_commands.less <= patches/smod_new/st
 # No stock file replaced: a class on the list + folder titles + CSS order. Stands down while Building Expansion (which
 # draws the same layout itself) is installed. Loaded by app.js (_shexpBakedUi).
 stonehearth/ui/stonehearth_expanded/template_layout.js <= patches/smod_new/stonehearth/ui/stonehearth_expanded/template_layout.js
+stonehearth/ui/stonehearth_expanded/reload_button.js <= patches/smod_new/stonehearth/ui/stonehearth_expanded/reload_button.js
 stonehearth/ui/stonehearth_expanded/template_layout.less <= patches/smod_new/stonehearth/ui/stonehearth_expanded/template_layout.less
 # Hearthling names (1.1 item 7, user 2026-12-04 "Toggle, if alt is free then yes"): a tap of Left Alt alone shows / hides
 # your hearthlings' names above their heads. The key handling is UI (loaded by app.js, _shexpBakedUi); the labels are
 # client Lua, the controller of the function stonehearth:stonehearth_expanded_toggle_names in the patched manifest.json.
 stonehearth/ui/stonehearth_expanded/names_toggle.js <= patches/smod_new/stonehearth/ui/stonehearth_expanded/names_toggle.js
 stonehearth/stonehearth_expanded/names_client.lua <= patches/smod_new/stonehearth/stonehearth_expanded/names_client.lua
+# reconsider_skip (base-game performance, exact, on by default; RC 3, user 2026-12-12): asked by the patched
+# stonehearth/services/server/ai/ai_service.lua (:129, :133) whether a reconsider round has anything to do.
+stonehearth/stonehearth_expanded/reconsider_skip.lua <= patches/smod_new/stonehearth/stonehearth_expanded/reconsider_skip.lua
+# Base-game fixes baked into stock files (RC 3 round 3, package P0): the shared helper each patched stock file of that
+# round loads with pcall(require, ...) on a blank line: the fix's switch (on), its log lines (ran) and the first-game-loop
+# check that its patched function is in its slot (own; with AOC: one fix per bug, ours). The file explains it.
+stonehearth/stonehearth_expanded/baked.lua <= patches/smod_new/stonehearth/stonehearth_expanded/baked.lua
 # The labels in a modified conversation bubble, in Stonehearth's own font (user 2026-12-04): the hook (name_bubble) gives
 # the labels names_client.lua marks this material instead of the game's text one. Its font file and atlas are made from
 # the player's own archive (Grobold + the thought bubble: launcher\src\GenFont.cs); the material and shader are ours.

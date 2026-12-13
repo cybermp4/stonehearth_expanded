@@ -1,8 +1,8 @@
 SHEXPDIFF 1
 base 0D6BEE9DA8F4704199A073D125371368292DB34FF10EF28D6E1E761408CAEC91 185
-result C8D74928550C34FA80241ED0438E5FD150AA9E1B985AA96D9E02F1335EF157E1 215
+result 361E78A05EED4D16E071F866107BF0AA9307C86FB8B96FBE6A36BB5ACE9F1ED5 215
 @ 0 0 20
-// Stonehearth Expanded tutorial_highlight_unbind (AOC list V-721, our words; a leak, on by default): a tutorial highlight binds its
+// Stonehearth Expanded tutorial_highlight_unbind (our words; a leak, on by default): a tutorial highlight binds its
 // handler directly on the highlighted element (_bindEventHandler: .click(fn) and the like) and unbound it with
 // .off(type, selector, fn). jQuery removes only handlers bound with that same selector, so the call removed nothing: every
 // highlight's handler stayed on the element, and with it the destroyed highlight view (a later click ran it again).

@@ -1,0 +1,9 @@
+SHEXPDIFF 1
+base 621D0ADC7904F04C62FF2CAA8A61F3B74283BE9EF98B25F2A695403717701306 230
+result 0254F41E7EB124BBB059F9F80BA131A4D797A3DFD5AC0B782C55B72F3D5D486B 230
+@ 1 1 1
+local stonehearth_expanded_baked_ok, stonehearth_expanded_baked = pcall(require, 'stonehearth.stonehearth_expanded.baked') stonehearth_expanded_baked_ok = stonehearth_expanded_baked_ok and type(stonehearth_expanded_baked) == 'table'   -- [stonehearth_expanded] (the game's require answers nil for a missing module: radiant/lib/env.lua:45-74)
+@ 91 1 1
+   if not self._item_type_cursor then if next(item_types) == nil then if stonehearth_expanded_baked_ok then stonehearth_expanded_baked.ran('place_type_idle_timer', 'no placement requested: waits for the town\'s event, no restart timer (stock place_item_type_on_structure_2.lua:92-100)') end return end   -- [stonehearth_expanded] place_type_idle_timer: with nothing requested stock re-ran this every 2 s while thinking; every request (town.lua:603-617) triggers place_item_types_changed, which start_thinking (:158) listens to (:143-150 calls this again)
+@ 141 1 1
+if stonehearth_expanded_baked_ok then stonehearth_expanded_baked.own('place_type_idle_timer', PlaceItemTypeOnStructure, '_try_next_entry', PlaceItemTypeOnStructure._try_next_entry, { 'v450_fix.lua' }, { switch = false, ace_replaces = true }) end   -- [stonehearth_expanded] (games with ACE load ACE's copy of this file instead)

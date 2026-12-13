@@ -1,8 +1,8 @@
 SHEXPDIFF 1
 base 36D140C55BD75386077252BAC7C4BD9ED1D2CBF60175A4726104519A6346D769 77
-result 30213BBE814575CBEB39A3211E15DFFC7646FABB359F77873F6927F42B0CB225 169
+result 71E65FA7E15F82F1501D52EB20860745AB6455D86A2A26E394254EE7EB7570D7 169
 @ 0 0 25
-// Stonehearth Expanded titanstorm_bar_once (AOC list V-476, catalogue B12, our words; VISUAL; on by default): the Titanstorm health
+// Stonehearth Expanded titanstorm_bar_once (catalogue B12, our words; VISUAL; on by default): the Titanstorm health
 // bar started one 2.5 s timer per health update and each timer queued one more 700 ms animation of the yellow damage bar,
 // so after a burst of hits the yellow bar crept down through every old width one after another, seconds behind the purple
 // bar; an update with unchanged health (the storm script marks itself changed when the titan appears) counted as a hit
@@ -10,9 +10,9 @@ result 30213BBE814575CBEB39A3211E15DFFC7646FABB359F77873F6927F42B0CB225 169
 // Now (_shexpTitanBar below): a hit (lower health) sets the purple bar at once, stopping its own animation, and keeps ONE
 // timer per view; when it fires, the yellow bar's queue is stopped and it slides to the newest width in one 700 ms
 // animation. Unchanged health does nothing. A heal or a full-health refill, the storm's end and destroy drop the timer and
-// both bars' queues first (the full-health opening fill, 12 s, is stock's). ACE does not replace this file. With AOC:
-// AOC's own V-476 fix checks this view's stock code before it installs; our copy is not stock, so AOC's skips and ours
-// runs (switch off: the stock behaviour, AOC's fix stays skipped). The switch
+// both bars' queues first (the full-health opening fill, 12 s, is stock's). ACE does not replace this file. With another mod:
+// its own fix of this bug checks this view's stock code before it installs; our copy is not stock, so it skips and ours
+// runs (switch off: the stock behaviour, the other mod's fix stays skipped). The switch
 // mods.stonehearth.stonehearth_expanded_titanstorm_bar_once is read once at load by the rule of all our mods (off = false / 0 / "0" /
 // "false" / "off", on = true / 1 / "1" / "true" / "on", unset = on, anything else = on with a console line).
 var shexpTitanstormBarOnce = { on: true, counts: { hits: 0, merged: 0, slid: 0, dropped: 0, stale: 0 } };

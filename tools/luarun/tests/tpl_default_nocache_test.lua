@@ -1,4 +1,4 @@
--- Offline test for F3 tpl_default_nocache (docs\building_templates.md F3; on by default since 2026-12-05, docs\aoc_gameplay_fixes_data.md):
+-- Offline test for F3 tpl_default_nocache (docs\building_templates.md F3; on by default since 2026-12-05, our notes):
 -- BuildingService:_collect_default_templates of our baked building_client_service.lua against the stock one, on fake
 -- radiant.resources / _radiant.res: with the switch on (default) each built-in template is loaded without radiant's Lua
 -- cache and dropped from the engine's JSON cache; off: stock's calls. The headers that reach the list are the same.

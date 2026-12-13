@@ -1,4 +1,4 @@
--- Offline test for stonehearth_expanded_bugfix_client.lua sky_light_order (AOC list V-662, catalogue B12): the real stock
+-- Offline test for stonehearth_expanded_bugfix_client.lua sky_light_order (catalogue B12): the real stock
 -- 1.1.0.949 services/client/sky_renderer/sky_renderer_service.lua (set_sky_constants, parse_sky_settings, _find_value run as
 -- they are; the renderer calls are stand-ins), with the game's own sky files: stock snow (the slip), ACE 0.9.6.x chilly rain
 -- (the slip), and skies without it (stock default, sunny, rain, blizzard, cloudy; ACE early snow, chilly sunny). Checks:
@@ -7,7 +7,7 @@
 --     every point except the slipped one parses as before; the loaded JSON is not changed; the other skies parse exactly
 --     as stock (nothing counted); a sky whose sunset_start legitimately follows sunrise_peak_end (no midday point) is kept
 --  C. switch values ('off' = off, 'maybe' = the default with one log line), moved code -> NOT applied, ACE's class library,
---     AOC installed with a stand-in of AOC's own V-662 wrapper (load_sky_settings_json, a chunk named like AOC's file, our
+--     the other mod installed with a stand-in of the other mod's own the twin wrapper (load_sky_settings_json, a chunk named like the other mod's file, our
 --     own code): ours still applies, the sky is the same and ours finds nothing more to change
 -- Usage: luarun.exe <lua dll> sky_light_order_test.lua <stock stonehearth dir> <stonehearth_expanded_bugfix_client.lua>
 --        <ACE stonehearth_ace dir> [mutation]
@@ -62,11 +62,11 @@ for name, p in pairs(FILES) do TEXT[name] = L.read(p) end
 local CALENDAR = L.read(K .. '/data/calendar/calendar_constants.json')
 
 local W
--- opts: config, class ('ace'), moved, aoc (a stand-in of AOC's wrapper of load_sky_settings_json, before ours applies)
+-- opts: config, class ('ace'), moved, other mod (a stand-in of the other mod's wrapper of load_sky_settings_json, before ours applies)
 local function world(opts)
    opts = opts or {}
    W = { log = {}, config = opts.config or {}, listeners = {} }
-   _G.stonehearth_expanded_bugfix_client, _G.aoc, _G.stonehearth_ace = nil, opts.aoc and {} or nil, nil
+   _G.stonehearth_expanded_bugfix_client, _G.aoc, _G.stonehearth_ace = nil, opts.other_mod and {} or nil, nil
    _G.class = opts.class == 'ace' and ACE_CLASS or simple_class
    _G.RenderRootNode = { add_directional_light = function(_, name)   -- a light node: every method does nothing
       return setmetatable({ name = name }, { __index = function() return function() end end })
@@ -89,8 +89,8 @@ local function world(opts)
    }
    W.loaded = {}
    W.SR = assert(loadstring((opts.moved and '\n' or '') .. SKY_SRC, '@stonehearth/' .. SKY_FILE))()
-   if opts.aoc then
-      -- our own stand-in of AOC's V-662 (a chunk named like AOC's file): load_sky_settings_json hands the parser a copy
+   if opts.other_mod then
+      -- our own stand-in of the other mod's fix (a chunk named like the other mod's file): load_sky_settings_json hands the parser a copy
       -- with the slipped label corrected
       local make = assert(loadstring([[
          local inner = ...
@@ -212,7 +212,7 @@ do   -- a list whose sunset_start legitimately follows sunrise_peak_end (no midd
    expect(count() == 0, 'a sunset_start after sunrise_peak_end with no midday point after it is kept')
 end
 
--- C: switch values, moved code, ACE's class library, AOC ----------------------------------------------------------------------
+-- C: switch values, moved code, ACE's class library, the other mod ----------------------------------------------------------------------
 world({ config = { ['mods.stonehearth_expanded_bugfix.sky_light_order'] = 'off' } })
 expect(has('sky_light_order: NOT applied (off (mods.stonehearth_expanded_bugfix.sky_light_order = false; default true))'), 'off when set "off"')
 world({ config = { ['mods.stonehearth_expanded_bugfix.sky_light_order'] = 'maybe' } })
@@ -248,12 +248,12 @@ end
 do
    world()
    local plain = dump(load_sky('snow'))
-   world({ aoc = true })
-   local with_aoc = load_sky('snow')
-   expect(has('sky_light_order: applied') and count() == 0 and dump(with_aoc) == plain,
-          'AOC\'s V-662 wrapper in place: ours applies, finds nothing more to change, the same sky (both set the same label)')
+   world({ other_mod = true })
+   local with_other = load_sky('snow')
+   expect(has('sky_light_order: applied') and count() == 0 and dump(with_other) == plain,
+          'the other mod\'s wrapper in place: ours applies, finds nothing more to change, the same sky (both set the same label)')
    local rc = load_sky('rain_chilly')
-   expect(count() == 0 and curve(rc) < 0.01, 'AOC\'s V-662 wrapper: chilly rain also corrected once')
+   expect(count() == 0 and curve(rc) < 0.01, 'the other mod\'s wrapper: chilly rain also corrected once')
 end
 
 if fails > 0 then error(fails .. ' check(s) FAILED') end

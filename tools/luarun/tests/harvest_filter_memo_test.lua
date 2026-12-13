@@ -29,12 +29,15 @@ _G.radiant = {
    util = { get_global_config = function(k, d) if k == 'mods.stonehearth.stonehearth_expanded_harvest_filter_memo' and W.on ~= nil then return W.on end return d end },
    events = { listen = function(obj, ev, a, b) if obj == radiant and ev == 'stonehearth_ace:server:required_loaded' then W.required_loaded = function() (b or a)(a) end end
                  return { destroy = function() end } end },
+   on_game_loop_once = function(_, fn) W.loop[#W.loop + 1] = fn; return { destroy = function() end } end,
    entities = { get_harvest_range = function() return 1 end },
 }
 local function load_hf(src) return assert(loadstring(src or HF_SRC, '@stonehearth_ace/ai/actions/harvest_field_action.lua'))()._base_action end
-local function apply(cls, on)
-   W.log, W.on = {}, on
+local function apply(cls, on, other_mod, before)
+   W.log, W.on, W.loop = {}, on, {}
    _G.stonehearth_expanded_ace = nil
+   _G.aoc = other_mod
+   if before then before() end
    radiant.mods = { load_script = function(p) if p:find('harvest_field', 1, true) then return { _base_action = cls } end error('not stubbed ' .. p) end,
                     require = function() return nil end }
    assert(loadstring(MOD_SRC, '@stonehearth_expanded_ace/stonehearth_expanded_ace_server.lua'))()
@@ -103,4 +106,38 @@ local moved_fn = Moved.start_thinking
 apply(Moved, 1)
 expect(has('harvest_filter_memo: NOT applied (HarvestField is not the ACE 0.9.6.21b one') and Moved.start_thinking == moved_fn, 'C: moved')
 print('C ok')
+
+-- D. with the other mod (D.0, 2026-12-11): ours goes in at the first game loop and takes start_thinking from the other mod's fix (a stand-in of
+-- our own: a function counting its calls in a chunk named like the other mod's patch file; nothing of the other mod's code)
+local function y1_like(file)
+   return assert(loadstring('local W = ...; return function(self, ai, entity, args) W.y1 = W.y1 + 1; ai:set_think_output({ filter_fn = W }) end',
+                            '@aoc/patches/' .. (file or 'v220_wins.lua')))(W)
+end
+for _, first in ipairs({ false, true }) do
+   local tag = first and 'D (the other mod first)' or 'D (ours first)'
+   local C = load_hf()
+   local ace_fn = C.start_thinking
+   W.y1 = 0
+   apply(C, nil, {}, first and function() C.start_thinking = y1_like() end)
+   expect(has('harvest_filter_memo: on (another mod is installed: ours goes in at the first game loop') and (first or C.start_thinking == ace_fn), tag .. ': nothing at apply')
+   if not first then C.start_thinking = y1_like() end                -- The other mod installs after our apply
+   for _, fn in ipairs(W.loop) do fn() end
+   expect(has('harvest_filter_memo: with another mod\'s fix present: applied at the first game loop, after that mod\'s install (ours took HarvestField:start_thinking from its fix of the same bug, v220_wins.lua)'),
+          tag .. ': took the slot from y1')
+   local f1, f2 = think(C, 'p1'), think(C, 'p1')
+   expect(W.y1 == 0 and type(f1) == 'function' and f1 == f2 and W.filters['stonehearth_expanded_ace:harvest_field|p1'] == f1,
+          tag .. ': ours answers (one filter per owner), y1 out of the chain')
+end
+local C3 = load_hf()
+apply(C3, nil, {})
+for _, fn in ipairs(W.loop) do fn() end
+expect(has('harvest_filter_memo: with another mod\'s fix present: applied at the first game loop, after that mod\'s install') and not has('ours took'), 'D: y1 off: ours over ACE\'s')
+local C4 = load_hf()
+apply(C4, nil, {})
+local other = y1_like('../../other_mod/x.lua')
+C4.start_thinking = other
+for _, fn in ipairs(W.loop) do fn() end
+expect(has('harvest_filter_memo: with another mod\'s fix present: NOT applied at the first game loop') and C4.start_thinking == other, 'D: another mod in the slot: ours stays out')
+_G.aoc = nil
+print('D ok')
 print('PASS')

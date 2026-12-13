@@ -1,4 +1,4 @@
--- Offline test for the B10 V-469 fix in patches\smod\stonehearth\components\building2\client_building.lua (client,
+-- Offline test for the B10 fix in patches\smod\stonehearth\components\building2\client_building.lua (client,
 -- error path only). Loads the real stock 1.1.0.949 file and our patched copy and runs ClientBuilding's client_activate /
 -- destroy against fake traces and a fake event bus, then:
 --  A. terrain already there, or terrain ready before the building goes: both versions place the active-building

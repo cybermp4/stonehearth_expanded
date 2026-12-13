@@ -1,0 +1,9 @@
+SHEXPDIFF 1
+base 8470384ADFD73A7D9B708A45D662630102E87FBEC56921C28619D4FCCD30C26D 203
+result C696111836CD7ED15A890B4286B8B087D88272AB57130DF61045794CB3F4E1BB 203
+@ 6 1 1
+local stonehearth_expanded_baked_ok, stonehearth_expanded_baked = pcall(require, 'stonehearth.stonehearth_expanded.baked'); stonehearth_expanded_baked_ok = stonehearth_expanded_baked_ok and type(stonehearth_expanded_baked) == 'table'   -- [stonehearth_expanded] (that file explains it)
+@ 50 1 1
+   local existing_data = self._sv.scores[key] if score_data and stonehearth_expanded_baked_ok and stonehearth_expanded_baked.on('score_per_citizen') then score_data = radiant.deep_copy(score_data) end   -- [stonehearth_expanded] score_per_citizen: activate :19-22 passes the entity's component JSON, which radiant.resources.load_json caches and shares by uri; stock stored that table itself (:67, :75) and wrote each score into it (:175), so every citizen of one uri shared one score per key (after a load: the last one loaded). On: each entity stores its own copy
+@ 99 1 1
+if stonehearth_expanded_baked_ok then stonehearth_expanded_baked.own('score_per_citizen', ScoreComponent, '_add_or_update_score_data', ScoreComponent._add_or_update_score_data, { 'v110_wins.lua' }) end   -- [stonehearth_expanded]

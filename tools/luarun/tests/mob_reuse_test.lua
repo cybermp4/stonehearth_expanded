@@ -4,7 +4,7 @@
 -- all of them share ONE metatable (luabind 0.9's instance metatable) and find their class's members through it; every
 -- push makes a new userdata (so one entity has many Entity objects); a component object holds a weak reference
 -- (calling it after its component is freed raises); get_component on a destroyed entity answers nil.
---  A  off by default (until its in-game verify run) and with false, applied with true; AOC; functions that are not stock's (e.g. ln_probe's wrappers): only the pet
+--  A  off by default (until its in-game verify run) and with false, applied with true; the other mod; functions that are not stock's (e.g. ln_probe's wrappers): only the pet
 --     scan part; no root entity yet: stock answers until it exists
 --  B  random worlds: entities created, moved (nil / NaN / fractional locations), destroyed (their components freed),
 --     re-pushed, given a mob later; asked through many Entity objects, and with values that are no valid Entity: another
@@ -190,7 +190,7 @@ local function new_env(cfg, opts)
       mods = { require = function(name) error('not stubbed ' .. name) end, load_script = function(p) error('not stubbed ' .. p) end },
    }
    _G.stonehearth_expanded_aifix = nil
-   _G.aoc = opts.aoc and {} or nil
+   _G.aoc = opts.other_mod and {} or nil
    assert(loadstring(MOD_SRC, '@stonehearth/stonehearth_expanded/aifix_server.lua'))()
    W.required_loaded()
    _G.aoc = nil
@@ -224,8 +224,8 @@ do
       expect(has('mob_reuse: NOT applied (off (on: mods.stonehearth_expanded_aifix.mob_reuse = true))')
              and stonehearth_expanded_aifix._mob_reuse.cache == nil, 'A: off (by default until its in-game verify run, and with false)')
    end
-   E = new_env(ON, { aoc = true })
-   expect(has('mob_reuse: applied') and stonehearth_expanded_aifix._mob_reuse.cache ~= nil, 'A: AOC: applied when on (AOC has no fix of this; aoc-best-of)')
+   E = new_env(ON, { other_mod = true })
+   expect(has('mob_reuse: applied') and stonehearth_expanded_aifix._mob_reuse.cache ~= nil, 'A: the other mod: applied when on (the other mod has no fix of this; best-of)')
    local E2 = new_env(ON, { wrapped = true })
    expect(has('only the pet scan reuses mob objects') and has('mob_reuse: applied') and stonehearth_expanded_aifix._mob_reuse.cache ~= nil,
           'A: functions not stock\'s: only the pet scan part')

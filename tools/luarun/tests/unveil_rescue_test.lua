@@ -1,9 +1,9 @@
--- Offline test for stonehearth_expanded_buildfix unveil_rescue (on by default, GAMEPLAY, un-stranding only; AOC list V-904 rest, V-146,
--- V-919; catalogue F4, E13). A block world (trapped_ladder_test's model: standable = 2 free cells over a solid one, stock
+-- Offline test for stonehearth_expanded_buildfix unveil_rescue (on by default, GAMEPLAY, un-stranding only; rest, the twin,
+-- catalogue F4, E13). A block world (trapped_ladder_test's model: standable = 2 free cells over a solid one, stock
 -- ladder base = down while free, the stock ladder manager / builder / request handle with the user extension and its
 -- Remove command), the game state clock (set_interval for trapped_ladder, set_timer for the two checks), a town and the
 -- REAL stock Building:_unveil_done (its text from building.lua:950-973, at its own lines, so the span guard is the game's):
---  A. default: applied; switched off / AOC / trapped_ladder off / a changed stock _unveil_done: not applied, and
+--  A. default: applied; switched off / the other mod / trapped_ladder off / a changed stock _unveil_done: not applied, and
 --     _unveil_done is then the stock function itself
 --  B. a builder on a finished flat roof (8 x 8, 5 high): after _unveil_done, nothing before the first check; at the first
 --     check (5 s) ONE ladder request in a free column next to the nearest roof spot, top rung one below its feet, base on
@@ -220,7 +220,7 @@ local function world(opts)
       end },
    }
    _G._radiant = { csg = { Point3 = P3 } }
-   _G.aoc = opts.aoc and {} or nil
+   _G.aoc = opts.other_mod and {} or nil
    W.Building = stock_chunk(STOCK_SRC, opts.changed_stock)
    W.stock_unveil_done = W.Building._unveil_done
    W.citizens = {}
@@ -286,7 +286,7 @@ world()
 expect(applied(), 'A: applied by default')
 expect(W.Building._unveil_done ~= W.stock_unveil_done, 'A: _unveil_done wrapped')
 for _, case in ipairs({ { cfg = { unveil_rescue = false }, why = 'off (mods.stonehearth_expanded_buildfix.unveil_rescue = false' },
-                        { aoc = true, why = 'AOC is installed' },
+                        { other_mod = true, why = 'another mod is installed' },
                         { cfg = { trapped_ladder = false }, why = 'needs trapped_ladder' },
                         { changed_stock = true, why = 'Building._unveil_done is not the stock one (stonehearth/components/building2/building.lua:950-973)' } }) do
    world(case)

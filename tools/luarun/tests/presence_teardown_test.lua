@@ -1,4 +1,4 @@
--- Offline test for stonehearth_expanded_ace presence_teardown (PATCH 9, error path only; AOC list V-111, catalogue H1).
+-- Offline test for stonehearth_expanded_ace presence_teardown (PATCH 9, error path only; catalogue H1).
 -- Loads the real ACE 0.9.6.21b monkey_patches/ace_presence_service.lua (workshop 1577375188), mixes it into a fake stock
 -- PresenceService, loads stonehearth_expanded_ace, then:
 --  A. applied; with the presence component there, 2,000 random states (is_multiplayer true / false / nil, set in

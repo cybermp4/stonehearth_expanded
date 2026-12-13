@@ -30,8 +30,8 @@
    if (!window.App || App._shexpLauncherCheck) { return; }
    App._shexpLauncherCheck = true;
 
-   var EXPECTS = '1.0.0';                 // the stonehearth_expanded.dll version this script ships with
-   var DISPLAY = '1.0';               // the name players see for EXPECTS (the launcher's Product.DisplayName; '' = the version)
+   var EXPECTS = '1.1.0';                 // the stonehearth_expanded.dll version this script ships with
+   var DISPLAY = '1.1';               // the name players see for EXPECTS (the launcher's Product.DisplayName; '' = the version)
    // The only place the download pages are written. github: the main page (menu link, "Get Stonehearth Expanded").
    // nexus: the Nexus Mods page exists but is not published yet - fill it in then; it adds a "Nexus Mods" button to
    // pop-ups A and C. Empty = no link, no button.
@@ -118,7 +118,7 @@
    // instead of "Get Stonehearth Expanded" (user, beta 2 play test L10: it is installed, there is nothing to get), and a
    // click shows pop-up B's explanation (how to start it with Expanded) instead of the download page.
    var notRunning = function(version) { return !version && baked; };
-   // (this build's version by its display name, "1.0"; any other version as it is: a mismatch stays visible)
+   // (this build's version by its display name, "1.1"; any other version as it is: a mismatch stays visible)
    var shownVersion = function(version) { return version === EXPECTS && DISPLAY ? DISPLAY : version; };
    var linkText = function(version) {
       return version ? T('launcher_check.link_version', 'Stonehearth Expanded __version__', { version: shownVersion(version) })

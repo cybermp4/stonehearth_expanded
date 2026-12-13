@@ -8,7 +8,7 @@
 --     buffs component's destroy): stock throws "attempt to index field '_ref_counts' (a nil value)" and never reaches
 --     the injector's observers / components; patched returns, removes them as a normal destroy does, makes no task
 --     group call, one log line for the 1st and every 100th
---  C. switched off (= false) / moved stock function: not applied, stock untouched (AOC installed: applied, AOC has no fix of this bug; aoc-best-of)
+--  C. switched off (= false) / moved stock function: not applied, stock untouched (the other mod installed: applied, the other mod has no fix of this bug; best-of)
 -- Usage: luarun.exe <lua dll> ai_destroyed_task_group_test.lua <stock ai_component.lua> <stock ai_injector.lua>
 --        <stock reference_counter.lua> <stonehearth_expanded_bugfix_server.lua>
 local AIC_PATH, INJ_PATH, RC_PATH, MOD_PATH = arg[1], arg[2], arg[3], arg[4]
@@ -68,7 +68,7 @@ end
 local function apply(AIC, opts)
    opts = opts or {}
    W.log, W.switch = {}, opts.switch
-   _G.aoc = opts.aoc and {} or nil
+   _G.aoc = opts.other_mod and {} or nil
    _G.stonehearth_expanded_bugfix = nil
    radiant.mods = { require = function(p) if p == 'stonehearth.components.ai.ai_component' then return AIC end return nil end,
                     load_script = function(p) error('not stubbed ' .. p) end }
@@ -172,9 +172,9 @@ local off_fn = OAIC.remove_personal_task_group
 apply(OAIC, { switch = false })
 expect(has('ai_destroyed_task_group: NOT applied (off (mods.stonehearth_expanded_bugfix.ai_destroyed_task_group = false))') and OAIC.remove_personal_task_group == off_fn, 'C: off')
 local AAIC = load_world()
-local aoc_fn = AAIC.remove_personal_task_group
-apply(AAIC, { aoc = true })
-expect(has('ai_destroyed_task_group: applied') and AAIC.remove_personal_task_group ~= aoc_fn, 'C: AOC: applied (AOC has no fix of this bug)')
+local twin_fn = AAIC.remove_personal_task_group
+apply(AAIC, { other_mod = true })
+expect(has('ai_destroyed_task_group: applied') and AAIC.remove_personal_task_group ~= twin_fn, 'C: the other mod: applied (the other mod has no fix of this bug)')
 local saved = AIC_SRC
 AIC_SRC = '\n' .. saved
 local MAIC = load_world()

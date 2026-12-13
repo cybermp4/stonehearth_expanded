@@ -1,0 +1,11 @@
+SHEXPDIFF 1
+base 6D01C57B9E36DCBC49DF6B11820061DBDA0439CD4EA3E62E44485701B4A8A29C 1460
+result BA7C1487D211F113FC4444DAB272368C74F4B29BBCBC3653D2F3C25DFD8B40F5 1460
+@ 14 1 1
+local stonehearth_expanded_baked_ok, stonehearth_expanded_baked = pcall(require, 'stonehearth.stonehearth_expanded.baked'); stonehearth_expanded_baked_ok = stonehearth_expanded_baked_ok and type(stonehearth_expanded_baked) == 'table'   -- [stonehearth_expanded] base-game fixes baked into this file (baked.lua explains the lines)
+@ 1096 1 1
+local function stonehearth_expanded_with_data(bids) local kept = {} for bid, v in pairs(bids) do if stonehearth.building:has_data(bid) then kept[bid] = v elseif stonehearth_expanded_baked_ok then stonehearth_expanded_baked.ran('add_hole_guard', 'the hole tool named a structure that has no building data any more: the hole is cut in the others only') end end return kept end   -- [stonehearth_expanded] add_hole_guard
+@ 1098 1 1
+   local datum = _get_datum(stonehearth_expanded_with_data(bids))   -- [stonehearth_expanded] add_hole_guard: for a structure deleted while the hole tool was open, stock's get_data asserted "no data for bid" (building_service.lua:144) and failed the whole edit; has_data is that assert's own test
+@ 1106 1 1
+if stonehearth_expanded_baked_ok then stonehearth_expanded_baked.own('add_hole_guard', mutation_utils, 'add_hole', mutation_utils.add_hole, { 'v1556_errguards2.lua' }, { switch = false }) end   -- [stonehearth_expanded]

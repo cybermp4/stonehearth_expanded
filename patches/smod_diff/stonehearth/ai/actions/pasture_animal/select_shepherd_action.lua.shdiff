@@ -1,0 +1,14 @@
+SHEXPDIFF 1
+base 63B212BBD4F87C46CC6C07A553F952F7D6D8CAEC28248EBC96C98078ACF29F4A 42
+result 5CC32A616A9D692C2D880BBA87F770D10F7107435600176BCB58682D5F610C9B 42
+@ 2 1 1
+local stonehearth_expanded_baked_ok, stonehearth_expanded_baked = pcall(require, 'stonehearth.stonehearth_expanded.baked'); stonehearth_expanded_baked_ok = stonehearth_expanded_baked_ok and type(stonehearth_expanded_baked) == 'table'   -- [stonehearth_expanded] base-game fixes baked into this file (stonehearth_expanded/baked.lua explains them)
+@ 12 1 1
+   self._ai = ai   self._stonehearth_expanded_output = false   -- [stonehearth_expanded] follow_revoke: whether this thinking set a think output (:29-31)
+@ 25 1 1
+if stonehearth_expanded_baked_ok then stonehearth_expanded_baked.own('follow_revoke', SelectShepherd, 'start_thinking', SelectShepherd.start_thinking, { 'v981_followrevoke.lua' }) end   -- [stonehearth_expanded]
+@ 30 2 2
+         })   self._stonehearth_expanded_output = true
+   elseif self._stonehearth_expanded_output and stonehearth_expanded_baked_ok and stonehearth_expanded_baked.on('follow_revoke') then self._stonehearth_expanded_output = false self._ai:clear_think_output() stonehearth_expanded_baked.ran('follow_revoke', 'an animal told to stay no longer waits to follow its shepherd') end   -- [stonehearth_expanded] follow_revoke: stock ignores a "stop following" status (set_following(false), shepherded_animal_component.lua:169-179), so a think output set earlier stayed and the animal could still set off after the shepherd; it is cleared here
+@ 33 1 1
+if stonehearth_expanded_baked_ok then stonehearth_expanded_baked.own('follow_revoke', SelectShepherd, '_on_follow_changed', SelectShepherd._on_follow_changed, { 'v981_followrevoke.lua' }) end   -- [stonehearth_expanded]

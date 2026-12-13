@@ -1,5 +1,5 @@
 -- Offline test for stonehearth_expanded_aifix recipe_listen_one (exact but for the order among the hearthlings; on by
--- default; AOC idea v1384, clean-room; docs\aoc_perf_items.md item 3). Runs the same random scenario on the REAL stock
+-- default; the other mod idea v1384, clean-room; our notes item 3). Runs the same random scenario on the REAL stock
 -- appeal_component.lua (loaded under its own name) in two worlds: S = stock, F = the same file with the REAL
 -- stonehearth_expanded_aifix_server.lua applied (as the baked file). Both use an emulation of the engine's EventManager
 -- (as task_listen_index_test: listeners keyed by a global id, dispatched in a hash order of that id, snapshot at dispatch,
@@ -189,7 +189,7 @@ local function new_world(seed, fixed, cfg, opts)
       W.AppealComponent.activate = assert(loadstring('return function(self) end', '@other_mod/appeal_patch.lua'))()
    end
    if fixed then
-      env.aoc = opts.aoc and {} or nil
+      env.aoc = opts.other_mod and {} or nil
       setfenv(assert(loadstring(MOD_SRC, '@stonehearth/stonehearth_expanded/aifix_server.lua')), env)()
       radiant.events.trigger(radiant, 'radiant:required_loaded')
       env.aoc = nil
@@ -406,8 +406,8 @@ do
    expect(has(W, 'recipe_listen_one: NOT applied (off (mods.stonehearth_expanded_aifix.recipe_listen_one = false))'), 'off')
    W.spawn(1, {}); W.spawn(2, {})
    expect(W.count_listeners(W.radiant, RL_EVENT) == 2, 'off: one engine listener per hearthling')
-   W = new_world(1, true, {}, { aoc = true })
-   expect(has(W, 'recipe_listen_one: NOT applied (AOC is installed)'), 'AOC')
+   W = new_world(1, true, {}, { other_mod = true })
+   expect(has(W, 'recipe_listen_one: NOT applied (another mod is installed)'), 'the other mod')
    W = new_world(1, true, ALONE, { prefix = '\n' })
    expect(has(W, 'recipe_listen_one: NOT applied (AppealComponent:activate is not the stock one'), 'moved file')
    W = new_world(1, true, ALONE, { foreign = true })

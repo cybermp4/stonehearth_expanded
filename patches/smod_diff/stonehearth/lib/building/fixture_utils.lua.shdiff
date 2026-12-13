@@ -1,0 +1,21 @@
+SHEXPDIFF 1
+base 6A3949661C51C62954D05A307A737C4F1040CB1C99FD92723964CDA28BC1D1A6 390
+result 1693B52C292D002F825F9638180C72893BC72BD682901C60071ED1E796D3EEC7 390
+@ 11 1 1
+local stonehearth_expanded_baked_ok, stonehearth_expanded_baked = pcall(require, 'stonehearth.stonehearth_expanded.baked'); stonehearth_expanded_baked_ok = stonehearth_expanded_baked_ok and type(stonehearth_expanded_baked) == 'table'   -- [stonehearth_expanded] base-game fixes baked into this file (baked.lua explains the lines)
+@ 133 1 1
+   local stonehearth_expanded_mob = json.components['mob'] if not stonehearth_expanded_mob and stonehearth_expanded_baked_ok then stonehearth_expanded_baked.ran('fixture_no_mob', 'a fixture without a mob component: its region is placed by its bounds\' centre') end return fixture_utils.rotate_region(region, rotation, stonehearth_expanded_mob and stonehearth_expanded_mob.region_origin)   -- [stonehearth_expanded] fixture_no_mob: stock indexed the missing mob (a script error); no origin = the bounds-centre fallback of _get_region_origin (:37-42), as for a mob without region_origin
+@ 135 1 1
+if stonehearth_expanded_baked_ok then stonehearth_expanded_baked.own('fixture_no_mob', fixture_utils, 'get_bounds_from_uri', fixture_utils.get_bounds_from_uri, {}, { switch = false }) end   -- [stonehearth_expanded]
+@ 162 1 1
+   local stonehearth_expanded_mob = components['mob'] if not stonehearth_expanded_mob and stonehearth_expanded_baked_ok then stonehearth_expanded_baked.ran('fixture_no_mob', 'a fixture without a mob component: its cutter is placed by its bounds\' centre') end return fixture_utils.rotate_region(region, rotation, stonehearth_expanded_mob and stonehearth_expanded_mob.region_origin)   -- [stonehearth_expanded] fixture_no_mob: as :134 (FixtureData:__init calls this first, fixture_data.lua:57)
+@ 164 1 1
+if stonehearth_expanded_baked_ok then stonehearth_expanded_baked.own('fixture_no_mob', fixture_utils, 'get_cutter_from_uri', fixture_utils.get_cutter_from_uri, {}, { switch = false }) end   -- [stonehearth_expanded]
+@ 167 1 1
+   local stonehearth_expanded_mob = json.components and json.components['mob'] if not stonehearth_expanded_mob and stonehearth_expanded_baked_ok then stonehearth_expanded_baked.ran('fixture_no_mob', 'a fixture without a mob component: its bounds origin is its bounds\' centroid') end local o = stonehearth_expanded_mob and stonehearth_expanded_mob.region_origin   -- [stonehearth_expanded] fixture_no_mob: stock indexed the missing mob (the decoration tool, decoration_tool.lua:39, and the fixture widget, fixture_widget.lua:151/:214, stopped with an error); no origin = the centroid fallback below (:170-173)
+@ 176 1 1
+if stonehearth_expanded_baked_ok then stonehearth_expanded_baked.own('fixture_no_mob', fixture_utils, 'bounds_origin_from_entity', fixture_utils.bounds_origin_from_entity, { 'v1548_errguards.lua' }, { switch = false }) end   -- [stonehearth_expanded]
+@ 179 1 1
+   local stonehearth_expanded_mob = json.components and json.components['mob'] local o = stonehearth_expanded_mob and stonehearth_expanded_mob.model_origin   -- [stonehearth_expanded] fixture_no_mob: as :168 (the fixture widget calls this right after bounds_origin_from_entity, fixture_widget.lua:152/:215); no origin = Point3(0, 0, 0) below (:182-184)
+@ 187 1 1
+if stonehearth_expanded_baked_ok then stonehearth_expanded_baked.own('fixture_no_mob', fixture_utils, 'model_origin_from_entity', fixture_utils.model_origin_from_entity, {}, { switch = false }) end   -- [stonehearth_expanded]

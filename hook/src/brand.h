@@ -19,6 +19,9 @@ static disp_t g_orig;
 static volatile LONG64 g_served;
 static bool g_answerBrand;
 static uint8_t* g_eng;
+// the engine's Client object, as the dispatcher last saw it (one object for the whole session; gfx.h reads its UI screen
+// for the title / loading screen frame cap, menu_fps)
+static void* volatile g_client;
 // set by gfx::install; may put up to 15 characters of text into `reply` (sent back as the response body)
 static void (*g_gfxCmd)(const char* path, size_t n, char* reply, size_t replyCap);
 // set by stonehearth_expanded.cpp when ui_host was requested (ui_remote.h uiremote::StatusCode): the interface engine status
@@ -110,6 +113,7 @@ static void answer(uint8_t* req, char* p) {
 }
 
 static uint64_t hk_dispatch(void* client, uint8_t* req, void* deferred) {
+    if (client && client != g_client) g_client = client;
     size_t size = *(size_t*)(req + 0x10), cap = *(size_t*)(req + 0x18);
     if (size >= sizeof(kOldRoute) - 1 && size < kPresenceMax && cap >= size) {
         char* const raw = cap > 15 ? *(char**)req : (char*)req;   // the engine's buffer: answer() writes kReal into it
