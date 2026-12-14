@@ -1,3 +1,10 @@
+
+<p align="center">
+  <img src="stonehearth-expanded-banner.png"
+       alt="Stonehearth Expanded"
+       width="100%">
+</p>
+
 # Stonehearth Expanded
 
 Stonehearth Expanded makes **Stonehearth** run better and use less memory. It fixes engine-level bugs and memory leaks

@@ -27,6 +27,8 @@ public sealed class GameAssets {
     public static readonly Rectangle FrameSrc = new Rectangle(5, 70, 1906, 1003);
     public const int FrameTop = 28, FrameRight = 27, FrameBottom = 57, FrameLeft = 26, FrameEdge = 256;
     public readonly Dictionary<string, Image> Buttons = new Dictionary<string, Image>();   // grey gold hover green red warn blue
+    // the main page's link icons (embedded: assets\links, in the logos' colours, user 2026-12-14): steam discord github kofi
+    public readonly Dictionary<string, Image> Links = new Dictionary<string, Image>();
     public FontFamily Grobold, Autour;
     // the game UI's own mouse cursors (user request 2026-11-22): base.less .arrowCursor / .handCursor
     public System.Windows.Forms.Cursor Arrow, Hand;
@@ -37,6 +39,10 @@ public sealed class GameAssets {
     public static GameAssets Load(string game, int background = 0) {
         var a = new GameAssets();
         a.Town = Embedded("banner_town.jpg");
+        foreach (var n in new[] { "steam", "discord", "github", "kofi" }) {
+            var li = Embedded("link_" + n + ".png");
+            if (li != null) a.Links[n] = li;
+        }
         if (game == null) return a;
         foreach (var smod in new[] { Path.Combine(game, "mods", "stonehearth.smod"), Path.Combine(game, "stonehearth_expanded", "smods", "original", "stonehearth.smod"), Path.Combine(game, "stonehearth_expanded", "smods", "patched", "stonehearth.smod") }) {
             if (!File.Exists(smod)) continue;

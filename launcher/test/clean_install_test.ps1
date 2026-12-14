@@ -677,8 +677,11 @@ public static class ShexpClean {
         function LinkCount { JS '$("#shexpLauncherLink").length' }
         # the Workshop copy's menu button (case A, user 2026-11-28): 'count|text|the row before it|small links'
         function GetButton { JS '$("#shexpGetButton").length + "|" + $("#shexpGetButton").text() + "|" + $("#shexpGetDiv").prev().attr("id") + "|" + $("#shexpLauncherLink").length' }
-        # the open pop-up's buttons, 'a|b|c'
-        $PopupButtonsJS = '$("#confirmView button:visible").map(function(){ return $(this).text().trim(); }).get().join("|")'
+        # pop-up A's buttons, 'a|b|c': only the dialog that holds pop-up A's text. Every game dialog is a #confirmView: on a PC
+        # that also subscribes the real Workshop item (the test's copy above is a second stonehearth_expanded), the game's
+        # "Module Conflicts Detected!" dialog is open too, and its "Yes, proceed." was read as pop-up A's (2026-12-14). [id=...],
+        # not #confirmView: jQuery 2.1.4 (the game's) gives only the FIRST element of an id selector, :visible or not
+        $PopupButtonsJS = '$("[id=confirmView]:visible").filter(function(){ return /needs its launcher/.test($(this).text()); }).find("button:visible").map(function(){ return $(this).text().trim(); }).get().join("|")'
         # the menu link's place: on screen, and no other visible text / control under or over it (coordinator 2026-11-22: it
         # was drawn over ACE's "Support ACE!" line). 'free <l,t,r,b> of <w>x<h> in <parent>' or what is wrong.
         $LinkPlaceJS = @'

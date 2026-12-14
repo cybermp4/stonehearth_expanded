@@ -1,0 +1,41 @@
+SHEXPDIFF 1
+base 956F02AB4A9BF91B5AEC1C8355B37C4D7022C0B7142086A569245FADDA029963 787
+result 7D796C3ECF5BBC578BC12BC642B8874F4E59FB582EFF55EC21B2C5F121CB794B 823
+@ 3 0 22
+// Stonehearth Expanded citizens_job_title (1.1.1, a player's report 2026-12-14; on by default): the job title under the
+// selected hearthling's name (its unit_info description) kept the old job after a change of job, until another
+// hearthling was clicked or the save was loaded again. Low-level hearthlings of every job share one title text,
+// "Apprentice [job name]" (base_human.json's starting_level_title), so footman -> archer changes only the job name in
+// it; the i18n_key helper draws again only when its text changes, not when the job name it fills in does. The
+// character sheet has the game's own fix for this (citizen_character_sheet.js _updateJobDescription: clear the text and
+// set it back); this window now does the same when the selected hearthling's job name or level changes. ACE replaces
+// this file with its own copy: stonehearth_expanded_ace fixes that one (PATCH 220). The switch
+// mods.stonehearth.stonehearth_expanded_citizens_job_title is read once at load by the rule of all our mods (off = false /
+// 0 / "0" / "false" / "off", on = true / 1 / "1" / "true" / "on", unset = on, anything else = on with a console line).
+var shexpCitizensJobTitle = { on: true, counts: {} };
+(function (key) {
+   radiant.call('radiant:get_config', key).done(function (o) {
+      var v = o ? o[key] : undefined, s = typeof v === 'string' ? v.replace(/^\s+|\s+$/g, '').toLowerCase() : v;
+      if (s === false || s === 0 || s === '0' || s === 'false' || s === 'off') { shexpCitizensJobTitle.on = false; return; }
+      if (!(v === undefined || v === null || s === true || s === 1 || s === '1' || s === 'true' || s === 'on')) {
+         console.log('Stonehearth Expanded: setting ' + key + ' = ' + String(v) + ' is not a switch value (off: false / 0 / "0" / ' +
+               '"false" / "off"; on: true / 1 / "1" / "true" / "on"); its default (on) is used');
+      }
+   });
+})('mods.stonehearth.stonehearth_expanded_citizens_job_title');
+
+@ 222 0 14
+
+   // Stonehearth Expanded citizens_job_title (see the top of this file): the title text set again, so it is drawn with
+   // the new job name / level (the same steps as the character sheet's _updateJobDescription)
+   _shexpRefreshJobTitle: function() {
+      if (!shexpCitizensJobTitle.on) {
+         return;
+      }
+      var description = this.get('selected.stonehearth:unit_info.description');
+      if (description) {
+         this.set('selected.stonehearth:unit_info.description', '');
+         this.set('selected.stonehearth:unit_info.description', description);
+         shexpCitizensJobTitle.counts['title drawn again'] = (shexpCitizensJobTitle.counts['title drawn again'] || 0) + 1;
+      }
+   }.observes('selected.stonehearth:job.curr_job_name', 'selected.stonehearth:job.curr_job_level'),

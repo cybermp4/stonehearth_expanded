@@ -30,8 +30,8 @@
    if (!window.App || App._shexpLauncherCheck) { return; }
    App._shexpLauncherCheck = true;
 
-   var EXPECTS = '1.1.0';                 // the stonehearth_expanded.dll version this script ships with
-   var DISPLAY = '1.1';               // the name players see for EXPECTS (the launcher's Product.DisplayName; '' = the version)
+   var EXPECTS = '1.1.1';                 // the stonehearth_expanded.dll version this script ships with
+   var DISPLAY = '';                   // the name players see for EXPECTS (the launcher's Product.DisplayName; '' = the version)
    // The only place the download pages are written. github: the main page (menu link, "Get Stonehearth Expanded").
    // nexus: the Nexus Mods page exists but is not published yet - fill it in then; it adds a "Nexus Mods" button to
    // pop-ups A and C. Empty = no link, no button.

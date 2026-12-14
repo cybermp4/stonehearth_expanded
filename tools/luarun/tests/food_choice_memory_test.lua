@@ -45,6 +45,7 @@ _G.radiant = {
                  return { destroy = function() end } end },
    on_game_loop_once = function(_, fn) local t = { fn = fn, alive = true }; function t:destroy() self.alive = false end; W.loop[#W.loop + 1] = t; return t end,
    get_realtime = function() return W.now end,
+   gamestate = { now = function() return W.now end },   -- (PATCH 44's restart, 1.1.1: game ms since the last publish)
    entities = { exists = function(e) return e ~= nil and e.valid end, exists_in_world = function(e) return e ~= nil and e.valid and e.in_world end,
                 get_world_grid_location = function() return { x = 0, y = 0, z = 0 } end },
 }

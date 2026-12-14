@@ -9,7 +9,8 @@
 --  43 restock_watchdog_spread the two watchdogs of an inventory start after distinct 1-29 minute offsets, then ACE's
 --                             30-minute interval; destroy() before the start stops both; calendar method restored
 --  44 best_item_consistent    a better item found after the search ran out is not replaced by the old item at the next
---                             exhausted(); an identical re-publish is skipped
+--                             exhausted(); an identical re-publish is skipped; once the plan has not started for
+--                             best_item_restart_ms (default 15000 game ms) the next identical one goes through (issue 19); 0 = never
 --  46 consumable_use_once     the consumable is destroyed before the use effect (ACE: after)
 --  48 cistern_roof_recheck    a roof built / removed during rain changes the fill rate at the next game loop after the
 --                             change in the terrain's water-tight region over its column (D.0 2026-12-12), else at the
@@ -21,6 +22,7 @@
 -- Usage: luarun.exe <lua dll> ace_batch2_fixes_test.lua <stock stonehearth dir> <ACE stonehearth_ace dir> <radiant dir>
 --        <stonehearth_expanded_ace_server.lua> [mutation]
 --   mutation = rating   PATCH 40 counts reserved items again: must FAIL;  realign   PATCH 44 does not realign: must FAIL
+--   mutation = norestart  PATCH 44 never lets an identical result through: must FAIL
 --   mutation = space    PATCH 42 ignores "has room again": must FAIL
 --   mutation = destroyspan  PATCH 48 reads WSC.destroy again (ACE's class library's wrapper): must FAIL
 --   mutation = roofall | roofnow | v368 | traceleak  PATCH 48: every change re-checks every cistern / at once in the trace /
@@ -37,6 +39,7 @@ local function mutate(from, to)
    MOD_SRC = MOD_SRC:sub(1, s - 1) .. to .. MOD_SRC:sub(e + 1)
 end
 if MUTATION == 'rating' then mutate("                  if not stonehearth.ai:can_acquire_ai_lease(item, entity, owner_player_id) then\n                     reserved = reserved + 1\n                     return\n                  end\n", '')
+elseif MUTATION == 'norestart' then mutate('if restart_ms <= 0 or t0 == nil or now() - t0 < restart_ms then', 'if true then')
 elseif MUTATION == 'realign' then mutate('         self._best_item, self._best_rating = item, rating\n         self._stonehearth_expanded_rating = rating', '         self._stonehearth_expanded_rating = rating')
 elseif MUTATION == 'space' then mutate('               else\n                  room_again(self, key)\n', '')
 elseif MUTATION == 'destroyspan' then mutate("(rawget(WSC, '__user_destroy') or WSC.destroy)", 'WSC.destroy')
@@ -128,7 +131,7 @@ local function world(on, ace_cls)
       get_realtime = function() return 0 end,
       on_game_loop_once = on_loop,
       set_realtime_interval = function() return { destroy = function() end } end,
-      gamestate = { now = function() return 0 end },
+      gamestate = { now = function() return W.gnow or 0 end },
       terrain = { is_supported = function() return true end,
                   get_terrain_component = function()                     -- PATCH 48: the water-tight region's delta trace
                      return { trace_water_tight_region_delta = function(_, name, cat)
@@ -501,8 +504,11 @@ do
 end
 
 -- 44 ----------------------------------------------------------------------------------------------------------------------
-local function best(on)
+local function best(on, restart)
+   -- (the switch is read when the fix is applied, inside world(): set it before, through PRE)
+   if restart ~= nil then PRE = function(w) w.config['mods.stonehearth.stonehearth_expanded_best_item_restart_ms'] = restart end end
    world(on)
+   PRE = nil
    local consider, exhausted
    local finder = { find_reachable_entity_type = function(_, loc, filter, c, opts) consider, exhausted = c, opts.exhausted_cb; return { destroy = function() end } end }
    local walker = ent('walker')
@@ -519,11 +525,20 @@ local function best(on)
    local A_, B_, C_, D_ = ent('item_a'), ent('item_b'), ent('item_c'), ent('item_d')
    ratings[A_], ratings[B_], ratings[C_], ratings[D_] = 0.5, 0.8, 0.1, 0.2
    consider(A_); exhausted(); consider(B_); consider(C_); consider(D_)
+   -- issue 19: the plan has not started; 14.999 game s later the repeat is still skipped, at 15 s it goes through (a
+   -- restart of the later steps, as in ACE), and the next one is skipped again until another 15 s have passed
+   W.gnow = 14999; exhausted()
+   W.gnow = 15000; exhausted(); exhausted()
+   W.gnow = 29999; exhausted()
+   W.gnow = 30000; exhausted()
    return table.concat(log, ', ')
 end
-local e0, e1 = best(false), best(true)
-expect(e0 == 'set item_a 0.5, clear, set item_b 0.8, clear, set item_a 0.8', 'PATCH 44: ACE publishes the old item with the new rating: ' .. e0)
-expect(e1 == 'set item_a 0.5, clear, set item_b 0.8', 'PATCH 44: ours keeps item_b, skips the identical re-publish: ' .. e1)
+local e0, e1, e2 = best(false), best(true), best(true, 0)
+expect(e0 == 'set item_a 0.5, clear, set item_b 0.8, clear, set item_a 0.8, clear, set item_a 0.8, clear, set item_a 0.8, clear, set item_a 0.8, clear, set item_a 0.8, clear, set item_a 0.8',
+       'PATCH 44: ACE publishes the old item with the new rating, at every repeat: ' .. e0)
+expect(e1 == 'set item_a 0.5, clear, set item_b 0.8, clear, set item_b 0.8, clear, set item_b 0.8',
+       'PATCH 44: ours keeps item_b, skips identical re-publishes, restarts a plan not started for 15 game s: ' .. e1)
+expect(e2 == 'set item_a 0.5, clear, set item_b 0.8', 'PATCH 44 with best_item_restart_ms = 0: never restarts (1.1.0): ' .. e2)
 
 -- 46 ----------------------------------------------------------------------------------------------------------------------
 local function drink(on, usable)

@@ -113,6 +113,9 @@
 //   planter_unlock_sort    PATCH 211 (gameplay UI, needs a play test): the herbalist planter's crop list, sorted
 //                          before the farmer job info arrived, kept unlocked crops between locked ones. It is sorted again
 //                          (ACE's order: unlocked first) once the unlock data is there.
+//   citizens_job_title     PATCH 220 (on by default; 1.1.1, a player's report 2026-12-14): the citizens window kept the
+//                          selected hearthling's old job title after a change of job (footman -> archer). It is drawn
+//                          again when the job name or level changes (the base game's own fix of its character sheet).
 // Also a Settings row (no fix): Sound tab "Restore default main menu music" for PATCH 25 (1.1 item 1, at the end).
 (function () {
    var U = window.ShExpAceUi = window.ShExpAceUi || {};
@@ -1883,6 +1886,32 @@
       name: 'planter_unlock_sort', guard: true, cls: 'AcePlanterTypePaletteView',
       expect: { _updateLockedCrops: '954/700e637f', _sortWithoutQuality: '692/0be853c0' },
       install: function (C, P, name) { installPlanterUnlockSort(C, name); }
+   });
+
+   // ---------------------------------------------------------------------------------------------------------------------
+   // PATCH 220 citizens_job_title (1.1.1, a player's report 2026-12-14; a base-game bug, our baked stock citizens.js has
+   // the same fix): ACE ui/game/citizens/citizens.js, App.StonehearthCitizensView. The job title under the selected
+   // hearthling's name ({{i18n_key view.selected.stonehearth:unit_info.description self=view.selected}}) kept the old job
+   // after a change of job, until another hearthling was clicked or the save was loaded again. Low-level hearthlings of
+   // every job share one title text, "Apprentice [job name]" (base_human.json's starting_level_title), so footman ->
+   // archer changes only the job name in it, and the i18n_key helper draws again only when its text changes. The text is
+   // now set again (cleared, then back: the steps of the character sheet's own _updateJobDescription) when the selected
+   // hearthling's job name or level changes. setSelectedCitizen (sets 'selected') is checked: another ACE stands down.
+   fixes.push({
+      name: 'citizens_job_title', guard: true, cls: 'StonehearthCitizensView',
+      expect: { setSelectedCitizen: '1038/3fb26d2c' },
+      install: function (C, P, name) {
+         C.reopen({
+            _shexpRefreshJobTitle: function () {
+               var description = this.get('selected.stonehearth:unit_info.description');
+               if (description) {
+                  this.set('selected.stonehearth:unit_info.description', '');
+                  this.set('selected.stonehearth:unit_info.description', description);
+                  count(name, 'title drawn again');
+               }
+            }.observes('selected.stonehearth:job.curr_job_name', 'selected.stonehearth:job.curr_job_level')
+         });
+      }
    });
 
    // ---------------------------------------------------------------------------------------------------------------------

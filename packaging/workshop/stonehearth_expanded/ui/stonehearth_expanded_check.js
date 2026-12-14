@@ -36,8 +36,8 @@ if (!(window.App && window.App._shexpBakedUi)) {
    if (!window.App || App._shexpLauncherCheck) { return; }
    App._shexpLauncherCheck = true;
 
-   var EXPECTS = '1.1.0';                 // the stonehearth_expanded.dll version this script ships with
-   var DISPLAY = '1.1';               // the name players see for EXPECTS (the launcher's Product.DisplayName; '' = the version)
+   var EXPECTS = '1.1.1';                 // the stonehearth_expanded.dll version this script ships with
+   var DISPLAY = '';                   // the name players see for EXPECTS (the launcher's Product.DisplayName; '' = the version)
    // The only place the download pages are written. github: the main page (menu link, "Get Stonehearth Expanded").
    // nexus: the Nexus Mods page exists but is not published yet - fill it in then; it adds a "Nexus Mods" button to
    // pop-ups A and C. Empty = no link, no button.
@@ -332,7 +332,7 @@ if (!(window.App && window.App._shexpBakedUi)) {
 // stonehearth_expanded_update_notice). English only: the installed copy's texts do not know it.
 window.App._shexpUpdateNotice = true;
 (function() {
-   var NEWEST = '1.1.0', NAME = '1.1', PAGE = 'https://github.com/cybermp4/stonehearth_expanded/releases', KEY = 'stonehearth_expanded_update_notice';
+   var NEWEST = '1.1.1', NAME = '1.1.1', PAGE = 'https://github.com/cybermp4/stonehearth_expanded/releases', KEY = 'stonehearth_expanded_update_notice';
    var parse = function(v) { var m = /^(\d+)\.(\d+)\.(\d+)(-[0-9A-Za-z.]+)?$/.exec(String(v || '')); return m ? [+m[1], +m[2], +m[3], m[4] || ''] : null; };
    var older = function(a, b) {   // is a older than b? a pre-release (1.0.0-beta4) is older than its release (1.0.0)
       var x = parse(a), y = parse(b), i;

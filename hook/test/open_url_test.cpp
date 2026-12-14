@@ -1,5 +1,5 @@
 // open_url_test.cpp - offline test of hook\src\open_url.h (the title screen's links in the default browser):
-//   - the fixed table: names [a-z_], unique, short; every address https:// + one of our hosts + a plain path
+//   - the fixed table: names [a-z_], unique, short; every address https:// + one of our hosts + a plain path (+ at most one ?key=number)
 //   - the name lookup: every name found, and a list of near misses / attacks refused (case, slashes, "..", %-escapes,
 //     query / fragment, spaces, NUL, control bytes, whole URLs, other schemes, userinfo@, overlong, prefixes / suffixes)
 //   - the decision: one open per 2 s, refused / busy requests do not take the slot, dry run, a Windows failure
@@ -30,7 +30,7 @@ static bool plain_path_char(char c) {
 
 static void test_table() {
     printf("table (%d links)\n", kLinkCount);
-    const char* hosts[] = { "ko-fi.com", "discord.gg", "discord.com", "github.com" };
+    const char* hosts[] = { "ko-fi.com", "discord.gg", "discord.com", "github.com", "steamcommunity.com" };   // (steamcommunity: the author's Workshop page, 2026-12-13)
     for (int i = 0; i < kLinkCount; i++) {
         const Link& l = kLinks[i];
         std::string n = l.name, u = l.url;
@@ -45,6 +45,20 @@ static void test_table() {
         std::string rest = u.size() > 8 ? u.substr(8) : "";
         size_t slash = rest.find('/');
         std::string host = rest.substr(0, slash), path = slash == std::string::npos ? "" : rest.substr(slash);
+        // one query is allowed, of the form ?<letters>=<digits> (the Workshop page's ?appid=253250); nothing else after '?'
+        size_t qm = path.find('?');
+        std::string query = qm == std::string::npos ? "" : path.substr(qm + 1);
+        if (qm != std::string::npos) path = path.substr(0, qm);
+        bool queryOk = true;
+        if (qm != std::string::npos) {
+            size_t eq = query.find('=');
+            queryOk = eq != std::string::npos && eq > 0 && eq + 1 < query.size();
+            for (size_t k = 0; queryOk && k < query.size(); k++) {
+                char c = query[k];
+                queryOk = k < eq ? (c >= 'a' && c <= 'z') : k == eq ? c == '=' : (c >= '0' && c <= '9');
+            }
+        }
+        CHECK(queryOk, "%s: no query, or one ?<letters>=<digits>", l.url);
         bool known = false;
         for (const char* h : hosts) known = known || host == h;
         CHECK(known, "%s: host '%s' is one of ours", l.url, host.c_str());
@@ -52,8 +66,8 @@ static void test_table() {
         for (char c : path) pathOk = pathOk && plain_path_char(c);
         CHECK(pathOk, "%s: plain path (letters, digits, _ - / ., no '..', no '//')", l.url);
         CHECK(u.size() < 100 && u.find('@') == std::string::npos && u.find('%') == std::string::npos &&
-              u.find('?') == std::string::npos && u.find('#') == std::string::npos && u.find('\\') == std::string::npos,
-              "%s: no @ %% ? # or backslash", l.url);
+              u.find('?') == u.rfind('?') && u.find('#') == std::string::npos && u.find('\\') == std::string::npos,
+              "%s: no @ %% # or backslash, at most one ?", l.url);
         CHECK(l.what && l.what[0], "%s: has a description", l.name);
     }
 }
@@ -212,7 +226,7 @@ static void test_scripts(const std::string& root) {
         // the route prefix the scripts call is the hook's (brand.h kOpenUrl)
         CHECK(src.find("/stonehearth/ui/stonehearth_expanded_hook/open_url/") != std::string::npos, "%s: calls .../open_url/", f);
     }
-    for (int i = 0; i < kLinkCount; i++) CHECK(used[i] == 1, "hook link '%s' used by exactly one script entry (%d)", kLinks[i].name, used[i]);
+    for (int i = 0; i < kLinkCount; i++) CHECK(used[i] >= 1, "hook link '%s' used by a script entry (%d)", kLinks[i].name, used[i]);
     // brand.h's prefix
     std::string brand = read_file(root + "\\hook\\src\\brand.h");
     CHECK(brand.find("kOpenUrl[] = \"/stonehearth/ui/stonehearth_expanded_hook/open_url/\"") != std::string::npos, "brand.h kOpenUrl is the scripts' prefix");

@@ -105,7 +105,7 @@ This Workshop item is only a reminder:
 - Stonehearth Expanded not installed: a short message on the title screen and a "Get Stonehearth Expanded" button
   under Mods, both to the download page.
 - An older Stonehearth Expanded installed: a message that version $newestName is out, with a link to the release page.
-- This version or a newer one installed: it does nothing, and you can unsubscribe from it.
+- This version or a newer one installed: it does nothing. The launcher keeps you subscribed, so the next update's reminder reaches you.
 Each message has a "Don't show again" button.
 
 "@
@@ -143,7 +143,7 @@ To upload (the user, when ready):
 
 '@
 $want['..\workshop_description.txt'] = @'
-[h1]Stonehearth Expanded 1.1[/h1]
+[h1]Stonehearth Expanded 1.1.1[/h1]
 Stonehearth Expanded makes Stonehearth run faster, stutter less, use less memory and load quicker, and fixes many bugs, crashes and memory leaks of the base game and of Stonehearth ACE. It works with and without ACE, and your saves stay compatible with the base game.
 
 [b]Subscribing to this item does not install Stonehearth Expanded.[/b] Most of its work happens in the game's program files, which a Workshop mod cannot change, so it is a separate download with its own small launcher: [url=https://github.com/cybermp4/stonehearth_expanded/releases]get it on GitHub[/url].
@@ -176,6 +176,7 @@ Same PC, same saves, ACE on, 15 minutes each. Your numbers depend on your PC and
 [h2]Bug fixes[/h2]
 [list]
 [*][b]Crashes:[/b] engine crashes while building and in long sessions, and the black screen at start-up.
+[*][b]Crafters (new in 1.1.1):[/b] they no longer give up on an ingredient while busy elsewhere, build a ladder to ingredients nobody can reach, show "stuck" with the reason instead of "idle", and try a stuck order again as soon as they can.
 [*][b]Carrying:[/b] hearthlings no longer drop what they carry on the way to a task; backpacks are unloaded into storage, not onto the ground.
 [*][b]Building:[/b] walls with tall door or window holes, digs that stopped until you loaded the save again, and cancelled furniture no longer stall a building.
 [*][b]Combat:[/b] move orders work in big towns, soldiers can rescue downed hearthlings again, chases follow enemies round corners, and with ACE ranged units back away again.
@@ -226,7 +227,7 @@ Also new: tap [b]Left Alt[/b] to show your hearthlings' names, a [b]Refresh[/b] 
 You need Windows 10 or 11 (64-bit) and Stonehearth from Steam. The files are not code-signed yet, so Windows may warn: click "More info", then "Run anyway".
 
 [h2]What this Workshop item does[/h2]
-It is only a reminder. Without the launcher, it shows a short message on the title screen and a "Get Stonehearth Expanded" button under Mods, both to the download page ("Don't show again" turns the message off). With an older version installed, it says that a new version is out. Once the current version is installed, it stays silent, and you can unsubscribe from it.
+It is only a reminder. Without the launcher, it shows a short message on the title screen and a "Get Stonehearth Expanded" button under Mods, both to the download page ("Don't show again" turns the message off). With an older version installed, it says that a new version is out. Once the current version is installed, it stays silent; the launcher keeps it subscribed, so the next update's reminder reaches you.
 If you chose "Play without Expanded" in the launcher, the message appears too: that start is the game without Stonehearth Expanded.
 
 [h2]Problems and ideas[/h2]

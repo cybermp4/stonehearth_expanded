@@ -181,6 +181,14 @@
          "on_text": "All buttons fit (the Combat Expansion layout).",
          "text": "Smaller command buttons in rows when there are more than 4. This PC only."
       },
+      "crafter_ladders": {
+         "label": "Ladders to unreachable ingredients",
+         "off": "Off",
+         "off_text": "Base game: the crafter gives up and tries again later.",
+         "on": "On",
+         "on_text": "The ladders stay. Remove them like any other ladder.",
+         "text": "A crafter whose ingredients lie where nobody can walk builds up to two ladders to them."
+      },
       "follow_camera": {
          "label": "Enable Improved Follow Camera",
          "name": "Improved Follow Camera",
@@ -362,6 +370,10 @@
    "title_corner": {
       "discord_tooltip": "Click to join the ACE Discord!",
       "kofi_tooltip": "Click to support ACE on Ko-fi!",
+      "link_discord": "Stonehearth Expanded Discord",
+      "link_github": "Stonehearth Expanded on GitHub",
+      "link_kofi": "Support the Project on Ko-fi",
+      "link_steam": "Other mods by Cyber",
       "workshop": "Workshop"
    },
    "ui_status": {

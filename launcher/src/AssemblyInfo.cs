@@ -11,4 +11,4 @@ using System.Reflection;
 [assembly: AssemblyDescription(ShExp.Product.Name + " launcher")]
 [assembly: AssemblyProduct(ShExp.Product.Name)]
 [assembly: AssemblyFileVersion(ShExp.Product.FileVersion)]
-[assembly: AssemblyInformationalVersion(ShExp.Product.DisplayName + " (" + ShExp.Product.Version + ")")]
+[assembly: AssemblyInformationalVersion((ShExp.Product.DisplayName == "" ? ShExp.Product.Version : ShExp.Product.DisplayName) + " (" + ShExp.Product.Version + ")")]   // (no name: the version twice)

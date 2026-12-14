@@ -125,6 +125,9 @@ public class Settings {
     // unsubscribes is never asked for again); the changes not written into user_settings.json yet ("<id>:subscribe |
     // unsubscribe | clear", comma-separated: the game was running); the ACE switch not written yet ("on" / "off" / "")
     public bool WorkshopDefaultsOffered = false;
+    // the Workshop ids whose default "subscribe" was offered (1.1.1: a mod added to the table after the first start is
+    // offered once to installs that had their first start already; comma-separated)
+    public string WorkshopOffered = "";
     public string WorkshopPending = "", AceSwitchPending = "";
     public bool AceSubscribeAtPlay = false;   // the first-start default for ACE not installed: the next PLAY asks the game to subscribe to it
     // the ACE-only mods' copies the launcher switched off at a PLAY without ACE ("<source>:<name>", comma-separated):
@@ -156,6 +159,7 @@ public class Settings {
                 case "update_seen_at": s.UpdateSeenAt = v; break;
                 case "workshop_defaults_offered": s.WorkshopDefaultsOffered = b; break;
                 case "workshop_pending": s.WorkshopPending = v; break;
+                case "workshop_offered": s.WorkshopOffered = v; break;
                 case "ace_switch_pending": s.AceSwitchPending = v.ToLowerInvariant(); break;
                 case "ace_subscribe_at_play": s.AceSubscribeAtPlay = b; break;
                 case "ace_mods_turned_off": s.AceModsTurnedOff = v; break;
@@ -199,6 +203,7 @@ public class Settings {
             "# Settings -> Mods (written by the launcher): the first-start Workshop requests were offered (once); changes waiting\r\n" +
             "# for the game to close before they go into user_settings.json\r\n" +
             "workshop_defaults_offered=" + (WorkshopDefaultsOffered ? 1 : 0) + "\r\n" +
+            "workshop_offered=" + (WorkshopOffered ?? "").Trim() + "\r\n" +
             "workshop_pending=" + (WorkshopPending ?? "").Trim() + "\r\n" +
             "ace_switch_pending=" + (AceSwitchPending ?? "").Trim() + "\r\n" +
             "ace_subscribe_at_play=" + (AceSubscribeAtPlay ? 1 : 0) + "\r\n" +

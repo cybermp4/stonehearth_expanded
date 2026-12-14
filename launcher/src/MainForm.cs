@@ -36,6 +36,13 @@ public class MainForm : Form {
     string msgTitle, msgText; List<W> msgButtons;
     bool keepLogs = false, withDumps;   // coordinator decision 2026-11-22: a clean uninstall leaves nothing (the bug report comes before it)
     string reportPath;
+    // the save the player may attach (optional, off by default; user 2026-12-13): the saves newest first, the one chosen
+    bool withSave; List<BugReport.SaveInfo> reportSaves; DateTime reportSavesAt; int reportSaveIdx;
+    BugReport.SaveInfo ReportSave() { return withSave && reportSaves != null && reportSaves.Count > 0 ? reportSaves[Math.Min(reportSaveIdx, reportSaves.Count - 1)] : null; }
+    string SaveText(BugReport.SaveInfo sv) {
+        return L.F("ui.report_save_which", "{0}, saved {1}, {2}", string.IsNullOrWhiteSpace(sv.Town) ? sv.Folder : sv.Town.Trim(),
+                   sv.When.ToString("yyyy-MM-dd HH:mm", System.Globalization.CultureInfo.InvariantCulture), BugReport.Mb(sv.Bytes));
+    }
     List<FileInfo> reportDumps; DateTime reportDumpsAt;   // the report page's crash dumps (BugReport.ReportDumps), listed every few seconds
     BugReport.Saved reportSaved;          // the saved zip (with reportPath): its size, the crash dumps in it and left out
     BugReport.Plan reportPlan;            // the preview: built, not written yet
@@ -50,6 +57,7 @@ public class MainForm : Form {
         public string Tag;    // update | arrow | menuplay: the rising PLAY menu's parts (PlayMenu); drop | langitem: Settings' language list
         public RectangleF? Clip;   // Settings' scrolled part (pixels): drawn and clickable only inside it
         public FontFamily Font;    // a language list item: drawn in its own language's font (null = the page's)
+        public string Icon;        // Kind 6, a link icon: its logo in A.Links (steam discord github kofi); Text is its hover text
     }
     readonly List<W> ws = new List<W>();
     readonly List<string> rows = new List<string>();   // this paint's settings-row titles (the "window shows" log line)
@@ -83,6 +91,8 @@ public class MainForm : Form {
     void BringUp() { TopMost = true; if (!TestInvisible) Activate(); }
 
     readonly string startPage;
+    // --self-update <ver> (Program): started by the update hand-over (SelfUpdate.cs); the window updates the game to it
+    public string SelfUpdateTo;
     public MainForm(AppContext_ c, string page = null) {
         ctx = c; startPage = page;
         Text = Product.Name;
@@ -191,6 +201,9 @@ public class MainForm : Form {
                 if (updatePageOpened) {
                     status = L.F("ui.update_opened", "The page of {0} {1} is open in your browser", Product.Name, Product.Display(ou.Version));
                     sub = L.T("ui.update_opened_sub", "Download and unzip it, start its StonehearthExpanded.exe and press UPDATE there. PLAY above UPDATE starts the installed version.");
+                } else if (CanSelfUpdate()) {
+                    status = L.F("ui.update_online", "Update available: {0} {1} on GitHub (installed: {2})", Product.Name, Product.Display(ou.Version), Product.Display(m.J.Version));
+                    sub = L.T("ui.update_self_sub", "UPDATE downloads and installs it (your saves are backed up first). Point at it, click its arrow or press Up to show PLAY.");
                 } else {
                     status = L.F("ui.update_online", "Update available: {0} {1} on GitHub (installed: {2})", Product.Name, Product.Display(ou.Version), Product.Display(m.J.Version));
                     sub = L.T("ui.update_online_sub", "UPDATE opens the download page. Point at it, click its arrow or press Up to show PLAY.");
@@ -279,6 +292,46 @@ public class MainForm : Form {
         if (onlineUpdate == null || m == null || !m.Installed) return null;
         int? vsInstalled = Versions.Compare(onlineUpdate.Version, m.J.Version);   // (null: a test payload's version, not comparable)
         return Versions.Compare(onlineUpdate.Version, Product.Version) > 0 && (vsInstalled == null || vsInstalled > 0) ? onlineUpdate : null;
+    }
+    // Launcher 1.1 (issue 18): UPDATE downloads the newer release and installs it (SelfUpdate.cs); the release page is the
+    // fallback (no release files to use, running as administrator, a dev build without the stand-in, or a failure)
+    bool CanSelfUpdate() {
+        var u = OnlineUpdate(); string why;
+        return u != null && !Elevation.Elevated() && UpdateCheck.Endpoint(out why) != null && SelfUpdate.Pick(u, AppContext_.SetupFolder(ctx.ExeDir), out why) != null;
+    }
+    void DoUpdateNow() {
+        var u = OnlineUpdate(); if (u == null) return;
+        if (!CanSelfUpdate()) { string why; SelfUpdate.Pick(u, AppContext_.SetupFolder(ctx.ExeDir), out why); Log.W("self-update: not offered (" + (Elevation.Elevated() ? "elevated" : why ?? "no endpoint") + "); the page instead"); DoOpenUpdate(); return; }
+        if (playMenu.Open) { playMenu.Close(); Log.W("window: play menu closed (UPDATE)"); }
+        if (m.GameRunning()) { ShowMessage(StoppedTitle, L.T("su.game_running", "Stonehearth is running. Close the game first, then press UPDATE again."), null); return; }
+        bool setup = AppContext_.SetupFolder(ctx.ExeDir);
+        string installed = m.J.Version, sh = m.Sh, game = m.Game;
+        SelfUpdate.Ready ready = null; string err = null;
+        logShown = true;
+        Log.W("self-update: UPDATE pressed for " + u.Version + " (" + (setup ? "setup install" : "zip install") + ")");
+        Run(L.F("su.getting", "Getting {0} {1}…", Product.Name, Product.Display(u.Version)), () => {
+            try {
+                var r = UpdateCheck.Run(Product.Version, installed);   // (fresh links: GitHub's download links are asked again)
+                if (r.Failed || r.Skipped) throw new StopException(L.F("su.no_list", "GitHub's release list could not be read ({0}).", r.Note));
+                if (r.Newer == null) throw new StopException(L.T("su.gone", "GitHub no longer lists a newer release."));
+                ready = SelfUpdate.Prepare(sh, r.Newer, setup, SetStatus, () => IsDisposed);
+            } catch (Exception e) {
+                err = e is StopException || e is GuardException ? e.Message : L.F("ui.went_wrong", "Something went wrong: {0}", e.Message);
+                Log.W("self-update: stopped: " + e);
+            }
+        }, () => {
+            if (err == null) {
+                try { SelfUpdate.Start(ready, game); }
+                catch (Exception e) { err = L.F("su.start_failed", "The new version could not be started: {0}", e.Message); Log.W("self-update: start: " + e); }
+            }
+            if (err != null) {
+                ShowMessage(L.T("su.failed_title", "Update not installed"), err + "\n\n" + L.T("su.page_instead", "You can still download it from its release page."), null,
+                            new W { Text = L.T("ui.btn_release_page", "Release page"), Style = "blue", Click = () => { Go(Page.Main); DoOpenUpdate(); } });
+                return;
+            }
+            Log.W("self-update: handed over to " + ready.Path + "; this launcher closes");
+            Close();
+        });
     }
     void DoOpenUpdate() {
         var u = OnlineUpdate(); if (u == null) return;
@@ -372,6 +425,13 @@ public class MainForm : Form {
         Presence.Init(ctx.Game); windowOpened = Presence.Now(); Presence.Show(Presence.LauncherText, windowOpened);
         // the update check (its own thread: never delays the window or PLAY)
         StartUpdateCheck();
+        // Launcher 1.1: old update folders go (their own thread); started by the update hand-over, the update runs at once
+        if (m != null && m.Installed) { string sh = m.Sh, from = ctx.ExeDir; new System.Threading.Thread(() => SelfUpdate.Clean(sh, from)) { IsBackground = true, Name = "update clean" }.Start(); }
+        if (SelfUpdateTo != null && m != null && m.Installed && startPage == null) {
+            string t = UpdateTarget();
+            if (t == SelfUpdateTo && !Elevation.Elevated() && InstallSource() != null) { Log.W("self-update: started by the hand-over, updating to " + t); DoInstall(); return; }
+            Log.W("self-update: started by the hand-over for " + SelfUpdateTo + ", but " + (t != null ? t : "no update") + " is offered here; the window waits");
+        }
         if (m != null && m.Installed && startPage != null) {
             if (startPage == "settings") Go(Page.Settings); else if (startPage == "report") Go(Page.Report); else if (startPage == "uninstall") Go(Page.Uninstall);
         }
@@ -445,6 +505,7 @@ public class MainForm : Form {
         // the dimmed pages too); 0.28 layout units per picture pixel: about 7 to 8 at the sides and the top, 16 at the
         // bottom with its ledge (every page's panel ends at y 404 or higher)
         if (A.Frame != null) Draw.WindowFrame(g, A.Frame, full, FrameScale * S);
+        if (page == Page.Main && hover != null && hover.Kind == 6 && ws.Any(w => Same(w, hover))) PaintLinkTip(g, hover);   // (over everything)
         if (logShown) {   // what the player saw on this page (bug reports; gui_test's release-layout check)
             logShown = false;
             // (a button that cannot be pressed now: " [off]"; a checkbox: " [x]" ticked, " [ ]" not)
@@ -455,7 +516,7 @@ public class MainForm : Form {
         // change (a page visit, the bug report's preview buttons, a message after a message)
         // (Settings scrolls: only what can be clicked now, a row scrolled out of view is left out; not while the
         // scrollbar is dragged, its end is logged)
-        string rects = "window rects: " + page + " (" + LW + "x" + LH + "): " + string.Join(" | ", ws.Where(w => (w.Kind == 0 || w.Kind == 1 || w.Kind == 3 || (w.Kind == 2 && w.Corner)) && !string.IsNullOrEmpty(w.Text) && InView(w)).Select(w => w.Kind == 1 ?
+        string rects = "window rects: " + page + " (" + LW + "x" + LH + "): " + string.Join(" | ", ws.Where(w => (w.Kind == 0 || w.Kind == 1 || w.Kind == 3 || w.Kind == 6 || (w.Kind == 2 && w.Corner)) && !string.IsNullOrEmpty(w.Text) && InView(w)).Select(w => w.Kind == 1 ?
             w.Text + "@" + ((w.R.X + X(12.5f)) / S).ToString("0.#", System.Globalization.CultureInfo.InvariantCulture) + "," +
             ((w.R.Y + w.R.Height / 2) / S).ToString("0.#", System.Globalization.CultureInfo.InvariantCulture) :
             w.Text + "@" + ((w.R.X + w.R.Width / 2) / S).ToString("0.#", System.Globalization.CultureInfo.InvariantCulture) + "," +
@@ -500,6 +561,9 @@ public class MainForm : Form {
         return string.Join(PathBreak, lines);
     }
     static readonly Color Muted = Color.FromArgb(0xC8, 0xBC, 0xA4);
+    // the version lines on the main page and in Settings: the mint green of the logo's "EXPANDED" (#97ffdc, GameAssets.cs
+    // BannerLogo; user 2026-12-14, white before that)
+    static readonly Color VersionInk = Color.FromArgb(0x97, 0xFF, 0xDC);
     // a settings row: title + one-line description on the left, buttons on the right (callers add them at y)
     void OptionRow(Graphics g, ref float y, string title, string desc, float textWidth, Color? descColor = null) {
         rows.Add(title);
@@ -525,9 +589,9 @@ public class MainForm : Form {
         string ver = Product.Name + " " + shown + (detail && shown != v ? " (" + v + ")" : "");
         return installed ? ver : L.F("ui.version_not_installed", "{0} (not installed)", ver);
     }
+    // the launcher's own version (issue 18), not Expanded's; the same on the main page and in Settings
     string LauncherVersionText(bool detail = false) {
-        string shown = Product.Display(Product.Version);
-        return L.F("ui.version_launcher", "Launcher {0}", shown + (detail && shown != Product.Version ? " (" + Product.Version + ")" : ""));
+        return L.F("ui.version_launcher", "Launcher {0}", Product.LauncherVersion);
     }
     void PaintMain(Graphics g) {
         var p = Rc(16, 248, LW - 32, 198);
@@ -554,12 +618,12 @@ public class MainForm : Form {
         }
         if (!string.IsNullOrEmpty(sub)) Body(g, sub, Rc(32, subTop, subWidth, 30), 10.5f, Muted);
         rows.Add(statusLine); if (!string.IsNullOrEmpty(sub)) rows.Add(sub);   // ("window shows": the texts too)
-        rows.Add(ExpandedVersionText()); rows.Add(LauncherVersionText());
+        rows.Add(LauncherVersionText()); rows.Add(ExpandedVersionText());
         // progress (indeterminate, only while something runs)
         var track = Rc(32, 340, LW - 64, 10);
         if (busy) ProgressBar(g, track);
-        Body(g, ExpandedVersionText(), Rc(32, 351, 390, 15), 10f, Muted, true);
-        Body(g, LauncherVersionText(), Rc(32, 365, 390, 15), 10f, Muted, true);
+        Body(g, LauncherVersionText(), Rc(32, 351, 390, 15), 10f, VersionInk, true);   // (user 2026-12-14: the launcher on top)
+        Body(g, ExpandedVersionText(), Rc(32, 365, 390, 15), 10f, VersionInk, true);
         // "Play without Expanded" (user 2026-11-23: "Vanilla" read as "no mods at all", but the player's other mods, ACE
         // included, still load). Dark red (user 2026-11-23): the game's own button_red.png (the dark one; button_warn.png
         // is the bright red), white outlined text like PLAY
@@ -579,13 +643,50 @@ public class MainForm : Form {
         // the update check (section 37): a newer release on GitHub makes the big button UPDATE for good; its arrow (right
         // end) and hover open the rising menu with PLAY directly above it (user 2026-12-05); the hint keeps clear of it (above)
         else if (menuUpdate) {
-            ws.Add(new W { R = big, Text = L.T("ui.btn_update", "UPDATE"), Style = "gold", Size = 24, Click = DoOpenUpdate, Tag = "update" });
+            ws.Add(new W { R = big, Text = L.T("ui.btn_update", "UPDATE"), Style = "gold", Size = 24, Click = DoUpdateNow, Tag = "update" });
             ws.Add(new W { R = PlayMenu.ArrowOf(big, X(30), S), Kind = 3, Text = "▲", Tag = "arrow", Click = () => { playMenu.Arrow(); MenuLog(); Invalidate(); } });
             if (playMenu.Open) ws.Add(new W { R = PlayMenu.Above(big), Text = L.T("ui.btn_play", "PLAY"), Style = "green", Size = 26, Click = DoMenuPlay, Tag = "menuplay" });
         }
         else if (installed) Button(big, gameStarted ? L.T("ui.btn_close", "Close") : L.T("ui.btn_play", "PLAY"), gameStarted ? "gold" : "green", 26,
                                   gameStarted ? (Action)Close : DoPlay, !busy || gameStarted);   // the started game's "Close" stays yellow
         else Button(big, update ? L.T("ui.btn_update", "UPDATE") : L.T("ui.btn_install", "INSTALL"), "gold", 24, DoInstall, canInstall && !busy);
+        // the link icons (user 2026-12-13): Steam (the author's other mods) - Discord - GitHub - Ko-fi, in a row at the
+        // picture's lower left just above the panel; a hover text on each (drawn last, PaintLinkTip); always clickable
+        // (a page in the browser changes nothing here). Added after the buttons: "window shows" keeps its order
+        float ix = 24, iy = 248 - 8 - LinkIconH;
+        foreach (var li in new[] {
+                     new[] { "steam", L.T("ui.link_steam", "Other mods by Cyber"), Product.SteamModsUrl },
+                     new[] { "discord", L.T("ui.link_discord", "Stonehearth Expanded Discord"), Product.DiscordUrl },
+                     new[] { "github", L.T("ui.link_github", "Stonehearth Expanded on GitHub"), Product.GitHubUrl },
+                     new[] { "kofi", L.T("ui.link_kofi", "Support the Project on Ko-fi"), Product.KofiUrl } }) {
+            string tip = li[1], url = li[2];
+            ws.Add(new W { Kind = 6, R = Rc(ix, iy, LinkIconW, LinkIconH), Icon = li[0], Text = tip, Click = () => OpenLink(tip, url) });
+            ix += LinkIconW + 6;
+        }
+    }
+    // the tile: the game's grey button art (50 x 50: 3 px black, 5 px rim, the face; at the bottom 5 px rim, 5 px ledge, 3 px
+    // black), 5 taller than wide so its face is square and the frame even around the logo (user 2026-12-13: "the border
+    // should be centered around the icon")
+    const float LinkIconW = 46, LinkIconH = 51;
+    // a link icon's page in the browser (as the update page: an elevated launcher opens none, it names the page)
+    void OpenLink(string what, string url) {
+        Log.W("link: " + what + ": " + url);
+        if (Elevation.Elevated()) { Log.W("elevated (run as administrator): no browser for the link"); ShowMessage(what, L.F("ui.link_elevated", "Running as administrator, so no browser was opened. The page: {0}", url), () => Go(Page.Main)); return; }
+        if (TestNoBrowser()) { Log.W("link: TEST: browser not opened (SHEXP_TEST_NO_BROWSER): " + url); return; }
+        try { LetOthersUp(); Process.Start(new ProcessStartInfo(url) { UseShellExecute = true }); }
+        catch (Exception e) { Log.W("link: browser: " + e.Message); ShowMessage(what, L.F("ui.link_failed", "Could not open the browser ({0}). The page: {1}", e.Message, url), () => Go(Page.Main)); }
+    }
+    // the hovered link icon's text: a dark box with the panels' beige rim, above the icon (kept inside the window)
+    void PaintLinkTip(Graphics g, W w) {
+        using (var f = new Font(A.Body ?? FontFamily.GenericSansSerif, X(12), GraphicsUnit.Pixel)) {
+            var sz = g.MeasureString(w.Text, f);
+            float pad = X(7), bw = sz.Width + 2 * pad + X(4), bh = X(26);
+            float bx = Math.Min(w.R.X, ClientSize.Width - X(10) - bw), by = w.R.Y - bh - X(5);
+            var box = new RectangleF(bx, by, bw, bh);
+            using (var b = new SolidBrush(Color.FromArgb(240, 34, 28, 24))) g.FillRectangle(b, box);
+            using (var p = new Pen(Color.FromArgb(0xC8, 0xBC, 0xA4), X(1.2f))) g.DrawRectangle(p, box.X, box.Y, box.Width, box.Height);
+            Draw.Text(g, w.Text, A.Body, X(12), Color.White, Color.FromArgb(220, 0, 0, 0), new RectangleF(box.X + pad, box.Y, box.Width - 2 * pad, box.Height), 0, true, X(2.4f), true);
+        }
     }
     // the progress well: a share of the work while a save backup runs, else the moving bar (work of unknown length)
     void ProgressBar(Graphics g, RectangleF track) {
@@ -614,8 +715,8 @@ public class MainForm : Form {
         // (no close of its own: Back returns; the window's red X closes the launcher)
         // both versions right under the header (L8)
         // (the display name, and here also the machine version for support: "Beta 3 (1.0.0-beta3)")
-        Body(g, ExpandedVersionText(true) + "      " + LauncherVersionText(true), Rc(x0, y - 4, x1 - x0, 16), 10.5f, Muted, true);
-        rows.Add(ExpandedVersionText(true)); rows.Add(LauncherVersionText(true));
+        Body(g, LauncherVersionText(true) + "      " + ExpandedVersionText(true), Rc(x0, y - 4, x1 - x0, 16), 10.5f, VersionInk, true);
+        rows.Add(LauncherVersionText(true)); rows.Add(ExpandedVersionText(true));
         y += 18;
         float by = LH - 16 - 4 - 12 - 38 - 8;   // the footer buttons (the footer line below stays clear of the panel's bottom edge)
         float viewTop = y - 4, viewBottom = by - 6;
@@ -828,7 +929,7 @@ public class MainForm : Form {
         AddClose(Rc(LW - 56 - 42, 75, 33, 33), () => Go(Page.Main));
         float by = 70 + 300 - 56;
         if (reportPath == null && reportPlan == null) {
-            Body(g, L.T("ui.report_intro", "Collects the launcher and game logs, your Windows, CPU, GPU and antivirus name, with user, folder, town, hearthling and Steam names removed. You see everything before it is saved. The zip is saved in the game folder (stonehearth_expanded\\bug_reports, the last 3 are kept) and your browser opens a new GitHub bug report. The launcher sends nothing itself."), Rc(x0, y, x1 - x0, 100), 12.5f);
+            Body(g, L.T("ui.report_intro", "Collects the launcher and game logs, game settings and basic PC specs, with user, folder, town, hearthling and Steam names removed. You see everything before it is saved. The zip is saved in the game folder (stonehearth_expanded\\bug_reports, the last 3 are kept) and your browser opens a new GitHub bug report. The launcher sends nothing itself."), Rc(x0, y, x1 - x0, 100), 12.5f);
             y += 106;
             // only the crash dumps of the report's runs or the last 24 hours (BugReport.ReportDumps), with their times; none:
             // no tick box (1.1: a two-day-old dump once filled a sleeping bug's zip). Listed again every few seconds.
@@ -843,6 +944,14 @@ public class MainForm : Form {
                      Rc(x0 + 34, y - 4, x1 - x0 - 34, 24), 11f);
             }
             else Body(g, L.T("ui.report_no_recent_dumps", "No crash dump from these runs or the last 24 hours, so none goes in."), Rc(x0, y, x1 - x0, 24), 11.5f);
+            y += reportDumps.Count > 0 ? 22 : 26;
+            // an attached save (optional): off until the player ticks it; which one is chosen on the next page
+            if (reportSaves == null || (DateTime.Now - reportSavesAt).TotalSeconds > 10) {
+                try { reportSaves = BugReport.Saves(m.Game); } catch (Exception e) { Log.W("bug report: saves not listed: " + e.Message); reportSaves = new List<BugReport.SaveInfo>(); }
+                reportSavesAt = DateTime.Now;
+            }
+            if (reportSaves.Count > 0)
+                Check(ref y, L.T("ui.report_save_check", "Attach a save? (optional; names in it are not removed)"), withSave, v => { withSave = v; reportSaveIdx = 0; }, x0);
             Button(Rc(x1 - 170, by, 170, 40), L.T("ui.btn_preview", "Preview"), "gold", 16, DoReportPreview, !busy);
         } else if (reportPath == null) {
             // the preview (pre-beta idea 4): what goes in, after redaction; nothing is written yet
@@ -853,8 +962,12 @@ public class MainForm : Form {
                           L.F("ui.report_removed", "Removed: {0} paths and user / folder names, {1} town, hearthling and Steam names.", p.Removed.Paths, p.Removed.Names) + "\n" +
                           (p.Errors.Count == 0 ? L.T("ui.report_errors_none", "Script errors in the game log: none.")
                                                : L.N("ui.report_errors", "Script errors in the game log: {0} kind(s), {1} in all.", "Script errors in the game log: {0} kind(s), {1} in all.", p.Errors.Count, p.Errors.Sum(e => e.Count)));
-            Body(g, what, Rc(x0, y, x1 - x0, 96), 12f);
-            if (p.Notes.Count > 0) Body(g, string.Join("\n", p.Notes.Take(2)), Rc(x0, y + 100, x1 - x0, 80), 10.5f, Color.FromArgb(0xFF, 0xC0, 0x80));
+            var sv = ReportSave();
+            if (sv != null) what += "\n" + L.F("ui.report_save_line", "Save: {0}, in its own zip. Its town, hearthling and Steam names are NOT removed.", SaveText(sv));
+            Body(g, what, Rc(x0, y, x1 - x0, sv != null ? 118 : 96), 12f);
+            if (p.Notes.Count > 0) Body(g, string.Join("\n", p.Notes.Take(2)), Rc(x0, y + (sv != null ? 122 : 100), x1 - x0, sv != null ? 58 : 80), 10.5f, Color.FromArgb(0xFF, 0xC0, 0x80));
+            if (sv != null && reportSaves.Count > 1)
+                Button(Rc(x0 + 246, by, 124, 40), L.T("ui.btn_other_save", "Other save"), "grey", 14, () => { reportSaveIdx = (reportSaveIdx + 1) % reportSaves.Count; Log.W("bug report: save chosen: " + reportSaves[reportSaveIdx].Folder); Invalidate(); }, !busy);
             Button(Rc(x0, by, 130, 40), L.T("ui.btn_look_inside", "Look inside"), "grey", 14, LookInside, !busy);
             Button(Rc(x0 + 138, by, 100, 40), L.T("ui.btn_back", "Back"), "grey", 14, () => { reportPlan = null; Go(Page.Report); }, !busy);
             Button(Rc(x1 - 190, by, 190, 40), L.T("ui.btn_save_github", "Save + GitHub"), "gold", 16, DoReportSave, !busy);
@@ -866,9 +979,12 @@ public class MainForm : Form {
                 "Left out to stay under GitHub's 25 MB limit: {0} crash dump ({1}). It stays in {2}. Send it only if we ask.",
                 "Left out to stay under GitHub's 25 MB limit: {0} crash dumps ({1}). They stay in {2}. Send them only if we ask.",
                 left.Count, string.Join("; ", left.Select(d => d.Name + ", " + BugReport.Mb(d.Length))), Platform.Shown(left[0].DirectoryName));
-            Body(g, L.F("ui.report_saved", "Saved: {0}", Platform.Shown(reportPath) + (sv != null ? " (" + BugReport.Mb(sv.Bytes) + ")" : "")) + leftOut + "\n\n" +
+            string saveLine = sv == null || sv.SaveZip == null ? "" : "\n" + (sv.SaveBytes > 25L * 1000 * 1000
+                ? L.F("ui.report_save_big", "Your save: {0} ({1}). It is over GitHub's 25 MB limit, so keep it in case we ask for it another way.", Path.GetFileName(sv.SaveZip), BugReport.Mb(sv.SaveBytes))
+                : L.F("ui.report_save_saved", "Your save: {0} ({1}), next to it. Drag it in too.", Path.GetFileName(sv.SaveZip), BugReport.Mb(sv.SaveBytes)));
+            Body(g, L.F("ui.report_saved", "Saved: {0}", Platform.Shown(reportPath) + (sv != null ? " (" + BugReport.Mb(sv.Bytes) + ")" : "")) + leftOut + saveLine + "\n\n" +
                     L.T("ui.report_saved_next", "A new GitHub bug report is open in your browser (needs a free GitHub account). Describe what happened, then drag the zip into its text box. \"Show the file\" opens its folder with the zip selected."),
-                 Rc(x0, y, x1 - x0, by - 8 - y), left.Count > 0 ? 11.5f : 12.5f);
+                 Rc(x0, y, x1 - x0, by - 8 - y), left.Count > 0 || saveLine.Length > 0 ? 11.5f : 12.5f);
             Button(Rc(x0, 70 + 300 - 56, 130, 40), L.T("ui.btn_show_file", "Show the file"), "grey", 14, () => { LetOthersUp(); Process.Start(SysExe.Explorer, "/select," + GameStarter.Q(reportPath)); }, true);
             Button(Rc(x0 + 138, 70 + 300 - 56, 150, 40), L.T("ui.btn_open_github", "Open GitHub"), "grey", 14, OpenIssuePage, true);
             Button(Rc(x1 - 110, 70 + 300 - 56, 110, 40), L.T("ui.btn_back", "Back"), "gold", 16, () => { reportPath = null; reportPlan = null; Go(Page.Main); }, true);
@@ -943,6 +1059,25 @@ public class MainForm : Form {
             if (hov) using (var b = new SolidBrush(Color.FromArgb(70, 255, 255, 255))) g.FillRectangle(b, w.R);
             Draw.Text(g, w.Text, w.Font ?? A.Body, X(w.Size), !w.Enabled ? Color.FromArgb(0x8A, 0x8A, 0x8A) : w.Checked ? Color.FromArgb(0xFF, 0xC0, 0x00) : hov ? Color.FromArgb(0xFF, 0xE1, 0x56) : w.Style == "listreq" ? Muted : Color.White,
                       Color.FromArgb(220, 0, 0, 0), new RectangleF(w.R.X + X(8), w.R.Y, w.R.Width - X(12), w.R.Height), 0, true, X(2.6f), true);
+            return;
+        }
+        if (w.Kind == 6) {   // a link icon: the game's grey button art as a stone tile, the same for all four (user 2026-12-13:
+                             // "all buttons the same color"; under the mouse only a light wash on its face), the logo on it
+            Image tile; A.Buttons.TryGetValue("grey", out tile);
+            var tr6 = down ? new RectangleF(w.R.X, w.R.Y + X(2), w.R.Width, w.R.Height - X(2)) : w.R;
+            if (tile != null) Draw.NineSlice(g, tile, tr6, 9, 9, 13, 9, S);
+            else using (var b = new SolidBrush(Color.FromArgb(0x9D, 0xA8, 0xB0))) g.FillRectangle(b, tr6);
+            // the art's face (the darker square): 8 in from the top and sides, 13 up from the bottom (rim, ledge, black), at the tile's scale S
+            var face = new RectangleF(tr6.X + 8 * S, tr6.Y + 8 * S, tr6.Width - 16 * S, tr6.Height - 21 * S);
+            if (hov) using (var b = new SolidBrush(Color.FromArgb(35, 255, 255, 255))) g.FillRectangle(b, face);   // (the colour stays: a faint wash)
+            Image logo; A.Links.TryGetValue(w.Icon ?? "", out logo);
+            if (logo != null) {
+                float side = (float)Math.Round(Math.Min(face.Width, face.Height) - 2 * X(2));   // centred on the face, 2 px of it all round
+                var st = g.Save();
+                g.InterpolationMode = InterpolationMode.HighQualityBicubic; g.PixelOffsetMode = PixelOffsetMode.HighQuality;
+                g.DrawImage(logo, new RectangleF((float)Math.Round(face.X + (face.Width - side) / 2), (float)Math.Round(face.Y + (face.Height - side) / 2), side, side));
+                g.Restore(st);
+            }
             return;
         }
         if (w.Kind == 3) {   // UPDATE's arrow (the rising PLAY menu): a small upward triangle at the button's right end, a thin line left of it
@@ -1442,7 +1577,7 @@ public class MainForm : Form {
                 ModsWrite(() => WorkshopMods.SetAce(m, on));
                 if (!on && !modsNoteBad && modsView != null && modsView.Ace.Info.Installed && modsView.Ace.FromWorkshop && !modsView.Ace.On) AskAceUnsubscribe();
             });
-            foreach (var mv in v.Mods) {
+            foreach (var mv in v.Mods.Where(x => !x.Mod.Hidden)) {   // (the Expanded Workshop item: no row, kept subscribed)
                 var mod = mv.Mod;
                 string label = mod.NeedsAce ? L.F("mods.ace_only", "{0} (ACE only)", mod.Shown) : mod.Shown;
                 row(label, mv.Checked, mv.State, mv.Greyed, on => ModsWrite(() => WorkshopMods.SetChecked(m, mod, on)));
@@ -1559,8 +1694,9 @@ public class MainForm : Form {
         try { LetOthersUp(); Process.Start(new ProcessStartInfo(SysExe.Explorer, GameStarter.Q(dir)) { UseShellExecute = false, WorkingDirectory = Path.GetTempPath() }); } catch (Exception e) { status = L.F("ui.explorer_failed", "Could not open Explorer: {0}", e.Message); Invalidate(); }
     }
     void DoReportSave() {
-        BugReport.Saved saved = null; string outDir = TestReportDir(); var plan = reportPlan;
-        Run(L.T("ui.report_saving", "Saving the bug report…"), () => { saved = BugReport.Write(plan, withDumps, outDir); },
+        BugReport.Saved saved = null; string outDir = TestReportDir(); var plan = reportPlan; var save = ReportSave();
+        if (save != null) Log.W("bug report: the player attaches the save " + save.Folder);
+        Run(L.T("ui.report_saving", "Saving the bug report…"), () => { saved = BugReport.Write(plan, withDumps, outDir, save); },
             () => { reportSaved = saved; reportPath = saved.Zip; status = L.T("ui.report_saved_status", "Bug report saved."); Go(Page.Report); OpenIssuePage(); });
     }
     // the new-issue page in the player's browser (versions, environment, the error digest: nothing personal)

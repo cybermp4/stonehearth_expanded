@@ -6,13 +6,15 @@
 // engine as little as possible: docs\launcher_design.md section 20): app.js's start-up ping (App.shexpHookActive) or
 // launcher_check.js's one version check (sessionStorage 'stonehearth_expanded_version') tell it.
 //  - Bottom left, where ACE shows its version text (#aceVersionInfo, left 20 / bottom 20), one block #shexpCorner:
-//      line 1: our version link (#shexpLauncherLink, launcher_check.js's link, drawn here at once with the version that
+//      line 1: the link icons (user 2026-12-13, as the launcher's main page: Steam - Discord - GitHub - Ko-fi, the
+//              game's grey stone button with the logo on it, a hover text each, all four the same colour);
+//      line 2: our version link (#shexpLauncherLink, launcher_check.js's link, drawn here at once with the version that
 //              file expects, so it comes with ACE's text and not a few seconds later; launcher_check.js's check then
-//              puts the hook's real version in);
-//      the box under it: [logo icon][ACE's text] for 60 s, then discord_banner 30 s, then kofi_banner 30 s, and again.
-//      The icon changes every 30 s: Ko-fi (ACE's Ko-fi) / Discord (ACE's Discord), each with its tooltip and link.
-//      Without ACE's text: the two banners, 30 s each. Banners are scaled to the box, aspect kept; the box keeps its
-//      size through the cycle, so the version line never moves.
+//              puts the hook's real version in), 30 px in #97ffdc here (user 2026-12-13 / -14; ACE's version line is 32 px);
+//      the box under it: [logo icon][ACE's text], all the time. The icon changes every 30 s: Ko-fi (ACE's Ko-fi) /
+//      Discord (ACE's Discord), each with its tooltip and link. Without ACE's text the box is empty.
+//      (Until 1.1.0 a Discord banner and a Ko-fi banner took the box's place 30 s each: removed, user 2026-12-13
+//      "remove the banners and keep only the ace one"; the link icons above carry those links now.)
 //  - Mods button: left half "Mods" (stock), right half "Workshop" (the stock Mods screen's own "browse the Workshop":
 //    stonehearth.mod activate_overlay_to_workshop_command, the Steam overlay's Workshop page for the game). With the
 //    engine's ACE toggle button in the row as well: three buttons, as the About / Settings / Exit row.
@@ -26,16 +28,20 @@
    var LINKS = {
       aceKofi: 'https://ko-fi.com/stonehearth_ace',           // the icon's Ko-fi (ACE's)
       aceDiscord: 'https://discord.gg/JunvKqqRKc',            // the icon's Discord (ACE's)
-      discordBanner: 'https://discord.com/invite/GmRGnuyyxT', // the Discord banner: the project's Discord (user)
-      kofiBanner: 'https://ko-fi.com/projectcyber'            // the Ko-fi banner: the project's own Ko-fi (user, 2026-11-23)
+      steam: 'https://steamcommunity.com/id/Cyber_mp4/myworkshopfiles/?appid=253250',   // link icon: the author's other mods
+      discord: 'https://discord.com/invite/GmRGnuyyxT',       // link icon: the project's Discord
+      github: 'https://github.com/cybermp4/stonehearth_expanded',   // link icon: the project on GitHub
+      kofi: 'https://ko-fi.com/projectcyber'                  // link icon: the project's own Ko-fi
    };
    // The hook's names for these links (hook\src\open_url.h kLinks, where the hook keeps the same addresses; the
    // offline test hook\test\open_url_test.cpp checks that both lists match).
-   var ROUTE_NAMES = { aceKofi: 'ace_kofi', aceDiscord: 'ace_discord', discordBanner: 'project_discord', kofiBanner: 'project_kofi' };
+   var ROUTE_NAMES = { aceKofi: 'ace_kofi', aceDiscord: 'ace_discord', steam: 'project_steam', discord: 'project_discord',
+                       github: 'project_page', kofi: 'project_kofi' };   // (github: the version line's address, one hook name)
    var IMG = '/stonehearth/ui/stonehearth_expanded/images/';
-   var ACE_MS = 60000, BANNER_MS = 30000, ICON_MS = 30000;
-   var BANNER_W = 800, BANNER_H = 272;                        // both banners
-   var NO_ACE_H = 110;                                        // the box's height without ACE's text
+   var ICON_MS = 30000;
+   // the link icons' pictures: the marks in their logos' colours (user 2026-12-14), as in the launcher (assets\links)
+   var linkImg = function (key) { return 'url(' + IMG + 'link_' + key + '.png)'; };
+   var VERSION_CSS = { 'font-size': '30px', 'line-height': '34px', color: '#97ffdc' };   // our version line here (user 2026-12-13; 26 px "larger" 12-14, then 30 px)
 
    // Our texts in the game's language (app.js stonehearthExpandedText, docs\translation.md), else the English here.
    var T = function (key, english, values) {
@@ -69,7 +75,7 @@
          })
          .fail(function () { C.routed.push(name + ' failed'); overlay(u); });
    };
-   var s = null;           // the corner of the title screen on show: { $t, $c, $box, $icon, $ace, $banner, start, ... }
+   var s = null;           // the corner of the title screen on show: { $t, $c, $links, $version, $box, $icon, $ace, start, ... }
 
    // Does our hook run? Only from what the page already knows (no call): launcher_check.js's answer, kept in
    // sessionStorage 'stonehearth_expanded_version' ('none' = no hook; set once per game process, after the title screen has been up
@@ -99,22 +105,24 @@
       look();
    };
 
-   // What the corner shows at t ms after it was built: { show: 'ace' | 'discord' | 'kofi', icon: 'kofi' | 'discord' }
+   // What the corner shows at t ms after it was built: { show: 'ace' | 'none', icon: 'kofi' | 'discord' | null }
    var phaseAt = function (t, withAce) {
       t = Math.max(0, t);
-      if (withAce) {
-         var c = t % (ACE_MS + 2 * BANNER_MS);
-         if (c < ACE_MS) { return { show: 'ace', icon: Math.floor(c / ICON_MS) % 2 === 0 ? 'kofi' : 'discord' }; }
-         return { show: c < ACE_MS + BANNER_MS ? 'discord' : 'kofi', icon: null };
-      }
-      return { show: (t % (2 * BANNER_MS)) < BANNER_MS ? 'discord' : 'kofi', icon: null };
+      if (!withAce) { return { show: 'none', icon: null }; }
+      return { show: 'ace', icon: Math.floor(t / ICON_MS) % 2 === 0 ? 'kofi' : 'discord' };
    };
    var ICONS = {
-      // (user 2026-11-23: the icon's hover names ACE, like the Discord one; the Ko-fi banner is the project's own)
+      // (user 2026-11-23: the icon's hover names ACE, like the Discord one)
       kofi: { img: 'kofi_icon.png', link: 'aceKofi', tip: function () { return T('title_corner.kofi_tooltip', 'Click to support ACE on Ko-fi!'); } },
       discord: { img: 'discord_icon.png', link: 'aceDiscord', tip: function () { return T('title_corner.discord_tooltip', 'Click to join the ACE Discord!'); } }
    };
-   var BANNERS = { discord: { img: 'discord_banner.png', link: 'discordBanner' }, kofi: { img: 'kofi_banner.png', link: 'kofiBanner' } };
+   // the link icons, in this order (user 2026-12-13); the hover texts are the launcher's
+   var LINK_ICONS = [
+      { key: 'steam', tip: function () { return T('title_corner.link_steam', 'Other mods by Cyber'); } },
+      { key: 'discord', tip: function () { return T('title_corner.link_discord', 'Stonehearth Expanded Discord'); } },
+      { key: 'github', tip: function () { return T('title_corner.link_github', 'Stonehearth Expanded on GitHub'); } },
+      { key: 'kofi', tip: function () { return T('title_corner.link_kofi', 'Support the Project on Ko-fi'); } }
+   ];
 
    // our version link into its line: drawn here at once (launcher_check.js's own link, its text and click), or moved
    // here if launcher_check.js made it first
@@ -123,12 +131,12 @@
       var a = $('#shexpLauncherLink');
       var L = App._shexpLauncherLink;
       if (!a.length && L && L.url) {
-         L.make(hookVersion()).css({ display: 'inline-block' }).appendTo(s.$version);
+         L.make(hookVersion()).css({ display: 'inline-block' }).css(VERSION_CSS).appendTo(s.$version);
          return;
       }
       if (a.length && !a.parent().is(s.$version)) {
          a.css({ display: 'inline-block', 'margin-left': '0', 'margin-right': '0', 'margin-top': '0', position: '', right: '', bottom: '' })
-          .appendTo(s.$version);
+          .css(VERSION_CSS).appendTo(s.$version);
       }
    };
 
@@ -159,36 +167,18 @@
       s.$t.find('#modsDiv').toggleClass('shexpWithAce', three);
       var mh = s.$t.find('#modsButton').outerHeight();
       s.$t.find('#shexpWorkshopButton').css('height', three && mh > 20 ? mh + 'px' : '');
-      // the box keeps the size of [icon][ACE's text]; measured while ACE's text shows (it arrives after a call)
+      // ACE's text arrives after a call: the box (icon + text) shows once it is there
       var withAce = s.$ace.find('#aceVersionInfo').length > 0;
       var p = phaseAt(C.clock() - s.start, withAce);
       s.phase = p;
-      s.$c.toggleClass('shexpBanner', p.show !== 'ace').toggleClass('shexpNoAce', !withAce);
+      s.$c.toggleClass('shexpNoAce', !withAce);
       // never wider than the room left of the title screen's button column
       var $controls = s.$t.find('#controls');
       var room = $controls.length ? $controls.offset().left - s.$c.offset().left - 30 : 0;
       s.$c.css('max-width', room > 100 ? room + 'px' : '');
-      if (p.show === 'ace') {
-         var icon = ICONS[p.icon];
-         if (s.iconKind !== p.icon) {
-            s.iconKind = p.icon;
-            s.$icon.css('background-image', 'url(' + IMG + icon.img + ')');
-         }
-         s.$box.css('min-height', '');
-         var h = s.$box.outerHeight(), w = s.$box.outerWidth();
-         if (h > 20 && w > 20) { s.boxH = h; s.boxW = w; }
-      } else {
-         var b = BANNERS[p.show];
-         var bh = withAce ? (s.boxH || NO_ACE_H) : NO_ACE_H;
-         var bw = withAce && s.boxW ? s.boxW : bh * BANNER_W / BANNER_H;
-         var scale = Math.min(bw / BANNER_W, bh / BANNER_H);
-         if (room > 100) { scale = Math.min(scale, room / BANNER_W); }
-         if (s.bannerKind !== p.show) {
-            s.bannerKind = p.show;
-            s.$banner.css('background-image', 'url(' + IMG + b.img + ')');
-         }
-         s.$banner.css({ width: Math.round(BANNER_W * scale) + 'px', height: Math.round(BANNER_H * scale) + 'px' });
-         s.$box.css('min-height', withAce && s.boxH ? s.boxH + 'px' : '');   // (same height as with ACE's text)
+      if (p.icon && s.iconKind !== p.icon) {
+         s.iconKind = p.icon;
+         s.$icon.css('background-image', 'url(' + IMG + ICONS[p.icon].img + ')');
       }
    };
    var stop = function () {
@@ -199,23 +189,30 @@
    var build = function ($t) {
       if (!$t || !$t.length || $t.find('#shexpCorner').length) { return; }
       stop();
-      var $c = $('<div id="shexpCorner"><div id="shexpCornerVersion"></div><div id="shexpCornerBox">' +
-                 '<div id="shexpCornerIcon"></div><div id="shexpCornerAce"></div><div id="shexpCornerBanner"></div></div></div>');
+      var $c = $('<div id="shexpCorner"><div id="shexpCornerLinks"></div><div id="shexpCornerVersion"></div><div id="shexpCornerBox">' +
+                 '<div id="shexpCornerIcon"></div><div id="shexpCornerAce"></div></div></div>');
       $t.append($c);
-      s = { $t: $t, $c: $c, $version: $c.find('#shexpCornerVersion'), $box: $c.find('#shexpCornerBox'),
-            $icon: $c.find('#shexpCornerIcon'), $ace: $c.find('#shexpCornerAce'), $banner: $c.find('#shexpCornerBanner'),
-            start: C.clock(), phase: null, iconKind: null, bannerKind: null, boxH: 0, boxW: 0 };
+      s = { $t: $t, $c: $c, $links: $c.find('#shexpCornerLinks'), $version: $c.find('#shexpCornerVersion'), $box: $c.find('#shexpCornerBox'),
+            $icon: $c.find('#shexpCornerIcon'), $ace: $c.find('#shexpCornerAce'),
+            start: C.clock(), phase: null, iconKind: null };
       var $aceText = $t.find('#aceVersionInfo');
       if ($aceText.length) { $aceText.appendTo(s.$ace); }   // ACE's own element (its bindings live inside it)
       var cur = s;
+      var tips = App.tooltipHelper && App.tooltipHelper.createDynamicTooltip && App.tooltipHelper.createTooltip && $.fn.tooltipster;
       s.$icon.on('click', function () { var i = ICONS[cur.iconKind]; if (i) { open(i.link); } });
-      s.$banner.on('click', function () { var b = BANNERS[cur.bannerKind]; if (b) { open(b.link); } });
-      if (App.tooltipHelper && App.tooltipHelper.createDynamicTooltip && App.tooltipHelper.createTooltip && $.fn.tooltipster) {
+      if (tips) {
          App.tooltipHelper.createDynamicTooltip(s.$icon, function () {
             var i = ICONS[cur.iconKind];
             return i ? $(App.tooltipHelper.createTooltip(null, esc(i.tip()))) : null;
          });
       }
+      // the link icons: the stone tile (the game's grey button art, title_corner.less) with the logo inside
+      $.each(LINK_ICONS, function (n, li) {
+         var $tile = $('<div class="shexpLinkTile"></div>').attr('data-link', li.key).appendTo(s.$links);
+         $('<div class="shexpLinkLogo"></div>').css('background-image', linkImg(li.key)).appendTo($tile);
+         $tile.on('click', function () { open(li.key); });
+         if (tips) { App.tooltipHelper.createDynamicTooltip($tile, function () { return $(App.tooltipHelper.createTooltip(null, esc(li.tip()))); }); }
+      });
       addWorkshop();
       update();
       s.builtAt = Date.now();   // (tests: the version line is there from the start)
@@ -231,7 +228,9 @@
       if (!s) { return null; }
       var i = ICONS[s.iconKind];
       return { show: s.phase && s.phase.show, icon: s.phase && s.phase.icon, iconImg: s.$icon.css('background-image'),
-               bannerImg: s.$banner.css('background-image'), tooltip: s.phase && s.phase.icon && i ? i.tip() : '',
+               tooltip: s.phase && s.phase.icon && i ? i.tip() : '',
+               links: s.$links.find('.shexpLinkTile').map(function () { return $(this).attr('data-link'); }).get(),
+               linkTips: $.map(LINK_ICONS, function (li) { return li.tip(); }),
                withAce: s.$ace.find('#aceVersionInfo').length > 0, builtAt: s.builtAt, linkAtBuild: s.linkAtBuild };
    };
    C.hookState = hookState;

@@ -12,6 +12,7 @@ this file and in the patch files; skip any number already listed.
 | 206-213 | aoc-gp-ace (2026-12-05) | C:\Dev\StonehearthPerf-aoc-gp-ace | ACE gameplay fixes of bugs AOC fixes (docs\aoc_gameplay_fixes_ace.md) |
 | 299 | aoc-gp-stock (2026-12-05) | C:\Dev\StonehearthPerf-aoc-gp-stock | the ACE half of the stock gameplay fixes (docs\aoc_gameplay_fixes_stock.md); taken from the top of the free range (coordinator's rule for parallel branches); 214-298 stay free: the next claim in order is 214, not 300 |
 | 214 | main (2026-12-11) | - | 1.1 roadmap items (section "main, 1.1 roadmap items" below) |
+| 215-220 | main / hotfix-1.1.1 (2026-12-12..14) | C:\Dev\StonehearthPerf-111 (219, 220) | 215-218 ACE gameplay fixes (user yes 12-12), 219 mine_ladders_bottom_up, 220 citizens_job_title (section "hotfix 1.1.1" below) |
 
 ## aoc-gp-ace (206-213)
 
@@ -37,3 +38,10 @@ this file and in the patch files; skip any number already listed.
 | PATCH | Switch (mods.stonehearth.stonehearth_expanded_...) | Bug |
 |---|---|---|
 | 214 | training_target_in_reach | a cleric keeps "training" on a sheep that walked away (ACE's training loop checks the reach once; user report 2026-12-09) |
+
+## hotfix 1.1.1 (219-220)
+
+| PATCH | Switch (mods.stonehearth.stonehearth_expanded_...) | Bug |
+|---|---|---|
+| 219 | mine_ladders_bottom_up | ACE mining ladders taken down top-first strand the miner (GitHub #19) |
+| 220 | citizens_job_title | the citizens window keeps the selected hearthling's old job title after a change of job (a base-game bug; the stock half is baked into citizens.js; a player report 2026-12-14) |

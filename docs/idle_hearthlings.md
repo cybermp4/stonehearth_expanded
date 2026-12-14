@@ -166,6 +166,21 @@ build site boxes), so the walk-off case of issue #12 was not tested. Both lay do
 (one ACE pass-out, one stock sleep on the ground); both later moved into beds that sleepers had left and went back to
 work. Issue #12's in-game check still needs a save with a building under construction (BUILDING or PAUSED).
 
+**Bedless sleep on a build site (issue #12), 2026-12-14 00:11, hotfix-1.1.1:** no benchmark save has a building under
+construction, so `tools\unload_game_test.ps1 -Site` makes one on the test copy: the stock tiny cottage template, loaded
+and built through the building service's own calls (unload_game_census.lua BUILD SITE FOR THE BEDLESS CHECK); then
+`-Bedless 3` (save 1794725303089, speed 1, 600 s, worktree's bench_run: `-BenchRoot`). The plan took under 6 s (building
+88863237 BUILDING, box x -102..-87 z 695..709); 26 free beds out; three citizens, sleepiness 32, placed in the box.
+- Naoki Gaijin and Caterina Palaia first dug the new building's (sunk) foundation, then lay down where they were, in the
+  pit (walk-off step: no connected spot outside, so stock's lie-down; counted 2).
+- Camilla Crocetti started our walk off the site (walked 1) and stood still about 30 real s (about one game hour is
+  35 s at 1x) while the diggers took the ground from under her (y 40 -> 39); the AI then thought again and she walked
+  to a bed (the walk stopped from outside: no give-up counted, as designed).
+- All three were asleep (ground or bed) within 80 real s of the setup; later all three moved into beds sleepers had
+  left (the bed census sees only inventory beds), as in the launch above.
+- Not seen: the give-up after NO_PATH (a walk that stays connected and never moves for a full game hour); the stall here
+  ended earlier on its own. Its logic has the offline test (build_site_items_test.lua).
+
 ## Fix: no walk at a restock errand start (2026-12-10 evening, user: "Yes")
 `backpack_to_storage_errand_stay` (stonehearth_expanded_bugfix, on by default): at a restock errand start (the errand's
 step 3, site 'errand'), BTS.unload takes the idle drop's short path: the planned trips are unleased, the hands go into
@@ -395,3 +410,18 @@ minutes per mode at 4x = about 13 game days hands-off, a census every 20 s.
 2. Fix them (one walk per exhaustion; a time limit for the hard gate), then a play test.
 3. DONE 2026-12-12 (section above; no stall, idle grows as work runs out). A long hands-off run on a save copy, Expanded vs Play without Expanded, with a probe that logs idle citizens and what
    each last tried.
+
+## Fix: no walk at a task start with a backpack already over its capacity (issue 16 reopened, 2026-12-14)
+
+- **What:** the one task-start walk left in 1.1.0. `BTS.room` kept the walk to storage when the backpack was already
+  over its capacity (the room stay above skips only a backpack that is full, not over). It is the same nested
+  `goto_entity` that hung at every other task start, reachable from any task start that can wait (eat, sleep, a
+  crafter's `collect_ingredient`), and after the hang the item went on the ground anyway.
+- **Fix (switch `backpack_to_storage_room_over_stay`, on by default; needs `backpack_to_storage_room_stay` on too):** no
+  walk; the caller finds no room over the capacity and drops the carried item where stock drops it (counted forced,
+  forced_over), a hauler restocks it, and the unload action empties the backpack at idle. Counted in the
+  backpack_to_storage minute line ("task starts with a backpack already over its capacity that put the carried item on
+  the ground instead of walking it to storage").
+- **Offline:** backpack_storage_test updated (the default: no walk, on the ground; the over stay off and the room stay
+  off: the old walk). New mutations room_over_walks, room_over_ignores_switch, room_over_not_counted. Not yet run (needs
+  the stock and ACE files on the PC).

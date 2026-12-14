@@ -34,7 +34,10 @@
       { id: '3766836432', name: 'cy_build_expansion', shown: 'Building Expansion', ace: true },
       { id: '3735200123', name: 'cy_weapon_expansion', shown: 'Combat Expansion', ace: true },
       { id: '3730494182', name: 'cy_pet_expansion', shown: 'Pet Expansion', ace: true },
-      { id: '3698635161', name: 'cy_followcam', shown: 'Improved Follow Camera', ace: false }
+      { id: '3698635161', name: 'cy_followcam', shown: 'Improved Follow Camera', ace: false },
+      // 1.1.1: subscribed by the launcher by default (no in-game Settings row)
+      { id: '3852296632', name: 'cy_hearthling_names', shown: 'Hearthling Names', ace: false },
+      { id: '3847844415', name: 'stonehearth_expanded', shown: 'Stonehearth Expanded (Workshop item)', ace: false }
    ];
    var ACE_ID = '1577375188';
    var REQUESTS = 'stonehearth_expanded_options.workshop_requests';

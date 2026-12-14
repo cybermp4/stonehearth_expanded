@@ -8,8 +8,46 @@
    z-index: 3;
    text-align: left;
 
-   #shexpCornerVersion {            // our version link (the sketch's red line)
-      min-height: 20px;
+   #shexpCornerLinks {              // the link icons (user 2026-12-13): Steam - Discord - GitHub - Ko-fi
+      white-space: nowrap;
+      margin-bottom: 8px;
+
+      .shexpLinkTile {               // the game's grey stone button (gui.less .metal: button.png 9 9 13 9), all four alike
+         display: inline-block;
+         position: relative;
+         vertical-align: top;
+         width: 60px;                // content 42 x 42 inside the 9 9 13 9 border: 4 taller than wide, so the art's face
+                                     // (the darker square: the content box and 1 px of the border at the top and sides) is
+                                     // square and the frame even around the logo (user 2026-12-13: "the border should be
+                                     // centered around the icon"); a little larger than the launcher's 46 x 51 layout px
+         height: 64px;
+         box-sizing: border-box;
+         margin-right: 8px;
+         border-style: solid;
+         border-width: 9px 9px 13px 9px;
+         border-image: url(/stonehearth/ui/root/css/images/gui/button.png) 9 9 13 9 fill repeat;
+         .handCursor;                // the game's own hand (base.less), as its buttons and links
+
+         &:hover:after {             // under the mouse only a light wash on its face, the colour stays (user)
+            content: '';
+            position: absolute;
+            left: -1px; right: -1px; top: -1px; bottom: 0;   // (the face only)
+            background: rgba(255, 255, 255, 0.14);
+            pointer-events: none;
+         }
+
+         .shexpLinkLogo {
+            position: absolute;
+            left: 2px; right: 2px; top: 1px; bottom: 2px;   // 38 x 38 on the 44 x 43 face: 2.5 - 3 px of it all round
+            background-size: contain;
+            background-repeat: no-repeat;
+            background-position: center;
+         }
+      }
+   }
+
+   #shexpCornerVersion {            // our version link (the sketch's red line): 30 px, #97ffdc (title_corner.js VERSION_CSS)
+      min-height: 34px;
       margin-bottom: 8px;
    }
 
@@ -39,22 +77,8 @@
       }
    }
 
-   #shexpCornerBanner {             // discord_banner / kofi_banner in the box's place
+   &.shexpNoAce #shexpCornerBox {   // without ACE's text: no ACE icon either (the banners that stood here are gone)
       display: none;
-      background-size: contain;
-      background-repeat: no-repeat;
-      background-position: left center;
-      .handCursor;                   // the game's own hand (base.less), as its buttons and links (not the Windows hand)
-   }
-
-   &.shexpBanner {
-      #shexpCornerIcon, #shexpCornerAce {
-         display: none;
-      }
-
-      #shexpCornerBanner {
-         display: block;
-      }
    }
 }
 

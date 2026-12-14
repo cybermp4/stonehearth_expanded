@@ -106,7 +106,9 @@
 --   restock_watchdog_spread PATCH 43 (C9): every restock watchdog fired in the same frame every 30 game minutes;
 --                          each now starts after its own 1-29 minute offset
 --   best_item_consistent   PATCH 44 (E6): the best-item search could publish its old item with a newer item's
---                          rating, and re-published identical results; both fixed
+--                          rating, and re-published identical results; both fixed. 1.1.1 (issue 19): an identical result
+--                          still goes through once the plan has not started for best_item_restart_ms game ms (default
+--                          15000; 0 = never), so a stalled fetch is restarted as in ACE
 --   consumable_use_once    PATCH 46 (E12): an equipped potion was removed only after its animation, so a save
 --                          during it let it be used twice; it is now removed first
 --   cistern_roof_recheck   PATCH 48 (G1): a cistern noticed a roof only when the weather changed; it now notices
@@ -292,6 +294,12 @@
 --                          can reach (a cliff top, ledge, roof or pit) gets one ladder, as mining does; released once the
 --                          egg is gone and nobody is up there (at most 3 at once). Only the player's order starts it: a
 --                          hidden egg (basket, sack, urn, ...: Reveal only) or an egg nobody ordered is never looked at
+--   mine_ladders_bottom_up PATCH 219 (GAMEPLAY, 1.1.1, GitHub #19, the user's request 2026-12-14; on by default, off:
+--                          mods.stonehearth.stonehearth_expanded_mine_ladders_bottom_up = 0): with ACE's "Auto Remove
+--                          Mining Zone Ladders" on, an ended zone's ladders all came down at once, the top one often
+--                          first, cutting off the rest and what still lay down there; they now wait for the mined items
+--                          (two game days at most) and come down the lowest first. At a load, a mine ladder hanging half
+--                          removed that nobody can reach (a path search) is kept, with "Remove ladder"
 --   Further fixes (on by default except 197; off: mods.stonehearth.stonehearth_expanded_<name>
 --                          = 0; each stands down only when another mod's fix of the same bug holds the function):
 --   roots_release_after_load PATCH 191 (load): a rooted target is freed at its drawn time also after a load
@@ -5300,6 +5308,14 @@ end
 -- the current one (same item, same rating, not started) is not cleared and set again. Works with PATCH 10 (applied
 -- before; its start_thinking, _set_result and start are accepted in place of ACE's; until 2026-11-22 its start was not,
 -- so with PATCH 10 on this one stood down).
+-- Restart (issue 19, 1.1.1; mods.stonehearth.stonehearth_expanded_best_item_restart_ms, default 15000, 0 = 1.1.0: never):
+-- ACE's identical clear-and-set was also the only thing that restarted the worker's later steps (reserve the item, path
+-- to it) when they had stalled; with every repeat skipped, a crafter whose ingredient fetch stalled waited until its
+-- ingredient search timed out and ACE parked the order as stuck (~2 game hours), over and over: the workshop was never
+-- built. Now an identical repeat still goes through, as in ACE, once that many game ms have passed since this search last
+-- published and its plan has still not started; the repeats in between stay skipped. No new timer: it rides on the
+-- repeats ACE already makes (every further item and reappraisal once the search ran out).
+local BEST_ITEM_RESTART_MS = 15000
 local function fix_best_item_consistent()
    if not opted_in('stonehearth_expanded_best_item_consistent', 1) then
       return 'off (mods.stonehearth.stonehearth_expanded_best_item_consistent = 0; default 1)'
@@ -5342,26 +5358,35 @@ local function fix_best_item_consistent()
    if not ok_start or not ok_set or not ok_run then
       return 'FindBestReachableEntityByType is not the ACE 0.9.6.21b one (' .. FB_ACE_FILE .. ':14-167; PATCH 10 accepted)'
    end
-   local n = { published = 0, realigned = 0, same = 0 }
+   local restart_ms = tonumber(switch('stonehearth_expanded_best_item_restart_ms', BEST_ITEM_RESTART_MS, nil, at_least(0)))
+   if restart_ms == nil or restart_ms < 0 then restart_ms = BEST_ITEM_RESTART_MS end
+   local now = radiant.gamestate.now
+   local n = { published = 0, realigned = 0, same = 0, restarts = 0 }
    stonehearth_expanded_ace._best_item_consistent = n                   -- (offline test)
    local ran = first_run('best_item_consistent')
    local report = every_minute('best_item_consistent', function()
-      return string.format('%d results published; %d times the remembered best item was brought in line with it (ACE: kept the older item), %d identical re-publishes skipped',
-            n.published, n.realigned, n.same)
+      return string.format('%d results published; %d times the remembered best item was brought in line with it (ACE: kept the older item), %d identical re-publishes skipped, %d let through to restart a plan that had not started for %d game ms',
+            n.published, n.realigned, n.same, n.restarts, restart_ms)
    end)
    local prev_start, prev_set = FB.start_thinking, FB._set_result
    FB.start_thinking = function(self, ai, entity, args)
       self._stonehearth_expanded_rating = nil
+      self._stonehearth_expanded_pub_t = nil
       return prev_start(self, ai, entity, args)
    end
    FB._set_result = function(self, item, rating, args, entity)
       ran()
       if not self._started and self._if and self._ready and item ~= nil and self._result == item
             and rawget(self, '_stonehearth_expanded_rating') == rating then
-         n.same = n.same + 1
-         report()
-         self._best_item, self._best_rating = item, rating
-         return                                                    -- ACE would clear and set this same output again
+         local t0 = rawget(self, '_stonehearth_expanded_pub_t')
+         if restart_ms <= 0 or t0 == nil or now() - t0 < restart_ms then
+            n.same = n.same + 1
+            report()
+            self._best_item, self._best_rating = item, rating
+            return                                                 -- ACE would clear and set this same output again
+         end
+         n.restarts = n.restarts + 1                               -- no start for restart_ms: let ACE's clear and set
+         report()                                                  -- through, which restarts the later steps
       end
       prev_set(self, item, rating, args, entity)
       if self._ready and item ~= nil and self._result == item then
@@ -5372,9 +5397,12 @@ local function fix_best_item_consistent()
          end
          self._best_item, self._best_rating = item, rating
          self._stonehearth_expanded_rating = rating
+         self._stonehearth_expanded_pub_t = now()
       end
    end
-   log('best_item_consistent: on (the best-item search keeps its remembered best in line with what it published)')
+   log('best_item_consistent: on (the best-item search keeps its remembered best in line with what it published; '
+         .. (restart_ms > 0 and ('a plan not started ' .. restart_ms .. ' game ms after the last publish is restarted by the next identical result)')
+             or 'identical results never restart the plan: best_item_restart_ms = 0)'))
 end
 
 -- PATCH 46 (GAMEPLAY: closes an exploit; on by default, off: mods.stonehearth.stonehearth_expanded_consumable_use_once = 0; E12) ---
@@ -11782,7 +11810,7 @@ end)()
 -- out) where a ladder joins it to ground some hearthling can reach: a drop at an edge (the ladder stands below and
 -- climbs to one below the edge, as stock's pick-up ladder: cell - 1 + normal), or a wall (a pit: the ladder climbs to
 -- one below the rim). None when the egg is on an unfinished building or scaffolding, the foot would stand in water or on
--- ground nobody reaches, the ladder would be over 32 rungs, or the egg is within reach from the ground below its own edge
+-- ground nobody reaches, the ladder would be over 64 rungs, or the egg is within reach from the ground below its own edge
 -- (lower than stock's minimum ladder height for it, as the pick-up ladder); such an egg is looked at again an hour later.
 -- At most 3 egg ladders at once per player, one per egg (a second only if the first one vanished). An egg that has an
 -- owner other than the player gets none.
@@ -11803,11 +11831,11 @@ local CHECK_EVERY = '5m'       -- game time between two checks
 local STRIKES = 2              -- "nobody can reach it" answers in a row before a ladder is requested
 local MAX_LADDERS = 3          -- egg ladders standing at once per player
 local MAX_PER_EGG = 2          -- ladders one egg gets in all (the second only after the first vanished)
-local MAX_RUNGS = 32
+local MAX_RUNGS = 64           -- (1.1.1, user 2026-12-14: 32 before; as the crafter ladders)
 local SEARCH_CELLS = 400       -- cells of the egg's ground walked at most
 local SEARCH_RADIUS = 20       -- blocks from the egg, across
 local SEARCH_DY = 12           -- blocks up or down
-local SEARCH_QUERIES = 6000    -- terrain questions per search at most
+local SEARCH_QUERIES = 12000   -- terrain questions per search at most (6000 before 1.1.1: a 64-rung wall scan costs more)
 local RETRY = 12               -- checks before an egg without a ladder spot is looked at again (an hour)
 local RELEASE_WAIT = 48        -- checks a release waits while somebody is up there (4 hours)
 local Point3, Cube3, DIRS                                          -- set when the fix applies (not at file load:
@@ -12398,6 +12426,567 @@ local function fix_egg_hunt_ladders()
          .. MAX_LADDERS .. ' at most at once; released once the egg is gone and nobody is up there)')
 end
 return fix_egg_hunt_ladders
+end)()
+
+-- PATCH 219 mine ladders bottom-up (1.1.1, GitHub #19, the user's request 2026-12-14; GAMEPLAY, on by default, off:
+-- mods.stonehearth.stonehearth_expanded_mine_ladders_bottom_up = 0) -------------------------------------------------------
+-- ACE's "Auto Remove Mining Zone Ladders" (on by default) marks every ladder of a mining zone for removal the moment the
+-- zone ends (ace_mining_zone_component.lua:26-46, from destroy() :20-24; a mined-out zone ends itself, :376-380). Builders
+-- reach the ladders from the town, so the top one is often taken first: the ladders below it and the mined floor are cut
+-- off, those ladders hang half removed for good (nobody can reach them), and what still lies down there is never fetched.
+-- The #19 save: four 10-rung mine ladders hanging in teardown, 93 stone on a floor 40 blocks under the town, the crafters
+-- giving up on it for ever.
+-- Now, with ACE's setting on, the ladders of an ended zone stay (with "Remove ladder", as with ACE's setting off) while mined
+-- items lie in the mined area (two game days at most), then come down one at a time, the lowest first, the next once the
+-- one before is gone. A ladder another request still holds (another zone's, a crafter's) is only let go, as ACE does. A
+-- removal that does not finish in a game day stops it: the rest stay, with "Remove ladder".
+-- At a load, a mine ladder hanging in teardown (no request left, its removal asked) that no hearthling can reach (a path
+-- search from the town banner) is kept: it stands again, with "Remove ladder".
+-- ACE's setting off, or this fix off: ACE's own code. Switched off at a load: the ladders still waiting are removed as ACE
+-- would have done.
+LATE_FIXES.mine_ladders_bottom_up = (function()
+local ML_FILE = 'stonehearth_ace/monkey_patches/ace_mining_zone_component.lua'
+local ML_TAG = '_stonehearth_expanded_mine_ladder'    -- key in a waiting request's _sv (a leading _: not sent to the client)
+local ML_REASON = 'stonehearth_expanded_ace mine ladders'
+local CHECK_EVERY = '10m'          -- game time between two checks
+local LOOT_WAIT = 2 * 24 * 3600    -- game seconds the ladders wait for the mined items at most
+local GONE_WAIT = 24 * 3600        -- game seconds one removal may take
+local SEARCH_WAIT = 3600           -- game seconds a load-time path search may take
+local REMOVE_CMD = 'stonehearth:commands:remove_ladder'
+local Point3, Cube3                                                -- set when the fix applies (offline tests: no _radiant)
+local ran = first_run('mine_ladders_bottom_up')
+
+-- groups: the ended zones whose ladders wait, by zone id: { id, player, box, since, handles = { h, ... }, removing = the
+-- ladder entity being taken down, removing_since }; searches: load-time path searches running { builder, ladder, started,
+-- handle }
+local S = { groups = {}, searches = {}, n = { zones = 0, removed = 0, let_go = 0, stopped = 0, kept = 0, reached = 0,
+                                              adopted = 0, setting_off = 0 } }
+stonehearth_expanded_ace._mine_ladders = S                           -- (offline test)
+
+local function valid(e)
+   return e ~= nil and e:is_valid()
+end
+local function now()
+   return stonehearth.calendar:get_elapsed_time()
+end
+
+local function auto_remove(player)   -- ACE's gameplay setting (ace_mining_zone_component.lua:35); nil: no answer
+   local ok, r = pcall(stonehearth.client_state.get_client_gameplay_setting, stonehearth.client_state, player,
+         'stonehearth_ace', 'auto_remove_mining_zone_ladders', true)
+   if not ok then
+      return nil
+   end
+   return r ~= false
+end
+
+local function held(h)   -- the request still stands for a ladder in the world: its builder holds it
+   local ok, r = pcall(function()
+      local b = h:is_valid() and h:get_builder()
+      local ladder = b and b:get_ladder()
+      if not ladder or not ladder:is_valid() then
+         return false
+      end
+      for _, x in ipairs(b._sv.ladder_handles) do
+         if x == h then
+            return true
+         end
+      end
+      return false
+   end)
+   return ok and r == true
+end
+
+local function foot(h)
+   local ok, p = pcall(function() return radiant.entities.get_world_grid_location(h:get_builder():get_ladder()) end)
+   return ok and p or nil
+end
+
+local function untag(h)
+   pcall(function()
+      h._sv[ML_TAG] = nil
+      h.__saved_variables:mark_changed()
+   end)
+end
+local function tag_all(g)
+   local rid = valid(g.removing) and g.removing:get_id() or nil
+   for _, h in ipairs(g.handles) do
+      pcall(function()
+         h._sv[ML_TAG] = { zone = g.id, player = g.player, box = g.box, since = g.since, removing = rid,
+                           removing_since = rid and g.removing_since or nil }
+         h.__saved_variables:mark_changed()
+      end)
+   end
+end
+
+local function loose_items(box)   -- items lying loose in or beside the mined area (stock's clearable items: stone, ore, ...)
+   local n = 0
+   pcall(function()
+      local cube = Cube3(Point3(box.x0 - 1, box.y0, box.z0 - 1), Point3(box.x1 + 2, box.y1 + 2, box.z1 + 2))
+      local root = radiant._root_entity_id
+      for _, e in pairs(radiant.terrain.get_entities_in_cube(cube)) do
+         local d = radiant.entities.get_entity_data(e, 'stonehearth:item')
+         if type(d) == 'table' and d.clearable then
+            local mob = e:get_component('mob')
+            local parent = mob and mob:get_parent()
+            if parent and parent:get_id() == root then
+               n = n + 1
+            end
+         end
+      end
+   end)
+   return n
+end
+
+local function zone_box(zone_comp, handles)   -- the zone's world bounds; else the span of its ladders
+   local ok, box = pcall(function()
+      local loc = radiant.entities.get_world_grid_location(zone_comp._entity)
+      local b = zone_comp._sv.region:get():get_bounds()
+      if not loc or b.max.x <= b.min.x then
+         return nil
+      end
+      return { x0 = loc.x + b.min.x, y0 = loc.y + b.min.y, z0 = loc.z + b.min.z,
+               x1 = loc.x + b.max.x - 1, y1 = loc.y + b.max.y - 1, z1 = loc.z + b.max.z - 1 }
+   end)
+   if ok and box then
+      return box
+   end
+   box = nil
+   for _, h in ipairs(handles) do
+      local p = foot(h)
+      if p then
+         local top = (h:get_climb_to() or p).y
+         box = box or { x0 = p.x, y0 = p.y, z0 = p.z, x1 = p.x, y1 = top, z1 = p.z }
+         box.x0, box.x1 = math.min(box.x0, p.x), math.max(box.x1, p.x)
+         box.y0, box.y1 = math.min(box.y0, p.y), math.max(box.y1, top)
+         box.z0, box.z1 = math.min(box.z0, p.z), math.max(box.z1, p.z)
+      end
+   end
+   return box
+end
+
+local check                                                          -- (below)
+local function tick()
+   for id, g in pairs(S.groups) do                                   -- (check only clears entries: allowed in pairs)
+      local ok, err = pcall(check, g)
+      if not ok then
+         S.errors = (S.errors or 0) + 1
+         if S.errors <= 3 then
+            log('mine_ladders_bottom_up: check of zone ' .. tostring(id) .. ' failed: ' .. tostring(err))
+         end
+      end
+   end
+   for i = #S.searches, 1, -1 do
+      local s = S.searches[i]
+      if s.done then
+         table.remove(S.searches, i)
+      elseif now() - s.started > SEARCH_WAIT then
+         table.remove(S.searches, i)
+         s.done = true
+         pcall(s.handle.destroy, s.handle)
+         log(string.format('mine_ladders_bottom_up: no answer in a game hour whether anybody reaches the hanging ladder at '
+               .. '%s; left as it is', tostring(s.base)))
+      end
+   end
+   if next(S.groups) == nil and #S.searches == 0 and S.timer then
+      S.timer:destroy()
+      S.timer = nil
+   end
+end
+local function guarded_tick()
+   local ok, err = pcall(tick)
+   if not ok then
+      S.errors = (S.errors or 0) + 1
+      if S.errors <= 3 then
+         log('mine_ladders_bottom_up: check failed: ' .. tostring(err))
+      end
+   end
+end
+S._tick = guarded_tick                                               -- (offline test)
+
+local function start()   -- the checks run (every 10 game minutes) while ladders wait or a search runs
+   if S.timer or S.pending then
+      return
+   end
+   local function arm()
+      S.pending = nil
+      if not S.timer then
+         local ok, t = pcall(stonehearth.calendar.set_interval, stonehearth.calendar, ML_REASON, CHECK_EVERY, guarded_tick)
+         if ok and t then
+            S.timer = t
+         else
+            log('mine_ladders_bottom_up: no check timer: ' .. tostring(t))
+         end
+      end
+   end
+   local ok, h = pcall(radiant.on_game_loop_once, ML_REASON, arm)   -- (not inside a load's activation)
+   if ok then
+      S.pending = S.timer == nil and (h or true) or nil
+   else
+      arm()
+   end
+end
+
+local function drop(g, why)   -- the ladders still waiting stay, with "Remove ladder" (ACE's setting off)
+   for _, h in ipairs(g.handles) do
+      untag(h)
+   end
+   S.groups[g.id] = nil
+   log(string.format('mine_ladders_bottom_up: zone %s: %s; its %d ladder(s) still waiting stay, with "Remove ladder"',
+         tostring(g.id), why, #g.handles))
+end
+
+local function take_down(g, h)   -- ACE's own call (:36) for the lowest; a ladder another request holds is only let go
+   local b = h:get_builder()
+   local ladder = b:get_ladder()
+   local base = foot(h)
+   local alone = b:get_num_handles() == 1
+   if alone then
+      b._sv.user_extension_handle = h                                -- (ACE's own hack, :32-33; taken from the top too)
+      stonehearth.build:remove_ladder_command({ player_id = g.player }, nil, ladder)
+   else
+      if b._sv.user_extension_handle == h then                       -- (no "being removed" mark on a ladder that stays:
+         b._sv.user_extension_handle = nil                           -- the other request's height holds it, :41)
+      end
+      h:destroy()
+   end
+   if alone then
+      g.removing, g.removing_since = ladder, now()
+      S.n.removed = S.n.removed + 1
+   else
+      S.n.let_go = S.n.let_go + 1
+   end
+   log(string.format('mine_ladders_bottom_up: zone %s: %s the ladder at %s (the lowest; %d more wait)', tostring(g.id),
+         alone and 'takes down' or 'lets go of', tostring(base), #g.handles - 1))
+end
+
+function check(g)
+   local setting = auto_remove(g.player)
+   if setting == false then
+      S.n.setting_off = S.n.setting_off + 1
+      return drop(g, 'ACE\'s "Auto Remove Mining Zone Ladders" is off now')
+   end
+   local live = {}
+   for _, h in ipairs(g.handles) do
+      if held(h) then
+         live[#live + 1] = h
+      end
+   end
+   local changed = #live ~= #g.handles
+   g.handles = live
+   if g.removing then
+      if valid(g.removing) then
+         if now() - (g.removing_since or now()) < GONE_WAIT then
+            if changed then
+               tag_all(g)
+            end
+            return
+         end
+         S.n.stopped = S.n.stopped + 1
+         return drop(g, 'the ladder at ' .. tostring(radiant.entities.get_world_grid_location(g.removing))
+               .. ' was not taken down in a game day')
+      end
+      g.removing, g.removing_since = nil, nil
+      changed = true
+   end
+   if #live == 0 then
+      S.groups[g.id] = nil
+      log('mine_ladders_bottom_up: zone ' .. tostring(g.id) .. ': all its ladders are down')
+      return
+   end
+   local items = loose_items(g.box)
+   if items > 0 and now() - g.since < LOOT_WAIT then
+      if not g.told then
+         g.told = true
+         log(string.format('mine_ladders_bottom_up: zone %s: %d ladder(s) wait while %d mined item(s) lie in the mined area',
+               tostring(g.id), #live, items))
+      end
+      if changed then
+         tag_all(g)
+      end
+      return
+   end
+   table.sort(live, function(a, b)
+      local fa, fb = foot(a) or Point3(0, 0, 0), foot(b) or Point3(0, 0, 0)
+      if fa.y ~= fb.y then
+         return fa.y < fb.y
+      end
+      if fa.x ~= fb.x then
+         return fa.x < fb.x
+      end
+      return fa.z < fb.z
+   end)
+   take_down(g, live[1])
+   table.remove(live, 1)
+   g.handles = live
+   tag_all(g)
+end
+
+-- In place of ACE's _destroy_ladders (:26-46) with its setting on: the same handles kept and let go, ours waiting.
+-- true when done; false: ACE's own runs.
+local function on_zone_end(zone_comp)
+   ran()
+   local hs = zone_comp._sv._ladder_handles
+   if not hs or #hs == 0 then
+      return false
+   end
+   local player = zone_comp._entity:get_player_id()
+   if auto_remove(player) ~= true then
+      return false
+   end
+   local keep = {}
+   for _, lh in ipairs(hs) do
+      if lh:is_last_handle() then
+         keep[#keep + 1] = lh
+      end
+   end
+   local g = { id = zone_comp._entity:get_id(), player = player, since = now(), handles = {} }
+   g.box = zone_box(zone_comp, keep)
+   if not g.box then
+      return false
+   end
+   for _, lh in ipairs(hs) do
+      if lh:is_last_handle() then
+         local builder = lh:get_builder()
+         builder._sv.user_extension_handle = lh                    -- (ACE's own hack, :32-33: "Remove ladder" takes it)
+         local cc = builder:get_ladder():add_component('stonehearth:commands')
+         if not cc:has_command(REMOVE_CMD) then
+            cc:add_command(REMOVE_CMD)                               -- (ACE's setting-off branch, :38)
+         end
+         g.handles[#g.handles + 1] = lh
+      else
+         lh:destroy()                                                -- (ACE's, :41: another zone holds that ladder too)
+      end
+   end
+   zone_comp._sv._ladder_handles = nil
+   if #g.handles > 0 then
+      S.groups[g.id] = g
+      S.n.zones = S.n.zones + 1
+      tag_all(g)
+      start()
+      log(string.format('mine_ladders_bottom_up: zone %s of %s ended: its %d ladder(s) come down the lowest first, once the '
+            .. 'mined items are fetched (%d lie there now; two game days at most)', tostring(g.id), tostring(player),
+            #g.handles, loose_items(g.box)))
+   end
+   return true
+end
+S._on_zone_end = on_zone_end                                         -- (offline test)
+
+local function saved_requests()
+   local out = {}
+   pcall(function()
+      for _, b in pairs(stonehearth.build._sv.ladder_manager._sv.ladder_builders) do
+         for _, h in ipairs(type(b._sv) == 'table' and b._sv.ladder_handles or {}) do
+            local t = h._sv and h._sv[ML_TAG]
+            if type(t) == 'table' then
+               out[#out + 1] = { handle = h, tag = t }
+            end
+         end
+      end
+   end)
+   return out
+end
+
+local function adopt_saved()
+   local n = 0
+   for _, s in ipairs(saved_requests()) do
+      local t = s.tag
+      if held(s.handle) and t.zone and type(t.box) == 'table' then
+         local g = S.groups[t.zone]
+         if not g then
+            g = { id = t.zone, player = t.player, box = t.box, since = t.since or now(), handles = {} }
+            if t.removing then
+               local okg, e = pcall(radiant.entities.get_entity, t.removing)
+               g.removing = okg and valid(e) and e or nil
+               g.removing_since = g.removing and (t.removing_since or now()) or nil
+            end
+            S.groups[t.zone] = g
+         end
+         g.handles[#g.handles + 1] = s.handle
+         n = n + 1
+      end
+   end
+   S.n.adopted = S.n.adopted + n
+   if n > 0 then
+      log(string.format('mine_ladders_bottom_up: the loaded game holds %d mine ladder(s) waiting to come down', n))
+      start()
+   end
+end
+S._adopt = adopt_saved                                               -- (offline test)
+
+-- A mine ladder hanging in teardown: no request left, its removal asked (ACE: :36), half or fully standing, ours to look at
+-- (category 'building': mine and building ladders; the player's own are 'common', build_service.lua:1505-1508)
+local function hanging(b)
+   local ok, r = pcall(function()
+      local ladder = b:get_ladder()
+      return valid(ladder) and b._sv.category == 'building' and #b._sv.ladder_handles == 0
+            and b._sv.user_requested_removal ~= '' and b:get_build_mode() == 'teardown' and not b:vpr_is_empty()
+   end)
+   return ok and r == true
+end
+
+local function keep_hanging(b, why)   -- it stands again at its height, with "Remove ladder" (and no removal overlay)
+   local ladder = b:get_ladder()
+   local base = radiant.entities.get_world_grid_location(ladder)
+   local height = ladder:get_component('vertical_pathing_region'):get_region():get():get_area()
+   b._sv.user_requested_removal = ''                                 -- (the overlay, ladder_builder.lua:500-503; "Remove
+   local h = b:add_point(base + Point3(0, height - 1, 0), {})       -- ladder" sets it again, ace_ladder_builder.lua:12)
+   b._sv.user_extension_handle = h                                   -- (ACE's own hack, :32-33)
+   local cc = ladder:add_component('stonehearth:commands')
+   if not cc:has_command(REMOVE_CMD) then
+      cc:add_command(REMOVE_CMD)
+   end
+   pcall(b._update_teardown_effect, b)
+   b.__saved_variables:mark_changed()
+   S.n.kept = S.n.kept + 1
+   log(string.format('mine_ladders_bottom_up: the hanging mine ladder at %s (%d rungs) is kept: %s', tostring(base), height,
+         why))
+end
+S._keep_hanging = keep_hanging                                       -- (offline test)
+
+-- At a load: each hanging mine ladder gets a path search from its player's town banner (a citizen's pathfinder,
+-- pathfinder_component.lua:127) to the spots where it is taken down (its dst proxy, ladder_builder.lua:43-47)
+local function look_at_hanging()
+   local by_player = {}
+   pcall(function()
+      for _, b in pairs(stonehearth.build._sv.ladder_manager._sv.ladder_builders) do
+         if hanging(b) then
+            local p = b:get_ladder():get_player_id()
+            by_player[p] = by_player[p] or {}
+            table.insert(by_player[p], b)
+         end
+      end
+   end)
+   for player, list in pairs(by_player) do
+      local walker, from
+      pcall(function()
+         local pop = stonehearth.population:get_population(player)
+         local cits = pop and pop:get_citizens()
+         local iter, st, k
+         if cits and type(cits.each) == 'function' then
+            iter, st, k = cits:each()
+         else
+            iter, st, k = pairs(cits or {})
+         end
+         for _, c in iter, st, k do
+            if valid(c) and c:get_component('stonehearth:pathfinder') and radiant.entities.get_world_grid_location(c) then
+               walker = c
+               break
+            end
+         end
+         local town = stonehearth.town:get_town(player)
+         local banner = town and town:get_banner()
+         from = valid(banner) and radiant.entities.get_world_location(banner) or nil
+      end)
+      if walker then
+         from = from or radiant.entities.get_world_location(walker)
+         local pfc = walker:get_component('stonehearth:pathfinder')
+         for _, b in ipairs(list) do
+            local s = { builder = b, started = now(), base = radiant.entities.get_world_grid_location(b:get_ladder()) }
+            local function answer(reached)
+               if s.done then
+                  return
+               end
+               s.done = true
+               if s.handle then
+                  pcall(s.handle.destroy, s.handle)
+               end
+               if reached then
+                  S.n.reached = S.n.reached + 1
+               elseif hanging(b) then
+                  local ok, err = pcall(keep_hanging, b, 'no hearthling of ' .. tostring(player) .. ' can reach it')
+                  if not ok then
+                     log('mine_ladders_bottom_up: keeping the ladder at ' .. tostring(s.base) .. ' failed: ' .. tostring(err))
+                  end
+               end
+            end
+            local ok, handle = pcall(pfc.find_path_to_entity, pfc, from, b._sv.ladder_dst_proxy,
+                  function() answer(true) end, function() answer(false) end)
+            if ok and handle then
+               s.handle = handle
+               if not s.done then
+                  S.searches[#S.searches + 1] = s
+               else
+                  pcall(handle.destroy, handle)
+               end
+            end
+         end
+      end
+   end
+   if #S.searches > 0 then
+      log(string.format('mine_ladders_bottom_up: %d mine ladder(s) hang half removed; a path search looks whether anybody '
+            .. 'reaches them', #S.searches))
+      start()
+   end
+end
+S._look_at_hanging = look_at_hanging                                 -- (offline test)
+
+local function remove_saved_at_load(why)   -- the fix does not run: the saved waiting ladders come down as ACE would have
+   radiant.events.listen_once(radiant, 'radiant:game_loaded', function()
+         local list = saved_requests()
+         for _, s in ipairs(list) do
+            pcall(function()
+               local b = s.handle:get_builder()
+               untag(s.handle)
+               if b:get_num_handles() == 1 then
+                  b._sv.user_extension_handle = s.handle                -- (ACE's own hack and call, :32-36)
+                  stonehearth.build:remove_ladder_command({ player_id = s.tag.player }, nil, b:get_ladder())
+               else
+                  if b._sv.user_extension_handle == s.handle then
+                     b._sv.user_extension_handle = nil
+                  end
+                  s.handle:destroy()
+               end
+            end)
+         end
+         if #list > 0 then
+            log(string.format('mine_ladders_bottom_up: %d mine ladder(s) saved waiting come down now (%s)', #list, why))
+         end
+      end)
+end
+
+local function fix_mine_ladders_bottom_up()
+   if not opted_in('stonehearth_expanded_mine_ladders_bottom_up', 1) then
+      pcall(remove_saved_at_load, 'mine_ladders_bottom_up is switched off')
+      return 'off (mods.stonehearth.stonehearth_expanded_mine_ladders_bottom_up = 0; default 1)'
+   end
+   local okr, MZ = pcall(radiant.mods.require, 'stonehearth.components.mining_zone.mining_zone_component')
+   if not okr or type(MZ) ~= 'table' or not same_span(MZ._destroy_ladders, ML_FILE, 26, 46) then
+      pcall(remove_saved_at_load, 'mine_ladders_bottom_up stood down')
+      return 'MiningZoneComponent._destroy_ladders is not ACE 0.9.6.23\'s (' .. ML_FILE .. ':26-46)'
+   end
+   Point3, Cube3 = _radiant.csg.Point3, _radiant.csg.Cube3
+   local inner = MZ._destroy_ladders
+   MZ._destroy_ladders = function(self, ...)
+      local ok, done = pcall(on_zone_end, self)
+      if ok and done then
+         return
+      end
+      if not ok and not S.told_error then
+         S.told_error = true
+         log('mine_ladders_bottom_up: failed, ACE\'s own removal runs: ' .. tostring(done))
+      end
+      return inner(self, ...)
+   end
+   radiant.events.listen_once(radiant, 'radiant:game_loaded', function()
+         local ok, err = pcall(adopt_saved)
+         if not ok then
+            log('mine_ladders_bottom_up: saved ladders not read: ' .. tostring(err))
+         end
+         local okl, errl = pcall(radiant.on_game_loop_once, ML_REASON .. ' look', function()
+               local okh, errh = pcall(look_at_hanging)
+               if not okh then
+                  log('mine_ladders_bottom_up: hanging ladders not looked at: ' .. tostring(errh))
+               end
+            end)
+         if not okl then
+            log('mine_ladders_bottom_up: hanging ladders not looked at: ' .. tostring(errl))
+         end
+      end)
+   log('mine_ladders_bottom_up: on (with ACE\'s "Auto Remove Mining Zone Ladders" on, an ended zone\'s ladders wait for the '
+         .. 'mined items, two game days at most, then come down the lowest first; at a load, a hanging mine ladder nobody '
+         .. 'can reach is kept)')
+end
+return fix_mine_ladders_bottom_up
 end)()
 
 -- Bug-only candidates (2026-12-05; our notes Q3 / Q4). Each bug was
@@ -14760,6 +15349,7 @@ local ORDER = { 'canonical_path_cache', 'shop_stock_lookup', 'fabricate_chunk_on
                 'field_sky_rays',
                 'mining_tostring_cut',
                 'egg_hunt_ladders',
+                'mine_ladders_bottom_up',
                 'projectile_offworld_target', 'fish_trap_setup_destroyed', 'harvest_crop_gone_ace', 'water_top_layer_height_ace',
                 'sleep_alarm_sweep_ace', 'reembark_pets_release', 'vine_season_first_model',
                 'engineer_recipe_texts', 'elbezar_return_edge',
@@ -14866,6 +15456,7 @@ local APPLY = {
    field_sky_rays        = LATE_FIXES.field_sky_rays,
    mining_tostring_cut   = LATE_FIXES.mining_tostring_cut,
    egg_hunt_ladders      = LATE_FIXES.egg_hunt_ladders,
+   mine_ladders_bottom_up = LATE_FIXES.mine_ladders_bottom_up,
    projectile_offworld_target = LATE_FIXES.projectile_offworld_target,
    fish_trap_setup_destroyed = LATE_FIXES.fish_trap_setup_destroyed,
    harvest_crop_gone_ace = LATE_FIXES.harvest_crop_gone_ace,

@@ -297,13 +297,12 @@ try {
     Check ($aceLine -match 'window ace: on \(Workshop item 1577375188\)') "the window sees ACE (the fixture Workshop item): the ACE fixes on ($aceLine)"
     # beta 3 (the user's beta 2 play test, L7 / L12): "Status: Ready to play" (no period), the Expanded and the launcher
     # version on their own lines right above the small buttons, no install path on the main page, Settings can be pressed
-    $launcherVer = ((& $Cli --version 2>&1 | Out-String).Trim() -split ' ')[0]
-    # the launcher's version as players see it (Product.DisplayName, user 2026-11-26: "Beta 3"); Settings adds the
-    # machine version in brackets
-    $launcherName = [regex]::Match([IO.File]::ReadAllText("$Repo\launcher\src\Util.cs"), 'const string DisplayName = "([^"]*)"').Groups[1].Value
-    $launcherShown = if ($launcherName) { $launcherName } else { $launcherVer }
-    $launcherDetail = if ($launcherName) { "$launcherName ($launcherVer)" } else { $launcherVer }
-    Check ($shownMain -match ('window shows: Main: Status: Ready to play \| Stonehearth Expanded 1\.0\.0-guitest \| Launcher ' + [regex]::Escape($launcherShown) + ' \| Play without Expanded')) "main page: `"Status: Ready to play`", the Expanded version, the launcher version ($launcherShown), then the buttons"
+    # issue 18: the launcher shows its own version (Product.LauncherVersion), the same on both pages, not Expanded's
+    $launcherOwn = [regex]::Match([IO.File]::ReadAllText("$Repo\launcher\src\Util.cs"), 'const string LauncherVersion = "([^"]*)"').Groups[1].Value
+    Check ($launcherOwn -ne '') "Util.cs has the launcher's own version (Product.LauncherVersion: $launcherOwn)"
+    $launcherShown = $launcherOwn
+    $launcherDetail = $launcherOwn
+    Check ($shownMain -match ('window shows: Main: Status: Ready to play \| Launcher ' + [regex]::Escape($launcherShown) + ' \| Stonehearth Expanded 1\.0\.0-guitest \| Play without Expanded')) "main page: `"Status: Ready to play`", the launcher version ($launcherShown) on top of the Expanded version (user 2026-12-14), then the buttons"
     Check ($shownMain -notmatch [regex]::Escape($G) -and $shownMain -notmatch '\bstonehearth_expanded\b') 'no install path on the main page (L12; Settings shows the game folder)'
     Check ($shownMain -match '\| Settings \|' -and $shownMain -notmatch 'Settings \[off\]') 'Settings can be pressed once installed (L12: it looked disabled)'
     # user 2026-11-23: the banner picture (embedded in the launcher) and the window frame (the rim of the game's own
@@ -323,7 +322,7 @@ try {
     Check ($shown -match '\bFixes\b' -and $shown -match 'Recommended') "a dev build's Settings keep the Fixes row (Edit / Recommended): $shown"
     # beta 3 L8: the launcher's size, both versions right under the header, the buttons Uninstall… (red, far left),
     # Saves & backups…, Repair (yellow) where Saves & backups was, Back (grey)
-    Check ($shown -match ('window shows: Settings: Stonehearth Expanded 1\.0\.0-guitest \| Launcher ' + [regex]::Escape($launcherDetail) + ' \|')) "Settings: both versions first, right under the header (the launcher's with its machine version: $launcherDetail)"
+    Check ($shown -match ('window shows: Settings: Launcher ' + [regex]::Escape($launcherDetail) + ' \| Stonehearth Expanded 1\.0\.0-guitest \|')) "Settings: both versions first, right under the header, the launcher's first (the launcher's with its machine version: $launcherDetail)"
     Check ($shown -match ("\| Uninstall$ell \[red\] \| Saves & backups$ell \| Repair \[yellow\] \| Back$")) "Settings' buttons: Uninstall$ell red, Saves & backups$ell grey, Repair yellow, Back grey"
     $xs = @(foreach ($b in "Uninstall$ell", "Saves & backups$ell", 'Repair', 'Back') { $bxy = ButtonAt 'Settings' $b; if ($bxy) { $bxy[0] } })
     Check ($xs.Count -eq 4 -and $xs[0] -lt 100 -and $xs[0] -lt $xs[1] -and $xs[1] -lt $xs[2] -and $xs[2] -lt $xs[3] -and $xs[3] -gt 600) "left to right across the window: Uninstall$ell, Saves & backups$ell, Repair, Back (x $($xs -join ', ') of 704)"
@@ -461,13 +460,16 @@ try {
     Check ((ModRow $modsLine 'ACE (Stonehearth ACE)') -eq '[x] Installed and on') "ACE: ticked, installed and on ($(ModRow $modsLine 'ACE (Stonehearth ACE)'))"
     Check ((ModRow $modsLine 'Building Expansion (ACE only)') -eq '[x] Subscribed at the next start' -and (ModRow $modsLine 'Combat Expansion (ACE only)') -eq '[x] Subscribed at the next start' -and
            (ModRow $modsLine 'Pet Expansion (ACE only)') -eq '[x] Subscribed' -and (ModRow $modsLine 'Improved Follow Camera') -eq '[x] Subscribed at the next start') 'the first-start defaults: all 4 ticked, 3 "Subscribed at the next start", Pet "Subscribed"'
-    Check ((FileRequests) -eq 'user_settings.json requests: 3766836432=subscribe, 3735200123=subscribe, 3698635161=subscribe') "and written into the fixture game's user_settings.json ($(FileRequests))"
+    # 1.1.1 (user 2026-12-13): Hearthling Names and the Expanded Workshop item (hidden: no row, kept subscribed) are
+    # subscribed by default too; their requests stay through every step below (the clicks only move Follow Camera's)
+    Check ((ModRow $modsLine 'Hearthling Names') -eq '[x] Subscribed at the next start' -and $modsLine -notmatch 'stonehearth_expanded|Stonehearth Expanded') '1.1.1: Hearthling Names ticked too ("Subscribed at the next start"), the Expanded Workshop item has no row'
+    Check ((FileRequests) -eq 'user_settings.json requests: 3766836432=subscribe, 3735200123=subscribe, 3698635161=subscribe, 3852296632=subscribe, 3847844415=subscribe') "and written into the fixture game's user_settings.json ($(FileRequests))"
     Check ($modsFit -eq 'window mods fit: every text fits (en)') "every text of the section fits its place ($modsFit)"
     Check ($modsLine -match "\| note: Each mod's On / Off is in the game: Settings") 'the note at the bottom: each mod''s own On / Off is in the game'
     $from = (LogText).Length; KeyPress $p 0x23; [void](ScrollState $from); Shot $p 'mods_en'   # VK_END
     $from = (LogText).Length; PressSettings $p 'Improved Follow Camera'
     $modsLine = WaitLogText $from 'window mods: [^\r\n]*' 10
-    Check ((ModRow $modsLine 'Improved Follow Camera') -eq '[ ] Not subscribed' -and (FileRequests) -eq 'user_settings.json requests: 3766836432=subscribe, 3735200123=subscribe') "a click unticks Follow Camera: its pending request taken back ($(ModRow $modsLine 'Improved Follow Camera'); $(FileRequests))"
+    Check ((ModRow $modsLine 'Improved Follow Camera') -eq '[ ] Not subscribed' -and (FileRequests) -eq 'user_settings.json requests: 3766836432=subscribe, 3735200123=subscribe, 3852296632=subscribe, 3847844415=subscribe') "a click unticks Follow Camera: its pending request taken back ($(ModRow $modsLine 'Improved Follow Camera'); $(FileRequests))"
     $from = (LogText).Length; PressSettings $p 'Pet Expansion (ACE only)'
     $modsLine = WaitLogText $from 'window mods: [^\r\n]*' 10
     Check ((ModRow $modsLine 'Pet Expansion (ACE only)') -eq '[ ] Unsubscribed at the next start' -and (FileRequests) -match '3730494182=unsubscribe') "a click unticks Pet Expansion (subscribed): unsubscribe at the next start ($(ModRow $modsLine 'Pet Expansion (ACE only)'))"
@@ -477,7 +479,7 @@ try {
     $from2 = (LogText).Length; PressSettings $p 'Improved Follow Camera'
     $modsLine2 = WaitLogText $from2 'window mods: [^\r\n]*' 10
     Check ((ModRow $modsLine 'Pet Expansion (ACE only)') -eq '[x] Subscribed' -and (ModRow $modsLine2 'Improved Follow Camera') -eq '[x] Subscribed at the next start' -and
-           (FileRequests) -eq 'user_settings.json requests: 3766836432=subscribe, 3735200123=subscribe, 3698635161=subscribe') "two more clicks put both back ($(FileRequests))"
+           (FileRequests) -eq 'user_settings.json requests: 3766836432=subscribe, 3735200123=subscribe, 3852296632=subscribe, 3847844415=subscribe, 3698635161=subscribe') "two more clicks put both back ($(FileRequests))"
     # the ACE switch: unticking it asks "Unsubscribe from ACE?" (No = switched off only, Yes = also an unsubscribe
     # request); while ACE is off the 3 ACE-only mods are greyed out ("Needs ACE") and a click on them changes nothing
     function AceLine { $mo = & $Cli --cli mods --game $G 2>&1 | Out-String; $al = [regex]::Match($mo, '(?m)^ace: [^\r\n]*'); if ($al.Success) { $al.Value } else { '?' } }
@@ -491,7 +493,7 @@ try {
     $modsLine = WaitLogText $from 'window mods: [^\r\n]*' 10
     $scQ = ScrollState $from
     Check ((WaitLog $from 'window page: Settings' 5) -and $scQ -and $scQ[0] -gt 0) "No: back on Settings where it was, at the Mods (scroll $(if ($scQ) { $scQ[0] }))"
-    Check ((ModRow $modsLine 'ACE (Stonehearth ACE)') -eq '[ ] Installed, switched off' -and (FileRequests) -eq 'user_settings.json requests: 3766836432=subscribe, 3735200123=subscribe, 3698635161=subscribe') "No: ACE switched off only, no unsubscribe request ($(ModRow $modsLine 'ACE (Stonehearth ACE)'); $(FileRequests))"
+    Check ((ModRow $modsLine 'ACE (Stonehearth ACE)') -eq '[ ] Installed, switched off' -and (FileRequests) -eq 'user_settings.json requests: 3766836432=subscribe, 3735200123=subscribe, 3852296632=subscribe, 3847844415=subscribe, 3698635161=subscribe') "No: ACE switched off only, no unsubscribe request ($(ModRow $modsLine 'ACE (Stonehearth ACE)'); $(FileRequests))"
     Check ((ModRow $modsLine 'Combat Expansion (ACE only)') -eq '[x] [off] Subscribed at the next start. Needs ACE: off while ACE is off.' -and (ModRow $modsLine 'Pet Expansion (ACE only)') -eq '[x] [off] Subscribed. Needs ACE: off while ACE is off.' -and (ModRow $modsLine 'Improved Follow Camera') -eq '[x] Subscribed at the next start') "the ACE-only mods greyed out with 'Needs ACE', Follow Camera not ($(ModRow $modsLine 'Pet Expansion (ACE only)'))"
     Check ((WaitLogText $from 'window mods fit: [^\r\n]*' 5) -eq 'window mods fit: every text fits (en)') 'every text still fits'
     Shot $p 'mods_ace_off'
@@ -504,11 +506,11 @@ try {
     [void](WaitLogText $from 'window message: Unsubscribe from ACE\?[^\r\n]*' 10)
     $from = (LogText).Length; Press $p 'Message' 'Yes'
     $modsLine = WaitLogText $from 'window mods: [^\r\n]*' 10
-    Check ((ModRow $modsLine 'ACE (Stonehearth ACE)') -eq '[ ] Off. Unsubscribed at the next start.' -and (FileRequests) -eq 'user_settings.json requests: 3766836432=subscribe, 3735200123=subscribe, 3698635161=subscribe, 1577375188=unsubscribe' -and (AceLine) -match ', off, request unsubscribe \(written\) - ') "Yes: switched off and an unsubscribe request for ACE ($(FileRequests))"
+    Check ((ModRow $modsLine 'ACE (Stonehearth ACE)') -eq '[ ] Off. Unsubscribed at the next start.' -and (FileRequests) -eq 'user_settings.json requests: 3766836432=subscribe, 3735200123=subscribe, 3852296632=subscribe, 3847844415=subscribe, 3698635161=subscribe, 1577375188=unsubscribe' -and (AceLine) -match ', off, request unsubscribe \(written\) - ') "Yes: switched off and an unsubscribe request for ACE ($(FileRequests))"
     Shot $p 'mods_ace_unsubscribed'
     $from = (LogText).Length; PressSettings $p 'ACE (Stonehearth ACE)'
     $modsLine = WaitLogText $from 'window mods: [^\r\n]*' 10
-    Check ((ModRow $modsLine 'ACE (Stonehearth ACE)') -eq '[x] Installed and on' -and (FileRequests) -eq 'user_settings.json requests: 3766836432=subscribe, 3735200123=subscribe, 3698635161=subscribe' -and (AceLine) -match ', on - Installed and on$') "ticked again: on, the unsubscribe taken back ($(FileRequests))"
+    Check ((ModRow $modsLine 'ACE (Stonehearth ACE)') -eq '[x] Installed and on' -and (FileRequests) -eq 'user_settings.json requests: 3766836432=subscribe, 3735200123=subscribe, 3852296632=subscribe, 3847844415=subscribe, 3698635161=subscribe' -and (AceLine) -match ', on - Installed and on$') "ticked again: on, the unsubscribe taken back ($(FileRequests))"
     Check ((LogText).Substring($script:WinFrom) -notmatch 'window page: Mods') 'no Mods page was opened anywhere (the Mods are a section of Settings)'
     $from = (LogText).Length; Press $p 'Settings' 'Back'
     Check (WaitLog $from 'window page: Main') "Settings' Back button goes back (Settings has no close button of its own since beta 3 L8)"
@@ -571,6 +573,19 @@ try {
     CloseWindow $p
     Check ($p.WaitForExit(5000)) 'the window closes'
     RemoveScratch $ReportDir
+
+    "== window 3d: the link icons (user 2026-12-13): Steam - Discord - GitHub - Ko-fi each open their page (SHEXP_TEST_NO_BROWSER: logged, not opened), the same addresses as the title screen's (hook\src\open_url.h kLinks)"
+    $hookLinks = [IO.File]::ReadAllText("$Repo\hook\src\open_url.h")
+    $p = OpenWindow $NoDiscordPre
+    foreach ($li in @(@('Other mods by Cyber', 'project_steam'), @('Stonehearth Expanded Discord', 'project_discord'),
+                      @('Stonehearth Expanded on GitHub', 'project_page'), @('Support the Project on Ko-fi', 'project_kofi'))) {
+        $want = [regex]::Match($hookLinks, '\{ "' + $li[1] + '",\s*"([^"]+)"').Groups[1].Value
+        $from = (LogText).Length; Press $p 'Main' $li[0]
+        Check ($want -and (WaitLog $from ('link: TEST: browser not opened \(SHEXP_TEST_NO_BROWSER\): ' + [regex]::Escape($want) + '\s') 10)) "link icon '$($li[0])': $want (logged, not opened)"
+        Start-Sleep -Milliseconds 300
+    }
+    CloseWindow $p
+    Check ($p.WaitForExit(5000)) 'the window closes'
 
     "== window 3c: the update check (release item 33): GitHub's release list from a local stand-in; a newer release makes the big button a yellow UPDATE for good, PLAY rises above it; Steam's Play is held for it (SHEXP_TEST_NO_BROWSER: logged, not opened)"
     $ucListener = New-Object Net.Sockets.TcpListener ([Net.IPAddress]::Loopback, 0); $ucListener.Start()

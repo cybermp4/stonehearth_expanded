@@ -321,6 +321,9 @@ struct Features { bool alias = true, sampler = true, update = true, phases = tru
                   bool abJobGuard = false;       // in-run A/B: the deadline guard only in the "on" periods
                   int jobBudgetTrimMs = 0;       // end the job phase this many ms before its deadline (room for the work after it)
                   int jobTrimSpeedMax = 0;       // > 0: the trim applies only at game speed <= this (Simulation+0x15F8); 0 = always
+                  int jobTrimPctMax = 0;         // > 0: the trim is at most this % of the job phase's own length (job_fair_core.h)
+                  int jobAstarFloorMs = 0;       // > 0: no trim / guard skip while pathfinding has work and < this many ms this phase
+                  int jobGuardSkipMax = 0;       // > 0: a pathfinder the guard skipped this many times in a row runs the next time
                   int gcFloorMs = 0;             // > 0: while the speed rule has the trim off, the idle Lua GC gets >= this many ms
                   int gcIdlePause = 0;           // 1: the server's idle GC loop runs only while a cycle is due (honours lua.gc pause)
                   int clientGcIdlePause = 0;     // 1: the same for the client's per-frame idle GC loop (GC timing, off by default)
@@ -329,6 +332,7 @@ struct Features { bool alias = true, sampler = true, update = true, phases = tru
                   int poolChunkRelease = 1;      // 1 (default, exact): release wholly free luabind holder-pool chunks, 180 s after they fill, then every 600 s
                   int luaHeapCensus = 0;         // > 0: Lua heap census every N minutes + on a trigger file (our lua dll; diagnostic)
                   bool clockWrapFix = false;     // Lua real-time clocks + native real-time trackers survive 32-bit clock wraps
+                  bool compoundThinkFix = false; // a compound action that is not thinking takes no think output (no 878 + 444 CHECK pair)
                   bool abJobTrim = false;        // in-run A/B: the trim only in the "on" periods
                   bool abRo = false;             // in-run A/B: read-only accessors only in the "on" periods
                   int heap = 0;                  // A* open-set heap ops, f comparator inlined: 1 = on, 2 = + verify 1/256 on a copy
@@ -573,6 +577,11 @@ static void set_feature(const char* name, int v) {
         else if (!strcmp(name, "phase_prof")) g_feat.phaseProf = on;
         // second chain: MSVC allows ~128 nested else-ifs (C1061); every name is unique, so two chains parse the same
         if (!strcmp(name, "save_prof")) g_feat.saveProf = on;
+        // issue 19 job pacing fairness (job_fair_core.h); here, not next to job_trim_speed_max: the first chain is at C1061
+        else if (!strcmp(name, "job_trim_pct_max")) g_feat.jobTrimPctMax = v < 0 ? 0 : (v > 100 ? 100 : v);
+        else if (!strcmp(name, "job_astar_floor_ms")) g_feat.jobAstarFloorMs = v < 0 ? 0 : (v > 25 ? 25 : v);
+        else if (!strcmp(name, "job_guard_skip_max")) g_feat.jobGuardSkipMax = v < 0 ? 0 : (v > 64 ? 64 : v);
+        else if (!strcmp(name, "compound_think_fix")) g_feat.compoundThinkFix = on;   // (second chain: the first is at C1061)
         else if (!strcmp(name, "sensor_mt")) g_feat.sensorMt = v < 0 ? 0 : (v > 2 ? 2 : v);
         else if (!strcmp(name, "save_gc_lazy")) g_feat.saveGcLazy = v < 0 ? 0 : (v > 2 ? 2 : v);
         else if (!strcmp(name, "lua_gc_sepsweep")) g_feat.gcSepSweep = v < 0 ? 0 : (v > 2 ? 2 : v);
@@ -1242,6 +1251,16 @@ static inline double job_deadline_past_ms() {             // engine clock - job-
 // long enough that the trim starves pathfinding (2.2x the solves per real second without it, for 5 % fewer ticks/s), while
 // at 1x the trim costs no solves and gains ~5 % ticks/s. A NaN / garbage read keeps the trim (comparison is false).
 static uint64_t g_trimSpeedOff; static float g_trimSpeedSeen = -1.0f;   // server thread (job loop / guard); log only
+// Pathfinding fairness (issue 19, job_fair_core.h): job_trim_pct_max caps the trim by the job phase's own length (on a slow PC
+// the tick leaves the job phase ~12 ms, and a fixed 8 ms trim left pathfinding ~4 ms: a crafter's ingredient search timed
+// out, ACE marked the order stuck and the crafter never built its workshop); job_astar_floor_ms gives pathfinding at least
+// that many ms per phase while it has work before the trim / guard apply; job_guard_skip_max stops the guard from skipping
+// the same pathfinder frame after frame. All server thread.
+#include "job_fair_core.h"
+static jobfair::Phase g_jf;
+static jobfair::Streaks g_jfStreaks;
+static double g_jfBudgetMs = -1.0;                         // ms from this job phase's start to its deadline
+static uint64_t g_jfPhases, g_jfCapped, g_jfStarvedChecks, g_jfStreakRuns; static double g_jfBudgetSum;   // log only
 static inline double job_trim_ms() {                       // job_budget_trim_ms when active (0 in an A/B "off" period)
     if (g_feat.jobBudgetTrimMs <= 0 || (g_feat.abSeconds && g_feat.abJobTrim && !g_abMode)) return 0.0;
     if (g_feat.jobTrimSpeedMax > 0 && g_jobsSim) {
@@ -1249,7 +1268,16 @@ static inline double job_trim_ms() {                       // job_budget_trim_ms
         g_trimSpeedSeen = sp;
         if (sp > (float)g_feat.jobTrimSpeedMax) { g_trimSpeedOff++; return 0.0; }
     }
-    return (double)g_feat.jobBudgetTrimMs;
+    return jobfair::effective_trim_ms((double)g_feat.jobBudgetTrimMs, g_feat.jobTrimPctMax, g_jfBudgetMs);
+}
+static inline bool job_astar_starved() { return g_jf.starved((double)g_feat.jobAstarFloorMs); }
+static inline void job_fair_phase_begin() {                // PH_JOBS start (g_jobsSim already set)
+    g_jf.begin();
+    g_jfBudgetMs = -job_deadline_past_ms();                // -1e9 past: no engine yet -> 1e9 ms: the cap never bites
+    if (g_feat.jobTrimPctMax > 0 && g_feat.jobBudgetTrimMs > 0) {
+        g_jfPhases++; if (g_jfBudgetMs < 1e6) g_jfBudgetSum += g_jfBudgetMs;
+        if (jobfair::effective_trim_ms((double)g_feat.jobBudgetTrimMs, g_feat.jobTrimPctMax, g_jfBudgetMs) < (double)g_feat.jobBudgetTrimMs) g_jfCapped++;
+    }
 }
 // job_budget_trim_ms: the job loop 0x77B4B0 asks "deadline expired?" (0x69C4E0: *deadline < now) before every RunOne, at
 // 0x77BB47 (return 0x77BB4C). There, the deadline counts as passed that many ms earlier, so the phase ends early and the work
@@ -1263,6 +1291,7 @@ static bool hk_deadline_expired(const int64_t* dl) {
     if ((uint64_t)_ReturnAddress() - g_engBase != kRetJobLoopDeadline) return g_dlExpiredOrig(dl);
     const double trim = job_trim_ms();
     if (trim <= 0.0) return g_dlExpiredOrig(dl);
+    if (job_astar_starved()) { g_jfStarvedChecks++; return g_dlExpiredOrig(dl); }   // pathfinding below its floor: stock check
     const bool ms = *(volatile uint8_t*)(g_engBase + 0x262A4D1) != 0;
     int64_t now;
     if (ms) now = (int64_t)timeGetTime(); else { LARGE_INTEGER q; QueryPerformanceCounter(&q); now = q.QuadPart; }
@@ -1497,7 +1526,7 @@ static uint64_t hk_phase(uint64_t a, uint64_t b, uint64_t c, uint64_t d) {
     int id = ID;
     if (ID == PH_TIMERS_GAME && g_simPtr && a == g_simPtr + 0x1690) id = PH_TIMERS_REAL;      // real-time vs game-time tracker
     LARGE_INTEGER q0; QueryPerformanceCounter(&q0);
-    if (ID == PH_JOBS) { t.inJobsPhase = 1; InterlockedIncrement(&g_lookupEpoch); g_jobsSim = a; }   // (v7: deadline at sim+0x1308)   // tiles are only evicted in the tick
+    if (ID == PH_JOBS) { t.inJobsPhase = 1; InterlockedIncrement(&g_lookupEpoch); g_jobsSim = a; job_fair_phase_begin(); }   // (v7: deadline at sim+0x1308)   // tiles are only evicted in the tick
     const LONG prevPhase = g_phaseNow; g_phaseNow = id;
     uint64_t r = g_phaseOrig[ID](a, b, c, d);
     g_phaseNow = prevPhase;
@@ -1713,7 +1742,12 @@ static uint64_t hk_job(uint64_t a, uint64_t b, uint64_t c, uint64_t d) {
     // (run 20261118_074912), which is most of why frames take ~55 ms instead of 50.
     if (J == JB_ASTAR && g_feat.jobDeadlineGuard && !(g_feat.abSeconds && g_feat.abJobGuard && !g_abMode)) {
         const TlsState& tg = t_state;
-        if (tg.inJobsPhase && tg.jobDepth == 0 && job_deadline_past_ms() + job_trim_ms() >= 0.0) { g_jdgSkipped++; return 0; }
+        if (tg.inJobsPhase && tg.jobDepth == 0 && job_deadline_past_ms() + job_trim_ms() >= 0.0) {
+            // issue 19: no skip while pathfinding is below its floor, or for a pathfinder skipped job_guard_skip_max times running
+            if (job_astar_starved()) g_jfStarvedChecks++;
+            else if (!g_jfStreaks.may_skip(a, g_feat.jobGuardSkipMax)) g_jfStreakRuns++;
+            else { g_jf.slice_skipped(); g_jdgSkipped++; return 0; }
+        }
     }
     if (J == JB_ASTAR && g_feat.astarParallel && astar_try_defer(a, b, c, d)) return 0;   // batched; runs at the next flush
     if (J == JB_SPATIALFILL && a) {                        // SpatialCacheFiller instances: how many exist, how fast new ones appear
@@ -1750,6 +1784,10 @@ static uint64_t hk_job(uint64_t a, uint64_t b, uint64_t c, uint64_t d) {
     }
     LARGE_INTEGER q1; QueryPerformanceCounter(&q1);
     if (J == JB_ASTAR) g_astarDepth--;
+    if (J == JB_ASTAR && depth == 0 && t.inJobsPhase) {   // job_fair: scheduler-driven pathfinding time in this phase
+        g_jf.slice_ran(ticks_to_ms(q1.QuadPart - q0.QuadPart));
+        if (g_feat.jobGuardSkipMax > 0) g_jfStreaks.ran(a);
+    }
     if (probe) probe_end(q1.QuadPart - q0.QuadPart, depth > 0);
     int64_t incl = q1.QuadPart - q0.QuadPart;
     int64_t excl = incl - t.jobChild[depth + 1];
@@ -6804,6 +6842,83 @@ static void clk_install(uint8_t* e) {
          (4294967296.0 - (double)(fullMs & 0xFFFFFFFFull)) / 86400000.0, (4294967296.0 - (double)(fullUs & 0xFFFFFFFFull)) / 60000000.0);
 }
 
+// ---- compound_think_fix (docs\engine_checks_1_1.md section 4). The engine's compound action (CompoundAction, C++ in this
+//      build) hands its base Lua action an `ai` (ActionAIContext) whose set_think_output 0x10A0470 pushes the output into
+//      the compound's saved outputs (+0xB0 / +0xB8, 16-byte luabind objects) and starts the first step (0x10B0C30) with
+//      the unit's CURRENT, without looking at the compound's thinking flag (+0x1BE: set only by start_thinking 0x10A41B0,
+//      cleared only by stop_thinking 0x10A7FC0, which clears it and the outputs and stops the steps FIRST and calls the
+//      base action's Lua stop_thinking LAST). The steps' own callback 0x10932B0 does check the flag. So a trace, event or
+//      deferred Lua callback that calls ai:set_think_output() in or after stop_thinking pushes an output into a stopped
+//      compound: the step start finds no CURRENT -> CHECK execution_frame.cpp:878, and the output stays -> the compound's
+//      next start_thinking fails CHECK compound_action.cpp:444 (2026-12-13: a cleric's heal -> move_to_targetable_location
+//      -> goto_location; also 2026-12-05). Here:
+//      A  set_think_output on a compound that is not thinking, or that already holds an output (stock: CHECK :151 "called
+//         set_think_output() multiple times"), returns at once: nothing pushed, no step started, no Lua error.
+//      B  start_thinking on a compound that is not thinking but still holds outputs (a backstop: with A no known path
+//         leaves one) clears them with the engine's own clear 0x10B4290 (what stop_thinking does), then runs as stock.
+//      Both change only what stock answers with a CHECK error. Offsets checked in the bytes (dumpbin, 2026-12-14).
+static const Site kSiteCaSetThinkOutput = { 0x10A0470, {0x4C,0x89,0x44,0x24,0x18,0x48,0x89,0x54,0x24,0x10,0x48,0x89,0x4C,0x24,0x08,0x55}, 5,
+                                            "ActionAIContext::set_think_output" };
+static const Site kSiteCaStartThinking  = { 0x10A41B0, {0x48,0x8B,0xC4,0x4C,0x89,0x40,0x18,0x48,0x89,0x50,0x10,0x48,0x89,0x48,0x08,0x55}, 7,
+                                            "CompoundAction::start_thinking" };
+static const uint32_t kRvaCaOutputsClear = 0x10B4290;      // void clear(vector<luabind::object>*): unref each, last = first
+static const uint8_t kCaOutputsClearHead[] = { 0x48,0x89,0x5C,0x24,0x08,0x48,0x89,0x74,0x24,0x10,0x57,0x48,0x83,0xEC,0x20,
+                                               0x48,0x8B,0x71,0x08,0x48,0x8B,0xF9,0x48,0x8B,0x19 };
+static const uint32_t kCaCtxCompound = 0x18, kCaOutFirst = 0xB0, kCaOutLast = 0xB8, kCaThinking = 0x1BE;
+// set_think_output(ctx, L, args): L is the caller's lua_State (its CHECK raises lua_error on it); r9 passed through.
+// start_thinking: 4 register arguments + 1 on the stack ([rsp+28h], read at 0x10A558D), all passed through.
+typedef uint64_t (*ca_set_think_output_t)(uint8_t* ctx, lua_State* L, void* args, void* r9);
+typedef uint64_t (*ca_start_thinking_t)(uint8_t* ca, void* a2, void* a3, void* a4, void* a5);
+static ca_set_think_output_t g_caStoOrig;
+static ca_start_thinking_t g_caStOrig;
+static void (*g_caOutputsClear)(void* outputs);
+static volatile LONG g_caSkipIdle, g_caSkipHeld, g_caCleared;
+static bool ca_log_now(LONG n) { return n <= 5 || n == 10 || n == 100 || n == 1000 || n % 10000 == 0; }
+static uint64_t hk_ca_set_think_output(uint8_t* ctx, lua_State* L, void* args, void* r9) {
+    uint8_t* ca = ctx ? *(uint8_t**)(ctx + kCaCtxCompound) : nullptr;
+    if (ca) {
+        const bool thinking = *(volatile uint8_t*)(ca + kCaThinking) != 0;
+        const bool held = *(uint8_t**)(ca + kCaOutFirst) != *(uint8_t**)(ca + kCaOutLast);
+        if (!thinking || held) {
+            const LONG n = InterlockedIncrement(thinking ? &g_caSkipHeld : &g_caSkipIdle);
+            if (ca_log_now(n)) {
+                char site[260] = "no Lua frame";
+                lua_site_seh(L, site, sizeof(site));
+                logf("compound think fix: set_think_output %s at %s - skipped (%ld so far)",
+                     thinking ? "a second time while thinking (stock: CHECK compound_action.cpp:151)"
+                              : "on a compound that is not thinking (stock: CHECK execution_frame.cpp:878, then compound_action.cpp:444)",
+                     site, (long)n);
+            }
+            return 0;                                      // the original's eax is unused (a void method for Lua)
+        }
+    }
+    return g_caStoOrig(ctx, L, args, r9);
+}
+static uint64_t hk_ca_start_thinking(uint8_t* ca, void* a2, void* a3, void* a4, void* a5) {
+    if (ca && !*(volatile uint8_t*)(ca + kCaThinking) && *(uint8_t**)(ca + kCaOutFirst) != *(uint8_t**)(ca + kCaOutLast)) {
+        const size_t left = (size_t)(*(uint8_t**)(ca + kCaOutLast) - *(uint8_t**)(ca + kCaOutFirst)) / 16;
+        g_caOutputsClear(ca + kCaOutFirst);
+        const LONG n = InterlockedIncrement(&g_caCleared);
+        if (ca_log_now(n))
+            logf("compound think fix: start_thinking found %zu think output(s) left from before - cleared (stock: CHECK "
+                 "compound_action.cpp:444; %ld so far)", left, (long)n);
+    }
+    return g_caStOrig(ca, a2, a3, a4, a5);
+}
+static void ca_install(uint8_t* e) {
+    if (memcmp(e + kRvaCaOutputsClear, kCaOutputsClearHead, sizeof(kCaOutputsClearHead)) != 0) {
+        logf("compound think fix: REFUSED (the outputs clear's bytes differ)");
+        return;
+    }
+    g_caOutputsClear = (void (*)(void*))(e + kRvaCaOutputsClear);
+    const bool b = install_hook(e + kSiteCaStartThinking.rva, kSiteCaStartThinking.expect, kSiteCaStartThinking.stolen,
+                                (void*)hk_ca_start_thinking, kSiteCaStartThinking.name, (void**)&g_caStOrig) != nullptr;
+    const bool a = install_hook(e + kSiteCaSetThinkOutput.rva, kSiteCaSetThinkOutput.expect, kSiteCaSetThinkOutput.stolen,
+                                (void*)hk_ca_set_think_output, kSiteCaSetThinkOutput.name, (void**)&g_caStoOrig) != nullptr;
+    logf("compound think fix: set_think_output guard %s, start_thinking backstop %s", a ? "ON" : "OFF (hook failed)",
+         b ? "ON" : "OFF (hook failed)");
+}
+
 // ---- A* node pool chunk cache (pool_cache_kb=N; memory section, docs\memory_section.md 3). Every search's
 //      boost::object_pool of nodes (pf+0x2E8, element 0x38) is thrown away by ClearNodes and rebuilt from scratch: chunks of
 //      32, 64, 128 ... nodes (1.8 KB, 3.6 KB, ... doubling) from operator new(nothrow) in the grow function 0xB54940
@@ -9239,6 +9354,10 @@ static DWORD WINAPI snapshot_thread(LPVOID) {
         if (g_jobsSim && i % 6 == 0 && g_dlExpiredOrig && g_feat.jobTrimSpeedMax > 0)
             logf("job budget trim by speed (applies at speed <= %d): game speed %.2f, %llu deadline checks ran without the trim",
                  g_feat.jobTrimSpeedMax, (double)g_trimSpeedSeen, (unsigned long long)g_trimSpeedOff);
+        if (g_jobsSim && i % 6 == 0 && (g_feat.jobTrimPctMax > 0 || g_feat.jobAstarFloorMs > 0 || g_feat.jobGuardSkipMax > 0))
+            logf("job pacing fairness: job phase avg %.1f ms long, trim capped in %llu of %llu phases (max %d %%); pathfinding below its %d ms floor in %llu deadline checks; %llu pathfinders run after %d skips",
+                 g_jfPhases ? g_jfBudgetSum / (double)g_jfPhases : 0.0, (unsigned long long)g_jfCapped, (unsigned long long)g_jfPhases, g_feat.jobTrimPctMax,
+                 g_feat.jobAstarFloorMs, (unsigned long long)g_jfStarvedChecks, (unsigned long long)g_jfStreakRuns, g_feat.jobGuardSkipMax);
         if (g_cgcOn && i % 6 == 0) cgc_log();
         if (g_gcIdlePauseOn && i % 6 == 0)
             logf("gc_idle_pause: idle GC loop skipped in %llu frames (no cycle due), ran in %llu (a cycle running or due)%s",
@@ -10167,6 +10286,8 @@ static DWORD WINAPI init_thread(LPVOID) {
         logf("job budget trim: %d ms before the deadline %s%s", g_feat.jobBudgetTrimMs, g_dlExpiredOrig ? "ON" : "OFF (hook failed)",
              g_feat.abSeconds && g_feat.abJobTrim ? " (in-run A/B ab_jobtrim)" : "");
         if (g_feat.jobTrimSpeedMax > 0) logf("job budget trim by speed: the trim applies only at game speed <= %d (Simulation+0x15F8), trim 0 above", g_feat.jobTrimSpeedMax);
+        logf("job pacing fairness: trim at most %d %% of the job phase, pathfinding floor %d ms, guard skips a pathfinder at most %d times running (0 = off)",
+             g_feat.jobTrimPctMax, g_feat.jobAstarFloorMs, g_feat.jobGuardSkipMax);
     }
     {   // the server loop iteration's idle GC call at 0x76BF7F: GC floor and / or gc_idle_pause (one wrapper, hk_gc_loop_call)
         const bool wantFloor = g_feat.gcFloorMs > 0 && g_feat.jobBudgetTrimMs > 0 && g_feat.jobTrimSpeedMax > 0;
@@ -10204,6 +10325,7 @@ static DWORD WINAPI init_thread(LPVOID) {
     if (g_feat.gcFloorMs > 0 && (g_feat.jobBudgetTrimMs <= 0 || g_feat.jobTrimSpeedMax <= 0))
         logf("GC floor (gc_floor_ms=%d): OFF - needs job_budget_trim_ms > 0 and job_trim_speed_max > 0", g_feat.gcFloorMs);
     if (g_feat.clockWrapFix) clk_install((uint8_t*)eng);
+    if (g_feat.compoundThinkFix) ca_install((uint8_t*)eng);
     const bool parV7 = g_feat.astarParallel == 2;
     if (parV7 && (!g_roMode || !g_crossTileOrig || !g_modNearOrig || !g_frcCheckOrig)) {
         logf("parallel A* v7 (astar_parallel=2): OFF (needs astar_ro, astar_edge_cache and astar_mod_memo installed)");

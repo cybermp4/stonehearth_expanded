@@ -126,6 +126,29 @@
 --   ingredient_no_conversation (catalogue E16; stock games: ACE overrides the file, see
 --                   stonehearth_expanded_ace PATCH 33) a crafter without a conversation component raised in the
 --                   ingredient timeout handler; it now counts as not talking. Error path only.
+--   ingredient_search_busy (on by default, GAMEPLAY; off: mods.stonehearth_expanded_bugfix.ingredient_search_busy = false;
+--                   GitHub issue #19) the crafter's "can't reach an ingredient" clock also ran while it did other work
+--                   (a restock errand, feeding a trough), gave up and marked the order stuck; a timeout while the crafter
+--                   runs another task is now skipped, the next one (45-50 game minutes later) asks again. Stock and ACE.
+--   crafter_ladders (GAMEPLAY OPTION, ON by default: Settings > Gameplay "Ladders to unreachable ingredients";
+--                   mods.stonehearth_expanded_bugfix.crafter_ladders = false to turn off; GitHub #19, user 2026-12-14)
+--                   stock counts items loose on the ground as ingredients even where nobody can walk (a pit's floor), so a
+--                   crafter takes the order, gives up, and takes it again; a crafter that really gives up on such items
+--                   now builds a ladder to them (two at most, climbing ladders that stand; the top is checked with a
+--                   path search first), which stays. Stock and ACE.
+--   crafter_stuck_status (on by default; off: mods.stonehearth_expanded_bugfix.crafter_stuck_status = false; GitHub #19,
+--                   user 2026-12-14) a crafter stuck that way showed "idle"; now its activity (Citizens window, its
+--                   panel) says "stuck: can't reach <ingredient>" (or "stuck: waiting for a ladder to ..." while ours is
+--                   built) whenever it idles, until it crafts again. Part of crafter_ladders' code; works with the
+--                   ladders off. Stock and ACE.
+--   crafter_auto_retry (on by default, AI decision change, user ask 2026-12-14; off:
+--                   mods.stonehearth_expanded_bugfix.crafter_auto_retry = false) a stuck order waits for the game's own
+--                   retry timer (stock 30-35 game minutes once the crafter has nothing else to do; ACE also 2h10m); a
+--                   crafter stuck that way now tries again as soon as enough of the ingredient is in reach (looked at
+--                   every 10 game minutes) or its ladders stand; and a crafter that gave up while it ran another task
+--                   (an errand) with enough in reach tries again at the next look. After a give-up while it idled the
+--                   game's own retry goes first; ours follows if the order is still marked stuck an hour later. The
+--                   game's timers all stay. Stock and ACE.
 --   sleep_interrupted_rest (on by default, GAMEPLAY; off: mods.stonehearth_expanded_bugfix.sleep_interrupted_rest = false;
 --                   catalogue E8) a sleep stopped before the hearthling lay down counted as a full rest, measured from
 --                   the previous sleep's start (never cleared); the start is now cleared once used.
@@ -3542,6 +3565,1557 @@ local function fix_ingredient_no_conversation()
       end
    end
 end
+
+-- GUARD ingredient_search_busy (on by default, GAMEPLAY: crafting; GitHub issue #19, 1.1.1) -------------------------------------
+-- Stock crafter_component.lua: collect_ingredient's start_thinking sends started_looking_for_ingredients, and
+-- _on_started_looking_for_ingredients (174-183) starts ONE interval timer (constants SEARCH_FOR_INGREDIENTS_TIMEOUT, 45m+5m)
+-- that every later stop and start of thinking keeps; each firing, _abort_looking_for_ingredient (185-190) sends
+-- abort_looking_for_ingredients, and collect_ingredient's _stop_searching (stock :49-63; ACE's copy the same) gives up when
+-- the crafter stands on the ground and is not talking: the order is marked stuck and reset, and the player sees "can't
+-- reach <ingredient>". The timer is meant for "if we can't reach an ingredient" (its comment, :34), and _stop_searching
+-- already keeps trying while the crafter sits in a bed or chair or talks. But the clock also ran while the crafter did
+-- other work. In game (2026-12-14, runs\_issue111\20261214_005209, 9 crafters each given a workbench order) every
+-- give-up came while the crafter walked a restock errand or fed a pasture trough, never while it searched; a blacksmith
+-- gave up on wood twice in 100 game minutes, and each give-up costs the order a reconsider wait (30m+5m, ACE: up to
+-- 2h+10m) before the same thing can happen again. That loop is issue #19: "will do anything except actually craft".
+-- Now a firing while the crafter runs a task (its AI run stack holds a frame below the top one and no idle or free time
+-- activity: stonehearth:idle, :idle:bored, :idle:breathe, :free_time) is skipped and counted; the same interval asks again
+-- 45-50 game minutes later. A crafter with nothing else to do that still finds no path to an ingredient idles, and
+-- gives up at the next firing as stock. A crafter that runs its own ingredient pickup (stonehearth:collect_ingredient)
+-- passes on as well:
+-- collect_ingredient stopped thinking when it started running, so stock's handler is not listening and nothing gives up
+-- (seen in game: a shepherd's clock fired while it carried the wood it had come for). One search skips at most
+-- MAX_BUSY_SKIPS (2) firings: in a busy town a crafter is rarely idle when its clock fires (the same run: 0.8 of 34
+-- citizens idle on average), so without a cap an ingredient that really cannot be reached would never be given up and
+-- would hold that crafter's queue. The third busy firing of one clock (about 2.5 game hours in) goes to stock as before;
+-- a new clock (the next ingredient, or the order restarted) counts from 0. (The "on" run without the cap,
+-- runs\_issue111\20261214_012804: a cook's search for poyo meat was skipped 7 times over 6 game hours.) Free time
+-- (stonehearth:free_time) passes on like idling: its dispatcher's priority (0.05-0.1) is below work's (0.1-0.2), so a
+-- crafter whose crafting chain had found its ingredient would have left free time for it (in the base-game run a cook
+-- gave up on poyo meat while admiring a fire: a real failed search). ACE changes neither function (its
+-- collect_ingredient copy listens to the same event), so this works under ACE too.
+-- mods.stonehearth_expanded_bugfix.ingredient_search_busy = false: stock.
+do   -- (a block: the file's main chunk is at Lua 5.1's 200 locals)
+local CRAFTER_FILE = 'stonehearth/components/crafter/crafter_component.lua'
+local PASS_ON = { ['stonehearth:idle'] = true, ['stonehearth:idle:bored'] = true, ['stonehearth:idle:breathe'] = true,
+                  ['stonehearth:collect_ingredient'] = true,
+                  ['stonehearth:free_time'] = true }
+local MAX_BUSY_SKIPS = 2                               -- busy firings skipped in one search; the next goes to stock
+
+-- true + what it runs: the crafter runs another task; false: it idles, has free time, runs nothing or picks up its
+-- ingredient (stock decides); nil: no AI run stack to read
+local function crafter_runs_task(entity)
+   local ai = entity:get_component('stonehearth:ai')
+   local stack = ai and rawget(ai, '_run_stack')
+   if not stack then
+      return nil
+   end
+   local size = stack:get_size()
+   if size <= 1 then
+      return false                                    -- the top frame alone: thinking, nothing running
+   end
+   local chain = {}
+   for i = 0, size - 1 do
+      local activity = stack:get(i):get_activity()
+      if PASS_ON[activity] then
+         return false
+      end
+      if i > 0 and i <= 4 then
+         chain[#chain + 1] = (tostring(activity):gsub('^stonehearth:', ''))
+      end
+   end
+   return true, table.concat(chain, '>')
+end
+stonehearth_expanded_bugfix._crafter_runs_task = crafter_runs_task                    -- (offline test)
+
+stonehearth_expanded_bugfix._fix_ingredient_search_busy = function()
+   if not config('ingredient_search_busy', true) then
+      return 'off (mods.stonehearth_expanded_bugfix.ingredient_search_busy = false)'
+   end
+   local ok, CC = pcall(radiant.mods.require, 'stonehearth.components.crafter.crafter_component')
+   if not ok or type(CC) ~= 'table' then
+      return 'CrafterComponent not found'
+   end
+   if not same_span(CC._abort_looking_for_ingredient, CRAFTER_FILE, 185, 190) then
+      return 'CrafterComponent._abort_looking_for_ingredient is not the stock one (' .. CRAFTER_FILE .. ':185-190)'
+   end
+   local stock_abort = CC._abort_looking_for_ingredient
+   local n = { skipped = 0, capped = 0, passed = 0, unknown = 0 }
+   local searches = setmetatable({}, { __mode = 'k' })   -- crafter component -> { clock = its interval, skips = n }
+   stonehearth_expanded_bugfix._ingredient_search_busy = n                            -- (offline test, game probe)
+   local report = every_minute('ingredient_search_busy', function()
+      return string.format('%d ingredient search timeouts skipped while the crafter ran another task (stock: gave up, the order '
+            .. 'marked stuck, "can\'t reach"); %d passed on after %d skips in one search; %d passed on (idle, or picking up its '
+            .. 'ingredient); %d passed on, no AI to read', n.skipped, n.capped, MAX_BUSY_SKIPS, n.passed, n.unknown)
+   end)
+   CC._abort_looking_for_ingredient = function(self, ingredient, ...)
+      local entity = self._entity
+      local okr, busy, chain = pcall(crafter_runs_task, entity)
+      local search = nil
+      if okr and busy == true then
+         local clock = rawget(self, '_missing_ingredient_timer')
+         search = searches[self]
+         -- rawequal: the clock is a C++ object, and its == raises "No such operator defined" when the two differ (a
+         -- crafter's next search compared with its last one)
+         if not search or not rawequal(search.clock, clock) then
+            search = { clock = clock, skips = 0 }
+            searches[self] = search
+         end
+      end
+      if search and search.skips < MAX_BUSY_SKIPS then
+         search.skips = search.skips + 1
+         n.skipped = n.skipped + 1
+         if n.skipped <= 5 or n.skipped % 100 == 0 then
+            local ing = type(ingredient) == 'table' and (ingredient.uri or ingredient.material) or ingredient
+            log(string.format('ingredient_search_busy: %s still looks for %s but runs %s: the search goes on (%d of %d in this '
+                  .. 'search, %d skipped)', tostring(entity), tostring(ing), tostring(chain), search.skips, MAX_BUSY_SKIPS, n.skipped))
+         end
+         report()
+         return
+      end
+      if search then
+         n.capped = n.capped + 1                      -- busy again, but this search has had its skips: stock decides
+         if n.capped <= 5 or n.capped % 100 == 0 then
+            local ing = type(ingredient) == 'table' and (ingredient.uri or ingredient.material) or ingredient
+            log(string.format('ingredient_search_busy: %s still looks for %s and runs %s, but this search had its %d skips: '
+                  .. 'stock decides (%d capped)', tostring(entity), tostring(ing), tostring(chain), MAX_BUSY_SKIPS, n.capped))
+         end
+      elseif okr and busy == false then
+         n.passed = n.passed + 1
+      else
+         n.unknown = n.unknown + 1
+      end
+      report()
+      return stock_abort(self, ingredient, ...)
+   end
+   log('ingredient_search_busy: on (a crafter that runs another task when its ingredient search times out keeps its order)')
+end
+end   -- do (ingredient_search_busy)
+
+-- GAMEPLAY OPTION crafter_ladders (ON by default; Settings > Gameplay "Ladders to unreachable ingredients"; GitHub #19,
+-- 1.1.1, user 2026-12-14) ----------------------------------------------------------------------------------------------
+-- Stock counts every item in public storage plus every item loose on the ground as a usable ingredient
+-- (services/server/inventory/useable_item_tracker.lua: its header and _is_item_on_ground), reachable or not, and hands a
+-- crafter an order once that count is enough (craft_order_list.lua:147; ACE's get_next_order as well). Stone left at the
+-- bottom of a dug-out pit counts too: the crafter takes the order, finds no path, its clock gives up ("can't reach";
+-- crafter_component.lua:185-190 sends stonehearth:entity:abort_looking_for_ingredients), the order waits and comes back,
+-- over and over (the #19 reporter's save: all 94 stone of the town 40 blocks below it, no path down).
+-- Now, when a crafter really gives up on an ingredient (that event; ingredient_search_busy's skipped firings send none),
+-- and its items in storage or reachable on the ground fall short of the recipe while unreachable ones on the ground
+-- would make up the count, ONE ladder is requested from the stock ladder manager (stonehearth.build:request_ladder_to)
+-- at the nearest spot from one of those items where a ladder joins that item's ground to ground the crafter reaches: a
+-- wall (a pit: the ladder climbs to one below the rim) or a drop at an edge (as stock's pick-up ladder,
+-- entity_forms_component.lua:467). The spot search is the egg-hunt ladders' (stonehearth_expanded_ace PATCH 200), here
+-- asking whether the crafter reaches a cell, with ladders of up to 64 rungs.
+-- Built by the crafter (user 2026-12-14: "made by the crafter that needs them"): the request has a category of its own,
+-- and only a task group of ours builds that category. It is a 'stonehearth:crafting' group (the dispatcher the crafter's
+-- own orchestrated crafting group uses, orchestrated_crafting_task_group.lua) whose workers are the crafters that gave
+-- up there. Once the ladder stands its category becomes stock's 'common', so a later "Remove ladder" is done by any
+-- hauler, as for every player ladder (common_tasks_task_group.lua).
+-- The ladder STAYS (user 2026-12-14: it does not delete itself): we never release the request. It carries the stock
+-- "Remove ladder" command (user_removable). A spot whose ladder the player removed is not asked for again (kept in the
+-- build service's saved variables).
+-- Limits: at most MAX_BUILDING ladders being built at once per player; none for an item in water, on an unfinished
+-- building or scaffolding, or with no spot within SEARCH_RADIUS blocks; a give-up that gets no ladder is looked at again
+-- for that crafter and ingredient after RETRY game seconds.
+-- Saves: the request is the stock ladder manager's own (a ladder_builder destructor, saved with it), tagged in its _sv
+-- with our record (the crafters, the walked box); a load adopts the tagged ones (a ladder still being built gets its
+-- crafters back; if none is left, it becomes 'common').
+-- The switch (Settings > Gameplay > "Stonehearth Expanded"): mods.stonehearth_expanded_bugfix.crafter_ladders, read at
+-- every give-up and check; unset: defaults.json (ON). Off: no new ladders; a ladder being built becomes 'common' (any
+-- hauler finishes it); standing ladders stay.
+do   -- (a block: the file's main chunk is at Lua 5.1's 200 locals)
+local CL = {
+   CRAFTER_FILE = 'stonehearth/components/crafter/crafter_component.lua',
+   EVENT = 'stonehearth:entity:abort_looking_for_ingredients',
+   CATEGORY = 'stonehearth_expanded:crafter_ladder',
+   TAG = '_stonehearth_expanded_crafter_ladder',      -- key in the request's _sv (a leading _: not sent to the client)
+   REFUSED = '_stonehearth_expanded_crafter_ladder_refused',   -- key in the build service's _sv: { [climb_to key] = true }
+   REASON = 'stonehearth_expanded_bugfix crafter_ladders',
+   DEFAULTS = 'stonehearth/stonehearth_expanded/defaults.json',
+   CHECK_EVERY = '5m',      -- game time between two checks of the ladders being built
+   RETRY = 7200,            -- game seconds before a give-up that got no ladder is looked at again (crafter + ingredient)
+   MAX_BUILDING = 2,        -- routes (one or two ladders) being built at once per player
+   MAX_RUNGS = 64,
+   SEARCH_CELLS = 400,      -- cells of the item's ground walked at most (from a first ladder's top: twice that)
+   SEARCH_RADIUS = 20,      -- blocks from the item, across (from a first ladder's top: twice that)
+   SEARCH_DY = 12,          -- blocks up or down
+   SEARCH_QUERIES = 20000,  -- terrain questions per route search at most
+   CANDIDATES = 3,          -- unreachable places tried per give-up (the next ones at the next give-up)
+   AREA = 24,               -- blocks across one place (with its height)
+   HOPS = 2,                -- ladders one route may need (the second one from ground the first one reaches)
+   HOP_TRIES = 4,           -- first ladders a second one is looked for from (the cheapest)
+   -- crafter_stuck_status: the status texts (stonehearth/locales/en.json, ours: ai.actions.status_text.stonehearth_expanded_*)
+   IDLE_KEY = 'stonehearth:ai.actions.status_text.idle',
+   STUCK_KEY = 'stonehearth:ai.actions.status_text.stonehearth_expanded_stuck',
+   STUCK_LADDER_KEY = 'stonehearth:ai.actions.status_text.stonehearth_expanded_stuck_ladder',
+   STUCK_FOR = 6 * 3600,    -- game seconds a "can't reach" give-up shows (a stuck crafter gives up again every ~3 hours)
+   CRAFTED = 'stonehearth:crafter:craft_item',   -- produce_crafted_items.lua:140 (ACE: crafting_lib.lua:145)
+   -- crafter_auto_retry
+   RETRY_EVERY = '10m',     -- game time between two looks at the stuck crafters' ingredients
+   IDLE_AFTER = 3600,       -- game seconds: an idle give-up's order is ours to retry only once the game's own retry
+                            -- (stock 30-35 game minutes) has had its turn and the order is still marked stuck
+   RETRY_REASON = 'stonehearth_expanded_bugfix crafter_auto_retry',
+   ORDERS_CHANGED = 'stonehearth:order_list_changed',   -- what stock's / ACE's own retry timer sends (craft_order_list.lua:169)
+   STOPPED = 'stonehearth:entity:stopped_looking_for_ingredients',   -- the real give-up: collect_ingredient.lua:57 sends it,
+                                                        -- collect_ingredients_orchestrator.lua:18/95 marks the order stuck
+}
+stonehearth_expanded_bugfix._crafter_ladders = CL                                    -- (offline test)
+-- recs: ladders of ours being built, by climb_to key: { key, route, player, handle, builder, climb_to, box, workers =
+-- { [id] = entity } } (route: the key of the route's last ladder; the ladders of a two-ladder route share it); done:
+-- standing ones, by key: { key, player, box }; wait: [crafter id .. '|' .. ingredient] = game time
+-- bad: ground the path search found no way to ([cell key] = game time it expires); verify: path searches running, by
+-- crafter id .. '|' .. ingredient
+-- stuck: crafters stuck on an ingredient they cannot reach, by crafter id: { at, ing, name, listener } (crafter_stuck_status)
+local S = { recs = {}, done = {}, wait = {}, groups = {}, bad = {}, verify = {}, rot = {}, stuck = {},
+            n = { gave_up = 0, enough = 0, short = 0, asked = 0, joined = 0, no_spot = 0, capped = 0, refused = 0,
+                  stands = 0, finished = 0, removed = 0, gone = 0, adopted = 0, two = 0, no_way = 0,
+                  stuck = 0, shown = 0, unstuck = 0, retried = 0, errand = 0, errand_retried = 0,
+                  idled = 0, idle_retried = 0, game_retried = 0 } }
+CL.state = S
+local Point3, Cube3, DIRS, build_util                  -- set when the fix applies
+
+local function valid(e)
+   return e ~= nil and e:is_valid()
+end
+local function now()
+   local ok, t = pcall(stonehearth.calendar.get_elapsed_time, stonehearth.calendar)
+   return ok and type(t) == 'number' and t or 0
+end
+local function key(p)
+   return p.x .. ',' .. p.y .. ',' .. p.z
+end
+local function name_of(e)
+   local ok, n = pcall(radiant.entities.get_custom_name, e)
+   return (ok and n and n ~= '' and n or tostring(e))
+end
+local function cl_default()      -- the package default (defaults.json crafter_ladders; ON); unreadable: off (stock)
+   local load = radiant.resources and radiant.resources.load_json
+   local ok, d = false, nil
+   if type(load) == 'function' then ok, d = pcall(load, CL.DEFAULTS, true, false) end
+   if ok and type(d) == 'table' and type(d.crafter_ladders) == 'boolean' then
+      return d.crafter_ladders
+   end
+   return false
+end
+local DEFAULT
+local function switched_on()
+   return config('crafter_ladders', DEFAULT) == true
+end
+
+-- the crafter reaches target (an entity or a point): stock's own question (ai/actions/check_if_reachable.lua:13); a call
+-- that throws counts as reached (no ladder on an error)
+local function reaches(crafter, target)
+   local ok, r = pcall(_radiant.sim.topology.are_connected, crafter, target)
+   return not ok or r == true
+end
+
+local function on_ground(item)   -- stock's test (useable_item_tracker.lua _is_item_on_ground)
+   local ok, r = pcall(function()
+      local parent = item:add_component('mob'):get_parent()
+      return parent ~= nil and parent:get_id() == radiant._root_entity_id
+   end)
+   return ok and r == true
+end
+
+local function matching_uris(ing)   -- the uris stock's order counts for this ingredient (craft_order.lua:197-235)
+   if ing.uri then
+      local ok, data = pcall(radiant.entities.get_component_data, ing.uri, 'stonehearth:entity_forms')
+      return { [ok and data and data.iconic_form or ing.uri] = true }
+   end
+   local ok, cache = pcall(function()
+      local mid = stonehearth.catalog:get_material_object(ing.material):get_id()
+      return stonehearth.catalog:get_materials_to_matching_uris()[mid]
+   end)
+   return ok and cache or {}
+end
+
+-- the ingredient's items for this crafter: have = in storage or reachable on the ground (stacks for a min_stacks
+-- ingredient), far = { item } loose on the ground that it cannot reach; stops counting once have is enough
+local function survey(player, crafter, ing)
+   local need = ing.min_stacks or ing.count or 1
+   local have, far, far_n = 0, {}, 0
+   local ok, data = pcall(function()
+      return stonehearth.inventory:get_inventory(player):get_item_tracker('stonehearth:usable_item_tracker'):get_tracking_data()
+   end)
+   if not ok or not data then
+      return need, have, far, far_n
+   end
+   for uri in pairs(matching_uris(ing)) do
+      local okc, entry = pcall(function() return data:contains(uri) and data:get(uri) end)
+      for _, item in pairs(okc and entry and entry.items or {}) do
+         if valid(item) then
+            local w = 1
+            if ing.min_stacks then
+               local sc = item:get_component('stonehearth:stacks')
+               w = sc and sc:get_stacks() or 0
+            end
+            if on_ground(item) and not reaches(crafter, item) then
+               far[#far + 1] = item
+               far_n = far_n + w
+            else
+               have = have + w
+               if have >= need then
+                  return need, have, far, far_n
+               end
+            end
+         end
+      end
+   end
+   return need, have, far, far_n
+end
+
+local function on_building_site(loc)   -- (egg_hunt_ladders' test) in or on scaffolding, a fabricator or an unfinished building
+   for _, p in ipairs({ loc, loc - Point3.unit_y }) do
+      local ok, ents = pcall(radiant.terrain.get_entities_at_point, p)
+      if ok and type(ents) == 'table' then
+         for _, e in pairs(ents) do
+            if valid(e) then
+               local uri = e:get_uri()
+               if uri == 'stonehearth:build2:entities:scaffolding' or uri == 'stonehearth:build:prototypes:scaffolding'
+                     or e:get_component('stonehearth:fabricator') then
+                  return true
+               end
+               local st = e:get_component('stonehearth:build2:structure')
+               local b = st and st:get_owning_building()
+               local bc = b and valid(b) and b:get_component('stonehearth:build2:building')
+               if bc and not bc:completed() then
+                  return true
+               end
+               local cp = e:get_component('stonehearth:construction_progress')
+               if cp and not cp:get_finished() then
+                  return true
+               end
+            end
+         end
+      end
+   end
+   return false
+end
+
+local function wet(p)   -- water in the two cells from p up
+   local ok, ents = pcall(radiant.terrain.get_entities_in_cube, Cube3(p, p + Point3(1, 2, 1)), function(e)
+         return e:get_component('stonehearth:water') ~= nil
+      end)
+   return ok and type(ents) == 'table' and next(ents) ~= nil
+end
+
+-- Spots whose ladder would end where the path search found no way (bad): { [cell key] = game time it expires }
+local function is_bad(k)
+   local t = S.bad[k]
+   if t and t > now() then
+      return true
+   end
+   S.bad[k] = nil
+   return false
+end
+
+-- The ladders that stand now (the stock ladder manager's, any category, a vertical pathing region of at least one
+-- rung), by column "x,z": { { x, z, y0 = the foot, y1 = the cell above the top rung } }. A walker on a cell next to such
+-- a ladder (or on its foot) climbs it and steps off onto any standable cell beside it, its foot or the cell above it.
+local function standing_ladders()
+   local cols = {}
+   pcall(function()
+      for _, b in pairs(stonehearth.build._sv.ladder_manager._sv.ladder_builders) do
+         local l = type(b) == 'table' and type(b._sv) == 'table' and b._sv.ladder
+         if l and l:is_valid() then
+            local vpr = l:get_component('vertical_pathing_region')
+            local h = vpr and vpr:get_region():get():get_area() or 0
+            local lc = l:get_component('stonehearth:ladder')
+            local base = radiant.entities.get_world_grid_location(l)
+            -- (a ladder being taken down, its wanted height below its rungs, ladder_builder.lua:300-333, does not count)
+            if h > 0 and base and lc and lc:get_desired_height() >= h then
+               local c = base.x .. ',' .. base.z
+               cols[c] = cols[c] or {}
+               table.insert(cols[c], { x = base.x, z = base.z, y0 = base.y, y1 = base.y + h })
+            end
+         end
+      end
+   end)
+   return cols
+end
+
+-- The route from the item to ground the crafter reaches: { spots = { spot, ... }, box, check = the far end of the last
+-- ladder (the crafter's side), cost }, or nil and why ('reach': in reach from the ground below its own edge; 'none';
+-- 'budget'). A spot: { climb_to, normal, base, rungs, kind }.
+-- The walk: egg_hunt_ladders' walk over the item's ground (a standable cell on the same level, one up or one down),
+-- plus every ladder already standing (climbed, stepped off at any rung). A ladder spot: a wall (the ladder climbs to
+-- one below the next open cell up the wall) or a drop at an edge (the ladder stands below and climbs to one below the
+-- edge). Its far end must be dry, standable ground. Ground the crafter reaches: one ladder (the nearest by walk steps
+-- + rungs; the spots of the first three walk steps after the nearest one compete). Ground it does not reach, nor a spot
+-- the path search refused: a first ladder up (or down) to it, then a walk from there for a second one (at most
+-- CL.HOPS = 2 ladders; the CL.HOP_TRIES cheapest first ladders are tried). The far end of the last ladder is checked by the caller
+-- (the topology's strict answer, else a path search).
+local function find_route(crafter, item, loc)
+   local up = Point3.unit_y
+   local queries = 0
+   local function standable(p)
+      queries = queries + 1
+      local ok, r = pcall(radiant.terrain.is_standable, p)
+      return ok and r == true
+   end
+   local function blocked(p)
+      queries = queries + 1
+      local ok, r = pcall(radiant.terrain.is_blocked, p)
+      return not ok or r ~= false
+   end
+   local function ladder_base(climb_to)   -- where the stock ladder manager would put the foot (ladder_manager.lua:25)
+      queries = queries + 1
+      local ok, b = pcall(build_util.get_ladder_base, climb_to)
+      return ok and b or nil
+   end
+   local town = {}
+   local seen = {}
+   local function town_side(p)
+      local k = key(p)
+      if seen[k] then
+         return false      -- ground the walk reached from the item is the item's (are_connected says yes to it as well
+      end                  -- while a colouring is queued)
+      if town[k] == nil then
+         local ok, r = pcall(_radiant.sim.topology.are_connected, crafter, p)
+         town[k] = not is_bad(k) and standable(p) and not wet(p) and ok and r == true
+      end
+      return town[k]
+   end
+   local function dry_ground(p)
+      return standable(p) and not wet(p)
+   end
+   local okm, item_min = pcall(build_util.get_min_ladder_height, item)
+   item_min = okm and type(item_min) == 'number' and item_min or 0
+   local cols = standing_ladders()
+   local box = { x0 = loc.x, x1 = loc.x, y0 = loc.y, y1 = loc.y, z0 = loc.z, z1 = loc.z }
+   local best                                  -- { spots, cost, check }
+   local hops = {}                             -- first ladders to ground the crafter does not reach: { spot, far, cost }
+
+   -- one walk from the start cells; level 0: the item's own ground (its box), 1: after a first ladder (via)
+   local function walk_from(starts, level, via, via_cost)   -- (each walk its own cells, out from its own start; level 1:
+      local cells, o = 0, starts[1]                            -- twice the cells and the radius)
+      local queue, head = {}, 1
+      local used = {}
+      local stop_at
+      local function walk(q, d, oy)
+         local k = key(q)
+         if not seen[k] and cells < CL.SEARCH_CELLS * (level + 1) and math.abs(q.x - o.x) <= CL.SEARCH_RADIUS * (level + 1)
+               and math.abs(q.z - o.z) <= CL.SEARCH_RADIUS * (level + 1) and math.abs(q.y - oy) <= CL.SEARCH_DY then
+            seen[k] = true
+            cells = cells + 1
+            queue[#queue + 1] = { p = q, d = d, oy = oy }
+         end
+      end
+      local function offer(spot, depth)
+         local cost = via_cost + depth + spot.rungs
+         if not best or cost < best.cost then
+            local spots = {}
+            if via then spots[1] = via end
+            spots[#spots + 1] = spot
+            best = { spots = spots, cost = cost, check = spot.far }
+         end
+         stop_at = stop_at or depth + 3
+      end
+      local function hop(spot, depth)   -- (only the item's own walk collects first ladders: CL.HOPS = 2)
+         if level == 0 and #hops < 64 then
+            hops[#hops + 1] = { spot = spot, far = spot.far, cost = depth + spot.rungs }
+         end
+      end
+      for _, s in ipairs(starts) do
+         walk(s, 0, s.y)
+      end
+      while head <= #queue and queries < CL.SEARCH_QUERIES do
+         local cur = queue[head]
+         head = head + 1
+         if stop_at and cur.d > stop_at then
+            break
+         end
+         local p = cur.p
+         if level == 0 then
+            box.x0, box.x1 = math.min(box.x0, p.x), math.max(box.x1, p.x)
+            box.y0, box.y1 = math.min(box.y0, p.y), math.max(box.y1, p.y)
+            box.z0, box.z1 = math.min(box.z0, p.z), math.max(box.z1, p.z)
+         end
+         for _, dir in ipairs(DIRS) do
+            local side = p + dir
+            if not blocked(side) then
+               local climb_to = side - up
+               local base = ladder_base(climb_to)
+               local rungs = base and climb_to.y - base.y + 1 or 0
+               if rungs >= 2 and rungs <= CL.MAX_RUNGS then
+                  local spot = { climb_to = climb_to, normal = dir, base = base, rungs = rungs, kind = 'edge', far = base }
+                  if town_side(base) then
+                     if level == 0 and cur.d == 0 and rungs < item_min then
+                        return 'reach'
+                     end
+                     offer(spot, cur.d)
+                  elseif dry_ground(base) and not seen[key(base)] then
+                     hop(spot, cur.d)
+                  end
+               end
+               if standable(side) then
+                  walk(side, cur.d + 1, cur.oy)
+               elseif standable(side - up) then
+                  walk(side - up, cur.d + 1, cur.oy)
+               end
+            elseif standable(side + up) then
+               walk(side + up, cur.d + 1, cur.oy)
+            else
+               local top
+               for dy = 2, CL.MAX_RUNGS do
+                  local c = Point3(side.x, p.y + dy, side.z)
+                  if not blocked(c) then
+                     if standable(c) then
+                        top = c
+                     end
+                     break
+                  end
+               end
+               if top then
+                  local climb_to = Point3(p.x, top.y - 1, p.z)
+                  local base = ladder_base(climb_to)
+                  if base and base.y == p.y then
+                     local spot = { climb_to = climb_to, normal = Point3(-dir.x, 0, -dir.z), base = base, rungs = top.y - p.y,
+                                    kind = 'wall', far = top }
+                     if town_side(top) then
+                        offer(spot, cur.d)
+                     elseif not wet(top) and not seen[key(top)] then
+                        hop(spot, cur.d)
+                     end
+                  end
+               end
+            end
+         end
+         -- a ladder standing on this cell or beside it: climbed, stepped off at any rung, its foot or the cell above it
+         for _, d in ipairs({ Point3(0, 0, 0), DIRS[1], DIRS[2], DIRS[3], DIRS[4] }) do
+            local c = p + d
+            for _, lad in ipairs(cols[c.x .. ',' .. c.z] or {}) do
+               if not used[lad] and p.y >= lad.y0 and p.y <= lad.y1 then
+                  used[lad] = true
+                  for y = lad.y0, lad.y1 do
+                     for _, e in ipairs({ Point3(0, 0, 0), DIRS[1], DIRS[2], DIRS[3], DIRS[4] }) do
+                        local q = Point3(lad.x + e.x, y, lad.z + e.z)
+                        if (e.x ~= 0 or e.z ~= 0 or y == lad.y0 or y == lad.y1) and standable(q) then
+                           walk(q, cur.d + math.abs(y - p.y), y)
+                        end
+                     end
+                  end
+               end
+            end
+         end
+      end
+      return nil
+   end
+   local r = walk_from({ loc }, 0, nil, 0)
+   if r == 'reach' then
+      return nil, 'reach'
+   end
+   if not best and #hops > 0 then
+      table.sort(hops, function(a, b) return a.cost < b.cost end)
+      for i = 1, math.min(#hops, CL.HOP_TRIES) do
+         local h = hops[i]
+         walk_from({ h.far }, 1, h.spot, h.cost)
+      end
+   end
+   if not best then
+      return nil, queries >= CL.SEARCH_QUERIES and 'budget' or 'none'
+   end
+   best.box = box
+   return best
+end
+CL.find_route = function(...) return find_route(...) end                           -- (offline test)
+CL.find_spot = function(...)                                                        -- (the first ladder; probes)
+   local r, why = find_route(...)
+   if not r then
+      return nil, why
+   end
+   local s = r.spots[1]
+   s.box = r.box
+   return s
+end
+
+-- After the path search found no way to a far end: that cell and the ground joined to it by steps (at most
+-- CL.SEARCH_CELLS cells, CL.SEARCH_RADIUS blocks out) are no ground the crafter reaches for CL.RETRY game seconds.
+local function mark_bad(p)
+   local until_t = now() + CL.RETRY
+   local seen, queue, head = { [key(p)] = true }, { p }, 1
+   while head <= #queue and #queue < CL.SEARCH_CELLS do
+      local c = queue[head]
+      head = head + 1
+      S.bad[key(c)] = until_t
+      for _, dir in ipairs(DIRS) do
+         for _, dy in ipairs({ 0, 1, -1 }) do
+            local q = c + dir + Point3(0, dy, 0)
+            local k = key(q)
+            if not seen[k] and math.abs(q.x - p.x) <= CL.SEARCH_RADIUS and math.abs(q.z - p.z) <= CL.SEARCH_RADIUS then
+               local ok, st = pcall(radiant.terrain.is_standable, q)
+               if ok and st == true then
+                  seen[k] = true
+                  queue[#queue + 1] = q
+               end
+            end
+         end
+      end
+   end
+   return #queue
+end
+CL.mark_bad = function(...) return mark_bad(...) end                               -- (offline test)
+
+local function refused()   -- the build service's saved list of spots whose ladder the player removed
+   local ok, sv = pcall(function() return stonehearth.build._sv end)
+   if not ok or type(sv) ~= 'table' then
+      return {}
+   end
+   if type(sv[CL.REFUSED]) ~= 'table' then
+      sv[CL.REFUSED] = {}
+   end
+   return sv[CL.REFUSED]
+end
+local function refuse(k)
+   refused()[k] = true
+   pcall(function() stonehearth.build.__saved_variables:mark_changed() end)
+end
+
+-- our tagged requests in the stock ladder manager (ladder_manager.lua _sv.ladder_builders, ladder_builder.lua
+-- _sv.ladder_handles): { { handle, builder, tag } }
+local function saved_requests()
+   local out = {}
+   pcall(function()
+      for _, b in pairs(stonehearth.build._sv.ladder_manager._sv.ladder_builders) do
+         local hs = b._sv and b._sv.ladder_handles
+         if type(hs) == 'table' then
+            for _, h in ipairs(hs) do
+               local t = h._sv and h._sv[CL.TAG]
+               if type(t) == 'table' then
+                  out[#out + 1] = { handle = h, builder = b, tag = t }
+               end
+            end
+         end
+      end
+   end)
+   return out
+end
+
+-- 'building' / 'standing' / 'removed' (by the player: "Remove ladder" destroys our handle, ladder_builder.lua:225-252
+-- and ACE's) / 'gone'. A destroyed controller has no methods left (stock's LadderBuilderDestructor:is_valid says so):
+-- every call is looked up first.
+local function callable(o, m)
+   return type(o) == 'table' and type(o[m]) == 'function'
+end
+local function builder_state(rec)
+   local b, h = rec.builder, rec.handle
+   local ok, st = pcall(function()
+      if not (callable(h, 'is_valid') and h:is_valid()) then
+         local who = type(b) == 'table' and type(b._sv) == 'table' and b._sv.user_requested_removal
+         return (type(who) == 'string' and who ~= '') and 'removed' or 'gone'
+      end
+      local ladder = callable(b, 'get_ladder') and b:get_ladder()
+      if not ladder or not ladder:is_valid() then
+         return 'gone'
+      end
+      return b:is_ladder_finished('build') and 'standing' or 'building'
+   end)
+   return ok and st or 'gone'
+end
+
+local function to_common(b)   -- the ladder becomes a stock 'common' one (any hauler builds / takes it down)
+   pcall(function()
+      if b._sv.category ~= 'common' then
+         b._sv.category = 'common'
+         b.__saved_variables:mark_changed()
+         stonehearth.ai:reconsider_entity(b._sv.ladder_dst_proxy, 'crafter ladder now common')
+      end
+   end)
+end
+
+local GROUP_CLASS = { name = 'stonehearth expanded crafter ladders', does = 'stonehearth:crafting', priority = 0 }
+local spec
+local function sync_groups()   -- each player's group: the crafters of its ladders being built, none left: no group
+   local want = {}
+   for _, rec in pairs(S.recs) do
+      want[rec.player] = want[rec.player] or {}
+      for id, c in pairs(rec.workers) do
+         if valid(c) then
+            want[rec.player][id] = c
+         else
+            rec.workers[id] = nil
+         end
+      end
+   end
+   for player, g in pairs(S.groups) do
+      if not want[player] then
+         pcall(g.group.destroy, g.group)
+         S.groups[player] = nil
+      end
+   end
+   for player, list in pairs(want) do
+      local g = S.groups[player]
+      if not g then
+         if not spec then
+            spec = stonehearth.ai:create_task_group(GROUP_CLASS)
+                     :declare_permanent_task('stonehearth:build_ladder', { category = CL.CATEGORY }, 1)
+                     :declare_permanent_task('stonehearth:teardown_ladder', { category = CL.CATEGORY }, 1)
+         end
+         g = { group = spec:instantiate(), workers = {} }
+         S.groups[player] = g
+      end
+      for id, c in pairs(list) do
+         if not g.workers[id] then
+            g.group:add_worker(c)
+            g.workers[id] = c
+         end
+      end
+      for id, c in pairs(g.workers) do
+         if not list[id] then
+            if valid(c) then
+               pcall(g.group.remove_worker, g.group, c)
+            end
+            g.workers[id] = nil
+         end
+      end
+   end
+end
+
+local function tag_of(rec)
+   local ids = {}
+   for id in pairs(rec.workers) do
+      ids[#ids + 1] = id
+   end
+   return { player = rec.player, box = rec.box, crafters = ids, key = rec.key, route = rec.route }
+end
+local function save_tag(rec)
+   pcall(function()
+      rec.handle._sv[CL.TAG] = tag_of(rec)
+      rec.handle.__saved_variables:mark_changed()
+   end)
+end
+
+local function in_box(b, p)
+   return type(b) == 'table' and b.x0 and p.x >= b.x0 - 1 and p.x <= b.x1 + 1 and p.z >= b.z0 - 1 and p.z <= b.z1 + 1
+         and p.y >= b.y0 - 1 and p.y <= b.y1 + 1
+end
+
+local tick
+local function start()   -- the checks run every CHECK_EVERY while a ladder of ours is being built
+   if S.timer or not next(S.recs) then
+      return
+   end
+   local ok, t = pcall(stonehearth.calendar.set_interval, stonehearth.calendar, CL.REASON, CL.CHECK_EVERY, function()
+         local okt, err = pcall(tick)
+         if not okt then
+            S.errors = (S.errors or 0) + 1
+            if S.errors <= 3 then log('crafter_ladders: check failed: ' .. tostring(err)) end
+         end
+      end)
+   if ok and t then
+      S.timer = t
+   else
+      log('crafter_ladders: no check timer: ' .. tostring(t))
+   end
+end
+
+tick = function()
+   local on = switched_on()
+   local freed = {}                                                    -- crafters of a ladder that now stands
+   for k, rec in pairs(S.recs) do
+      local st = builder_state(rec)
+      if st == 'standing' then
+         S.recs[k] = nil
+         S.done[k] = { key = k, player = rec.player, box = rec.box, handle = rec.handle, builder = rec.builder }
+         to_common(rec.builder)
+         S.n.finished = S.n.finished + 1
+         for wid in pairs(rec.workers) do freed[wid] = true end
+         log(string.format('crafter_ladders: the ladder up to %s stands (built by %s); it stays',
+               tostring(rec.climb_to), rec.built_by or 'its crafters'))
+      elseif st == 'removed' then
+         S.recs[k] = nil
+         to_common(rec.builder)                                       -- (its teardown: any hauler, our group goes)
+         refuse(k)
+         S.n.removed = S.n.removed + 1
+         log('crafter_ladders: the player removed the ladder up to ' .. tostring(rec.climb_to) .. '; none is asked for there again')
+      elseif st == 'gone' then
+         S.recs[k] = nil
+         S.n.gone = S.n.gone + 1
+         log('crafter_ladders: the ladder up to ' .. tostring(rec.climb_to) .. ' is gone (destroyed)')
+      elseif not on then
+         S.recs[k] = nil
+         to_common(rec.builder)
+         log('crafter_ladders: switched off; the ladder being built up to ' .. tostring(rec.climb_to) .. ' is now any hauler\'s')
+      end
+   end
+   -- a crafter whose ladders all stand may reach its ingredient now: crafter_auto_retry has it try its order again at
+   -- once; else crafter_stuck_status shows "idle" again until it gives up
+   for wid in pairs(freed) do
+      local busy = false
+      for _, rec in pairs(S.recs) do
+         if rec.workers[wid] then busy = true; break end
+      end
+      local st = S.stuck[wid]
+      if not busy and st then
+         if CL.retry_on() and valid(st.crafter) then
+            CL.retry(st.crafter, st, 'has its ladders standing')
+         else
+            CL.unstick(wid)
+         end
+      end
+   end
+   sync_groups()
+   if not next(S.recs) and S.timer then
+      S.timer:destroy()
+      S.timer = nil
+   end
+end
+CL.tick = function() return tick() end                                                -- (offline test)
+
+local function tell(wk, text)
+   if S.told ~= wk .. text then
+      S.told = wk .. text
+      log('crafter_ladders: ' .. text)
+   end
+end
+
+local function building_of(player)   -- routes being built (a two-ladder route counts once)
+   local c, seen = 0, {}
+   for _, rec in pairs(S.recs) do
+      local r = rec.route or rec.key
+      if rec.player == player and not seen[r] then
+         seen[r] = true
+         c = c + 1
+      end
+   end
+   return c
+end
+
+-- The far end of a route's last ladder is ground the crafter reaches: the topology's strict answer (both cells coloured,
+-- the same colour: are_connected also says yes while a colouring is queued, and it did for the whole cut-off mine of the
+-- #19 save), else a path search of the crafter's own pathfinder (pathfinder_component.lua:127 find_path_to_entity) to a
+-- transient marker on that cell. cb(true / false); returns the running search ({ done, started, cancel }) or nil.
+local function verify(crafter, p, cb)
+   local topo = _radiant.sim.topology
+   if type(topo.are_strictly_connected) == 'function' then
+      local ok, r = pcall(topo.are_strictly_connected, crafter, p, 0)
+      if ok and r == true then
+         cb(true)
+         return nil
+      end
+   end
+   local pfc = crafter:get_component('stonehearth:pathfinder')
+   local okf, from = pcall(radiant.entities.get_world_location, crafter)
+   if not pfc or not okf or not from then
+      cb(false)
+      return nil
+   end
+   local okm, marker = pcall(radiant.entities.create_entity, 'stonehearth:object:transient',
+         { debug_text = 'stonehearth_expanded crafter ladder reach marker' })
+   if not okm or not marker then
+      cb(false)
+      return nil
+   end
+   pcall(radiant.terrain.place_entity_at_exact_location, marker, p)
+   local v = { started = now() }
+   local function close()
+      if v.search then
+         pcall(v.search.destroy, v.search)
+         v.search = nil
+      end
+      pcall(radiant.entities.destroy_entity, marker)
+   end
+   local function finish(ok)
+      if v.done then
+         return
+      end
+      v.done = true
+      close()
+      cb(ok)
+   end
+   function v.cancel()
+      v.done = true
+      close()
+   end
+   local oks, search = pcall(pfc.find_path_to_entity, pfc, from, marker, function() finish(true) end, function() finish(false) end)
+   if not oks then
+      finish(false)
+      return nil
+   end
+   if v.done then
+      pcall(search.destroy, search)
+      return nil
+   end
+   v.search = search
+   return v
+end
+
+-- Requests the route's ladders (our category, the stock "Remove ladder" command) and keeps a record of each; a route of
+-- two shares the key of its last ladder. A spot where a ladder of ours is being built gets this crafter as a worker. A
+-- spot whose foot already has a ladder with the player's own "Remove ladder" handle (a ladder the player placed there)
+-- joins it without the command (stock's add_point asserts a second removable point is not lower). true, or false + why.
+local function request_route(crafter, player, route, who)
+   local rid = key(route.spots[#route.spots].climb_to)
+   local made = {}
+   local function undo()
+      for _, m in ipairs(made) do
+         pcall(m.h.destroy, m.h)
+      end
+   end
+   for _, spot in ipairs(route.spots) do
+      local k = key(spot.climb_to)
+      if not S.recs[k] then
+         local removable = true
+         pcall(function()
+            local b = stonehearth.build._sv.ladder_manager._sv.ladder_builders[spot.base:key_value()]
+            if b and b._sv.user_extension_handle then
+               removable = false
+            end
+         end)
+         local ok, h = pcall(stonehearth.build.request_ladder_to, stonehearth.build, player, spot.climb_to, spot.normal,
+               { category = CL.CATEGORY, user_removable = removable })
+         local okb, b = false, nil
+         if ok and h then
+            okb, b = pcall(h.get_builder, h)
+         end
+         if not (okb and b) then
+            if ok and h then
+               pcall(h.destroy, h)                                        -- the stock manager's empty request
+            end
+            undo()
+            return false, 'the ladder manager took no ladder to ' .. tostring(spot.climb_to)
+         end
+         made[#made + 1] = { k = k, h = h, b = b, spot = spot }
+      end
+   end
+   for _, spot in ipairs(route.spots) do
+      local k = key(spot.climb_to)
+      local rec = S.recs[k]
+      if rec then
+         rec.workers[crafter:get_id()] = crafter
+         save_tag(rec)
+      end
+   end
+   for _, m in ipairs(made) do
+      local rec = { key = m.k, route = rid, player = player, handle = m.h, builder = m.b, climb_to = m.spot.climb_to,
+                    box = route.box, workers = { [crafter:get_id()] = crafter }, built_by = who }
+      S.recs[m.k] = rec
+      save_tag(rec)
+   end
+   sync_groups()
+   start()
+   return true
+end
+
+local function route_text(route)
+   local parts = {}
+   for _, s in ipairs(route.spots) do
+      parts[#parts + 1] = string.format('up to %s (foot %s, %d rungs, %s)', tostring(s.climb_to), tostring(s.base), s.rungs, s.kind)
+   end
+   return table.concat(parts, ', then ')
+end
+
+-- crafter_stuck_status (user 2026-12-14: "Instead of Idle we can add Stuck"). A crafter waiting on an ingredient it cannot
+-- reach runs the idle action, whose status text (stock ai/actions/idle_action.lua:20) is "idle": while it searches (its
+-- collect_ingredient thinks, finds no path) and while its order waits as stuck. After a give-up where its reachable items
+-- fall short and the unreachable ones on the ground would make up the count (survey: the case crafter_ladders is for),
+-- that idle text is replaced by ours, with the ingredient's name. It goes when the crafter crafts something (the stock
+-- event), when none of its job's orders needs that ingredient any more, or STUCK_FOR game seconds after the last such
+-- give-up (a crafter still stuck gives up again long before). Not saved: after a load it shows from the next give-up.
+-- Off: mods.stonehearth_expanded_bugfix.crafter_stuck_status = false (read at every give-up and every idle start).
+function CL.stuck_on()
+   return config('crafter_stuck_status', true) ~= false
+end
+function CL.unstick(id)
+   local st = S.stuck[id]
+   if st then
+      S.stuck[id] = nil
+      S.n.unstuck = S.n.unstuck + 1
+      if st.listener and st.listener ~= true then pcall(function() st.listener:destroy() end) end
+   end
+end
+function CL.ingredient_name(ing)                     -- as the game names it: catalog display name / resource constants
+   if ing.uri then
+      local ok, cd = pcall(stonehearth.catalog.get_catalog_data, stonehearth.catalog, ing.uri)
+      return ok and type(cd) == 'table' and cd.display_name or tostring(ing.uri)
+   end
+   local m = tostring(ing.material or '')
+   if CL.resources == nil then
+      local ok, rc = pcall(radiant.resources.load_json, 'stonehearth:data:resource_constants')
+      CL.resources = ok and type(rc) == 'table' and type(rc.resources) == 'table' and rc.resources or false
+   end
+   local r = CL.resources and CL.resources[m]
+   return type(r) == 'table' and type(r.name) == 'string' and r.name or (m:gsub(' resource$', ''))
+end
+function CL.order_list(crafter)                    -- its job's craft order list (stock job_info_controller:get_order_list)
+   local job = crafter:get_component('stonehearth:job')
+   local player = radiant.entities.get_work_player_id(crafter) or crafter:get_player_id()
+   local info = job and stonehearth.job:get_job_info(player, job:get_job_uri())
+   return info and info:get_order_list()
+end
+function CL.orders_needing(list, ing)              -- the list's orders whose recipe needs ing
+   local out, sv = {}, list and rawget(list, '_sv')
+   for _, k in ipairs({ 'orders', 'secondary_orders' }) do          -- (secondary_orders: ACE's maintain orders)
+      for _, order in ipairs(type(sv) == 'table' and sv[k] or {}) do
+         local recipe = order:get_recipe()
+         for _, ri in ipairs(recipe and recipe.ingredients or {}) do
+            if (ing.uri and ri.uri == ing.uri) or (ing.material and ri.material == ing.material) then
+               out[#out + 1] = order
+               break
+            end
+         end
+      end
+   end
+   return out
+end
+function CL.has_order_for(crafter, ing)             -- one of its job's orders needs ing (unreadable: yes)
+   local ok, yes = pcall(function()
+      local list = CL.order_list(crafter)
+      if type(list and rawget(list, '_sv')) ~= 'table' then
+         return true
+      end
+      return #CL.orders_needing(list, ing) > 0
+   end)
+   return not ok or yes
+end
+-- crafter_auto_retry (user 2026-12-14: "an auto retry function ... or just fallback to" base / ACE). Stock and ACE retry
+-- a stuck order on a timer: stock once the crafter has nothing else to do (craft_order_list.lua:163-170: the stuck marks
+-- cleared, stonehearth:order_list_changed RECONSIDER_ORDERS_COOLDOWN = 30-35 game minutes later), ACE also 2h10m after
+-- the first stuck mark (ace_craft_order_list.lua:704-717, PERIODIC_RECONSIDER_ORDERS_COOLDOWN). Both stay as they are:
+-- they are the fallback. On top, every RETRY_EVERY a crafter shown as stuck (crafter_stuck_status) is looked at: once its
+-- reachable items make up the recipe (survey, as at its give-up: stone carried into storage, stairs or a ladder built),
+-- the stuck marks of its job's orders that need that ingredient are cleared and stonehearth:order_list_changed is sent,
+-- what stock's own retry timer does (from a calendar timer too, so outside the crafter's thread, as stock wants); the
+-- crafter takes the order again at once. Also when the ladders we built for it stand. One retry per stuck spell: a
+-- crafter that gives up again is marked again, and is retried again only once its reach changed.
+-- Errand give-ups (user 2026-12-14, after the #19 save's run: 18 of 21 give-ups had enough stone in reach): the game's
+-- real give-up (STOPPED, the event that marks the order stuck) while the crafter runs another task (a restock errand to
+-- far storage, a patrol: ingredient_search_busy's crafter_runs_task, after that fix's 2 skips) with enough of the
+-- ingredient in reach is not a failed search. It gets the same record without the "stuck" text, and the next look
+-- retries it while enough stays in reach; an errand give-up needs a new clock's 3 busy firings (about 2.5 game hours),
+-- so a retried order costs at most one more search per crafter in that time.
+-- Idle give-ups (user 2026-12-14: "It should be a fallback instead of not using them", idle crafters being the worry):
+-- the crafter idled at the give-up, so it searched and found nothing although enough is in reach. The game's own retry
+-- goes first; IDLE_AFTER (1 game hour) later, a look that finds the order still marked stuck retries it (the fallback),
+-- and one that finds the mark gone (the game retried it, or the order went) drops the record without a word. An
+-- order the crafter cannot fetch so comes back at most once an hour plus its 45-minute search, about stock's own pace.
+-- Off: mods.stonehearth_expanded_bugfix.crafter_auto_retry = false (read at every look).
+function CL.retry_on()
+   return config('crafter_auto_retry', true) ~= false
+end
+function CL.retry(crafter, st, why)
+   local id = crafter:get_id()
+   local ok, cleared = pcall(function()
+      local list = CL.order_list(crafter)
+      if not list then
+         return 0
+      end
+      local marks, n = rawget(list, '_stuck_orders'), 0
+      for _, order in ipairs(CL.orders_needing(list, st.ing)) do
+         local oid = order:get_id()
+         if type(marks) == 'table' and marks[oid] then
+            marks[oid] = nil
+            n = n + 1
+         end
+      end
+      radiant.events.trigger(list, CL.ORDERS_CHANGED)
+      return n
+   end)
+   CL.unstick(id)
+   S.n.retried = S.n.retried + 1
+   log(string.format('crafter_auto_retry: %s %s: it tries its order again now (%s stuck mark(s) cleared; the game\'s own '
+         .. 'retry timer would have waited)', name_of(crafter), why, ok and tostring(cleared) or ('error: ' .. tostring(cleared))))
+end
+function CL.marked(crafter, ing)                  -- how many of its orders needing ing are marked stuck
+   local list = CL.order_list(crafter)
+   local marks, n = list and rawget(list, '_stuck_orders'), 0
+   if type(marks) == 'table' then
+      for _, order in ipairs(CL.orders_needing(list, ing)) do
+         if marks[order:get_id()] then n = n + 1 end
+      end
+   end
+   return n
+end
+function CL.fallback(crafter, st, what, have, need)  -- an idle give-up an hour on
+   local ok, marked = pcall(CL.marked, crafter, st.ing)
+   if ok and marked == 0 then
+      S.n.game_retried = S.n.game_retried + 1        -- the game's own retry came first (or the order went)
+      CL.unstick(crafter:get_id())
+      return
+   end
+   S.n.idle_retried = S.n.idle_retried + 1
+   CL.retry(crafter, st, string.format('gave up on %s while it idled, and the game\'s own retry had not brought it back '
+         .. 'in %d game minutes (%d of %d in reach)', what, CL.IDLE_AFTER / 60, have, need))
+end
+function CL.retry_tick()
+   if not next(S.stuck) then
+      if CL.retry_timer then
+         pcall(function() CL.retry_timer:destroy() end)
+         CL.retry_timer = nil
+      end
+      return
+   end
+   if not CL.retry_on() then
+      return
+   end
+   for id, st in pairs(S.stuck) do
+      local crafter = st.crafter
+      if not valid(crafter) or CL.stale(crafter, st) then
+         CL.unstick(id)
+      else
+         local player = radiant.entities.get_work_player_id(crafter) or crafter:get_player_id()
+         local need, have = survey(player, crafter, st.ing)
+         if have >= need then
+            local what = tostring(st.ing.uri or st.ing.material)
+            if st.idled then
+               if now() >= st.at + CL.IDLE_AFTER then
+                  CL.fallback(crafter, st, what, have, need)
+               end
+            elseif st.errand then
+               S.n.errand_retried = S.n.errand_retried + 1
+               CL.retry(crafter, st, string.format('gave up on %s while it ran %s, with enough in reach (%d of %d)', what,
+                     tostring(st.errand), have, need))
+            else
+               CL.retry(crafter, st, string.format('can reach enough %s now (%d of %d)', what, have, need))
+            end
+         end
+      end
+   end
+end
+-- The ingredient of a STOPPED event. collect_ingredient's _stop_searching is a listener of the abort event, so its
+-- "ingredient" is that event's whole args table, and the game sends { ingredient = { ingredient = <ingredient> } }
+-- (stock collect_ingredient.lua:49/57, ACE's :54/62; the abort itself is flat, crafter_component.lua:189). The flat
+-- shape is taken as well (a mod that fixes it).
+function CL.stopped_ingredient(args)
+   local ing = type(args) == 'table' and args.ingredient or nil
+   if type(ing) == 'table' and ing.uri == nil and ing.material == nil and type(ing.ingredient) == 'table' then
+      ing = ing.ingredient
+   end
+   return ing
+end
+function CL.on_stopped(crafter, ing)              -- the game's real give-up (STOPPED): an errand give-up?
+   if not CL.retry_on() or not valid(crafter) or type(ing) ~= 'table' then
+      return
+   end
+   local id = crafter:get_id()
+   if S.stuck[id] and not (S.stuck[id].errand or S.stuck[id].idled) then
+      return                                        -- "can't reach": retried once its reach changes
+   end
+   local runs = stonehearth_expanded_bugfix._crafter_runs_task
+   local okr, busy, chain = pcall(runs, crafter)
+   local idled = not (okr and busy == true)         -- it searched and found nothing: our retry only as the fallback
+   local player = radiant.entities.get_work_player_id(crafter) or crafter:get_player_id()
+   local need, have = survey(player, crafter, ing)
+   if have < need then
+      return
+   end
+   local st = S.stuck[id]
+   if not st then
+      st = {}
+      local ok, l = pcall(radiant.events.listen, crafter, CL.CRAFTED, function() CL.unstick(id) end)
+      st.listener = ok and l or true
+      S.stuck[id] = st
+   end
+   st.at, st.ing, st.name, st.crafter = now(), ing, CL.ingredient_name(ing), crafter
+   if idled then
+      st.errand, st.idled = nil, true
+      S.n.idled = S.n.idled + 1
+   else
+      st.errand, st.idled = chain or true, nil
+      S.n.errand = S.n.errand + 1
+   end
+   CL.start_retry_timer()
+end
+function CL.start_retry_timer()
+   if CL.retry_timer then
+      return
+   end
+   local ok, t = pcall(stonehearth.calendar.set_interval, stonehearth.calendar, CL.RETRY_REASON, CL.RETRY_EVERY, function()
+         local okt, err = pcall(CL.retry_tick)
+         if not okt then
+            S.errors = (S.errors or 0) + 1
+            if S.errors <= 3 then log('crafter_auto_retry: look failed: ' .. tostring(err)) end
+         end
+      end)
+   CL.retry_timer = ok and t or nil
+end
+function CL.stale(entity, st)                       -- the stuck record no longer holds
+   return st.at + CL.STUCK_FOR < now() or not entity:get_component('stonehearth:crafter') or not CL.has_order_for(entity, st.ing)
+end
+function CL.stuck_status(entity)                    -- the key and data to show instead of "idle", or nil
+   local id = valid(entity) and entity:get_id()
+   local st = id and S.stuck[id]
+   if not st then
+      return nil
+   end
+   if CL.stale(entity, st) then
+      CL.unstick(id)
+      return nil
+   end
+   if not CL.stuck_on() or st.errand or st.idled then
+      return nil                                                 -- (the record stays for crafter_auto_retry)
+   end
+   local key = CL.STUCK_KEY
+   for _, rec in pairs(S.recs) do
+      if rec.workers[id] then
+         key = CL.STUCK_LADDER_KEY                              -- a ladder of ours is being built for it
+         break
+      end
+   end
+   S.n.shown = S.n.shown + 1
+   return key, { target_display_name = st.name, target_custom_name = '' }
+end
+function CL.wrap_status()                           -- once, at the first stuck crafter: ACE's own version is in place then
+   if CL.status_wrapped then
+      return
+   end
+   CL.status_wrapped = true
+   local ok, AIC = pcall(radiant.mods.require, 'stonehearth.components.ai.ai_component')
+   if not ok or type(AIC) ~= 'table' or type(AIC.set_status_text_key) ~= 'function' then
+      log('crafter_stuck_status: AIComponent.set_status_text_key not found; the activity stays "idle"')
+      return
+   end
+   local inner = AIC.set_status_text_key
+   AIC.set_status_text_key = function(self, key, data, ...)
+      if key == CL.IDLE_KEY and next(S.stuck) ~= nil then
+         local okc, k, d = pcall(CL.stuck_status, self._entity)
+         if okc and k then
+            return inner(self, k, d, ...)
+         end
+      end
+      return inner(self, key, data, ...)
+   end
+end
+function CL.set_stuck(crafter, ing, stuck)
+   local id = crafter:get_id()
+   if not stuck then
+      CL.unstick(id)
+      return
+   end
+   local st = S.stuck[id]
+   if st and (st.errand or st.idled) then
+      st.errand, st.idled = nil, nil
+      log(string.format('crafter_stuck_status: %s is stuck: it cannot reach %s', name_of(crafter), tostring(ing.uri or ing.material)))
+   end
+   if not st then
+      st = {}
+      local ok, l = pcall(radiant.events.listen, crafter, CL.CRAFTED, function() CL.unstick(id) end)
+      st.listener = ok and l or true
+      S.stuck[id] = st
+      log(string.format('crafter_stuck_status: %s is stuck: it cannot reach %s', name_of(crafter), tostring(ing.uri or ing.material)))
+   end
+   st.at, st.ing, st.name, st.crafter = now(), ing, CL.ingredient_name(ing), crafter
+   S.n.stuck = S.n.stuck + 1
+   CL.wrap_status()
+   if CL.retry_on() then
+      CL.start_retry_timer()
+   end
+end
+
+local function on_give_up(crafter, ing)
+   S.n.gave_up = S.n.gave_up + 1
+   local ladders_on, stuck_on = switched_on(), CL.stuck_on() or CL.retry_on()      -- (the stuck record serves both)
+   if not (ladders_on or stuck_on) or not valid(crafter) or type(ing) ~= 'table' then
+      return
+   end
+   local player = radiant.entities.get_work_player_id(crafter) or crafter:get_player_id()
+   local what = tostring(ing.uri or ing.material)
+   local wk = crafter:get_id() .. '|' .. what
+   local need, have, far, far_n = survey(player, crafter, ing)
+   if stuck_on then
+      CL.set_stuck(crafter, ing, have < need and have + far_n >= need)
+   end
+   if not ladders_on then
+      return
+   end
+   if (S.wait[wk] or -1) > now() then
+      return
+   end
+   local pending = S.verify[wk]
+   if pending then
+      if not pending.done and pending.started + CL.RETRY / 4 > now() then
+         return                                                       -- its path search is still running
+      end
+      pcall(pending.cancel)
+      S.verify[wk] = nil
+   end
+   if have >= need then
+      S.n.enough = S.n.enough + 1
+      return                                                          -- it reaches enough: given up for another reason
+   end
+   if have + far_n < need then
+      S.n.short = S.n.short + 1
+      return                                                          -- not enough even with the unreachable ones
+   end
+   local who = name_of(crafter)
+   -- a ladder of ours already there: being built: this crafter helps; standing: it does not join them for this crafter
+   for _, item in ipairs(far) do
+      local loc = radiant.entities.get_world_grid_location(item)
+      if loc then
+         for _, rec in pairs(S.recs) do
+            if rec.player == player and in_box(rec.box, loc) then
+               if not rec.workers[crafter:get_id()] then
+                  rec.workers[crafter:get_id()] = crafter
+                  save_tag(rec)
+                  sync_groups()
+                  S.n.joined = S.n.joined + 1
+                  log(string.format('crafter_ladders: %s cannot reach %s at %s either; it helps build the ladder up to %s',
+                        who, what, tostring(loc), tostring(rec.climb_to)))
+               end
+               return
+            end
+         end
+         for k, d in pairs(S.done) do
+            if d.player == player and in_box(d.box, loc) then
+               local st = builder_state(d)
+               if st == 'standing' or st == 'building' then
+                  S.n.stands = S.n.stands + 1
+                  S.wait[wk] = now() + CL.RETRY
+                  return tell(wk, string.format('%s cannot reach %s at %s although our ladder there stands; no second one',
+                        who, what, tostring(loc)))
+               end
+               S.done[k] = nil                                     -- taken down: by the player, never asked for again
+               if st == 'removed' then
+                  refuse(k)
+                  S.n.removed = S.n.removed + 1
+               end
+            end
+         end
+      end
+   end
+   if building_of(player) >= CL.MAX_BUILDING then
+      S.n.capped = S.n.capped + 1
+      S.wait[wk] = now() + CL.RETRY / 4
+      return tell(wk, string.format('%s cannot reach %s; %d ladders are being built already (it waits)', who, what, CL.MAX_BUILDING))
+   end
+   -- the places: the far items by height and CL.AREA-block area, the most first; one item of each is tried, CL.CANDIDATES
+   -- at a give-up, the next ones at the next (the #19 save: 93 stones along an 80-block tunnel, its only shaft at one end)
+   local by_place, order = {}, {}
+   for _, item in ipairs(far) do
+      local loc = radiant.entities.get_world_grid_location(item)
+      if loc then
+         local pk = loc.y .. ',' .. math.floor(loc.x / CL.AREA) .. ',' .. math.floor(loc.z / CL.AREA)
+         local g = by_place[pk]
+         if not g then
+            g = { n = 0, item = item, loc = loc }
+            by_place[pk] = g
+            order[#order + 1] = g
+         end
+         g.n = g.n + 1
+      end
+   end
+   table.sort(order, function(a, b)
+      if a.n ~= b.n then
+         return a.n > b.n
+      end
+      return key(a.loc) < key(b.loc)
+   end)
+   local first = (S.rot[wk] or 0) % math.max(#order, 1)
+   S.rot[wk] = first + CL.CANDIDATES
+   local why = 'none'
+   for j = 1, math.min(#order, CL.CANDIDATES) do
+      local g = order[(first + j - 1) % #order + 1]
+      if on_building_site(g.loc) then
+         why = 'on an unfinished building'
+      else
+         local route, w = find_route(crafter, g.item, g.loc)
+         local refused_at
+         for _, s in ipairs(route and route.spots or {}) do
+            if refused()[key(s.climb_to)] then
+               refused_at = s.climb_to
+            end
+         end
+         if refused_at then
+            S.n.refused = S.n.refused + 1
+            why = 'the player removed our ladder at ' .. tostring(refused_at)
+         elseif route then
+            -- the far end of the last ladder must be ground the crafter reaches: checked first (strict topology, else a path
+            -- search); the ladders are asked for only then
+            local function go(ok)
+               S.verify[wk] = nil
+               if not ok then
+                  local cells = mark_bad(route.check)
+                  S.n.no_way = S.n.no_way + 1
+                  S.wait[wk] = nil                                        -- the next give-up looks again, without that ground
+                  log(string.format('crafter_ladders: %s cannot reach %s; a ladder %s would end at %s, but %s finds no way '
+                        .. 'there; that ground (%d cells) counts as out of reach for %d game hours', who, what, route_text(route),
+                        tostring(route.check), who, cells, CL.RETRY / 3600))
+                  return
+               end
+               if not switched_on() or not valid(crafter) then
+                  return
+               end
+               if building_of(player) >= CL.MAX_BUILDING then
+                  S.n.capped = S.n.capped + 1
+                  S.wait[wk] = now() + CL.RETRY / 4
+                  return tell(wk, string.format('%s cannot reach %s; %d ladders are being built already (it waits)', who, what,
+                        CL.MAX_BUILDING))
+               end
+               local okr, err = request_route(crafter, player, route, who)
+               if not okr then
+                  S.n.no_spot = S.n.no_spot + 1
+                  S.wait[wk] = now() + CL.RETRY
+                  return tell(wk, string.format('%s cannot reach %d %s; no ladder: %s', who, far_n, what, tostring(err)))
+               end
+               S.n.asked = S.n.asked + 1
+               if #route.spots > 1 then
+                  S.n.two = S.n.two + 1
+                  log(string.format('crafter_ladders: %s cannot reach %d %s (%d at %s); it builds %d ladders: %s', who, far_n,
+                        what, g.n, tostring(g.loc), #route.spots, route_text(route)))
+               else
+                  log(string.format('crafter_ladders: %s cannot reach %d %s (%d at %s); it builds a ladder %s', who, far_n,
+                        what, g.n, tostring(g.loc), route_text(route)))
+               end
+            end
+            local v = verify(crafter, route.check, go)
+            if v and not v.done then
+               S.verify[wk] = v
+            end
+            return
+         else
+            why = w == 'reach' and 'in reach from the ground below its edge' or ('no ladder spot within ' .. CL.SEARCH_RADIUS
+                  .. ' blocks (' .. tostring(w) .. ')')
+         end
+      end
+   end
+   S.n.no_spot = S.n.no_spot + 1
+   S.wait[wk] = now() + CL.RETRY
+   tell(wk, string.format('%s cannot reach %d %s; no ladder: %s', who, far_n, what, why))
+end
+CL.on_give_up = function(...) return on_give_up(...) end                             -- (offline test)
+
+local function adopt_saved()   -- at a load: our saved requests (being built: their crafters back; standing: known)
+   local building, standing = 0, 0
+   for _, s in ipairs(saved_requests()) do
+      local t = s.tag
+      local k = t.key or '?'
+      local rec = { key = k, route = t.route or k, player = t.player, handle = s.handle, builder = s.builder, box = t.box,
+                    workers = {}, climb_to = k }
+      local st = builder_state(rec)
+      if st == 'building' then
+         for _, id in ipairs(type(t.crafters) == 'table' and t.crafters or {}) do
+            local okg, c = pcall(radiant.entities.get_entity, id)
+            if okg and valid(c) then
+               rec.workers[id] = c
+            end
+         end
+         if next(rec.workers) and switched_on() then
+            S.recs[k] = rec
+            building = building + 1
+         else
+            to_common(s.builder)
+         end
+      elseif st == 'standing' then
+         S.done[k] = { key = k, player = t.player, box = t.box, handle = s.handle, builder = s.builder }
+         to_common(s.builder)
+         standing = standing + 1
+      end
+   end
+   S.n.adopted = S.n.adopted + building + standing
+   if building + standing > 0 then
+      log(string.format('crafter_ladders: the loaded game holds %d crafter ladder(s): %d being built, %d standing',
+            building + standing, building, standing))
+   end
+   sync_groups()
+   start()
+end
+CL.adopt = function() return adopt_saved() end                                       -- (offline test)
+
+stonehearth_expanded_bugfix._fix_crafter_ladders = function()
+   DEFAULT = cl_default()
+   local ok, CC = pcall(radiant.mods.require, 'stonehearth.components.crafter.crafter_component')
+   if not ok or type(CC) ~= 'table' then
+      return 'CrafterComponent not found'
+   end
+   if not same_span(CC._on_started_looking_for_ingredients, CL.CRAFTER_FILE, 174, 183) then
+      return 'CrafterComponent._on_started_looking_for_ingredients is not the stock one (' .. CL.CRAFTER_FILE .. ':174-183)'
+   end
+   local okb, BU = pcall(radiant.mods.require, 'stonehearth.lib.build_util')
+   local topo = _radiant.sim and _radiant.sim.topology
+   if not okb or type(BU) ~= 'table' or type(BU.get_ladder_base) ~= 'function' or type(BU.get_min_ladder_height) ~= 'function'
+         or not topo or not topo.are_connected then
+      return 'build_util.get_ladder_base / get_min_ladder_height or _radiant.sim.topology.are_connected not found'
+   end
+   build_util = BU
+   Point3, Cube3 = _radiant.csg.Point3, _radiant.csg.Cube3
+   DIRS = { Point3(1, 0, 0), Point3(-1, 0, 0), Point3(0, 0, 1), Point3(0, 0, -1) }
+   -- our listener on a crafter's stock give-up event: added when its search starts (the wrapper below), and at a load
+   -- for every crafter already there (stock's listen at activate, crafter_component.lua:78, holds the function it found
+   -- then: a crafter activated before this wrapper never calls it)
+   local listening = setmetatable({}, { __mode = 'k' })   -- crafter component -> our listener
+   local function ensure_listener(cc)
+      if listening[cc] or not valid(cc._entity) then
+         return
+      end
+      local entity = cc._entity
+      local okl, l = pcall(radiant.events.listen, entity, CL.EVENT, function(args)
+            local okg, err = pcall(on_give_up, entity, type(args) == 'table' and args.ingredient or nil)
+            if not okg then
+               S.errors = (S.errors or 0) + 1
+               if S.errors <= 3 then log('crafter_ladders: give-up check failed: ' .. tostring(err)) end
+            end
+         end)
+      listening[cc] = okl and l or true
+      pcall(radiant.events.listen, entity, CL.STOPPED, function(args)
+            local okg, err = pcall(CL.on_stopped, entity, CL.stopped_ingredient(args))
+            if not okg then
+               S.errors = (S.errors or 0) + 1
+               if S.errors <= 3 then log('crafter_auto_retry: give-up check failed: ' .. tostring(err)) end
+            end
+         end)
+   end
+   local stock_started = CC._on_started_looking_for_ingredients
+   CC._on_started_looking_for_ingredients = function(self, event_args, ...)
+      local r = stock_started(self, event_args, ...)
+      ensure_listener(self)
+      return r
+   end
+   radiant.events.listen_once(radiant, 'radiant:game_loaded', function()
+         local oka, err = pcall(adopt_saved)
+         if not oka then
+            log('crafter_ladders: saved ladders not read: ' .. tostring(err))
+         end
+         local n = 0
+         local okp, errp = pcall(function()
+            for _, pop in pairs(stonehearth.population:get_all_populations()) do
+               for _, c in pop:get_citizens():each() do
+                  local cc = valid(c) and c:get_component('stonehearth:crafter')
+                  if cc and not listening[cc] then
+                     ensure_listener(cc)
+                     n = n + 1
+                  end
+               end
+            end
+         end)
+         if not okp then
+            log('crafter_ladders: the crafters of the loaded game not read: ' .. tostring(errp))
+         elseif n > 0 then
+            log(string.format('crafter_ladders: listening to %d crafter(s) of the loaded game', n))
+         end
+      end)
+   local report = every_minute('crafter_ladders', function()
+      local n = S.n
+      return string.format('%d real give-ups: %d with enough in reach, %d short even with the unreachable ones; %d routes '
+            .. 'asked (%d of two ladders), %d joined, %d standing, %d removed by the player, %d gone; %d without a spot, '
+            .. '%d with no way to the ladder\'s top, %d waited (cap), %d at a refused spot, %d where ours stands; switch %s; '
+            .. 'stuck status: %d "can\'t reach" give-ups, %d idle texts replaced, %d cleared, %d crafters stuck now (%s); '
+            .. 'auto retry: %d (%d of them after %d errand give-ups; %d after idle give-ups the game had not retried in '
+            .. 'an hour, %d it had) (%s)',
+            n.gave_up, n.enough, n.short, n.asked, n.two, n.joined, n.finished, n.removed, n.gone, n.no_spot, n.no_way,
+            n.capped, n.refused, n.stands, switched_on() and 'on' or 'off',
+            n.stuck, n.shown, n.unstuck, (function() local c = 0; for _, st in pairs(S.stuck) do if not (st.errand or st.idled) then c = c + 1 end end; return c end)(),
+            CL.stuck_on() and 'on' or 'off', n.retried, n.errand_retried, n.errand, n.idle_retried, n.game_retried,
+            CL.retry_on() and 'on' or 'off')
+   end)
+   CL.report = report
+   local prev = on_give_up
+   on_give_up = function(...)
+      prev(...)
+      report()
+   end
+   log(string.format('crafter_ladders: %s (Settings > Gameplay; a crafter that gives up on an ingredient lying where it '
+         .. 'cannot walk builds a ladder to it, two at most, climbing ladders that stand; at most %d being built at once; '
+         .. 'the ladders stay)',
+         switched_on() and 'on' or 'off for now', CL.MAX_BUILDING))
+   log(string.format('crafter_stuck_status: %s (a crafter that gives up on an ingredient it cannot reach shows "stuck: '
+         .. 'can\'t reach ..." instead of "idle" until it crafts again; mods.stonehearth_expanded_bugfix.crafter_stuck_status)',
+         CL.stuck_on() and 'on' or 'off'))
+   log(string.format('crafter_auto_retry: %s (a stuck crafter tries its order again as soon as enough of the ingredient is '
+         .. 'in reach, looked at every %s, or when its ladders stand, or after a give-up during an errand; after an idle give-up only if the game\'s own retry has not come in an hour; '
+         .. 'mods.stonehearth_expanded_bugfix.crafter_auto_retry)', CL.retry_on() and 'on' or 'off', CL.RETRY_EVERY))
+end
+end   -- do (crafter_ladders)
 
 -- GUARD sleep_interrupted_rest (on by default, GAMEPLAY: balance) ------------------------------------------------------------------
 -- catalogue E8 (our words). Stock sleepiness_observer.lua: start_sleeping (179-201) stores
@@ -7747,7 +9321,8 @@ local BTS = { ARG = 'stonehearth_expanded_unload', DROP = 'stonehearth:drop_back
                          fighting = 0, full_at_drop = 0, no_path = 0, gave_up = 0, cut = 0, interrupted = 0, failed = 0,
                          waits = 0, gate_opened = 0, walks = 0, path_stops = 0,
                          forced = 0, forced_full = 0, forced_stuck = 0, forced_over = 0, forced_item = 0, npc = 0, stock_site = 0,
-                         top = 0, top_stored = 0, top_thinks = 0, top_ready = 0, top_no_path = 0, top_back = 0, probes = 0, errand_stay = 0, patrol_stay = 0, workshop_stay = 0, training_stay = 0, room_stay = 0, top_cooled = 0, top_lease_fail = 0 },
+                         top = 0, top_stored = 0, top_thinks = 0, top_ready = 0, top_no_path = 0, top_back = 0, probes = 0, errand_stay = 0, patrol_stay = 0, workshop_stay = 0, training_stay = 0, room_stay = 0, room_over_stay = 0, top_cooled = 0, top_lease_fail = 0,
+                         sync_walks = 0, sync_no_path = 0, sync_fallback = 0 },
               walk_real = 0, walk_real_max = 0, logged = {},
               skip = {}, skips = 0, left = {}, lefts = 0, waiting = {}, waitings = 0, durations = {}, idle_runs = {}, hooks = {},
               report = function() end }
@@ -7771,19 +9346,63 @@ BTS.probe_on = function() return config('backpack_to_storage_probe', true) == tr
 -- no walk at these task starts (their switches, on by default): the items stay in the backpack for the unload action
 BTS.STAY = { errand = 'backpack_to_storage_errand_stay', patrol = 'backpack_to_storage_patrol_stay',
              workshop = 'backpack_to_storage_workshop_stay', training = 'backpack_to_storage_training_stay',
-             room = 'backpack_to_storage_room_stay' }
+             room = 'backpack_to_storage_room_stay', room_over = 'backpack_to_storage_room_over_stay' }
 BTS.stay_on = function(site) local key = BTS.STAY[site]; return key ~= nil and config(key, true) == true end
+
+-- THE SYNC WALK (switch backpack_to_storage_sync_walk, OFF by default: a test of a theory, not a fix yet). An outside
+-- proposal (2026-12-13, reviewed 2026-12-14): BTS.trips' in-run walk searched its path inside
+-- ai:execute('stonehearth:goto_entity'), an asynchronous A* whose "ready" the waiting run thread was, at task starts, never
+-- handed (walk probe 2, 2026-12-10: goto_entity and all its steps ready, never started). Here the path is searched
+-- synchronously (pathfinder:find_path_to_entity_sync, as ACE's mining copy does), then follow_path walks it. Unproven:
+-- the same async walk does start at idle, workshop and patrol unloads, so the async search alone does not explain the
+-- stall. Test: errand stay off, this switch off then on (unload_game_test), compare the no-path give-ups.
+-- SYNC_MAX: the third argument of find_path_to_entity_sync is stock's max_distance (pathfinder_component.lua:109-117:
+-- assert(max_distance < 10), then search_until_travelled(max_distance)); stock mining / harvest / fabricate and ACE's
+-- mining pass 8. In the game (tools\sync_path_probe.lua, 2026-12-13): with 8 a path was found to storages 18-19 blocks
+-- away and to none 31 or more away, 9 reached two at 38-39, 10 fails the assert. So this walk reaches nearby storages
+-- only: a farther one counts as no path (sync_no_path) and is skipped.
+-- No path: that storage skipped for FORGET at once (counted no_path, sync_no_path), the next storage tried.
+-- Returns walked, no_path. Both false: not handled (switch off, no API, an error), the caller walks as before.
+BTS.SYNC_REASON = 'stonehearth_expanded backpack unload (sync path)'
+BTS.SYNC_MAX = 8
+function BTS.sync_walk(ai, entity, storage)
+   local c = BTS.counts
+   if config('backpack_to_storage_sync_walk', false) ~= true then
+      return false, false
+   end
+   local pf = entity:get_component('stonehearth:pathfinder')
+   local fn = pf and pf.find_path_to_entity_sync
+   if type(fn) ~= 'function' or not storage or not storage:is_valid() then
+      c.sync_fallback = c.sync_fallback + 1
+      return false, false
+   end
+   local ok, path = pcall(fn, pf, BTS.SYNC_REASON, storage, BTS.SYNC_MAX)
+   if not ok then
+      c.sync_fallback = c.sync_fallback + 1
+      BTS.report()
+      return false, false
+   end
+   if not path then
+      c.sync_no_path, c.no_path = c.sync_no_path + 1, c.no_path + 1
+      BTS.remember(entity, storage, true)
+      BTS.report()
+      return false, true
+   end
+   c.sync_walks = c.sync_walks + 1
+   ai:execute('stonehearth:follow_path', { path = path })
+   return true, false
+end
 
 function BTS.describe()
    local c = BTS.counts
-   return string.format('items put into storage instead of on the ground: %d (%d by the unload action; %d unloads: %d idle, %d restock errand, %d workshop, %d patrol, %d training, %d task start with a full backpack; %d tasks planned again; walk %.1f blocks per item; the next storage %d times); left in the backpack (per unload): %d (%d no storage takes it, %d storages full, %d none reachable, %d not restockable, %d another town\'s, %d during a fight, %d full on arrival); trips given up: %d no path, %d no progress, %d cut short at the storage (%d more interrupted on the way, not held against the storage; %d stopped before the first step, the path still searched, the item still in the backpack); walks started: %d (first step %.1f s real after the walk began on average, at most %.1f s); unload action: %d trips started (%d plans, %d ready with a path search, %d storages given up without a path while thinking, %d items put back into the backpack at a stop); errand thinks that waited for an unload: %d (%d let through after the wait limit); forced on the ground: %d (%d backpack left full by items no storage takes, %d full backpacks the unload action could not empty in time, %d hands with the backpack over its capacity, %d not a backpack item); failed: %d; NPCs (stock drop): %d; other callers (stock drop): %d items; restock errand starts that left the backpack for the idle unload (no walk): %d; patrol, workshop, training starts the same: %d, %d, %d; task starts with a full backpack that put the carried item into it over its capacity by one instead of walking it to storage: %d; unload action: plans held back by the cool-down after a trip that did not store its item: %d, runs given up at the start because the storage filled up since the plan: %d',
+   return string.format('items put into storage instead of on the ground: %d (%d by the unload action; %d unloads: %d idle, %d restock errand, %d workshop, %d patrol, %d training, %d task start with a full backpack; %d tasks planned again; walk %.1f blocks per item; the next storage %d times); left in the backpack (per unload): %d (%d no storage takes it, %d storages full, %d none reachable, %d not restockable, %d another town\'s, %d during a fight, %d full on arrival); trips given up: %d no path, %d no progress, %d cut short at the storage (%d more interrupted on the way, not held against the storage; %d stopped before the first step, the path still searched, the item still in the backpack); walks started: %d (first step %.1f s real after the walk began on average, at most %.1f s); unload action: %d trips started (%d plans, %d ready with a path search, %d storages given up without a path while thinking, %d items put back into the backpack at a stop); errand thinks that waited for an unload: %d (%d let through after the wait limit); forced on the ground: %d (%d backpack left full by items no storage takes, %d full backpacks the unload action could not empty in time, %d hands with the backpack over its capacity, %d not a backpack item); failed: %d; NPCs (stock drop): %d; other callers (stock drop): %d items; restock errand starts that left the backpack for the idle unload (no walk): %d; patrol, workshop, training starts the same: %d, %d, %d; task starts with a full backpack that put the carried item into it over its capacity by one instead of walking it to storage: %d; unload action: plans held back by the cool-down after a trip that did not store its item: %d, runs given up at the start because the storage filled up since the plan: %d; task starts with a backpack already over its capacity that put the carried item on the ground instead of walking it to storage: %d; sync walk (test switch): %d walks with the path searched at once, %d storages with no path, %d fell back to the old walk',
          c.unloaded, c.top_stored, c.unloads, c.idle, c.errand, c.workshop, c.patrol, c.training, c.room, c.replans,
          c.unloaded > 0 and c.walk / c.unloaded or 0, c.next_storage, c.kept, c.no_storage, c.storages_full, c.unreachable,
          c.not_restockable, c.other_owner, c.fighting, c.full_at_drop, c.no_path, c.gave_up, c.cut,
          c.interrupted, c.path_stops, c.walks, c.walks > 0 and BTS.walk_real / c.walks or 0, BTS.walk_real_max,
          c.top, c.top_thinks, c.top_ready, c.top_no_path, c.top_back, c.waits,
          c.gate_opened, c.forced, c.forced_full, c.forced_stuck, c.forced_over, c.forced_item, c.failed, c.npc, c.stock_site,
-         c.errand_stay, c.patrol_stay, c.workshop_stay, c.training_stay, c.room_stay, c.top_cooled, c.top_lease_fail)
+         c.errand_stay, c.patrol_stay, c.workshop_stay, c.training_stay, c.room_stay, c.top_cooled, c.top_lease_fail, c.room_over_stay, c.sync_walks, c.sync_no_path, c.sync_fallback)
 end
 
 -- game time now, and a duration of BTS (game seconds; parsed once)
@@ -8280,14 +9899,21 @@ function BTS.trips(self, ai, entity, plan, room)
          end
       else
          self._stonehearth_expanded_trip = trip
-         local stored, took, failed = false, trip.carried, false
+         local stored, took, failed, no_path = false, trip.carried, false, false
          while trip.storage do
             local sc = trip.storage:is_valid() and trip.storage:get_component('stonehearth:storage')
+            no_path = false
             if sc and not sc:is_full() then
-               moved = true
                BTS.start_trip(trip, entity, 'walk')
-               ai:execute('stonehearth:goto_entity', { entity = trip.storage })
-               if not sc:is_full() then
+               local walked                                   -- (the sync walk, test switch: see BTS.sync_walk)
+               walked, no_path = BTS.sync_walk(ai, entity, trip.storage)
+               if not no_path then
+                  moved = true
+                  if not walked then
+                     ai:execute('stonehearth:goto_entity', { entity = trip.storage })
+                  end
+               end
+               if not no_path and not sc:is_full() then
                   if not took then
                      BTS.start_trip(trip, entity, 'pickup')
                      ai:execute('stonehearth:pickup_item_type_from_backpack', {
@@ -8310,7 +9936,9 @@ function BTS.trips(self, ai, entity, plan, room)
             if stored then
                break
             end
-            c.full_at_drop = c.full_at_drop + 1               -- (full by then: the next storage that takes it)
+            if not no_path then
+               c.full_at_drop = c.full_at_drop + 1            -- (full by then: the next storage that takes it)
+            end
             if not BTS.lease(trip, eid, BTS.now()) then break end
             c.next_storage = c.next_storage + 1
          end
@@ -8328,7 +9956,7 @@ function BTS.trips(self, ai, entity, plan, room)
                from = at
             end
          else
-            plan.kept[item:get_id()] = 'full_at_drop'
+            plan.kept[item:get_id()] = no_path and 'unreachable' or 'full_at_drop'   -- (both retried after RETRY_ROOM)
             c.kept = c.kept + 1
             if room then break end
             if took and radiant.entities.get_carrying(entity) == item then
@@ -8669,9 +10297,20 @@ function BTS.room(self, ai, entity)
       -- sleep, 2 of 9 such starts: the path found, the walk never started, as at the errand start; after the give-up
       -- the item went over the capacity anyway.) No walk: the caller puts the carried item into the backpack over its
       -- capacity by one (task_start_backpack's STAY answer, TSB.stow_now); the full backpack holds the errand gate and
-      -- goes to the unload action at idle. A backpack already over its capacity keeps the walk: without it the item
-      -- would go on the ground.
+      -- goes to the unload action at idle. A backpack already over its capacity: see below.
       BTS.counts.room_stay = BTS.counts.room_stay + 1
+      BTS.report()
+      return false
+   end
+   if BTS.stay_on('room') and BTS.stay_on('room_over') and bp and bp:get_type() == 'backpack' then
+      -- (switch backpack_to_storage_room_over_stay, on by default; issue 16 reopened 2026-12-14: the one task-start walk
+      -- left in 1.1, the same nested goto_entity that hung at every other task start: path found, walk never started,
+      -- 33 s real until the watchdog per storage tried. Any task start that can wait reaches it: eat, sleep, a crafter's
+      -- collect_ingredient.) A backpack already over its capacity: no walk either. The caller finds no room over the
+      -- capacity (TSB.stow_now's 'over') and drops the carried item on the ground where stock drops it (counted forced,
+      -- forced_over), which is where it went after the hang anyway; a hauler restocks it and the unload action empties
+      -- the backpack at idle.
+      BTS.counts.room_over_stay = BTS.counts.room_over_stay + 1
       BTS.report()
       return false
    end
@@ -13585,7 +15224,8 @@ local ORDER = { 'missing_effect', 'clock_repair', 'cooldown_stall', 'death_effec
                 'stale_target_drop', 'speed_cap', 'chase_repath', 'target_table_untrace', 'threat_menace_listener', 'combat_music_threat',
                 'faction_destroyed_listeners',   -- after combat_music_threat (it recognises that fix's replacement)
                 'drop_all_once', 'heal_score_gone', 'healer_observer_cleanup', 'rescue_order_done', 'rescue_firepit_filter', 'raider_give_up', 'campaign_subtype_late', 'feed_data_missing',
-                'ladder_worker_unplaced', 'sleep_interrupted_rest', 'path_backoff_per_target', 'ingredient_no_conversation',
+                'ladder_worker_unplaced', 'sleep_interrupted_rest', 'path_backoff_per_target', 'ingredient_no_conversation', 'ingredient_search_busy',
+                'crafter_ladders',
                 'nearby_search_early_finish', 'social_value_missing', 'combat_shuffle_level',
                 'combat_shuffle_offworld',   -- after combat_shuffle_level (that one pins _choose_destination, this one wraps it)
                 'combat_keep_backpack',
@@ -13630,6 +15270,8 @@ local APPLY = { missing_effect = fix_missing_effect, clock_repair = fix_clock_re
                 raider_give_up = fix_raider_give_up,
                 campaign_subtype_late = fix_campaign_subtype_late,
                 feed_data_missing = fix_feed_data_missing, ladder_worker_unplaced = fix_ladder_worker_unplaced, ingredient_no_conversation = fix_ingredient_no_conversation,
+                ingredient_search_busy = stonehearth_expanded_bugfix._fix_ingredient_search_busy,
+                crafter_ladders = stonehearth_expanded_bugfix._fix_crafter_ladders,
                 sleep_interrupted_rest = fix_sleep_interrupted_rest, path_backoff_per_target = fix_path_backoff_per_target,
                 nearby_search_early_finish = fix_nearby_search_early_finish, social_value_missing = fix_social_value_missing,
                 combat_shuffle_level = fix_combat_shuffle_level, combat_keep_backpack = fix_combat_keep_backpack,

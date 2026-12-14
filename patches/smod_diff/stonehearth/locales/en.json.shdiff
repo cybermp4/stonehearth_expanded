@@ -1,0 +1,7 @@
+SHEXPDIFF 1
+base 0A0D7BA6EF51AFD0931B12135B96F1C6F699D58FC58BAAFE873C376761F0D6DC 19641
+result 643124E3D15051F4BDEA151B4E666EDC0847F8743CFDF3E8665BEF66D1F9307F 19644
+@ 29 0 3
+            "stonehearth_expanded_stuck": "stuck: can't reach [name(data.target)]",
+            "stonehearth_expanded_stuck_ladder": "stuck: waiting for a ladder to [name(data.target)]",
+            "stonehearth_expanded_equip": "grabbing equipment",

@@ -89,6 +89,9 @@ Source: "{#Stage}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs crea
 ; checks: installer_test -OldSetupExe (the folder after the update = exactly the new release folder).
 ; Beta 4: the UI host's DXC compiler, left out of the payload (never loaded: the UI page is not a secure context)
 Type: files; Name: "{app}\payload\files\x64\stonehearth_expanded\uihost\dxcompiler.dll"
+; 1.1.1: the title screen's two link banners, replaced by the link icons (images\link_*.png)
+Type: files; Name: "{app}\payload\smod_add\stonehearth\ui\stonehearth_expanded\images\discord_banner.png"
+Type: files; Name: "{app}\payload\smod_add\stonehearth\ui\stonehearth_expanded\images\kofi_banner.png"
 
 [Icons]
 ; both start the setup's copy: the one the next setup updates, with the release payload (so it shows UPDATE). The
@@ -99,8 +102,17 @@ Name: "{userdesktop}\Stonehearth Expanded"; Filename: "{app}\StonehearthExpanded
 [Run]
 ; the hand-over: the launcher finds the game and shows INSTALL or UPDATE, as from the zip (not in a silent setup)
 Filename: "{app}\StonehearthExpanded.exe"; WorkingDir: "{app}"; Description: "Start Stonehearth Expanded (it installs into your Stonehearth game)"; Flags: postinstall nowait skipifsilent
+; Launcher 1.1's update hand-over (launcher\src\SelfUpdate.cs): the old launcher runs this setup silently with
+; /SELFUPDATE=1 /GAME=<game folder> and closes; the new launcher then starts and updates the game (save backup first)
+Filename: "{app}\StonehearthExpanded.exe"; Parameters: "--game ""{param:GAME|}"" --self-update {#AppVersion}"; WorkingDir: "{app}"; Flags: nowait; Check: SelfUpdateHandOver
 
 [Code]
+// the update hand-over's start (see [Run]): only when the old launcher ran this setup for it, with the game folder
+function SelfUpdateHandOver(): Boolean;
+begin
+  Result := (ExpandConstant('{param:SELFUPDATE|0}') = '1') and (ExpandConstant('{param:GAME|}') <> '') and DirExists(ExpandConstant('{param:GAME|}'));
+end;
+
 // Uninstall: the game is never changed silently. Asked first (not in a silent uninstall): Yes opens the launcher on its
 // Uninstall page and waits for it (the player confirms there; every game file goes back byte for byte); No removes only
 // this program, and the launcher inside the game folder can still uninstall it later.

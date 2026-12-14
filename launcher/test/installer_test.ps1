@@ -98,7 +98,10 @@ try {
     }
     $vi = (Get-Item -LiteralPath $setup).VersionInfo
     $numFile = "$($vi.FileMajorPart).$($vi.FileMinorPart).$($vi.FileBuildPart).$($vi.FilePrivatePart)"   # (the strings hold the text version)
-    Check ($vi.ProductVersion.Trim() -eq $ver -and $numFile -eq '1.0.0.0') "the setup's version resource ($($vi.ProductVersion.Trim()), file version $numFile)"
+    # the file version: x.y.z.0 of the release's version, as make_release passes it (the compiled test setup: 1.0.0.0;
+    # 1.1.1: was 1.0.0.0 for both, which only the 1.0.0 betas met)
+    $wantNum = if ($SetupExe) { ([regex]::Match($ver, '^\d+\.\d+\.\d+')).Value + '.0' } else { '1.0.0.0' }
+    Check ($vi.ProductVersion.Trim() -eq $ver -and $numFile -eq $wantNum) "the setup's version resource ($($vi.ProductVersion.Trim()), file version $numFile, want $wantNum)"
     $o = (& powershell -NoProfile -ExecutionPolicy Bypass -File "$Repo\tools\check_no_injection.ps1" -Dir $Out 2>&1 | Out-String).Trim()
     Check ($LASTEXITCODE -eq 0) "check_no_injection on the setup ($(($o -split "`n")[-1]))"
     $o = (& $PayloadTool --scan-personal $setup 2>&1 | Out-String).Trim()

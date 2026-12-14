@@ -47,6 +47,9 @@ threat_menace_listener_test {stonehearth}/ai/observers/avoid_threatening_entitie
 dynasty_gong_test {ace}/data/transform/dynasty_gong/transform_dynasty_gong.lua mods/stonehearth_expanded_ace/stonehearth_expanded_ace_server.lua
 celebration_music_test {ace}/monkey_patches/ace_town_upgrade_encounter.lua {stonehearth}/services/client/sound/sound_service.lua {stonehearth}/data/sounds/sound_constants.json {ace}/data/sounds/sound_constants.json {ace}/data/gm/campaigns mods/stonehearth_expanded_ace/stonehearth_expanded_ace_server.lua
 ingredient_no_conversation_stock_test {stonehearth}/ai/actions/collect_ingredient.lua {ace}/ai/actions/collect_ingredient.lua mods/stonehearth_expanded_bugfix/stonehearth_expanded_bugfix_server.lua
+ingredient_search_busy_test {stonehearth}/components/crafter/crafter_component.lua mods/stonehearth_expanded_bugfix/stonehearth_expanded_bugfix_server.lua
+crafter_state_probe_test tools/crafter_state_probe.lua
+crafter_ladders_test {stonehearth} mods/stonehearth_expanded_bugfix/stonehearth_expanded_bugfix_server.lua {ace}
 nearby_search_early_finish_test ace {stonehearth}/components/item_finder/item_search.lua {ace}/services/server/inventory/nearby_item_search.lua mods/stonehearth_expanded_ace/stonehearth_expanded_ace_server.lua {ace}/services/server/inventory/restock_director.lua
 nearby_search_early_finish_test stock {stonehearth}/components/item_finder/item_search.lua {stonehearth}/services/server/inventory/nearby_item_search.lua mods/stonehearth_expanded_bugfix/stonehearth_expanded_bugfix_server.lua {ace}/services/server/inventory/nearby_item_search.lua
 social_value_missing_test {stonehearth}/ai/actions/conversation/conversation_initiate_action.lua mods/stonehearth_expanded_bugfix/stonehearth_expanded_bugfix_server.lua
@@ -169,6 +172,7 @@ other_best_of2_ace_test mods/stonehearth_expanded_ace/stonehearth_expanded_ace_s
 other_best_of2_bf_test mods/stonehearth_expanded_bugfix/stonehearth_expanded_bugfix_server.lua
 other_best_of2_ai_test mods/stonehearth_expanded_aifix/stonehearth_expanded_aifix_server.lua {stonehearth}/ai/lib/pet_lib.lua {stonehearth}/components/buffs/buffs_component.lua {stonehearth}/components/subject_matter/subject_matter_component.lua {stonehearth}/ai/actions/find_path_to_reachable_entity.lua {stonehearth}/components/pathfinder/ipf_search.lua
 egg_hunt_ladders_test {stonehearth} {ace} mods/stonehearth_expanded_ace/stonehearth_expanded_ace_server.lua
+mine_ladders_bottom_up_test {stonehearth} {ace} mods/stonehearth_expanded_ace/stonehearth_expanded_ace_server.lua
 egg_hunt_after_load_test {ace} mods/stonehearth_expanded_ace/stonehearth_expanded_ace_server.lua
 stock_other_missing_test {stonehearth} mods/stonehearth_expanded_bugfix/stonehearth_expanded_bugfix_server.lua
 ace_other_missing_test {stonehearth} {ace} mods/stonehearth_expanded_ace/stonehearth_expanded_ace_server.lua

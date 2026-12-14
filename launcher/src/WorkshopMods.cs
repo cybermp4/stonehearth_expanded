@@ -14,6 +14,8 @@
 //  - the first-start defaults, once (launcher.ini workshop_defaults_offered): "subscribe" for Improved Follow Camera,
 //    and for the 3 ACE-only mods when ACE is installed and on, each only when it is not subscribed or asked for yet.
 //    Never an "unsubscribe" by default, and a mod the player unsubscribes later is never asked for again.
+//    1.1.1: Hearthling Names and the Expanded Workshop item join the table and the defaults, offered once also to installs
+//    whose first start was before them (launcher.ini workshop_offered).
 //  - the 3 ACE-only mods (NeedsAce) while ACE is off: their checkboxes greyed out ("needs ACE"), and at each PLAY
 //    without ACE their copies are switched off in user_settings.json (the engine loads them anyway, and Combat
 //    Expansion then stops the game's UI); once ACE runs, only the ones the launcher switched off go back on
@@ -34,9 +36,18 @@ namespace ShExp {
 public static class WorkshopMods {
     public class Mod {
         public string Name, Id; public bool NeedsAce;
+        // 1.1.1: added after installs had their first start; its default "subscribe" is offered once to those installs
+        // too (launcher.ini workshop_offered), not only at a first start
+        public bool OfferToUpdates;
+        // 1.1.1, the Stonehearth Expanded Workshop item (user 2026-12-13: "dont actually include a stonehearth expanded
+        // option just auto subscribe it under the hood"): no Mods row, no CLI on / off; every BeforeStart asks the game to
+        // subscribe to it while it is not subscribed and no request waits (KeepHidden)
+        public bool Hidden;
         public string Shown {
             get {
                 switch (Name) {
+                    case "cy_hearthling_names": return L.T("mods.name_names", "Hearthling Names");
+                    case "stonehearth_expanded": return "Stonehearth Expanded (Workshop item)";   // (log lines only: no row)
                     case "stonehearth_ace": return L.T("mods.name_ace", "ACE (Stonehearth ACE)");
                     case "cy_build_expansion": return L.T("mods.name_build", "Building Expansion");
                     case "cy_weapon_expansion": return L.T("mods.name_combat", "Combat Expansion");
@@ -52,7 +63,12 @@ public static class WorkshopMods {
         new Mod { Name = "cy_build_expansion", Id = "3766836432", NeedsAce = true },
         new Mod { Name = "cy_weapon_expansion", Id = "3735200123", NeedsAce = true },
         new Mod { Name = "cy_pet_expansion", Id = "3730494182", NeedsAce = true },
-        new Mod { Name = "cy_followcam", Id = "3698635161" } };
+        new Mod { Name = "cy_followcam", Id = "3698635161" },
+        // 1.1.1 (user 2026-12-13): subscribed by default, also for installs updating from 1.1. Hearthling Names steps aside
+        // while Expanded's own Left Alt names run (the full move is 1.2, roadmap H.0b); the Expanded Workshop item steps
+        // aside once Expanded is installed (it only tells Workshop players about the release)
+        new Mod { Name = "cy_hearthling_names", Id = "3852296632", OfferToUpdates = true },
+        new Mod { Name = "stonehearth_expanded", Id = "3847844415", OfferToUpdates = true, Hidden = true } };
     public static Mod Find(string nameOrId) {
         return new[] { Ace }.Concat(Mods).FirstOrDefault(x => string.Equals(x.Name, nameOrId, StringComparison.OrdinalIgnoreCase) || x.Id == nameOrId);
     }
@@ -212,9 +228,15 @@ public static class WorkshopMods {
     //    mod_sync.html only subscribes to the HOST's mods when joining a multiplayer game).
     //  - "subscribe" for Improved Follow Camera, and for the 3 ACE-only mods when ACE is installed (and on by now), each
     //    only when not subscribed and not asked for yet; never an "unsubscribe".
+    //  - 1.1.1: launcher.ini workshop_offered records every mod whose default was offered. A mod added later
+    //    (OfferToUpdates) and not in that record is offered once more on an install whose first start was before it,
+    //    under the same rules (not subscribed, nothing asked for yet); a player who unsubscribes it later is not asked again.
+    static HashSet<string> Offered(Settings s) {
+        return new HashSet<string>((s.WorkshopOffered ?? "").Split(',').Select(x => x.Trim()).Where(x => x.Length > 0));
+    }
     public static List<string> OfferDefaults(Manager m) {
+        if (m.S.WorkshopDefaultsOffered) return OfferLater(m);
         var r = new List<string>();
-        if (m.S.WorkshopDefaultsOffered) return r;
         var v = Read(m); string aceWhat;
         if (v.Ace.Info.Installed && !v.Ace.On) { m.S.AceSwitchPending = "on"; aceWhat = "installed and switched off: switched on"; }
         else if (!v.Ace.Info.Installed && v.Ace.Request == null) { m.S.AceSubscribeAtPlay = true; aceWhat = "not installed: subscribe at the next PLAY"; }
@@ -225,9 +247,31 @@ public static class WorkshopMods {
             if (mv.Subscribed || mv.Request != null) continue;   // (never over a request, never an unsubscribe)
             Enqueue(m.S, mv.Mod.Id, Subscribe); r.Add(mv.Mod.Name);
         }
-        m.S.WorkshopDefaultsOffered = true; m.S.Save();
+        m.S.WorkshopDefaultsOffered = true;
+        m.S.WorkshopOffered = string.Join(",", Mods.Select(x => x.Id));   // (all of them: a later start offers none again)
+        m.S.Save();
         Log.W("mods: the first-start defaults: ACE " + aceWhat + "; " + (r.Count > 0 ? "subscribe " + string.Join(", ", r) : "no mod to ask for (subscribed or asked for already)") +
               (aceOn ? "" : " (the ACE-only mods not asked for: ACE is not installed)"));
+        return r;
+    }
+    // the first start was before these mods were in the table: their default once, then recorded (never an unsubscribe,
+    // never over a request; an ACE-only one waits until ACE is installed, unrecorded)
+    static List<string> OfferLater(Manager m) {
+        var r = new List<string>();
+        var offered = Offered(m.S);
+        var late = Mods.Where(x => x.OfferToUpdates && !offered.Contains(x.Id)).ToList();
+        if (late.Count == 0) return r;
+        var v = Read(m); var seen = new List<string>();
+        foreach (var mv in v.Mods.Where(x => late.Contains(x.Mod))) {
+            if (mv.Mod.NeedsAce && !v.Ace.Info.Installed) continue;
+            offered.Add(mv.Mod.Id);
+            if (mv.Subscribed || mv.Request != null) { seen.Add(mv.Mod.Name); continue; }
+            Enqueue(m.S, mv.Mod.Id, Subscribe); r.Add(mv.Mod.Name);
+        }
+        m.S.WorkshopOffered = string.Join(",", Mods.Select(x => x.Id).Where(offered.Contains));
+        m.S.Save();
+        Log.W("mods: defaults for mods added since the first start: " + (r.Count > 0 ? "subscribe " + string.Join(", ", r) : "none to ask for") +
+              (seen.Count > 0 ? " (subscribed or asked for already: " + string.Join(", ", seen) + ")" : ""));
         return r;
     }
 
@@ -347,9 +391,20 @@ public static class WorkshopMods {
     // before an Expanded start (PrepareStart: atPlay) and when the window opens: the first-start defaults, then whatever
     // waits. Never stops a start: a refused write is returned as `notice` (the window shows it), the queue stays for the
     // next try
+    // the Hidden mods (the Expanded Workshop item): subscribed whenever they are not and no request waits; never an
+    // unsubscribe (a "subscribe" over a waiting unsubscribe: nothing in the launcher writes one for them)
+    public static List<string> KeepHidden(Manager m) {
+        var r = new List<string>();
+        foreach (var mv in Read(m).Mods.Where(x => x.Mod.Hidden)) {
+            if (mv.Subscribed || mv.Request == Subscribe) continue;
+            Enqueue(m.S, mv.Mod.Id, Subscribe); r.Add(mv.Mod.Name);
+        }
+        if (r.Count > 0) { m.S.Save(); Log.W("mods: kept subscribed (no row): subscribe " + string.Join(", ", r)); }
+        return r;
+    }
     public static void BeforeStart(Manager m, out string notice, bool atPlay = false) {
         notice = null;
-        try { OfferDefaults(m); Flush(m, atPlay); }
+        try { OfferDefaults(m); KeepHidden(m); Flush(m, atPlay); }
         catch (GuardException) { throw; }
         catch (Exception e) {
             notice = L.F("mods.not_written", "Your Mods choices could not be written into the game's settings: {0}", e.Message);

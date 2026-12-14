@@ -98,9 +98,12 @@ local MUT = {
    no_uninstall = { 'bf', "      if fresh then BTS.uninstall() end\n", "" },
    no_room = { 'bf', "                  stored, walked = bts.room(self, ai, entity)\n", "" },
    room_no_replan = { 'bf', "                  stored, walked = bts.room(self, ai, entity)\n", "                  stored = bts.room(self, ai, entity)\n" },
-   room_walks = { 'bf', ",\n             room = 'backpack_to_storage_room_stay' }", " }" },
+   room_walks = { 'bf', "\n             room = 'backpack_to_storage_room_stay', room_over =", "\n             room_over =" },
    room_stay_over = { 'bf', "      and bp:get_num_items() < bp:get_capacity() + TSB.OVER then", "      then" },
    room_stay_ignores_switch = { 'bf', "   if BTS.stay_on('room') and bp and", "   if bp and" },
+   room_over_walks = { 'bf', ", room_over = 'backpack_to_storage_room_over_stay' }", " }" },
+   room_over_ignores_switch = { 'bf', "   if BTS.stay_on('room') and BTS.stay_on('room_over') and bp and", "   if bp and" },
+   room_over_not_counted = { 'bf', "      BTS.counts.room_over_stay = BTS.counts.room_over_stay + 1\n", "" },
    no_top_cool = { 'bf', "         if BTS.top_cool_on() then BTS.top_cool[entity:get_id()] = BTS.now() + BTS.dur('TOP_COOL') end\n", "" },
    top_cool_forever = { 'bf', "      if BTS.top_cool_on() and cool > BTS.now() then", "      if BTS.top_cool_on() then" },
    top_cool_ignores_switch = { 'bf', "      if BTS.top_cool_on() and cool > BTS.now() then", "      if cool > BTS.now() then" },
@@ -1404,15 +1407,38 @@ expect(tcounts({ over = 1 }), 'D: full backpack, stay: counted by task_start_bac
 ok, got = counts({ room_stay = 1 }); expect(ok, 'D: full backpack, stay: counted by backpack_to_storage (' .. got .. ')')
 expect(has('task starts with a full backpack that put the carried item into it over its capacity by one instead of walking it to storage: 1'),
        'D: full backpack, stay: the minute line')
--- already over its capacity: the walk stays (no room over the capacity: the item would go on the ground)
+-- already over its capacity, the default (backpack_to_storage_room_over_stay on): no walk either (issue 16 reopened);
+-- no room over the capacity, so the carried item goes on the ground where stock drops it
 world()
 near = storage(P3(10, 0, 0))
 town('player_1', { { filter = WOOD, storages = { near } } })
 held = item('wood')
 c = full_citizen(held, { over = true })
 r = task_start(c, STOW)
-expect(r == 'aborted' and near.sc.items[held:get_id()] and c.bp.n == 3, 'D: already over, stay: walks it into storage (' .. tostring(W.aborted) .. ')')
-ok, got = counts({ unloaded = 1, unloads = 1, room = 1, walk = 10 }); expect(ok, 'D: already over, stay: counted as a walk (' .. got .. ')')
+-- (the only action: the stock drop's own put-down effect; no goto_entity)
+expect(r == 'done' and held.loc == P3(0, 0, -1) and c.bp.n == 3 and W.trips == 0 and names(W.executed) == 'run_putdown_effect' and near.sc.reserved == 0,
+       'D: already over, stay: no walk, on the ground where stock drops it (' .. tostring(held.loc) .. ', ' .. names(W.executed) .. ', ' .. tostring(W.aborted) .. ')')
+expect(tcounts({ forced = 1, forced_over = 1 }), 'D: already over, stay: counted as forced')
+ok, got = counts({ room_over_stay = 1 }); expect(ok, 'D: already over, stay: counted by backpack_to_storage (' .. got .. ')')
+expect(has('task starts with a backpack already over its capacity that put the carried item on the ground instead of walking it to storage: 1'),
+       'D: already over, stay: the minute line')
+-- already over its capacity, its switch off: the walk stays (as 1.1.0)
+world({ cfg = { backpack_to_storage_room_over_stay = false } })
+near = storage(P3(10, 0, 0))
+town('player_1', { { filter = WOOD, storages = { near } } })
+held = item('wood')
+c = full_citizen(held, { over = true })
+r = task_start(c, STOW)
+expect(r == 'aborted' and near.sc.items[held:get_id()] and c.bp.n == 3, 'D: already over, over stay off: walks it into storage (' .. tostring(W.aborted) .. ')')
+ok, got = counts({ unloaded = 1, unloads = 1, room = 1, walk = 10 }); expect(ok, 'D: already over, over stay off: counted as a walk (' .. got .. ')')
+-- already over its capacity, the room stay off: the walk stays too (the over stay needs both)
+world({ cfg = { backpack_to_storage_room_stay = false } })
+near = storage(P3(10, 0, 0))
+town('player_1', { { filter = WOOD, storages = { near } } })
+held = item('wood')
+c = full_citizen(held, { over = true })
+r = task_start(c, STOW)
+expect(r == 'aborted' and near.sc.items[held:get_id()] and c.bp.n == 3, 'D: already over, room stay off: walks it into storage (' .. tostring(W.aborted) .. ')')
 -- a task start that cannot wait (STAY): over its capacity by one
 world()
 near = storage(P3(10, 0, 0))

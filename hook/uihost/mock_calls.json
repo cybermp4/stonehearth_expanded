@@ -10,7 +10,7 @@
     "radiant:get_ui_route_datastore": { "route_datastore": "object://mock/ui_route" },
     "radiant:client_about_info": {
       "product_name": "Stonehearth",
-      "product_version_string": "1.1.0",
+      "product_version_string": "1.1.1",
       "product_build_number": "949",
       "product_branch": "release",
       "steam_branch": "public",

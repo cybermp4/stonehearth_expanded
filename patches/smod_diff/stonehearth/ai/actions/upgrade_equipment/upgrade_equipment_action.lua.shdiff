@@ -1,0 +1,5 @@
+SHEXPDIFF 1
+base 88C509A5BADCA65321A9F8634973C7C04D7E7E28E6B23F7083F747A84BB4B6C1 14
+result B44428CA195A0338560F8C588C01764C15D9202DC0FA57C9F7F019C07F499ED0 14
+@ 5 1 1
+UpgradeEquipmentPiece.status_text_key = 'stonehearth:ai.actions.status_text.stonehearth_expanded_equip'   -- Stonehearth Expanded 1.1.1: it had no activity text, so the last one stayed ("restocking items")

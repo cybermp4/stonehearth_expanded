@@ -25,6 +25,17 @@ static class Program {
         if (args.Length >= 3 && args[0] == "--cleanup") return AppContext_.Cleanup(args[1], int.Parse(args[2]), args.Length > 3 && args[3] == "keep-logs");
 
         L.Use(L.Auto);   // Windows' language until the game folder's launcher.ini is read (MainForm.LoadGame)
+        // Launcher 1.1's update hand-over (SelfUpdate.cs): the old launcher that started this one is waited for (at most
+        // 20 s) before the single-instance check, so the new one does not meet it still closing
+        var all = args.ToList();
+        int ai = all.IndexOf("--after"), afterPid;
+        if (ai >= 0 && ai + 1 < all.Count) {
+            if (int.TryParse(all[ai + 1], out afterPid) && afterPid != System.Diagnostics.Process.GetCurrentProcess().Id) {
+                try { using (var old = System.Diagnostics.Process.GetProcessById(afterPid)) old.WaitForExit(20000); } catch { }   // (already gone: ArgumentException)
+            }
+            all.RemoveRange(ai, 2);
+        }
+        args = all.ToArray();
         bool created;
         using (var one = new Mutex(true, @"Local\StonehearthExpanded.Launcher", out created)) {
             if (!created) { MessageBox.Show(L.T("app.already_open", "The Stonehearth Expanded launcher is already open."), Product.Name); return 0; }
@@ -38,7 +49,9 @@ static class Program {
             int gi = rest.IndexOf("--game"); if (gi >= 0 && gi + 1 < rest.Count) { game = rest[gi + 1]; rest.RemoveRange(gi, 2); }
             string page = null;   // --page settings|report|uninstall: open on that page (screenshots, support)
             int pi = rest.IndexOf("--page"); if (pi >= 0 && pi + 1 < rest.Count) { page = rest[pi + 1]; rest.RemoveRange(pi, 2); }
-            Application.Run(new MainForm(new AppContext_(game, rest.ToArray()), page));
+            string selfUpdate = null;   // --self-update <ver>: started by the update hand-over; the window updates the game to it
+            int si = rest.IndexOf("--self-update"); if (si >= 0 && si + 1 < rest.Count) { selfUpdate = rest[si + 1]; rest.RemoveRange(si, 2); }
+            Application.Run(new MainForm(new AppContext_(game, rest.ToArray()), page) { SelfUpdateTo = SelfUpdate.VersionOk(selfUpdate) ? selfUpdate : null });
         }
         return 0;
     }

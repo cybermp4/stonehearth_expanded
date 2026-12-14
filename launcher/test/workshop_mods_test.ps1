@@ -46,7 +46,13 @@ function WsAdd([string] $ws, [string] $id, [string] $name, [bool] $folder = $fal
 function WsRemove([string] $ws, [string] $id) { if (Test-Path -LiteralPath "$ws\$id") { Remove-Item -LiteralPath "$ws\$id" -Recurse -Force } }
 WsAdd $WsMix '1577375188' 'stonehearth_ace' $true      # ACE (a folder, as Steam unpacks it)
 WsAdd $WsMix '3730494182' 'cy_pet_expansion'           # Pet Expansion subscribed (an .smod); the other 3 not
+WsAdd $WsMix '3852296632' 'cy_hearthling_names'        # 1.1.1's two (Hearthling Names, the Expanded Workshop item) subscribed
+WsAdd $WsMix '3847844415' 'stonehearth_expanded'       # here: their own checks are in the "1.1.1" section
 [IO.File]::WriteAllText("$WsNone\readme.txt", 'no Workshop items')
+# 1.1.1: the Expanded Workshop item is kept subscribed under the hood (no row): "no Workshop items" holds it, as every
+# player's folder does after its first start; $WsBare (truly empty) tests the keeping itself
+WsAdd $WsNone '3847844415' 'stonehearth_expanded'
+$WsBare = "$Work\ws_bare"; if (Test-Path -LiteralPath $WsBare) { Remove-Item -LiteralPath $WsBare -Recurse -Force }; [void][IO.Directory]::CreateDirectory($WsBare)
 
 # ---- the fixture user_settings.json: the game's layout (CRLF, tabs, "key" : value), numbers it writes, an array, null,
 # keys that differ only by case (Brutal / brutal, speed_limit / Speed_Limit), non-ASCII text and a \u escape
@@ -106,9 +112,13 @@ function IniGet([string] $key) {
     $hit = @(Get-Content -LiteralPath $IniPath | Where-Object { $_ -match "^$([regex]::Escape($key))=" })
     if ($hit.Count -eq 0) { return '' }; return ($hit[-1] -replace '^[^=]*=', '').Trim()
 }
-function IniReset([string] $offered = '0') {
-    $keep = @(if (Test-Path -LiteralPath $IniPath) { Get-Content -LiteralPath $IniPath | Where-Object { $_ -notmatch '^(workshop_defaults_offered|workshop_pending|ace_switch_pending|ace_subscribe_at_play|ace_mods_turned_off)=' } })
-    [IO.File]::WriteAllText($IniPath, (($keep + @("workshop_defaults_offered=$offered", 'workshop_pending=', 'ace_switch_pending=', 'ace_subscribe_at_play=0', 'ace_mods_turned_off=')) -join $CRLF) + $CRLF)
+# $offered '1' = the defaults were offered, every mod of the table included (workshop_offered); -OfferedIds: an older
+# launcher's record instead (1.1: the key did not exist = '')
+$AllModIds = '3766836432,3735200123,3730494182,3698635161,3852296632,3847844415'
+function IniReset([string] $offered = '0', [string] $OfferedIds = '*') {   # ('*', not $null: a [string] parameter turns $null into '')
+    if ($OfferedIds -eq '*') { $OfferedIds = $(if ($offered -eq '1') { $AllModIds } else { '' }) }
+    $keep = @(if (Test-Path -LiteralPath $IniPath) { Get-Content -LiteralPath $IniPath | Where-Object { $_ -notmatch '^(workshop_defaults_offered|workshop_offered|workshop_pending|ace_switch_pending|ace_subscribe_at_play|ace_mods_turned_off)=' } })
+    [IO.File]::WriteAllText($IniPath, (($keep + @("workshop_defaults_offered=$offered", "workshop_offered=$OfferedIds", 'workshop_pending=', 'ace_switch_pending=', 'ace_subscribe_at_play=0', 'ace_mods_turned_off=')) -join $CRLF) + $CRLF)
 }
 # one launcher run (--cli <args> --game <fixture>), with its own environment: the Workshop folder always set (never Steam's)
 function Run([string] $ws, [string[]] $cliArgs, [hashtable] $extra = @{}) {
@@ -293,18 +303,18 @@ try {
     # Follow Camera; not the ACE-only mods
     IniReset '0'; WriteUs $Fixture
     $o = Run $WsNone @('mods', 'defaults'); $o2 = Status $WsNone
-    Check ($runExit -eq 0 -and (Requests $o2) -eq 'user_settings.json requests: 3698635161=subscribe' -and (IniGet 'ace_subscribe_at_play') -eq '1') "ACE not installed, the window opens (mods defaults): Follow Camera written, ACE's subscribe only kept for PLAY ($(Requests $o2))"
+    Check ($runExit -eq 0 -and (Requests $o2) -eq 'user_settings.json requests: 3698635161=subscribe, 3852296632=subscribe' -and (IniGet 'ace_subscribe_at_play') -eq '1') "ACE not installed, the window opens (mods defaults): Follow Camera written, ACE's subscribe only kept for PLAY ($(Requests $o2))"
     Check ((Line $o2 'ace: ') -eq 'ace: not installed, on, request subscribe (at the next PLAY) - Not installed. The next PLAY subscribes to it (453 MB).' -and (Line $o2 'waiting in launcher.ini: ') -match 'ace:subscribe at the next PLAY') "the page: ACE ticked, 'The next PLAY subscribes to it' ($(Line $o2 'ace: '))"
     Check ((Line $o2 'mod cy_build_expansion ') -match 'unticked, not subscribed, request none, ACE only - Not subscribed\. Runs once ACE is installed\.$') "the ACE-only mods: not asked for, not greyed (ACE is ticked) ($(Line $o2 'mod cy_build_expansion '))"
     $o = Run $WsNone @('expanded'); $o2 = Status $WsNone
-    Check ($runExit -eq 0 -and (Requests $o2) -eq 'user_settings.json requests: 3698635161=subscribe, 1577375188=subscribe' -and (IniGet 'ace_subscribe_at_play') -eq '0' -and (Line $o2 'ace: ') -match '^ace: not installed, on, request subscribe \(written\) - ') "then PLAY writes ACE's subscribe too ($(Requests $o2))"
+    Check ($runExit -eq 0 -and (Requests $o2) -eq 'user_settings.json requests: 3698635161=subscribe, 3852296632=subscribe, 1577375188=subscribe' -and (IniGet 'ace_subscribe_at_play') -eq '0' -and (Line $o2 'ace: ') -match '^ace: not installed, on, request subscribe \(written\) - ') "then PLAY writes ACE's subscribe too ($(Requests $o2))"
     IniReset '0'; WriteUs $Fixture
     $o = Run $WsNone @('expanded'); $o2 = Status $WsNone
-    Check ($runExit -eq 0 -and (Requests $o2) -eq 'user_settings.json requests: 3698635161=subscribe, 1577375188=subscribe') "the first start straight with PLAY: the same ($(Requests $o2))"
+    Check ($runExit -eq 0 -and (Requests $o2) -eq 'user_settings.json requests: 3698635161=subscribe, 3852296632=subscribe, 1577375188=subscribe') "the first start straight with PLAY: the same ($(Requests $o2))"
     # unticked before PLAY: never written, and never asked again
     IniReset '0'; WriteUs $Fixture
     $o = Run $WsNone @('mods', 'defaults'); $o = Run $WsNone @('mods', 'ace', 'off'); $o = Run $WsNone @('expanded'); $o2 = Status $WsNone
-    Check ($runExit -eq 0 -and (Requests $o2) -eq 'user_settings.json requests: 3698635161=subscribe' -and (IniGet 'ace_subscribe_at_play') -eq '0' -and (Line $o2 'ace: ') -match '^ace: not installed, off - ') "ACE unticked before PLAY: no ACE request, it stays off ($(Line $o2 'ace: '))"
+    Check ($runExit -eq 0 -and (Requests $o2) -eq 'user_settings.json requests: 3698635161=subscribe, 3852296632=subscribe' -and (IniGet 'ace_subscribe_at_play') -eq '0' -and (Line $o2 'ace: ') -match '^ace: not installed, off - ') "ACE unticked before PLAY: no ACE request, it stays off ($(Line $o2 'ace: '))"
     # ACE installed but switched off (before 1.0): switched on once, and the ACE-only mods asked for
     $aceOffText = $Fixture.Replace("`"stonehearth_ace`" : {$CRLF`t`t`t`t`"enabled`" : true$CRLF", "`"stonehearth_ace`" : {$CRLF`t`t`t`t`"enabled`" : false$CRLF")
     IniReset '0'; WriteUs $aceOffText
@@ -321,12 +331,63 @@ try {
     # no file yet: made in the game's layout
     IniReset '0'; NoUs
     $o = Run $WsNone @('expanded')
-    $expectNew = "{$CRLF`t`"stonehearth_expanded_options`" : {$CRLF`t`t`"workshop_requests`" : {$CRLF`t`t`t`"3698635161`" : `"subscribe`",$CRLF`t`t`t`"1577375188`" : `"subscribe`"$CRLF`t`t}$CRLF`t}$CRLF}$CRLF"
-    Check ($runExit -eq 0 -and (ReadUs) -ceq $expectNew) 'no user_settings.json yet (a new install): made with only the requests (Follow Camera, ACE), in the game''s layout'
+    $expectNew = "{$CRLF`t`"stonehearth_expanded_options`" : {$CRLF`t`t`"workshop_requests`" : {$CRLF`t`t`t`"3698635161`" : `"subscribe`",$CRLF`t`t`t`"3852296632`" : `"subscribe`",$CRLF`t`t`t`"1577375188`" : `"subscribe`"$CRLF`t`t}$CRLF`t}$CRLF}$CRLF"
+    Check ($runExit -eq 0 -and (ReadUs) -ceq $expectNew) 'no user_settings.json yet (a new install): made with only the requests (Follow Camera, Hearthling Names, ACE), in the game''s layout'
     # a subscribed mod with a request already in the file: never an unsubscribe, never over a request
     IniReset '0'; WriteUs $expectReq.Replace('"3766836432" : "subscribe"', '"3698635161" : "unsubscribe"')
     $o = Run $WsNone @('expanded'); $o2 = Status $WsNone
-    Check ((Requests $o2) -eq 'user_settings.json requests: 3698635161=unsubscribe, 1577375188=subscribe') "a request already in the file is kept (no default over it) ($(Requests $o2))"
+    Check ((Requests $o2) -eq 'user_settings.json requests: 3698635161=unsubscribe, 3852296632=subscribe, 1577375188=subscribe') "a request already in the file is kept (no default over it) ($(Requests $o2))"
+
+    "== 1.1.1: Hearthling Names + the Expanded Workshop item, offered once to players updating from 1.1 (workshop_offered)"
+    # a 1.1 launcher.ini: the defaults offered, no workshop_offered key yet; neither of the two subscribed
+    IniReset '1' ''; WriteUs $Fixture
+    $o = Run $WsNone @('expanded'); $o2 = Status $WsNone
+    Check ($runExit -eq 0 -and (Requests $o2) -eq 'user_settings.json requests: 3852296632=subscribe' -and (IniGet 'workshop_offered') -eq '3852296632,3847844415' -and (Line $o2 'ace: ') -match '^ace: not installed, ') "an update from 1.1: the start asks for Hearthling Names only (the Expanded item is there) (not Follow Camera again, not ACE) ($(Requests $o2); offered $(IniGet 'workshop_offered'))"
+    # the game carries them out; later the player unsubscribes Hearthling Names (the game clears the key): never asked again
+    WriteUs $Fixture
+    $o = Run $WsNone @('expanded'); $o2 = Status $WsNone
+    Check ($runExit -eq 0 -and (Requests $o2) -eq 'user_settings.json requests: none' -and (ReadUs) -ceq $Fixture) 'unsubscribed afterwards: the next starts do not ask for them again (the file untouched)'
+    $o = Run $WsNone @('mods', 'defaults'); $o2 = Status $WsNone
+    Check ($runExit -eq 0 -and (Requests $o2) -eq 'user_settings.json requests: none') 'and neither does the window opening (mods defaults)'
+    # an update from 1.1 with both subscribed already: recorded, no request
+    IniReset '1' ''; WriteUs $Fixture
+    $o = Run $WsMix @('expanded'); $o2 = Status $WsMix
+    Check ($runExit -eq 0 -and (Requests $o2) -eq 'user_settings.json requests: none' -and (IniGet 'workshop_offered') -eq '3852296632,3847844415' -and (ReadUs) -ceq $Fixture) "an update from 1.1 with both subscribed: no request, recorded ($(IniGet 'workshop_offered'))"
+    # a request in the file wins (an unsubscribe the player made in the game before the launcher started)
+    IniReset '1' ''; WriteUs $expectReq.Replace('"3766836432" : "subscribe"', '"3852296632" : "unsubscribe"')
+    $o = Run $WsNone @('expanded'); $o2 = Status $WsNone
+    Check ($runExit -eq 0 -and (Requests $o2) -eq 'user_settings.json requests: 3852296632=unsubscribe') "an update from 1.1, an unsubscribe already waiting: kept, nothing else asked for ($(Requests $o2))"
+    # Hearthling Names is a Mods row (untick = unsubscribe); the Expanded item is none (user 2026-12-13: "dont actually
+    # include a stonehearth expanded option just auto subscribe it under the hood")
+    IniReset '1'; WriteUs $Fixture
+    $o2 = Status $WsMix
+    Check ((Line $o2 'mod cy_hearthling_names ') -match ': ticked, subscribed, request none - ' -and (Line $o2 'mod stonehearth_expanded ') -match ', kept subscribed \(no row\)') "Hearthling Names is a row; the Expanded item is kept subscribed, no row ($(Line $o2 'mod cy_hearthling_names '); $(Line $o2 'mod stonehearth_expanded '))"
+    $o = Run $WsMix @('mods', 'cy_hearthling_names', 'off'); $o2 = Status $WsMix
+    Check ($runExit -eq 0 -and (Line $o2 'mod cy_hearthling_names ') -match ': unticked, subscribed, request unsubscribe') "unticking Hearthling Names asks the game to unsubscribe ($(Line $o2 'mod cy_hearthling_names '))"
+    WriteUs $Fixture; IniReset '1'
+    $o = Run $WsMix @('mods', 'stonehearth_expanded', 'off'); $o2 = Status $WsMix
+    Check ($o -match '^usage: mods ' -and $o -notmatch 'stonehearth_expanded on\|off' -and (Requests $o2) -eq 'user_settings.json requests: none' -and (ReadUs) -ceq $Fixture) "the Expanded item cannot be switched off (no such option: usage, nothing written)"
+
+    "== 1.1.1: the Expanded Workshop item, kept subscribed under the hood at every start"
+    # not subscribed (a new install, or the player unsubscribed it in Steam): every start and the window ask again
+    IniReset '1'; WriteUs $Fixture
+    $o = Run $WsBare @('expanded'); $o2 = Status $WsBare
+    Check ($runExit -eq 0 -and (Requests $o2) -eq 'user_settings.json requests: 3847844415=subscribe') "not subscribed: the start asks the game to subscribe to it ($(Requests $o2))"
+    WriteUs $Fixture
+    $o = Run $WsBare @('mods', 'defaults'); $o2 = Status $WsBare
+    Check ($runExit -eq 0 -and (Requests $o2) -eq 'user_settings.json requests: 3847844415=subscribe') "still not subscribed later (the game cleared the key): the window asks again ($(Requests $o2))"
+    WriteUs $Fixture
+    $o = Run $WsBare @('expanded'); $o = Run $WsBare @('expanded'); $o2 = Status $WsBare
+    Check ($runExit -eq 0 -and (Requests $o2) -eq 'user_settings.json requests: 3847844415=subscribe' -and (ReadUs) -match '"3847844415" : "subscribe"' -and ([regex]::Matches((ReadUs), '3847844415')).Count -eq 1) 'two starts in a row: one request, not two'
+    # an unsubscribe written by hand into the file: replaced by subscribe (no way to keep it off)
+    WriteUs $expectReq.Replace('"3766836432" : "subscribe"', '"3847844415" : "unsubscribe"')
+    $o = Run $WsBare @('expanded'); $o2 = Status $WsBare
+    Check ($runExit -eq 0 -and (Requests $o2) -match '3847844415=subscribe' -and (Requests $o2) -notmatch '3847844415=unsubscribe') "an unsubscribe in the file is replaced by subscribe ($(Requests $o2))"
+    # subscribed: nothing asked
+    IniReset '1'; WriteUs $Fixture
+    $o = Run $WsNone @('expanded'); $o2 = Status $WsNone
+    Check ($runExit -eq 0 -and (Requests $o2) -eq 'user_settings.json requests: none' -and (ReadUs) -ceq $Fixture) 'subscribed: nothing asked, the file untouched'
+    WriteUs $Fixture
 
     "== at PLAY while ACE does not run, the ACE-only mods are switched off (the engine loads them anyway: Combat Expansion"
     "   then stops the game's UI); once ACE runs, only the ones the launcher switched off go back on"
@@ -359,7 +420,7 @@ try {
     $o = Run $WsNone @('expanded')
     Check ($runExit -eq 0 -and (JsValue (ReadUs) '/mods/zip/cy_weapon_expansion/enabled') -eq 'Boolean:False' -and (IniGet 'ace_mods_turned_off') -eq 'zip:cy_weapon_expansion') 'ACE not installed: the mods\ copy of Combat Expansion switched off at PLAY'
     $o = Run $WsNone @('mods', 'ace', 'on'); $o = Run $WsNone @('expanded')
-    Check ($runExit -eq 0 -and (JsValue (ReadUs) '/mods/zip/cy_weapon_expansion/enabled') -eq 'Boolean:False' -and (Requests (Status $WsNone)) -eq 'user_settings.json requests: 1577375188=subscribe') 'ACE ticked but not installed yet (the game downloads it at this start): still off at this PLAY'
+    Check ($runExit -eq 0 -and (JsValue (ReadUs) '/mods/zip/cy_weapon_expansion/enabled') -eq 'Boolean:False' -and (Requests (Status $WsNone)) -eq 'user_settings.json requests: 1577375188=subscribe') "ACE ticked but not installed yet (the game downloads it at this start): still off at this PLAY ($(Requests (Status $WsNone)))"
     $o = Run $WsMix @('expanded')
     Check ($runExit -eq 0 -and (JsValue (ReadUs) '/mods/zip/cy_weapon_expansion/enabled') -eq 'Boolean:True' -and (IniGet 'ace_mods_turned_off') -eq '') 'ACE installed and on at a later PLAY: back on'
     Remove-Item -LiteralPath $LocalCombatZip -Force

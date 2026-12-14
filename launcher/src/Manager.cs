@@ -940,7 +940,7 @@ public class Manager {
         RemoveCache(OldNames.CacheDir, rep);
         RestoreForeignAce();   // before stonehearth_expanded\backup goes
         RemoveOldLauncherFiles();   // (an old starter is not a leftover)
-        foreach (var d in new[] { "smods", "backup", "payload", "payload.shexp_new", "payload.shexp_old", "ui_cache" }) Fs.DeleteTree(Path.Combine(Sh, d));
+        foreach (var d in new[] { "smods", "backup", "payload", "payload.shexp_new", "payload.shexp_old", "ui_cache", SelfUpdate.DirName }) Fs.DeleteTree(Path.Combine(Sh, d));   // (updates: Launcher 1.1's downloads)
         if (!keepLogs) Fs.DeleteTree(Path.Combine(Sh, "logs"));
         // the bug report zips (BugReport.ReportsDir): logs too, kept with them
         string reports = Path.Combine(Sh, BugReport.ReportsDirName);

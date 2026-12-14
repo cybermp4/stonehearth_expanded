@@ -23,6 +23,7 @@ using System.Linq;
 using System.Management;
 using System.Text;
 using System.Text.RegularExpressions;
+using System.Web.Script.Serialization;
 
 namespace ShExp {
 
@@ -110,6 +111,38 @@ public static class BugReport {
         sb.AppendLine("Game folder: " + game + (game != null && game.IndexOf(@"\steamapps\common\", StringComparison.OrdinalIgnoreCase) > 0 ? " (in a Steam library)" : " (not in a Steam library)"));
         return sb.ToString();
     }
+    // the PC in one line for the issue text (user 2026-12-13: the specs were only in system.txt, raw, so nobody looked at
+    // them): the CPU with its cores and threads, the RAM in GB, every GPU; what WMI does not answer is left out
+    // (system.txt keeps the raw values); null when it answers nothing
+    public static string PcLine() {
+        var parts = new List<string>();
+        try {
+            using (var s = new ManagementObjectSearcher(@"root\cimv2", "SELECT Name, NumberOfCores, NumberOfLogicalProcessors FROM Win32_Processor"))
+                foreach (ManagementObject o in s.Get()) {
+                    string name = Regex.Replace(Convert.ToString(o["Name"]) ?? "", @"\s+", " ").Trim();
+                    if (name.Length == 0) continue;
+                    parts.Add(name + " (" + o["NumberOfCores"] + " cores, " + o["NumberOfLogicalProcessors"] + " threads)");
+                    break;   // one name (a two-socket PC lists the same CPU twice)
+                }
+        } catch { }
+        try {
+            using (var s = new ManagementObjectSearcher(@"root\cimv2", "SELECT TotalPhysicalMemory FROM Win32_ComputerSystem"))
+                foreach (ManagementObject o in s.Get()) {
+                    double gb = Convert.ToDouble(o["TotalPhysicalMemory"]) / (1024.0 * 1024 * 1024);   // (a bit under what is installed: 63.7 for 64)
+                    if (gb > 0) { parts.Add(Math.Round(gb).ToString(System.Globalization.CultureInfo.InvariantCulture) + " GB RAM"); break; }
+                }
+        } catch { }
+        try {
+            var gpus = new List<string>();
+            using (var s = new ManagementObjectSearcher(@"root\cimv2", "SELECT Name FROM Win32_VideoController"))
+                foreach (ManagementObject o in s.Get()) {
+                    string name = Regex.Replace(Convert.ToString(o["Name"]) ?? "", @"\s+", " ").Trim();
+                    if (name.Length > 0 && !gpus.Contains(name)) gpus.Add(name);
+                }
+            if (gpus.Count > 0) parts.Add(string.Join(" + ", gpus.Take(3)));
+        } catch { }
+        return parts.Count > 0 ? string.Join(", ", parts) : null;
+    }
     static string SacText() {
         int sac = SegHeap.SmartAppControl();
         return sac == 0 ? "off" : sac == 1 ? "ON" : sac == 2 ? "evaluation" : sac == -1 ? "not present" : sac == -2 ? "unreadable (treated as on)" : "state " + sac + " (treated as on)";
@@ -172,17 +205,25 @@ public static class BugReport {
                 p.Texts.Add(new KeyValuePair<string, string>(kv.Key, c));
             } catch (Exception e) { p.Texts.Add(new KeyValuePair<string, string>(kv.Key + ".error.txt", e.Message)); }
         }
+        // the game's own settings (user 2026-12-13: "Does the generated bug report also include ingame settings? If not then it
+        // should ... No usernames or anything"): user_settings.json as game_settings.json, entries that could name the
+        // player or their PC left out, the rest redacted like every text (GameSettings)
+        int settingsLeftOut = 0; string settingsNote;
+        string gameSettings = GameSettings(game, R, out settingsLeftOut, out settingsNote);
+        if (gameSettings != null) p.Texts.Add(new KeyValuePair<string, string>("game_settings.json", gameSettings));
         p.Errors = ErrorDigest.Parse(gameLog);
         int disabled; var mods = EnvSummary.Mods(game, out disabled);
         var changed = EnvSummary.ChangedSwitches(game);
         var refused = EnvSummary.Refused(hookLog);
         string installed = m?.J?.Version ?? "not installed", mode = m?.J == null ? "-" : m.J.Mode == "stock" ? "Without Stonehearth Expanded" : "Stonehearth Expanded";
         string ace = mods.FirstOrDefault(x => x.StartsWith("stonehearth_ace ", StringComparison.OrdinalIgnoreCase) || x == "stonehearth_ace");
+        string pcLine = PcLine();
         string versions = "**Stonehearth Expanded:** launcher " + VersionWithName(Product.Version) + ", installed " + VersionWithName(installed) + ", hook " + EnvSummary.HookVersion(hookLog) + "\n" +
                           "**Game:** " + EnvSummary.GameVersion(gameLog) + ", ACE " + (ace != null ? "on" : "off") + "\n" +
                           // Wine / Proton: the platform line (Wine, host, Proton, Steam Deck, wine_safe) in place of Windows'
                           (Platform.IsWine ? R(Platform.IssueLine(game)) + "\n" :
                           "**Windows:** build " + SegHeap.WindowsBuild() + (Environment.Is64BitOperatingSystem ? " (64-bit)" : " (32-bit)") + ", Smart App Control " + SacText() + "\n") +
+                          (pcLine != null ? "**PC:** " + R(pcLine) + "\n" : "") +
                           "**Mode:** " + mode + "\n" +
                           (lastRun != null ? "**Last session:** " + R(lastRun.TextEn) + "\n" : "");
         // summary.txt: everything, untruncated
@@ -199,6 +240,7 @@ public static class BugReport {
         sum.Append("Enabled mods (" + mods.Count + ", " + disabled + " switched off; the Workshop id or \"local\" in brackets; the game's own mods and ours not listed):\n  " +
                    (mods.Count > 0 ? string.Join("\n  ", mods) : "(none)") + "\n\n");
         sum.Append("Switches changed from the recommended set (features.user.ini): " + (changed.Count > 0 ? "\n  " + string.Join("\n  ", changed) : "none") + "\n\n");
+        sum.Append("In-game settings (user_settings.json): " + (gameSettings != null ? "in game_settings.json, " + settingsLeftOut + " entr" + (settingsLeftOut == 1 ? "y" : "ies") + " left out (names, ids, paths, addresses)" : settingsNote) + "\n\n");
         sum.Append("Fixes the hook did not install (last run): " + (refused.Count > 0 ? "\n  " + string.Join("\n  ", refused) : "none") + "\n\n");
         sum.Append("Removed from this report: " + p.Removed.Paths + " user / folder names and paths, " + p.Removed.Names + " town / hearthling / Steam names (lists: " +
                    p.Names.Towns + " town(s), " + p.Names.Hearthlings + " hearthling name(s), " + p.Names.Steam + " Steam user(s))\n");
@@ -251,18 +293,18 @@ public static class BugReport {
     }
     static string IssueBody(string versions, List<string> mods, int modsShown, List<string> changed, List<string> refused, List<ScriptError> errs, int rows, string logTail) {
         return versions + "\n" +
-               "### " + Two(() => L.T("report.issue_happened", "What happened")) + "\n" +
-               "<!-- " + Two(() => L.T("report.issue_hint", "One or two sentences are enough: what were you doing? Versions, mods, errors and logs are filled in for you.")) + " -->\n\n\n" +
+               "### What happened\n" +
+               "<!-- One or two sentences are enough: what were you doing? Versions, mods, errors and logs are filled in for you. -->\n\n\n" +
                "**Enabled mods (" + mods.Count + "):** " + (mods.Count == 0 ? "none listed" : string.Join(", ", mods.Take(modsShown)) + (modsShown < mods.Count ? (modsShown > 0 ? ", " : "") + "… (all in summary.txt in the zip)" : "")) + "\n" +
                "**Switches changed from the recommended set:** " + (changed.Count > 0 ? string.Join(", ", changed.Take(15)) : "none") + "\n" +
                "**Fixes not installed:** " + (refused.Count > 0 ? string.Join("; ", refused.Take(5)) + (refused.Count > 5 ? " …" : "") : "none") + "\n\n" +
                "### Script errors (game log, names and paths removed)\n" + (rows > 0 ? ErrorDigest.Table(errs, rows) : "See summary.txt in the zip.\n") + "\n" +
                logTail +
-               "### " + Two(() => L.T("report.issue_zip", "The report zip")) + "\n" + Two(() => L.T("report.issue_drag", "Drag the StonehearthExpanded_report zip into this box (the launcher's \"Show the file\" opens its folder: stonehearth_expanded\\bug_reports in the game folder).")) + "\n";
+               "### The report zip\nDrag the StonehearthExpanded_report zip into this box (the launcher's \"Show the file\" opens its folder: stonehearth_expanded\\bug_reports in the game folder).\n";
     }
-    // the parts of the issue the player fills in: English (the maintainers), and the player's language after it when the
-    // launcher shows another one ("What happened / ..."); the data (versions, mods, errors) stays English
-    static string Two(Func<string> text) { string t = text(), en; using (L.English()) en = text(); return t == en ? en : en + " / " + t; }
+    // the issue text is English only, whatever language the launcher shows (user 2026-12-13: "for the github bug report it
+    // should always be in english"; an English / Russian pair per line would grow with every language). The window itself
+    // stays translated.
     // ---- GitHub refuses an attachment over 25 MB (GitHub issue 9: a 33.8 MB zip with two 71 MB crash dumps). The zip stays
     // under ZipLimit: the texts first, then the crash dumps newest first, each only while it still fits (its packed size is
     // measured before it goes in: Deflate gives the same bytes every time). A dump left out stays on the player's PC: the
@@ -271,6 +313,7 @@ public static class BugReport {
     const long ZipRoom = 64 * 1024;   // the zip's directory at the end and the dump's headers, with room to spare
     public class Saved {
         public string Zip; public long Bytes, Limit;
+        public string SaveZip; public long SaveBytes;   // the attached save's own zip (optional, the player's choice), or null
         public List<FileInfo> DumpsIn = new List<FileInfo>(), DumpsLeft = new List<FileInfo>();
         public List<string> Pruned = new List<string>();   // older report zips removed from bug_reports (KeepZips)
     }
@@ -280,24 +323,29 @@ public static class BugReport {
     // Only files named like ours are ever removed (ZipName); the uninstall removes the folder unless logs are kept.
     public const string ReportsDirName = "bug_reports";
     public const int KeepZips = 3;
-    static readonly Regex ZipName = new Regex(@"^StonehearthExpanded_report_\d{8}_\d{6}\.zip$", RegexOptions.IgnoreCase);
+    static readonly Regex ZipName = new Regex(@"^StonehearthExpanded_report_\d{8}_\d{6}(_\d+)?\.zip$", RegexOptions.IgnoreCase);
+    static readonly Regex SaveZipName = new Regex(@"^StonehearthExpanded_save_\d{8}_\d{6}(_\d+)?\.zip$", RegexOptions.IgnoreCase);
     public static string ReportsDir(string game) { return Path.Combine(game, Product.ShDir, ReportsDirName); }
-    // our report zips in the folder beyond the newest `keep` (by the time in their names) are deleted; returns their names
+    // our report zips in the folder beyond the newest `keep` (by the time in their names) are deleted, and the same for our
+    // attached-save zips (each kind counted on its own); returns their names
     public static List<string> PruneReports(string dir, int keep) {
         var gone = new List<string>();
         if (!Directory.Exists(dir)) return gone;
-        foreach (var f in new DirectoryInfo(dir).GetFiles("StonehearthExpanded_report_*").Where(f => ZipName.IsMatch(f.Name))
-                                                .OrderByDescending(f => f.Name, StringComparer.OrdinalIgnoreCase).Skip(keep)) {
-            try { Fs.Delete(f.FullName); gone.Add(f.Name); }
-            catch (Exception e) { Log.W("bug report: could not remove the older " + f.Name + ": " + e.Message); }
-        }
+        foreach (var kind in new[] { new KeyValuePair<string, Regex>("StonehearthExpanded_report_*", ZipName), new KeyValuePair<string, Regex>("StonehearthExpanded_save_*", SaveZipName) })
+            foreach (var f in new DirectoryInfo(dir).GetFiles(kind.Key).Where(f => kind.Value.IsMatch(f.Name))
+                                                    .OrderByDescending(f => f.Name, StringComparer.OrdinalIgnoreCase).Skip(keep)) {
+                try { Fs.Delete(f.FullName); gone.Add(f.Name); }
+                catch (Exception e) { Log.W("bug report: could not remove the older " + f.Name + ": " + e.Message); }
+            }
         if (gone.Count > 0) Log.W("bug report: removed " + gone.Count + " older report zip(s) (" + (keep > 0 ? "the newest " + keep + " are kept" : "none kept") + "): " + string.Join(", ", gone));
         return gone;
     }
     // the plan's files into a zip in bug_reports (or outDir: --cli --out, tests); dumps: the plan's crash dumps (the
     // report's runs or the last 24 hours, newest 2), as many as fit. A game folder that cannot be written to (never seen:
     // the launcher writes its log there) leaves the zip on the desktop, as before 1.1.
-    public static Saved Write(Plan p, bool dumps, string outDir = null) {
+    // save: a save the player chose to attach (optional, off by default; user 2026-12-13): its own zip next to the report's,
+    // with the same time in its name, so the report zip stays under GitHub's limit; the issue text says one is attached
+    public static Saved Write(Plan p, bool dumps, string outDir = null, SaveInfo save = null) {
         bool own = outDir == null;
         if (own) {
             outDir = ReportsDir(p.Game);
@@ -307,8 +355,21 @@ public static class BugReport {
                 outDir = Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory); own = false;
             }
         }
-        string zip = Path.Combine(outDir, "StonehearthExpanded_report_" + DateTime.Now.ToString("yyyyMMdd_HHmmss") + ".zip");
+        // two reports in the same second (a double click, the tests) would collide: the first free stamp, shared by the save zip
+        string stamp0 = DateTime.Now.ToString("yyyyMMdd_HHmmss"), stamp = stamp0;
+        for (int n = 2; File.Exists(Path.Combine(outDir, "StonehearthExpanded_report_" + stamp + ".zip")) ||
+                        File.Exists(Path.Combine(outDir, "StonehearthExpanded_save_" + stamp + ".zip")); n++)
+            stamp = stamp0 + "_" + n;
+        string zip = Path.Combine(outDir, "StonehearthExpanded_report_" + stamp + ".zip");
         if (own) Fs.Check(zip); else Fs.CheckUserFile(zip);   // a desktop on a network share is fine (review item 12)
+        string saveZip = null; long saveBytes = 0;
+        p.IssueBody = WithSave(p.IssueBody, null, 0);   // (a plan saved before with a save: its line goes)
+        if (save != null) {
+            saveZip = Path.Combine(outDir, "StonehearthExpanded_save_" + stamp + ".zip");
+            if (own) Fs.Check(saveZip); else Fs.CheckUserFile(saveZip);
+            saveBytes = WriteSave(save, saveZip);
+            p.IssueBody = WithSave(p.IssueBody, Path.GetFileName(saveZip), saveBytes);
+        }
         long limit = ZipLimit;
 #if !SHEXP_RELEASE
         long testLimit; if (long.TryParse(Environment.GetEnvironmentVariable("SHEXP_TEST_ZIP_LIMIT"), out testLimit) && testLimit > 0) limit = testLimit;   // dev builds (tests)
@@ -322,6 +383,7 @@ public static class BugReport {
                 Log.W("bug report: saved, " + Mb(r.Bytes) + " (GitHub takes up to 25 MB), " + r.DumpsIn.Count + " crash dump(s) in" +
                       (r.DumpsLeft.Count > 0 ? ", left out: " + string.Join(", ", r.DumpsLeft.Select(d => d.Name + " " + Mb(d.Length))) : ""));
                 if (own) r.Pruned = PruneReports(outDir, KeepZips);
+                r.SaveZip = saveZip; r.SaveBytes = saveBytes;
                 return r;
             }
             Log.W("bug report: " + Mb(r.Bytes) + " is over the limit after all: written again without " + r.DumpsIn.Last().Name);
@@ -426,6 +488,101 @@ public static class BugReport {
     }
     public static List<FileInfo> ReportDumps(string game) { int older; return ReportDumps(game, DateTime.Now, out older); }
     // "2026-12-11 21:03" (a dump's time in the window and --cli: one form in every language)
+    // ---- in-game settings (user_settings.json) without anything that could name the player or their PC. An entry goes
+    // when a word of its key says what it holds (name, user, steam, id, path, address ...), or its text looks like an
+    // address, a long number or a path (a group of entries is looked into, never left out by its key); every other text is
+    // redacted like the logs (R). null (note: why) without a file.
+    static readonly HashSet<string> PrivateKeyWords = new HashSet<string>(StringComparer.OrdinalIgnoreCase) {
+        "name", "names", "nick", "nickname", "user", "users", "username", "player", "steam", "steamid", "id", "ids", "uid", "guid", "uuid",
+        "token", "email", "mail", "password", "pass", "secret", "auth", "login", "account", "session", "path", "paths", "dir", "directory",
+        "folder", "file", "ip", "address", "host", "hostname", "server", "url", "uri", "friend", "friends", "machine", "computer", "pc", "town", "save" };
+    static readonly Regex PrivateValue = new Regex(@"@|^\d{1,3}(\.\d{1,3}){3}|\d{10,}|[\\/]|^[A-Za-z]:|://", RegexOptions.CultureInvariant);
+    public static bool PrivateKey(string key) {
+        foreach (var w in Regex.Split(Regex.Replace(key ?? "", "([a-z0-9])([A-Z])", "$1_$2"), @"[^A-Za-z0-9]+"))
+            if (w.Length > 0 && PrivateKeyWords.Contains(w)) return true;
+        return false;
+    }
+    public static object CleanSettings(object o, Func<string, string> redact, ref int leftOut) {
+        var d = o as Dictionary<string, object>;
+        if (d != null) {
+            var r = new Dictionary<string, object>();
+            foreach (var kv in d) {
+                // (a group is kept and looked into: user_settings and steam_workshop hold the settings themselves; a list
+                // under such a key is looked into only when it holds groups: "friends": ["a name"] is left out whole)
+                var list = kv.Value as object[];
+                bool group = kv.Value is Dictionary<string, object> || (list != null && list.Any(x => x is Dictionary<string, object> || x is object[]));
+                if (PrivateKey(kv.Key) && !group) { leftOut++; continue; }
+                r[redact(kv.Key)] = CleanSettings(kv.Value, redact, ref leftOut);
+            }
+            return r;
+        }
+        var a = o as object[];
+        if (a != null) { var l = new List<object>(); foreach (var x in a) l.Add(CleanSettings(x, redact, ref leftOut)); return l; }
+        var s = o as string;
+        if (s != null) { if (PrivateValue.IsMatch(s)) { leftOut++; return "(left out)"; } return redact(s); }
+        return o;   // numbers, true / false, null
+    }
+    public static string GameSettings(string game, Func<string, string> redact, out int leftOut, out string note) {
+        leftOut = 0; note = null;
+        string f = UserSettings.PathOf(game);
+        try {
+            if (!File.Exists(f)) { note = "no user_settings.json"; return null; }
+            if (new FileInfo(f).Length > 4 * 1024 * 1024) { note = "user_settings.json is larger than 4 MB, so it was left out"; return null; }
+            var js = new JavaScriptSerializer { MaxJsonLength = int.MaxValue, RecursionLimit = 64 };
+            object clean = CleanSettings(js.DeserializeObject(ReadShared(f)), redact, ref leftOut);
+            return Json.Indent(js.Serialize(clean));
+        } catch (Exception e) { note = "user_settings.json could not be read (" + e.Message + ")"; return null; }
+    }
+
+    // ---- an attached save (optional, the player ticks it; user 2026-12-13): one folder of <game>\saved_games, zipped as
+    // it is into its own zip. A save is NOT redacted (its town, hearthling and Steam names stay in it): the window says so.
+    public sealed class SaveInfo { public string Dir, Folder, Town; public DateTime When; public long Bytes; public int Files; }
+    // the saves, newest first (by their newest file)
+    public static List<SaveInfo> Saves(string game) {
+        var r = new List<SaveInfo>();
+        string root = SaveBackup.SavesDir(game);
+        if (!Directory.Exists(root)) return r;
+        foreach (var d in new DirectoryInfo(root).GetDirectories()) {
+            try {
+                if (Fs.IsLink(d.FullName)) continue;
+                var files = d.GetFiles("*", SearchOption.AllDirectories);
+                if (files.Length == 0) continue;
+                var si = new SaveInfo { Dir = d.FullName, Folder = d.Name, When = files.Max(x => x.LastWriteTime), Bytes = files.Sum(x => x.Length), Files = files.Length };
+                try {
+                    string meta = Path.Combine(d.FullName, "metadata.json");
+                    var j = File.Exists(meta) ? new JavaScriptSerializer().DeserializeObject(ReadShared(meta)) as Dictionary<string, object> : null;
+                    object v; if (j != null && j.TryGetValue("town_name", out v)) si.Town = v as string;
+                } catch { }
+                r.Add(si);
+            } catch (Exception e) { Log.W("bug report: save " + d.Name + " not listed: " + e.Message); }
+        }
+        return r.OrderByDescending(x => x.When).ToList();
+    }
+    // the save into `zip` (entries <save folder>/...); returns the zip's size
+    static long WriteSave(SaveInfo s, string zip) {
+        try {
+            using (var fs = new FileStream(zip, FileMode.CreateNew))
+            using (var z = new ZipArchive(fs, ZipArchiveMode.Create)) {
+                string root = Fs.Full(s.Dir);
+                foreach (var f in Directory.GetFiles(root, "*", SearchOption.AllDirectories)) {
+                    string rel = f.Substring(root.Length).TrimStart('\\').Replace('\\', '/');
+                    var e = z.CreateEntry(s.Folder + "/" + rel, CompressionLevel.Optimal);
+                    e.LastWriteTime = File.GetLastWriteTime(f);
+                    using (var i = new FileStream(f, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, 1 << 20)) using (var o = e.Open()) i.CopyTo(o, 1 << 20);
+                }
+            }
+        } catch { try { Fs.DeleteUserFile(zip); } catch { } throw; }
+        long n = new FileInfo(zip).Length;
+        Log.W("bug report: save attached (" + s.Files + " files, " + Mb(s.Bytes) + "), " + Path.GetFileName(zip) + " " + Mb(n) + (n > 25L * 1000 * 1000 ? ", over GitHub's 25 MB limit" : ""));
+        return n;
+    }
+    // the issue's line for the attached save (no town or other name in it); saveZip null: the line goes
+    const string SaveLineStart = "**Save attached:** ";
+    public static string WithSave(string body, string saveZip, long bytes) {
+        body = Regex.Replace(body ?? "", "^" + Regex.Escape(SaveLineStart) + ".*\n", "", RegexOptions.Multiline);
+        if (saveZip == null) return body;
+        return body + SaveLineStart + saveZip + " (" + Mb(bytes) + ")" + (bytes > 25L * 1000 * 1000 ? ", too big for GitHub: ask how to share it" : ", drag it into this box too") + "\n";
+    }
     public static string When(FileInfo f) { return f.LastWriteTime.ToString("yyyy-MM-dd HH:mm", System.Globalization.CultureInfo.InvariantCulture); }
 }
 

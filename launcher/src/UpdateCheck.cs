@@ -1,9 +1,9 @@
-// UpdateCheck.cs - the launcher's one network request (release item 33, user 2026-12-05: "I am down for the github link
+// UpdateCheck.cs - the update check, the launcher's one request when the window opens (release item 33, user 2026-12-05: "I am down for the github link
 // and Yellow 'Update' button replacing play"; docs\launcher_design.md section 37). When the window opens on an installed
 // game, one GET of GitHub's release list of the project, in the background. If a release newer than this launcher and the
 // installed version is there, the main page's PLAY becomes a yellow UPDATE that opens that release's GitHub page in the
-// browser. Nothing is downloaded or installed by it: the player downloads the release and its launcher updates the game
-// as before (section 34).
+// browser. The check itself downloads and installs nothing. Launcher 1.1 (issue 18): pressing UPDATE downloads that
+// release's files listed here (assets) and installs them (SelfUpdate.cs); the release page stays the fallback.
 // - What goes out: GET https://api.github.com/repos/cybermp4/stonehearth_expanded/releases?per_page=30 with
 //   User-Agent "StonehearthExpanded-Launcher/<version>", Accept application/vnd.github+json and GitHub's API version
 //   header. Nothing else: no cookie, no token, no id, no path, no hardware or game data. GitHub sees the IP address, as
@@ -31,6 +31,7 @@ public sealed class ReleaseInfo {
     public string Version;   // the tag without a leading v
     public string Tag, Name, Url;
     public bool Prerelease;
+    public List<ReleaseAsset> Assets = new List<ReleaseAsset>();   // the release's files (name, link, size): SelfUpdate
 }
 
 public static class UpdateCheck {
@@ -161,7 +162,7 @@ public static class UpdateCheck {
             string v = tag != null && tag.Length > 1 && (tag[0] == 'v' || tag[0] == 'V') ? tag.Substring(1) : tag;
             if (Versions.Compare(v, v) == null) { odd++; continue; }
             if (best == null || Versions.Compare(v, best.Version) > 0)
-                best = new ReleaseInfo { Version = v, Tag = tag, Name = Str(d, "name"), Url = Str(d, "html_url"), Prerelease = Bool(d, "prerelease") };
+                best = new ReleaseInfo { Version = v, Tag = tag, Name = Str(d, "name"), Url = Str(d, "html_url"), Prerelease = Bool(d, "prerelease"), Assets = ParseAssets(d) };
         }
         string ours = null;
         foreach (var t in than ?? new string[0])
@@ -197,6 +198,22 @@ public static class UpdateCheck {
         return e.GetType().Name + ": " + e.Message;
     }
 
+    // the release's files: name, browser_download_url, size, digest (GitHub's SHA-256; SelfUpdate checks the links before
+    // any download and the file against the digest)
+    static List<ReleaseAsset> ParseAssets(Dictionary<string, object> d) {
+        var r = new List<ReleaseAsset>();
+        object v;
+        if (!d.TryGetValue("assets", out v) || !(v is object[])) return r;
+        foreach (var o in (object[])v) {
+            var a = o as Dictionary<string, object>;
+            if (a == null) continue;
+            object size; long n = 0;
+            if (a.TryGetValue("size", out size) && size != null) { try { n = Convert.ToInt64(size); } catch { n = 0; } }
+            string name = Str(a, "name"), url = Str(a, "browser_download_url");
+            if (name != null && url != null) r.Add(new ReleaseAsset { Name = name, Url = url, Size = n, Sha256 = SelfUpdate.DigestSha256(Str(a, "digest")) });
+        }
+        return r;
+    }
     static string Str(Dictionary<string, object> d, string k) { object v; return d.TryGetValue(k, out v) ? v as string : null; }
     static bool Bool(Dictionary<string, object> d, string k) { object v; return d.TryGetValue(k, out v) && v is bool && (bool)v; }
 }

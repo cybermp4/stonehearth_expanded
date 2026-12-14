@@ -256,6 +256,25 @@
       ]
    };
    ShExpSettings.register(kfEntry);
+   // "Ladders to unreachable ingredients" (user 2026-12-14, GitHub #19, 1.1.1: a gameplay option; Gameplay tab, our
+   // "Stonehearth Expanded" block): stonehearth_expanded_bugfix crafter_ladders. A crafter that gives up on an
+   // ingredient lying where it cannot walk (a pit's floor) builds one ladder to it; the ladder stays. Saved under the fix's
+   // own switch mods.stonehearth_expanded_bugfix.crafter_ladders (true / false); the server reads it at every give-up and
+   // check, so it applies at once. In multiplayer the host's setting counts. Package default from defaults.json: ON.
+   var clEntry = {
+      key: 'crafter_ladders', cfg: 'mods.stonehearth_expanded_bugfix.crafter_ladders', tab: 'gameplay',
+      label: T('settings.crafter_ladders.label', 'Ladders to unreachable ingredients'),
+      restart: false, def: false,   // (ON from defaults.json; this literal only if that file cannot be read: off, like the server's fallback)
+      savedAs: function (v) { return v === true; },   // like the server: only true is on (a missing value is the default)
+      text: T('settings.crafter_ladders.text', 'A crafter whose ingredients lie where nobody can walk builds up to two ladders to them.'),
+      options: [
+         { value: true, label: T('settings.crafter_ladders.on', 'On'), ram: 0, vram: 0,
+           text: T('settings.crafter_ladders.on_text', 'The ladders stay. Remove them like any other ladder.') },
+         { value: false, label: T('settings.crafter_ladders.off', 'Off'), ram: 0, vram: 0,
+           text: T('settings.crafter_ladders.off_text', 'Base game: the crafter gives up and tries again later.') }
+      ]
+   };
+   ShExpSettings.register(clEntry);
    // A saved switch value the way the server's config() reads it (stonehearth_expanded_bugfix, "the one rule"): off =
    // false / 0 / "0" / "false" / "off", on = true / 1 / "1" / "true" / "on", anything else = the default. For keys a
    // player may also have written into user_settings.json by hand (animal_despawn existed before its Settings row).
@@ -524,6 +543,7 @@
    $.ajax({ url: '/stonehearth/stonehearth_expanded/defaults.json', dataType: 'json', cache: false }).done(function (d) {
       if (d && typeof d.unreachable_storage_warning === 'boolean') uswEntry.def = d.unreachable_storage_warning;
       if (d && typeof d.kite_finish === 'boolean') kfEntry.def = d.kite_finish;
+      if (d && typeof d.crafter_ladders === 'boolean') clEntry.def = d.crafter_ladders;
       if (d && typeof d.animal_despawn === 'boolean') adEntry.def = d.animal_despawn;
       if (d && typeof d.compact_commands === 'boolean') ccEntry.def = d.compact_commands;
       if (d && typeof d.chat_sound === 'boolean') csEntry.def = d.chat_sound;

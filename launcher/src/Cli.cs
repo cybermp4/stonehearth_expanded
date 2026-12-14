@@ -12,7 +12,8 @@
 //   playstock                  switch to stock and start through Steam
 //   repair                     full hash pass, then put everything back
 //   uninstall [--keep-logs]    everything back to stock, our files removed (prints the report)
-//   report [--dumps] [--out d] bug-report zip (default: <game>\stonehearth_expanded\bug_reports, the newest 3 kept)
+//   report [--dumps] [--out d] [--save <saved_games folder>]   bug-report zip (default: <game>\stonehearth_expanded\
+//                              bug_reports, the newest 3 kept); --save: that save as it is, in its own zip next to it
 //   set <key> <value>          launcher.ini setting (auto_close, start_steam, segment_heap, openssl_fix_in_stock, language,
 //                              update_check)
 //   update-check               the window's update check now (UpdateCheck.cs): GitHub's release list against this launcher
@@ -193,6 +194,25 @@ public static class Cli {
             }
             switch (cmd) {
                 case "update-check": return PrintUpdateCheck(m.Installed ? m.J.Version : null, m.S);
+#if !SHEXP_RELEASE
+                // self-update [--setup] [--no-start] (dev builds, offline_test; SHEXP_TEST_UPDATE_URL = the stand-in): the
+                // window's UPDATE (MainForm.DoUpdateNow) without the window: the release list asked again, SelfUpdate.Prepare,
+                // then the hand-over (--no-start: only printed). --setup: as a launcher in a setup folder.
+                case "self-update": {
+                    bool asSetup = Flag(a, "--setup") || AppContext_.SetupFolder(ctx.ExeDir), noStart = Flag(a, "--no-start");
+                    if (!m.Installed) { Console.WriteLine("STOP: nothing installed"); return 1; }
+                    if (Elevation.Elevated()) { Console.WriteLine("STOP: running as administrator: no self-update"); return 1; }
+                    if (m.GameRunning()) { Console.WriteLine("STOP: Stonehearth is running"); return 1; }
+                    var r = UpdateCheck.Run(Product.Version, m.J.Version);
+                    if (r.Failed || r.Skipped) { Console.WriteLine("STOP: the release list could not be read (" + r.Note + ")"); return 1; }
+                    if (r.Newer == null) { Console.WriteLine("STOP: no newer release"); return 1; }
+                    var rd = SelfUpdate.Prepare(m.Sh, r.Newer, asSetup, s => Console.WriteLine("progress: " + s), () => false);
+                    Console.WriteLine("ready: " + (rd.Setup ? "setup " : "launcher ") + rd.Path);
+                    if (noStart) Console.WriteLine("would start: " + SelfUpdate.StartArgs(rd, m.Game));
+                    else SelfUpdate.Start(rd, m.Game);
+                    return 0;
+                }
+#endif
                 case "s2-check": return PrintS2Check(m.S, m.Installed ? m.J.Version : null);
                 case "launch-option": {   // launch-option status|set|remove [--steam <dir>]: Steam's Play button (SteamConfig.cs)
                     string sub = a.Count >= 2 ? a[1] : "status";
@@ -269,11 +289,11 @@ public static class Cli {
                             WorkshopMods.SetAce(m, a[2] == "on");
                             if (a[2] == "off" && unsubscribe) Console.WriteLine("unsubscribe: " + (WorkshopMods.UnsubscribeAce(m) ? "asked for (the game's next start)" : "nothing to do (not a Workshop item here, or asked for already)"));
                         }
-                        else if (sub == "defaults") WorkshopMods.OfferDefaults(m);   // what the window does when it opens (no start: ACE's subscribe waits for PLAY)
+                        else if (sub == "defaults") { WorkshopMods.OfferDefaults(m); WorkshopMods.KeepHidden(m); }   // what the window does when it opens (no start: ACE's subscribe waits for PLAY)
                         else if (sub != "write") {
                             var mod = WorkshopMods.Find(sub);
-                            if (mod == null || mod == WorkshopMods.Ace || a.Count < 3 || (a[2] != "on" && a[2] != "off")) {
-                                Console.WriteLine("usage: mods [ace on | ace off [--unsubscribe] | " + string.Join("|", WorkshopMods.Mods.Select(x => x.Name)) + " on|off | defaults | write]"); return 2;
+                            if (mod == null || mod == WorkshopMods.Ace || mod.Hidden || a.Count < 3 || (a[2] != "on" && a[2] != "off")) {
+                                Console.WriteLine("usage: mods [ace on | ace off [--unsubscribe] | " + string.Join("|", WorkshopMods.Mods.Where(x => !x.Hidden).Select(x => x.Name)) + " on|off | defaults | write]"); return 2;
                             }
                             Console.WriteLine("request: " + (WorkshopMods.SetChecked(m, mod, a[2] == "on") ?? "no change"));
                         }
@@ -284,9 +304,9 @@ public static class Cli {
                     Console.WriteLine("ace: " + (v.Ace.Info.Installed ? "installed (" + string.Join(", ", v.Ace.Info.Sources) + ")" : "not installed") + ", " + (v.Ace.On ? "on" : "off") +
                                       (v.Ace.Switch.Length > 0 ? ", switch waiting: " + v.Ace.Switch : "") +
                                       (v.Ace.Request != null ? ", request " + v.Ace.Request + (v.Ace.AtPlay ? " (at the next PLAY)" : v.Ace.RequestWaiting ? " (waiting)" : " (written)") : "") + " - " + v.Ace.State);
-                    foreach (var mv in v.Mods)
+                    foreach (var mv in v.Mods)   // (Hidden ones too: "kept subscribed" instead of a row)
                         Console.WriteLine("mod " + mv.Mod.Name + " " + mv.Mod.Id + ": " + (mv.Checked ? "ticked" : "unticked") + ", " + (mv.Subscribed ? "subscribed" : "not subscribed") +
-                                          ", request " + (mv.Request ?? "none") + (mv.Request != null || mv.Waiting ? (mv.Waiting ? " (waiting)" : " (written)") : "") + (mv.Mod.NeedsAce ? ", ACE only" : "") + (mv.Greyed ? ", greyed" : "") + " - " + mv.State);
+                                          ", request " + (mv.Request ?? "none") + (mv.Request != null || mv.Waiting ? (mv.Waiting ? " (waiting)" : " (written)") : "") + (mv.Mod.NeedsAce ? ", ACE only" : "") + (mv.Mod.Hidden ? ", kept subscribed (no row)" : "") + (mv.Greyed ? ", greyed" : "") + " - " + mv.State);
                     Console.WriteLine("defaults offered: " + (m.S.WorkshopDefaultsOffered ? "yes" : "no"));
                     var toff = WorkshopMods.TurnedOff(m.S);
                     Console.WriteLine("switched off by the launcher (ACE did not run): " + (toff.Count > 0 ? string.Join(", ", toff) : "none"));
@@ -323,6 +343,13 @@ public static class Cli {
                     return 0;
                 }
                 case "report": {   // build (redact), write; the window shows the same as a preview first
+                    // --save <folder of saved_games>: attach that save (the window's "attach a save" tick box and its pick)
+                    string saveName = Opt(a, "--save");
+                    BugReport.SaveInfo saveAttach = null;
+                    if (saveName != null) {
+                        saveAttach = BugReport.Saves(m.Game).FirstOrDefault(x => string.Equals(x.Folder, saveName, StringComparison.OrdinalIgnoreCase));
+                        if (saveAttach == null) { Console.WriteLine("STOP: no save " + saveName + " in saved_games"); return 1; }
+                    }
                     var plan = BugReport.Build(m.Game, m, LastRun.Check(m.Game, false));
                     foreach (var nt in plan.Notes) Console.WriteLine("note: " + nt);
                     Console.WriteLine("removed: " + plan.Removed.Paths + " paths / user and folder names, " + plan.Removed.Names + " town / hearthling / Steam names; " +
@@ -330,7 +357,8 @@ public static class Cli {
                     // the dumps --dumps may take: the report's runs or the last 24 hours (BugReport.ReportDumps)
                     Console.WriteLine("crash dumps of the report's runs or the last 24 hours: " + (plan.Dumps.Count > 0 ? string.Join(", ", plan.Dumps.Select(d => d.Name + " " + BugReport.When(d))) : "none") +
                                       (plan.DumpsOlder > 0 ? "; older, never taken: " + plan.DumpsOlder : ""));
-                    var saved = BugReport.Write(plan, dumps, outDir); string zip = saved.Zip;
+                    var saved = BugReport.Write(plan, dumps, outDir, saveAttach); string zip = saved.Zip;
+                    if (saved.SaveZip != null) Console.WriteLine("save zip: " + saved.SaveZip + " " + BugReport.Mb(saved.SaveBytes));
                     foreach (var pr in saved.Pruned) Console.WriteLine("removed an older report zip (the newest " + BugReport.KeepZips + " are kept): " + pr);
                     Console.WriteLine("zip: " + BugReport.Mb(saved.Bytes) + " (limit " + BugReport.Mb(saved.Limit) + "); crash dumps in it: " +
                                       (saved.DumpsIn.Count > 0 ? string.Join(", ", saved.DumpsIn.Select(d => d.Name + " " + BugReport.Mb(d.Length))) : "none"));

@@ -40,9 +40,10 @@ struct Link { const char* name; const char* url; const char* what; };
 static const Link kLinks[] = {
     { "ace_kofi",        "https://ko-fi.com/stonehearth_ace",                   "ACE's Ko-fi (corner icon)" },
     { "ace_discord",     "https://discord.gg/JunvKqqRKc",                       "ACE's Discord (corner icon)" },
-    { "project_discord", "https://discord.com/invite/GmRGnuyyxT",               "Stonehearth Expanded's Discord (banner)" },
-    { "project_kofi",    "https://ko-fi.com/projectcyber",                      "Stonehearth Expanded's Ko-fi (banner)" },
-    { "project_page",    "https://github.com/cybermp4/stonehearth_expanded",    "the project page (version line)" },
+    { "project_steam",   "https://steamcommunity.com/id/Cyber_mp4/myworkshopfiles/?appid=253250", "the author's other mods (corner link icon)" },
+    { "project_discord", "https://discord.com/invite/GmRGnuyyxT",               "Stonehearth Expanded's Discord (corner link icon)" },
+    { "project_kofi",    "https://ko-fi.com/projectcyber",                      "Stonehearth Expanded's Ko-fi (corner link icon)" },
+    { "project_page",    "https://github.com/cybermp4/stonehearth_expanded",    "the project page (version line, corner GitHub icon)" },
 };
 static const int kLinkCount = (int)(sizeof(kLinks) / sizeof(kLinks[0]));
 static const size_t kNameMax = 24;          // longer requests are refused without a look at the table
