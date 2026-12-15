@@ -10,49 +10,51 @@
 Stonehearth Expanded makes **Stonehearth** run better and use less memory. It fixes engine-level bugs and memory leaks
 of the base game, and includes optional bug fixes for the **Stonehearth ACE** mod.
 
-### ⬇ [Download the latest release](https://github.com/cybermp4/stonehearth_expanded/releases) (currently 1.1)
+### ⬇ [Download the latest release](https://github.com/cybermp4/stonehearth_expanded/releases) (currently 1.1.1)
 
 ## Highlights
 
 - **Higher frame rate (new in 1.1):** about 100 frames per second instead of the base game's 69 in our 200-hearthling
   town, and 131 instead of 82 in the 100-hearthling town.
-- **Faster:** our test towns ran 27–32 % faster than the base game.
-- **Less memory:** 3.1–4.6 GB less in those towns, and many memory leaks fixed.
+- **Faster:** our test towns ran 26–32 % faster than the base game.
+- **Less memory:** 3.1–4.7 GB less in those towns, and many memory leaks fixed.
+- **Updates itself (new in 1.1.1):** from now on the launcher's **UPDATE** downloads and installs new releases for you.
 - **Faster loading:** loading a big save takes about 40 seconds instead of 2 minutes.
 - **Fewer problems:** no more black screen at start-up, and dozens of crashes and stuck states fixed.
 - **Modern interface:** an up-to-date browser for the game's UI, plus new graphics options and Discord invites.
 - **Better gameplay fixes:** hearthlings no longer drop what they carry on the way, move orders work in big towns,
   stuck buildings carry on, and new options in Settings (ranged kiting, compact command buttons, a template grid and
-  more). Everything new in 1.1 is in the [release notes](https://github.com/cybermp4/stonehearth_expanded/releases).
+  more). Everything new in each version is in the [release notes](https://github.com/cybermp4/stonehearth_expanded/releases).
 - **Works with ACE and without it.** Your saves stay compatible with the base game.
 
 ## Measured against the base game
 
-Same PC, same saves, ACE on, 15 minutes each (Beta 4 with ACE 0.9.6.22b, 1.0 with ACE 0.9.6.22c, 1.1 with ACE
-0.9.6.23). Your numbers depend on your PC and your town. The difference column compares 1.1 with the base game.
+Same PC, same saves, ACE 0.9.6.23 on, 15 minutes each. Your numbers depend on your PC and your town.
 
 **Big town: 200 hearthlings at 4x speed**
 
-| | Base game | Beta 4 | 1.0 | 1.1 | Difference |
-|---|---|---|---|---|---|
-| Speed reached (4x is the goal) | 2.39x | 3.20x | 3.15x | 3.15x | **32 % faster** |
-| Stuttering frames (under 15 fps) | 21.8 % | 15.0 % | 12.6 % | 15.2 % | about 30 % fewer |
-| Memory used | 11.2 GB | 7.0 GB | 6.7 GB | 6.6 GB | **4.6 GB less** |
+| | Base game | 1.1.1 | Difference |
+|---|---|---|---|
+| Speed reached (4x is the goal) | 2.39x | 3.16x | **32 % faster** |
+| Stuttering frames (under 15 fps) | 21.8 % | 11.9 % | about 45 % fewer |
+| Memory used | 11.2 GB | 6.5 GB | **4.7 GB less** |
+
+The big town's stuttering varies from run to run (another 1.1.1 run: 13.7 %).
 
 **Medium town: 100 hearthlings at 1x speed**
 
-| | Base game | Beta 4 | 1.0 | 1.1 | Difference |
-|---|---|---|---|---|---|
-| Speed reached (1x is the goal) | 0.77x | 0.98x | 0.97x | 0.97x | **27 % faster** |
-| Stuttering frames (under 15 fps) | 20.6 % | 1.1 % | 1.2 % | 1.2 % | almost none left |
-| Memory used | 8.7 GB | 6.1 GB | 5.8 GB | 5.5 GB | **3.1 GB less** |
+| | Base game | 1.1.1 | Difference |
+|---|---|---|---|
+| Speed reached (1x is the goal) | 0.77x | 0.97x | **26 % faster** |
+| Stuttering frames (under 15 fps) | 20.6 % | 1.1 % | almost none left |
+| Memory used | 8.7 GB | 5.5 GB | **3.1 GB less** |
 
-**Frames per second** (game speed 1, Ultra shadows; measured on 1.1 development builds)
+**Frames per second** (game speed 1, Ultra shadows; measured before 1.1.1, which changes nothing in drawing)
 
-| | Base game | 1.0 | 1.1 | Difference |
-|---|---|---|---|---|
-| Big town (200 hearthlings) | 69 fps | 61 fps | 100 fps | **44 % more** |
-| Medium town (100 hearthlings) | 82 fps | 79 fps | 131 fps | **60 % more** |
+| | Base game | 1.1.1 | Difference |
+|---|---|---|---|
+| Big town (200 hearthlings) | 69 fps | 100 fps | **44 % more** |
+| Medium town (100 hearthlings) | 82 fps | 131 fps | **60 % more** |
 
 ## Install
 
@@ -63,7 +65,9 @@ You need Windows 10 or 11 (64-bit) and Stonehearth from Steam. ACE is optional.
 2. Press **INSTALL**. Your saves are backed up first.
 3. Press **PLAY**. Steam's own Play button works too (with the launcher's "Set it for me", it opens the launcher first).
 
-**Update:** run the new setup and press **UPDATE**. Saves and settings are kept.
+**Update:** when a new release is out, the launcher's **PLAY** turns into a yellow **UPDATE**: press it, and the launcher
+downloads and installs the new release itself (from 1.1.1 on; from an older version, run the new setup once). Saves
+and settings are kept.
 **Uninstall:** launcher → Settings → **Uninstall…**. Every game file goes back to the original, byte for byte.
 
 <details>
@@ -119,7 +123,7 @@ Where the files are (game folder = `<Steam library>/steamapps/common/Stonehearth
 <summary><b>Speed and loading</b></summary>
 
 - **Drawing (new in 1.1):** each frame does much less work (objects and shadows that are not on screen are skipped,
-  results that did not change are reused), with the same picture: about 64 % more frames per second than 1.0.
+  results that did not change are reused), with the same picture: 44–60 % more frames per second than the base game.
 - **Start-up (new in 1.1):** the game keeps the item catalog it builds at start and reuses it at the next start.
 - Faster pathfinding: the engine's path searches do much less repeated work.
 - A faster script engine: the game's Lua rebuilt from source with a faster memory allocator and cheaper object
