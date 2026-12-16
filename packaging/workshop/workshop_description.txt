@@ -1,4 +1,4 @@
-[h1]Stonehearth Expanded 1.1.2[/h1]
+[h1]Stonehearth Expanded 1.1.3[/h1]
 Stonehearth Expanded makes Stonehearth run faster, stutter less, use less memory and load quicker, and fixes many bugs, crashes and memory leaks of the base game and of Stonehearth ACE. It works with and without ACE, and your saves stay compatible with the base game.
 
 [b]Subscribing to this item does not install Stonehearth Expanded.[/b] Most of its work happens in the game's program files, which a Workshop mod cannot change, so it is a separate download with its own small launcher: [url=https://github.com/cybermp4/stonehearth_expanded/releases]get it on GitHub[/url].
@@ -28,14 +28,14 @@ Same PC, same saves, ACE on, 15 minutes each. Your numbers depend on your PC and
 [tr][td]100 hearthlings: frames under 15 fps[/td][td]20.6 %[/td][td]1.1 %[/td][/tr]
 [tr][td]100 hearthlings: memory used[/td][td]8.7 GB[/td][td]5.5 GB[/td][/tr]
 [/table]
-Measured with 1.1.1 (the frame rates before that); 1.1.2 only fixes bugs and was not measured again. The big town's stuttering varies from run to run (another run: 13.7 %).
+Frame rates measured with 1.1.2, the rest with 1.1.1. The big town's stuttering varies from run to run (another run: 13.7 %).
 
 [h2]Bug fixes[/h2]
 [list]
 [*][b]Crashes:[/b] engine crashes while building and in long sessions, the black screen at start-up, and (new in 1.1.2) one script error in a hearthling's task no longer closes the game.
 [*][b]Crafters:[/b] they no longer give up on an ingredient while busy elsewhere, build a ladder to ingredients nobody can reach, show "stuck" with the reason instead of "idle", and try a stuck order again as soon as they can.
 [*][b]Carrying:[/b] hearthlings no longer drop what they carry on the way to a task; backpacks are unloaded into storage, not onto the ground.
-[*][b]Building:[/b] walls with tall door or window holes, digs that stopped until you loaded the save again, and cancelled furniture no longer stall a building.
+[*][b]Building:[/b] walls with tall door or window holes, digs that stopped until you loaded the save again, and cancelled furniture no longer stall a building; the ground comes back as soon as you remove one (new in 1.1.3).
 [*][b]Combat:[/b] move orders work in big towns, soldiers can rescue downed hearthlings again, chases follow enemies round corners, and with ACE ranged units back away again.
 [*][b]Sound:[/b] music no longer goes silent in long or busy sessions.
 [*][b]Interface:[/b] the black screen after Load Game, windows dragged off the screen and pop-ups that stayed open (both new in 1.1.2), the Mods screen's "Open folder" button, empty crafter windows.
@@ -52,7 +52,7 @@ In the game's Settings, Gameplay tab, "Stonehearth Expanded" block; each one can
 [*][b]Compact command buttons[/b] for hearthlings with many commands.
 [*][b]Template grid with folders[/b] for building templates.
 [*][b]Chat sound and emojis[/b] in multiplayer.
-[*][b]On / off rows[/b] for the Building, Combat and Pet Expansion and Improved Follow Camera Workshop mods.
+[*][b]On / off rows[/b] for the Building, Combat and Pet Expansion and Improved Follow Camera Workshop mods, and for the Left Alt names.
 [*][b]Unreachable storage warning[/b] (off until you turn it on).
 [/list]
 Also new: tap [b]Left Alt[/b] to show your hearthlings' names, a [b]Refresh[/b] button on the Mods screen, and a choice of script memory manager for PCs with 16 GB or more (System tab).

@@ -1,6 +1,51 @@
 SHEXPDIFF 1
 base 5AC4663A2C26297979C95958E2326B21B906D429ED2170B472F669250FBAA9D8 1179
-result 06388626064C3336B4C11DD176A662B3C37536C6C696CAE9944D9D6047B3E3AF 1191
+result 25402D4F0004E727EF5B60476A085CECA4C07A0B84F60709E5B997B8B1B5F245 1229
+@ 13 0 4
+	// Stonehearth Expanded (GitHub issue 22): late = answers dropped because the mouse had left, closed = pop-ups closed by the safety
+	// net; both are only counted. off: the base game's behaviour. For our checks in the game
+	window.stonehearthExpandedTooltips = { late: 0, closed: 0, off: false };
+
+@ 237 0 9
+				// Stonehearth Expanded (GitHub issue 22; base-game bug): functionBefore may call back later. The pop-ups of the toolbar and
+				// its sub-menus do: they ask the game for the hotkey's name first. The mouse was checked before that (showTooltip), never
+				// after it, so a pop-up whose answer came when the mouse had already moved on still opened, and nothing closed it until its
+				// icon was entered and left again. Such a late answer is now dropped: the mouse has left, or the pop-up was hidden,
+				// destroyed or asked for again meanwhile. A call back at once (every other pop-up) opens as before.
+				var shexpByMouse = self.options.trigger == 'hover' && self.mouseIsOverProxy,
+					shexpAsk = self.shexpAsk = (self.shexpAsk || 0) + 1,
+					shexpAtOnce = true;
+				
+@ 240 0 5
+					if (!shexpAtOnce && !window.stonehearthExpandedTooltips.off && (shexpAsk !== self.shexpAsk || (shexpByMouse && !self.mouseIsOverProxy))) {
+						window.stonehearthExpandedTooltips.late++;
+						return;
+					}
+					
+@ 412 0 1
+				shexpAtOnce = false;
+@ 419 0 6
+			// Stonehearth Expanded (GitHub issue 22): the safety net. A pop-up the mouse was on and is no longer on (the browser's own ':hover',
+			// on the icon or, if it can be used, on the pop-up) closes here, if the 'mouseleave' that should have closed it never came.
+			// A pop-up the page opened itself, the mouse elsewhere, is left alone until the mouse has been on it, as in the base game.
+			var shexpWasOn = false, shexpOff = 0;
+			
+			clearInterval(self.checkInterval);   // Stonehearth Expanded: a pop-up opened again within 200 ms left its old timer running for good
+@ 445 0 11
+				if (self.options.trigger == 'hover' && self.options.autoClose && !window.stonehearthExpandedTooltips.off && (self.status == 'shown' || self.status == 'appearing')) {
+					if (self.$elProxy.is(':hover') || (self.options.interactive && self.$tooltip.is(':hover'))) {
+						shexpWasOn = true;
+						shexpOff = 0;
+					}
+					else if (shexpWasOn && ++shexpOff >= (self.options.interactive ? 2 + Math.ceil(self.options.interactiveTolerance / 200) : 2)) {
+						window.stonehearthExpandedTooltips.closed++;
+						self.hideTooltip();
+					}
+				}
+				
+@ 476 0 2
+			self.shexpAsk = (self.shexpAsk || 0) + 1;   // Stonehearth Expanded: an answer still on its way does not open it again (showTooltipNow)
+			
 @ 1105 0 12
 						// Stonehearth Expanded (Stonehearth Expanded; catalogue B6, our words): windows
 						// destroy their tooltips with $(...).find('.tooltipstered').tooltipster('destroy') when they close. An element

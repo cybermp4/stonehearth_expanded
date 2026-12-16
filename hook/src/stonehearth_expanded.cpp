@@ -328,6 +328,7 @@ struct Features { bool alias = true, sampler = true, update = true, phases = tru
                   int gcIdlePause = 0;           // 1: the server's idle GC loop runs only while a cycle is due (honours lua.gc pause)
                   int clientGcIdlePause = 0;     // 1: the same for the client's per-frame idle GC loop (GC timing, off by default)
                   int clientGcDebtCapKb = 0;     // > 0: the client GC loop starts each frame with at most this much GC debt (gcdept, KB)
+                  int clientGcMaxWaitS = 0;      // > 0: with clientGcIdlePause a client GC cycle starts at the latest this many s after the last one (GitHub issue 25)
                   int gcLoadBurst = 0;           // > 0: seconds (1 = 180) of Lua GC pause 100 / stepmul 1000 once the holder pools fill (pool_release.h)
                   int poolChunkRelease = 1;      // 1 (default, exact): release wholly free luabind holder-pool chunks, 180 s after they fill, then every 600 s
                   int luaHeapCensus = 0;         // > 0: Lua heap census every N minutes + on a trigger file (our lua dll; diagnostic)
@@ -627,6 +628,7 @@ static void set_feature(const char* name, int v) {
         else if (!strcmp(name, "menu_fps")) g_feat.menuFps = v <= 0 ? 0 : (v < 20 ? 20 : (v > 500 ? 500 : v));
         else if (!strcmp(name, "client_gc_idle_pause")) g_feat.clientGcIdlePause = v < 0 ? 0 : (v > 2 ? 2 : v);
         else if (!strcmp(name, "client_gc_debt_cap_kb")) g_feat.clientGcDebtCapKb = v < 0 ? 0 : (v > 1048576 ? 1048576 : v);
+        else if (!strcmp(name, "client_gc_max_wait_s")) g_feat.clientGcMaxWaitS = v < 0 ? 0 : (v > 3600 ? 3600 : v);
         else if (!strcmp(name, "anim_xf_probe")) g_feat.animXfProbe = v < 0 ? 0 : (v > 2 ? 2 : v);
         else if (!strcmp(name, "anim_xf_direct")) g_feat.animXfDirect = v < 0 ? 0 : (v > 2 ? 2 : v);
         else if (!strcmp(name, "anim_still_skip")) g_feat.animStillSkip = v < 0 ? 0 : (v > 2 ? 2 : v);
@@ -1342,6 +1344,7 @@ static bool g_gcIdlePauseOn;
 static volatile bool g_cgcOn;
 static uint64_t g_cgcSkipped, g_cgcRan, g_cgcUnsupported;  // client thread
 static uint64_t g_cgcCycles; static int g_cgcPrevDue = -1;      // client GC cycles ended (1 -> 0 transitions of LUA_GCDUE)
+static uint64_t g_cgcRestFrom, g_cgcForced;                    // client_gc_max_wait_s: tick count the rest began at (0 = not resting); cycles started by it
 static uint64_t g_cgcCapped; static double g_cgcCappedKb;      // client_gc_debt_cap_kb: frames capped, debt dropped (KB)
 static uint64_t g_cgcLongN;                                    // client GC loop calls over 15 ms logged (cgc_call)
 static uint64_t g_cgcHeapN; static double g_cgcHeapSumKb; static int g_cgcHeapMinKb = INT_MAX, g_cgcHeapMaxKb;
@@ -1364,7 +1367,19 @@ static bool cgc_skip(uint64_t scriptHost) {
     const int due = p_lua_gc((lua_State*)L, kLuaGcDue, 0);
     if (due == 0 && g_cgcPrevDue == 1) g_cgcCycles++;              // a cycle ended since the last frame
     g_cgcPrevDue = due;
-    if (due == 0) { g_cgcSkipped++; if (g_feat.clientGcIdlePause == 1) return true; }   // =2 counts only (the loop runs as stock)
+
+    // client_gc_max_wait_s: client scripts (the game's and mods') drop engine objects without destroying them and count on the
+    // collector to take them off the screen (GitHub issue 25: the hole under a building). The stock pacing did that within
+    // ~1 s; a small quiet town can rest for minutes. After this long the loop runs: its STEP in the pause state starts a cycle.
+    bool startCycle = false;
+    if (due != 0) g_cgcRestFrom = 0;
+    else if (g_feat.clientGcIdlePause == 1 && g_feat.clientGcMaxWaitS > 0) {
+        const uint64_t now = GetTickCount64();
+        if (!g_cgcRestFrom) g_cgcRestFrom = now;
+        else if (now - g_cgcRestFrom >= (uint64_t)g_feat.clientGcMaxWaitS * 1000u) { g_cgcRestFrom = now; g_cgcForced++; startCycle = true; }
+    }
+    if (startCycle) g_cgcRan++;
+    else if (due == 0) { g_cgcSkipped++; if (g_feat.clientGcIdlePause == 1) return true; }   // =2 counts only (the loop runs as stock)
     else if (due < 0) g_cgcUnsupported++; else g_cgcRan++;
     // client_gc_debt_cap_kb (GC timing, off by default): 5.1's luaC_step adds totalbytes - GCthreshold to gcdept ("how far
     // behind schedule") and lua_gc(STEP) keeps stepping until gcdept < 1 KB, so a debt that piled up outside the loop
@@ -1382,8 +1397,8 @@ static bool cgc_skip(uint64_t scriptHost) {
     return false;
 }
 static void cgc_log() {
-    logf("client_gc_idle_pause: client GC loop %s in %llu frames (no cycle due), ran in %llu; %llu cycles; client heap %.1f MB avg, %.1f - %.1f MB%s",
-         g_feat.clientGcIdlePause == 1 ? "skipped" : "(count only) not due", (unsigned long long)g_cgcSkipped, (unsigned long long)g_cgcRan, (unsigned long long)g_cgcCycles, g_cgcHeapN ? g_cgcHeapSumKb / g_cgcHeapN / 1024.0 : 0.0,
+    logf("client_gc_idle_pause: client GC loop %s in %llu frames (no cycle due), ran in %llu; %llu cycles (%llu started by client_gc_max_wait_s); client heap %.1f MB avg, %.1f - %.1f MB%s",
+         g_feat.clientGcIdlePause == 1 ? "skipped" : "(count only) not due", (unsigned long long)g_cgcSkipped, (unsigned long long)g_cgcRan, (unsigned long long)g_cgcCycles, (unsigned long long)g_cgcForced, g_cgcHeapN ? g_cgcHeapSumKb / g_cgcHeapN / 1024.0 : 0.0,
          g_cgcHeapN ? g_cgcHeapMinKb / 1024.0 : 0.0, g_cgcHeapMaxKb / 1024.0,
          g_cgcUnsupported ? " - the lua dll does not know LUA_GCDUE: the loop ran as before" : "");
 }
@@ -1393,7 +1408,7 @@ static void cgc_summary(FILE* f) {
             g_cgcHeapN ? g_cgcHeapSumKb / g_cgcHeapN / 1024.0 : 0.0, g_cgcHeapN ? g_cgcHeapMinKb / 1024.0 : 0.0, g_cgcHeapMaxKb / 1024.0);
     fprintf(f, "cgc_debt_cap_kb\t%d\ncgc_capped_frames\t%llu\ncgc_capped_debt_mb\t%.1f\ncgc_long_calls_logged\t%llu\n", g_feat.clientGcDebtCapKb,
             (unsigned long long)g_cgcCapped, g_cgcCappedKb / 1024.0, (unsigned long long)g_cgcLongN);
-    fprintf(f, "cgc_generational_aside\t%d\ncgc_generational_aside_frames\t%llu\n", g_cgcGenSeen ? 1 : 0, (unsigned long long)g_cgcGenAside);
+    fprintf(f, "cgc_generational_aside\t%d\ncgc_generational_aside_frames\t%llu\ncgc_max_wait_s\t%d\ncgc_max_wait_cycles\t%llu\n", g_cgcGenSeen ? 1 : 0, (unsigned long long)g_cgcGenAside, g_feat.clientGcMaxWaitS, (unsigned long long)g_cgcForced);
 }
 static bool g_glbOn;                                       // gc_load_burst installed (pool_release.h; server thread from here)
 static void glb_hook(uint64_t scriptHost);
@@ -9678,7 +9693,7 @@ static DWORD WINAPI init_thread(LPVOID) {
         if (g_feat.clientGcIdlePause || g_feat.clientGcDebtCapKb) {   // client_gc_idle_pause / client_gc_debt_cap_kb: in hk_phase<PH_GC>, which the client's per-frame GC loop calls reach
             g_cgcOn = g_phaseOrig[PH_GC] != nullptr && p_lua_gc != nullptr;
             logf("client_gc_idle_pause=%d (1: the client's per-frame Lua GC loop runs only while a cycle is due; pause %d%%), "
-                 "client_gc_debt_cap_kb=%d: %s", g_feat.clientGcIdlePause, g_feat.gcPause > 0 ? g_feat.gcPause : 125, g_feat.clientGcDebtCapKb, g_cgcOn ? "ON" : (p_lua_gc ? "OFF (GC loop hook refused)" : "OFF (lua_gc not found in the lua dll)"));
+                 "client_gc_debt_cap_kb=%d, client_gc_max_wait_s=%d: %s", g_feat.clientGcIdlePause, g_feat.gcPause > 0 ? g_feat.gcPause : 125, g_feat.clientGcDebtCapKb, g_feat.clientGcMaxWaitS, g_cgcOn ? "ON" : (p_lua_gc ? "OFF (GC loop hook refused)" : "OFF (lua_gc not found in the lua dll)"));
         }
         if (g_feat.gapProbe) {   // gap_probe.h: children first, the frame last (each detour passes through until the frame's is in)
             int ok = 0;

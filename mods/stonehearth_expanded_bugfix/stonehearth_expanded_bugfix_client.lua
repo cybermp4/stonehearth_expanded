@@ -694,7 +694,7 @@ end
 -- FIX roof_entry_release (leak, exact; on by default; off: mods.stonehearth_expanded_bugfix.roof_entry_release = false;
 -- stock and ACE games) ----------------------------------------------------------------------------------------------------
 -- BuildingVisionService:_roof_renderer_changed (services/client/building_vision/building_vision_service.lua; stock 188-195,
--- our baked copy with the cutaway fix 218-227) stores a new VisibilityEntry for a roof in self.roofs[id] without
+-- our baked copy with the cutaway fix 223-232) stores a new VisibilityEntry for a roof in self.roofs[id] without
 -- destroying the entry already there. renderer_changed calls it for a roof widget (stock :262-264) after clearing only
 -- the general lookup, so every renderer change of a roof widget leaves the old entry's visibility override handle alive
 -- for good: nothing updates or destroys it any more (renderer_destroyed, :142-145, destroys only the newest entry), and
@@ -724,9 +724,9 @@ local function fix_roof_entry_release()
    local over_xray = PAIRS.holds(prev, 'xray_fallback.lua')
    if over_xray then
       -- the file under the other mod's pass-through: renderer_destroyed (which it does not wrap) at our baked or stock span
-      if not same_span(BVS.renderer_destroyed, VISION_FILE, 121, 173) and not same_span(BVS.renderer_destroyed, VISION_FILE, 93, 145) then
+      if not same_span(BVS.renderer_destroyed, VISION_FILE, 121, 178) and not same_span(BVS.renderer_destroyed, VISION_FILE, 93, 145) then
          return 'another mod\'s xray_fallback holds BuildingVisionService:_roof_renderer_changed and renderer_destroyed is not the stock one or our baked one ('
-               .. VISION_FILE .. ':93-145 / 121-173)'
+               .. VISION_FILE .. ':93-145 / 121-178)'
       end
    else
       local info = type(prev) == 'function' and debug and debug.getinfo and debug.getinfo(prev, 'S')
@@ -734,8 +734,8 @@ local function fix_roof_entry_release()
          return 'another function of the other mod holds BuildingVisionService:_roof_renderer_changed ('
                .. (info.source:gsub('\\', '/'):gsub('^.*' .. OTHER_MOD .. '/patches/', '')) .. ')'
       end
-      if not same_span(prev, VISION_FILE, 218, 227) and not same_span(prev, VISION_FILE, 188, 195) then
-         return 'BuildingVisionService:_roof_renderer_changed is not the stock one or our baked one (' .. VISION_FILE .. ':188-195 / 218-227)'
+      if not same_span(prev, VISION_FILE, 223, 232) and not same_span(prev, VISION_FILE, 188, 195) then
+         return 'BuildingVisionService:_roof_renderer_changed is not the stock one or our baked one (' .. VISION_FILE .. ':188-195 / 223-232)'
       end
    end
    local n = { released = 0 }

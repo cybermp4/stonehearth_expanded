@@ -2,7 +2,8 @@
    "info": {
       "name": "Stonehearth Expanded",
       "namespace": "stonehearth_expanded",
-      "version": 3
+      "version": 3,
+      "steam_file_id": "3847844415"
    },
    "ui": {
       "js": [

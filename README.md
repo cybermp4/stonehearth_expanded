@@ -10,7 +10,7 @@
 Stonehearth Expanded makes **Stonehearth** run better and use less memory. It fixes engine-level bugs and memory leaks
 of the base game, and includes optional bug fixes for the **Stonehearth ACE** mod.
 
-### ⬇ [Download the latest release](https://github.com/cybermp4/stonehearth_expanded/releases) (currently 1.1.2)
+### ⬇ [Download the latest release](https://github.com/cybermp4/stonehearth_expanded/releases) (currently 1.1.3)
 
 ## Highlights
 
@@ -29,7 +29,7 @@ of the base game, and includes optional bug fixes for the **Stonehearth ACE** mo
 
 ## Measured against the base game
 
-Measured with 1.1.1; 1.1.2 changes nothing that should affect these. Same PC, same saves, ACE 0.9.6.23 on,
+Measured with 1.1.1 (frames per second with 1.1.2); 1.1.3 was not measured again. Same PC, same saves, ACE 0.9.6.23 on,
 15 minutes each. Your numbers depend on your PC and your town.
 
 **Big town: 200 hearthlings at 4x speed**
@@ -184,6 +184,22 @@ Most of these fix a base-game bug.
 
 - **Speed limit by town size:** above 80 hearthlings 4x is off, above 100 only 1x (Settings → Gameplay).
 - **Unreachable storage warning** (optional, off by default): a storage nobody can reach says so (Settings → Gameplay).
+- **Ladders built by themselves:**
+  - **Ingredients nobody can reach**, for example stone at the bottom of a pit: the crafter builds up to two ladders to
+    them. The ladders stay; remove them like any other ladder (on by default, can be turned off: Settings → Gameplay →
+    "Ladders to unreachable ingredients").
+  - **A hearthling walled in by a building**, for example in a window gap, gets a ladder out. It comes down afterwards.
+  - **Firstbloom eggs** (with ACE): an egg you ordered collected on a cliff or a roof, or down a pit, gets a ladder. It
+    comes down once the egg is gone.
+- **You can see what they are doing:** "grabbing equipment" while a hearthling puts on armor, a weapon, a tool or clothes
+  (before: often "restocking items"); "stuck: can't reach Stone" or "stuck: waiting for a ladder to Stone" instead of
+  "idle" when a crafter cannot get an ingredient; the citizens window shows the new job title right after a change of job.
+- **Crafters** no longer give up on an ingredient because they were busy with other work, and try a stuck order again as
+  soon as the ingredient is in reach instead of up to two hours later.
+- **Hauling:** a hearthling goes straight to its next task instead of emptying its backpack first; the items go into
+  storage when it has nothing else to do.
+- **Expanded's Ranged Kiting** (on by default, can be turned off): ranged units finish stepping back from a close enemy
+  before they shoot again (Settings → Gameplay).
 - **Compact command buttons** (on by default, can be turned off): hearthlings with more than 4 command buttons (workers,
   crafters, soldiers) show them smaller, in rows, so all stay in view (the Combat Expansion mod's layout; Settings →
   Gameplay).
@@ -227,7 +243,9 @@ are removed from it.
   floods or frost; cistern roofs; storage and many error-path fixes.
 - **Minor gameplay:** hunger and thirst burn hourly as intended (about 28 % slower than the bug); attack orders are
   followed (crossbows too); archers and trappers stop targeting fish; miners keep digging instead of walking to an
-  unfinished ladder; unused building material is dropped instead of vanishing.
+  unfinished ladder; mining ladders come down from the bottom up, after the mined items are carried off (with ACE's "Auto
+  Remove Mining Zone Ladders"); a merchant comes and waits by the fire in a town without market stalls; unused building
+  material is dropped instead of vanishing.
 
 </details>
 

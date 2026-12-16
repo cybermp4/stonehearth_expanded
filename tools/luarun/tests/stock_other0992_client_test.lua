@@ -72,6 +72,7 @@ local function world(opts)
       return make(inner)
    end
    if opts.standin then W.BVS._roof_renderer_changed = standin(opts.standin, W.BVS._roof_renderer_changed) end
+   if opts.wrap then W.BVS._roof_renderer_changed = opts.wrap(W.BVS._roof_renderer_changed) end
    if opts.standin_destroyed then W.BVS.renderer_destroyed = standin(opts.standin_destroyed, W.BVS.renderer_destroyed) end
    radiant.mods = { require = function(p) if p == 'stonehearth.services.client.building_vision.building_vision_service' then return W.BVS end return nil end }
    assert(loadstring(MOD_SRC, '@stonehearth/stonehearth_expanded/bugfix_client.lua'))()
@@ -85,7 +86,8 @@ local function run(opts)
    world(opts)
    local svc = setmetatable({ roofs = {}, total_lookup = {}, _mode = 'normal', building_level_visibility_handles = {},
                               structure_visibility_handles = {}, terrain_cuts = {}, _bid_level_backmap = {} }, W.BVS)
-   svc._update_bid_level = function() end                            -- (the level / terrain-cut bookkeeping: not under test)
+   svc._stonehearth_expanded_roof_release = opts.baked_on            -- (initialize sets it in the game)
+   svc._update_bid_level = function() end                           -- (the level / terrain-cut bookkeeping: not under test)
    svc._update_terrain_cut = function() end
    local roof = { get_id = function() return 77 end, get_uri = function() return 'stonehearth:build2:entities:roof_widget' end,
                   get = function() return { get_data = function() return { get_bid = function() return 5 end } end } end }
@@ -130,6 +132,21 @@ end
 world({ other_mod = true, standin = 'xray_fallback.lua', moved = true })
 expect(has('roof_entry_release: NOT applied (another mod\'s xray_fallback holds BuildingVisionService:_roof_renderer_changed and renderer_destroyed is not'),
        'over the other mod\'s xray_fallback: stands down on a moved file under it')
+-- the same fix inside the baked file (1.1.3): runs under any wrapper that calls the service's function, such as the user's
+-- Building Expansion (cy_building_vision_client.lua), where the mod's half above stands down
+assert(SRC.baked:find("self._stonehearth_expanded_roof_release = stonehearth_expanded_switch('mods.stonehearth_expanded_bugfix.roof_entry_release', true)", 1, true),
+       'the baked file reads its switch in initialize')
+local function pass_through(inner)
+   return assert(loadstring('local inner = ...\nreturn function(...) return inner(...) end', '@cy_build_expansion/scripts/cy_building_vision_client.lua'))(inner)
+end
+for _, on in ipairs({ true, false }) do
+   local B = run({ kind = 'baked', wrap = pass_through, baked_on = on })
+   expect(has('roof_entry_release: NOT applied') and B.released == 0 and B.newest_ok and B.gone and B.live == (on and 0 or 2),
+          'baked half under Building Expansion\'s wrapper, switch ' .. tostring(on) .. ': ' .. B.live .. ' old handles left')
+end
+local D = run({ kind = 'baked', baked_on = true })
+expect(D.live == 0 and D.released == 2 and D.newest_ok, 'both halves on: the mod\'s half releases first, the baked one finds nothing left to do')
+
 local A = run({ other_mod = true, ace = true })
 expect(has('roof_entry_release: applied') and A.live == 0, 'applies with ACE and the other mod installed (neither touches this file)')
 

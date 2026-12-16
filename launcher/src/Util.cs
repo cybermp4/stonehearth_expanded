@@ -13,7 +13,7 @@ namespace ShExp {
 
 public static class Product {
     public const string Name = "Stonehearth Expanded";
-    public const string Version = "1.1.2";   // THE version: launcher, payload (PayloadTool default), hook (hook\src\launcher_status.h SHEXP_HOOK_VERSION), launcher_check.js EXPECTS, shexp_start.exe; offline_test checks they agree
+    public const string Version = "1.1.3";   // THE version: launcher, payload (PayloadTool default), hook (hook\src\launcher_status.h SHEXP_HOOK_VERSION), launcher_check.js EXPECTS, shexp_start.exe; offline_test checks they agree
     // the name players see for Version (user 2026-11-26: the tests were "Beta 3", then "Beta 4" (2026-11-28); user
     // 2026-12-04: the next one is "Public release 1.0", shown as "1.0"); 2026-12-10: the play test build of 1.1 is "1.1 Test 1"; 2026-12-12: the 1.1 release candidates are "1.1 RC 1", "1.1 RC 2" (never packaged) and "1.1 RC 3"; RC 3 was released as "1.1" (1.1.0) on the user's word. launcher_check.js DISPLAY, README's {VERSION} and the setup's
     // AppVerName follow it; the asset names keep the version. Version stays the machine version: the update logic
@@ -21,7 +21,7 @@ public static class Product {
     public const string DisplayName = "";   // since 1.1.1: the version itself (no separate name)
     // the launcher exe's Windows File version (AssemblyInfo.cs; Explorer > Properties > Details): Version's numbers as
     // a.b.c.0 (a prerelease such as 1.0.1-beta1 keeps its a.b.c). Bump it with Version; offline_test checks they agree.
-    public const string FileVersion = "1.1.2.0";
+    public const string FileVersion = "1.1.3.0";
     // the launcher's OWN version, shown on its window and Settings page only (issue 18: the launcher had none and showed
     // Expanded's, so 1.1 said "Launcher 1.1" while it was still the 1.0 launcher plus a few bug-report changes). Display
     // only: the update check, the payload, the hook, --version and the logs keep using Version. 1.1 (user 2026-12-13, first
