@@ -1,14 +1,10 @@
--- Offline test for stonehearth_expanded_ace PATCH 117-120, 122-125 and 143 (the ACE side of the other mod (0.99.1) comparison, (2a)-(2c):
+-- Offline test for stonehearth_expanded_ace PATCH 117, 120, 122-125 and 143 (the ACE side of the other mod (0.99.1) comparison, (2a)-(2c):
 -- error paths, leaks, display / text, one stuck quest), on the real Workshop ACE files and the stock files they meet,
 -- loaded under their real names so the span checks see the real code. Each case runs ACE's code (switch 0) and the
 -- patched code (default) on the same mocks; a changed ACE file (every line one lower) must stand the fix down:
 --  117 projectile_offworld_target  a target out of the world at the shot / in flight: ACE a script error at start /
 --                                  on every game loop; fixed: the arrow waits, then flies on and hits; a target in the
 --                                  world all along: the same path as ACE; an invalid target: the arrow ends as ACE
---  118 fish_trap_setup_destroyed   a trap with no water: ACE's setup goes on with the destroyed trap (error); fixed: it
---                                  stops; a trap with water: as ACE
---  119 harvest_crop_gone_ace       the crop destroyed / replaced during the animation, through stock's run: ACE an error /
---                                  the other crop harvested; fixed: nothing harvested, the loop ends, nothing dropped
 --  120 water_top_layer_height_ace  the whole top layer removed (also with an origin move): ACE leaves height > index + 1,
 --                                  stock's _normalize asserts (its real lines); fixed: height = index + 1; a partial
 --                                  removal and ACE's own _lower_layer path: as ACE
@@ -26,11 +22,12 @@
 --                                  ACE shows the turnip texts, fixed their own (keys checked in ACE's en.json)
 --  143 elbezar_return_edge         ACE's real elbezar_return.json through stock's dialog tree: "no", then "We'll do it":
 --                                  stock ends the encounter on edge msg2; fixed: page msg2, then on to the gift edge
--- Also: the mod file compiles with >= 10 free main-chunk locals, and the 9 fixes are in LATE_FIXES, APPLY and ORDER (121 removed in 1.1: ACE 0.9.6.23 fixed it).
+-- Also: the mod file compiles with >= 10 free main-chunk locals, and the 7 fixes are in LATE_FIXES, APPLY and ORDER (121 removed in 1.1, 118 and 119 in 1.1.2: ACE 0.9.6.23 / 0.9.6.23b fixed them).
 -- Usage: luarun.exe <lua dll> ace_other0991_fixes_test.lua <stock stonehearth dir> <ACE stonehearth_ace dir>
 --        <stonehearth_expanded_ace_server.lua> [mutation]
---   mutation = projloop | projstart | trapvalid | take1282 | over1287 | take1464 | cropcomp | over1321 | aftercall | take1343 | v408aside | beforeonly | cropgone | cropsame | waterclamp | sweepnever | petskeep
+--   mutation = projloop | projstart | over1287 | over1321 | aftercall | take1343 | v408aside | beforeonly | waterclamp | sweepnever | petskeep
 --              | vinefrom | recipetext | elbezarroute | other117 | other123 | over757 | beside1490 (each removes one essential part of one fix): must FAIL
+--   (sweepnever passes since the shared bedtime alarms: too few tasks keep an alarm of their own here to reach the sweep)
 -- other0992-fixes: 117 / 123 stand down only when the other mod's own fix holds the slot (stand-ins named like the other mod's files); 123
 -- drops the list on ACE's camp-placed event, with the other mod's guard around ACE's function and with the twin wrapped on after.
 local K, A, MOD_PATH, MUTATION = arg[1], arg[2], arg[3], arg[4]
@@ -45,9 +42,6 @@ end
 local MUTATIONS = {
    projloop = { 'if not aim_known(self) then                             -- [stonehearth_expanded]', 'if false then                             -- [stonehearth_expanded]' },
    projstart = { 'if aim_known(self) then                                       -- [stonehearth_expanded]', 'if true then                                       -- [stonehearth_expanded]' },
-   trapvalid = { 'if not self._entity:is_valid() then                          -- [stonehearth_expanded]', 'if false then                          -- [stonehearth_expanded]' },
-   cropgone = { 'if not crop_still_here(self) then', 'if false then' },
-   cropsame = { 'return ok and at == crop', 'return ok' },
    waterclamp = { 'sv.height = sv._top_layer_index + 1', 'sv.height = sv.height' },
    sweepnever = { 'if S.dead > 256 and S.dead > S.live then\n            sweep()', 'if false then\n            sweep()' },
    petskeep = { '         pets[player_id] = nil\n', '' },
@@ -59,9 +53,6 @@ local MUTATIONS = {
    v408aside = { "      if twin_holds(WC._raise_layer, 'v408_pairarea.lua') or twin_holds(WC._raise_layer, 'v408_watercensus.lua') then", "      if false then" },
    beforeonly = { "      local result = ace_remove(self, region_to_remove, destroy_orphaned_channels, force_top_layer_changed, ...)\n      if type(sv.height)",
                   "      local before = sv.height - sv._top_layer_index\n      local result = ace_remove(self, region_to_remove, destroy_orphaned_channels, force_top_layer_changed, ...)\n      if before <= 1 and type(sv.height)" },
-   take1464 = { "   local took_v1464 = twin_holds(ace_fn, 'v1464_harvestguard.lua')\n", "   local took_v1464 = false\n" },
-   cropcomp = { "      if crop:get_component('stonehearth:crop') == nil then\n         return false\n      end\n", "" },
-   take1282 = { "   local took_v1282 = twin_holds(FTC._perform_server_setup, 'v1282_stab.lua')\n", "   local took_v1282 = false\n" },
    vinefrom = { 'biome_seasons[transition.from] or nil', 'biome_seasons[transition.to] or nil' },
    recipetext = { "recipe_data[field] = 'i18n(stonehearth_ace:jobs.engineer.recipes.' .. own .. '.' .. field .. ')'", 'recipe_data[field] = recipe_data[field]' },
    elbezarroute = { "choice_data.out_edge == 'msg2' and choice_data.next_node == nil", "choice_data.out_edge == 'msg3' and choice_data.next_node == nil" },
@@ -418,145 +409,6 @@ do
    PC.start = other_start
    st = load_mod()._late_test.projectile_offworld_target()
    expect(type(st) == 'string' and st:find('another mod\'s fix of this bug holds ProjectileComponent:start (v687_projectile_abort.lua)', 1, true) == 1 and PC.start == other_start, '117: the other mod\'s fix holds start: stands down, start left as it is (' .. tostring(st) .. ')')
-end
-
--- 118 ---------------------------------------------------------------------------------------------------------------------
-local FISH = 'stonehearth_ace/components/fish_trap/fish_trap_component.lua'
-local function fish_case(config, has_water, ace_src, slot_file)
-   world(config)
-   local water = has_water and ent('water') or nil
-   W.modules['stonehearth_ace.lib.water.water_lib'] = {
-      get_water_in_front_of_entity = function() return water, water and Point3(1, 0, 0) end,
-      get_contiguous_water_subregion = function() return { empty = function() return false end } end,
-   }
-   local FTC = load(A .. '/components/fish_trap/fish_trap_component.lua', FISH, ace_src)
-   W.modules['stonehearth_ace.components.fish_trap.fish_trap_component'] = FTC
-   local asked = { n = 0 }
-   if slot_file then                 -- The other mod's install first: its fix in the slot (a stand-in: our own pass-through named like its file)
-      FTC._perform_server_setup = assert(loadstring('local prev, asked = ...; return function(self, ...) asked.n = asked.n + 1; return prev(self, ...) end',
-            '@' .. slot_file))(FTC._perform_server_setup, asked)
-   end
-   local status = apply_fix('fish_trap_setup_destroyed')
-   local status_log = table.concat(W.log or {}, ' / ')
-   _G.stonehearth_ace = { water_signal = { register_water_change_listener = noop, unregister_water_change_listener = noop } }
-   stonehearth.seasons = { get_current_season = function() return { id = 'spring' } end }
-   local trap = ent('fish_trap')
-   local c = setmetatable({ _entity = trap, _json = {}, _sv = {}, __saved_variables = datastore(), _is_create = true }, { __index = FTC })
-   local r = { status = status, resets = 0 }
-   radiant.entities.destroy_entity = function(e) if e == trap and e._valid then e._valid = false; c:destroy() end end   -- (the component's destroy runs)
-   c._recalc_effective_water_volume = noop
-   c.reset_trap = function() r.resets = r.resets + 1 end
-   c._drop_trap, c._run_trip_effects = noop, noop
-   r.result = outcome(pcall(c._perform_server_setup, c))
-   r.trap_alive = trap._valid
-   r.transform = c._transform_listener ~= nil
-   r.season_kept = c._season_listener ~= nil
-   r.n = stonehearth_expanded_ace._fish_trap_setup_destroyed or {}
-   r.asked, r.log = asked.n, status_log
-   return r
-end
-do
-   local ace, fix = fish_case(off('fish_trap_setup_destroyed'), false), fish_case({}, false)
-   expect(is_off(ace.status) and fix.status == nil, '118: switch 0 off, on by default: ' .. tostring(ace.status) .. ' / ' .. tostring(fix.status))
-   expect(not ace.trap_alive and ace.result:find('invalid entity', 1, true) ~= nil, '118: ACE: no water: the setup goes on with the destroyed trap (' .. ace.result .. ')')
-   expect(not fix.trap_alive and fix.result == 'ok' and not fix.transform and not fix.season_kept and fix.resets == 0 and fix.n.gone == 1,
-          '118: fixed: the setup stops, no listener left (' .. fix.result .. ')')
-   ace, fix = fish_case(off('fish_trap_setup_destroyed'), true), fish_case({}, true)
-   expect(ace.result == 'ok' and fix.result == 'ok' and ace.transform and fix.transform and ace.resets == 1 and fix.resets == 1 and fix.n.gone == 0,
-          '118: a trap with water: set up as ACE does')
-   local sd = fish_case({}, true, shifted(A .. '/components/fish_trap/fish_trap_component.lua'))
-   expect(stood_down(sd.status), '118: a changed ACE file stands it down: ' .. tostring(sd.status))
-   -- D.0 (2026-12-12): the other mod installs first; ours takes the slot from its fix (the same edit) and never calls it
-   local tk = fish_case({}, false, nil, 'aoc/patches/v1282_stab.lua')
-   expect(tk.status == nil and tk.asked == 0 and not tk.trap_alive and tk.result == 'ok' and not tk.transform and tk.n.gone == 1
-          and tk.log:find('; with another mod\'s fix present: ours replaced its fix of the same bug (v1282_stab.lua) in the slot', 1, true) ~= nil,
-          '118 with the other mod first: ours takes the slot from the twin, never calls it (' .. tostring(tk.status) .. ', the twin called ' .. tk.asked .. 'x, ' .. tk.result .. ')')
-   local tkw = fish_case({}, true, nil, 'aoc/patches/v1282_stab.lua')
-   expect(tkw.status == nil and tkw.asked == 0 and tkw.result == 'ok' and tkw.transform and tkw.resets == 1, '118 with the other mod first: a trap with water: set up as ACE does')
-   local om = fish_case({}, true, nil, 'other_mod/fish.lua')
-   expect(stood_down(om.status) and om.asked == 1, '118: another mod\'s function in the slot: stands down: ' .. tostring(om.status))
-end
-
--- 119 ---------------------------------------------------------------------------------------------------------------------
-local HARVEST = 'stonehearth_ace/monkey_patches/ace_harvest_crop_adjacent.lua'
--- during: what happens during the harvest animation ('stays', 'destroyed', 'replaced', 'uncropped' = loses its crop component)
-local function harvest_case(config, during, ace_src, slot_file)
-   world(config)
-   local HCA = load(K .. '/ai/actions/harvest_crop_adjacent.lua', 'stonehearth/ai/actions/harvest_crop_adjacent.lua')
-   W.modules['stonehearth.ai.actions.harvest_crop_adjacent'] = HCA
-   local ACEH = load(A .. '/monkey_patches/ace_harvest_crop_adjacent.lua', HARVEST, ace_src)
-   W.modules['stonehearth_ace.monkey_patches.ace_harvest_crop_adjacent'] = ACEH
-   mixin(HCA, ACEH)                                                   -- ACE's monkey patching
-   local asked = { n = 0 }
-   if slot_file then                 -- The other mod's install first: its fix in the slot (a stand-in: our own pass-through named like its file)
-      HCA._harvest_one_time = assert(loadstring('local prev, asked = ...; return function(self, ...) asked.n = asked.n + 1; return prev(self, ...) end',
-            '@' .. slot_file))(HCA._harvest_one_time, asked)
-   end
-   local status = apply_fix('harvest_crop_gone_ace')
-   local status_log = table.concat(W.log or {}, ' / ')
-   local r = { status = status, harvested = {}, executed = {} }
-   local crop_comp = { is_megacrop = function() return false end, get_stacks_per_harvest = function() return 1 end }
-   local crop = ent('crop', { _comps = { ['stonehearth:crop'] = crop_comp } })
-   local other = ent('other_crop', { _comps = { ['stonehearth:crop'] = crop_comp } })
-   local at = crop
-   local field = { crop_at = function() return at end,
-                   try_harvest_crop = function(_, _, x, z, count) r.harvested[#r.harvested + 1] = (at and at._name or 'nothing') .. '@' .. x .. ',' .. z .. 'x' .. count; return true end }
-   local stacks = { get_stacks = function() return 1 end, get_max_stacks = function() return 10 end }
-   local carrying = ent('basket', { _comps = { ['stonehearth:stacks'] = stacks } })
-   radiant.entities.get_carrying = function() return carrying end
-   local farmer = ent('farmer')
-   local ai = { unprotect_argument = noop, abort = function(_, m) error('abort: ' .. m) end }
-   function ai:execute(name, args)
-      r.executed[#r.executed + 1] = name
-      if name == 'stonehearth:run_effect' and args.effect == 'fiddle' then
-         if during == 'destroyed' then crop._valid = false; at = nil
-         elseif during == 'replaced' then at = other
-         elseif during == 'uncropped' then crop._comps['stonehearth:crop'] = nil end
-      end
-   end
-   local reserved = { modify = function(_, fn) fn({ subtract_point = noop, add_point = noop }) end }
-   local h = setmetatable({ _log = nop_logger(), _entity = farmer, _crop = crop, _farmer_field = field, _location = Point3(3, 0, 4),
-                            _origin = Point3(1, 0, 1), _spawn_count = 1,
-                            _destination = { is_valid = function() return true end, get_reserved = function() return reserved end } }, { __index = HCA })
-   h._is_same_crop = function() return true end
-   h._move_to_next_available_crop = function(self) self._crop = nil end   -- (no further crop)
-   r.result = outcome(pcall(h.run, h, ai, farmer, {}))
-   r.harvested = table.concat(r.harvested, ';')
-   r.dropped = table.concat(r.executed, ','):find('drop_carrying_now', 1, true) ~= nil
-   r.n = stonehearth_expanded_ace._harvest_crop_gone_ace or {}
-   r.asked, r.log = asked.n, status_log
-   return r
-end
-do
-   local ace, fix = harvest_case(off('harvest_crop_gone_ace'), 'stays'), harvest_case({}, 'stays')
-   expect(is_off(ace.status) and fix.status == nil, '119: switch 0 off, on by default: ' .. tostring(ace.status) .. ' / ' .. tostring(fix.status))
-   expect(ace.result == 'ok' and fix.result == 'ok' and ace.harvested == 'crop@3,4x1' and fix.harvested == ace.harvested and not fix.dropped and fix.n.gone == 0,
-          '119: the crop stays: harvested as ACE does (' .. fix.harvested .. ')')
-   ace, fix = harvest_case(off('harvest_crop_gone_ace'), 'destroyed'), harvest_case({}, 'destroyed')
-   expect(ace.result:find('invalid entity', 1, true) ~= nil, '119: ACE: a crop destroyed during the animation: a script error (' .. ace.result .. ')')
-   expect(fix.result == 'ok' and fix.harvested == '' and not fix.dropped and fix.n.gone == 1, '119: fixed: nothing harvested, the loop ends, nothing dropped (' .. fix.result .. ')')
-   ace, fix = harvest_case(off('harvest_crop_gone_ace'), 'replaced'), harvest_case({}, 'replaced')
-   expect(ace.result == 'ok' and ace.harvested == 'other_crop@3,4x1', '119: ACE: the field\'s crop replaced during the animation: the other crop is harvested (' .. ace.harvested .. ')')
-   expect(fix.result == 'ok' and fix.harvested == '' and not fix.dropped and fix.n.gone == 1, '119: fixed: not harvested (' .. fix.harvested .. ')')
-   ace, fix = harvest_case(off('harvest_crop_gone_ace'), 'uncropped'), harvest_case({}, 'uncropped')
-   expect(ace.result ~= 'ok' and ace.harvested == '', '119: ACE: the crop lost its crop component during the animation: a script error (' .. ace.result .. ')')
-   expect(fix.result == 'ok' and fix.harvested == '' and not fix.dropped and fix.n.gone == 1, '119: fixed: no crop component: not harvested, no error (' .. fix.result .. ')')
-   local sd = harvest_case({}, 'stays', shifted(A .. '/monkey_patches/ace_harvest_crop_adjacent.lua'))
-   expect(stood_down(sd.status), '119: a changed ACE file stands it down: ' .. tostring(sd.status))
-   -- D.0 (2026-12-12): the other mod installs first; ours takes the slot from its fix (the same fix) and never calls it
-   local V1464 = 'aoc/patches/v1464_harvestguard.lua'
-   local tk = harvest_case({}, 'destroyed', nil, V1464)
-   expect(tk.status == nil and tk.asked == 0 and tk.result == 'ok' and tk.harvested == '' and tk.n.gone == 1
-          and tk.log:find('; with another mod\'s fix present: ours replaced its fix of the same bug (v1464_harvestguard.lua) in the slot', 1, true) ~= nil,
-          '119 with the other mod first: ours takes the slot from the twin, never calls it (' .. tostring(tk.status) .. ', the twin called ' .. tk.asked .. 'x, ' .. tk.result .. ')')
-   local tks = harvest_case({}, 'stays', nil, V1464)
-   expect(tks.status == nil and tks.asked == 0 and tks.harvested == 'crop@3,4x1', '119 with the other mod first: the crop stays: harvested as ACE does')
-   local tku = harvest_case({}, 'uncropped', nil, V1464)
-   expect(tku.asked == 0 and tku.result == 'ok' and tku.harvested == '', '119 with the other mod first: no crop component: not harvested, no error')
-   local tkd = harvest_case({}, 'stays', shifted(A .. '/monkey_patches/ace_harvest_crop_adjacent.lua'), V1464)
-   expect(stood_down(tkd.status), '119 with the other mod first, a changed ACE file under the twin: stands down: ' .. tostring(tkd.status))
-   local om = harvest_case({}, 'stays', nil, 'other_mod/harvest.lua')
-   expect(stood_down(om.status) and om.asked == 1, '119: another mod\'s function in the slot: stands down: ' .. tostring(om.status))
 end
 
 -- 120 ---------------------------------------------------------------------------------------------------------------------
@@ -1165,7 +1017,7 @@ do
    world({})
    local m = load_mod()
    local order_block = MOD_SRC:match('local ORDER = (%b{})') or ''
-   local names = { 'projectile_offworld_target', 'fish_trap_setup_destroyed', 'harvest_crop_gone_ace', 'water_top_layer_height_ace',
+   local names = { 'projectile_offworld_target', 'water_top_layer_height_ace',
                    'sleep_alarm_sweep_ace', 'reembark_pets_release', 'vine_season_first_model',
                    'engineer_recipe_texts', 'elbezar_return_edge' }
    local missing = {}
@@ -1174,7 +1026,7 @@ do
          missing[#missing + 1] = name
       end
    end
-   expect(#missing == 0, 'all 9 in LATE_FIXES, APPLY and ORDER (missing: ' .. table.concat(missing, ', ') .. ')')
+   expect(#missing == 0, 'all 7 in LATE_FIXES, APPLY and ORDER (missing: ' .. table.concat(missing, ', ') .. ')')
 end
 
 print(string.format('%d passed, %d failed', passes, fails))

@@ -1,0 +1,58 @@
+<!DOCTYPE html>
+<!-- page_fixes_test.cpp "popups": four rows of icons with item pop-ups, made as the game and ACE make them. -->
+<html><head><style>
+body { margin: 0; overflow: hidden; font: 14px sans-serif; }
+.ic { position: absolute; width: 40px; height: 40px; background: #364; box-sizing: border-box; border: 2px solid #111; }
+.ic .in { width: 20px; height: 20px; margin: 8px; background: #9c6; }
+.tooltipster-base { position: absolute; left: 0; top: 0; pointer-events: none; }
+.tooltipster-fade { opacity: 0; transition-property: opacity; }
+.tooltipster-fade-show { opacity: 1; }
+</style>
+<script src="/test/jquery.js"></script></head><body>
+<script src="/test/tooltipster.js"></script><script src="/test/pointer_leave.js"></script>
+<script>
+function text(k, i) { return $('<div>row ' + k + ' item ' + i + ', some longer text for the pop-up</div>'); }
+// the tooltip's own content callback: the content is made when it opens
+function options(gen, more) {
+   return $.extend({ content: ' ', functionBefore: function (inst, proceed) {
+      if (inst && inst.data('tooltipster')) { inst.tooltipster('content', gen()); proceed(); }
+   } }, more || {});
+}
+function open($x, gen, more) { if ($x.data('tooltipster')) { $x.tooltipster('destroy'); } $x.tooltipster(options(gen, more)); }
+// the base game's way: made at the first mouseover of each icon
+function stockWay($e, gen) { $e.one('mouseover.t', function () { open($(this), gen); $(this).tooltipster('show'); }); }
+// ACE's way: one handler on the row, made again at every mouseover, optionally shown after a delay
+function aceWay($row, gen, delay) {
+   $row.on('mouseover.t', '.ic', function () {
+      var $x = $(this);
+      open($x, function () { return gen($x.index()); }, delay ? { delay: delay } : null);
+      if (!delay) { $x.tooltipster('show'); return; }
+      var timer = setTimeout(function () { if ($x.hasClass('tooltipstered')) { $x.tooltipster('show'); } }, delay);
+      $x.one('mouseout.t', function () { clearTimeout(timer); });
+   });
+}
+var rows = [];
+for (var k = 0; k < 4; k++) {
+   rows[k] = $('<div>').appendTo('body');
+   for (var i = 0; i < 8; i++) {
+      (function (k, i) {
+         var $e = $('<div class="ic"><div class="in"></div></div>').css({ left: 40 + 60 * i, top: 180 + 60 * k }).appendTo(rows[k]);
+         if (k === 0) { $e.tooltipster({ content: text(0, i) }); }
+         if (k === 1) { stockWay($e, function () { return text(1, i); }); }
+      })(k, i);
+   }
+}
+aceWay(rows[2], function (i) { return text(2, i); });
+aceWay(rows[3], function (i) { return text(3, i); }, 300);
+// rows 1 - 3: the inside of the icons is redrawn all the time (an interface update)
+setInterval(function () { for (var k = 1; k < 4; k++) { rows[k].children().each(function () { this.innerHTML = '<div class="in"></div>'; }); } }, 70);
+function post() {
+   var sent = window.stonehearthExpandedPointerLeave ? window.stonehearthExpandedPointerLeave.sent : 0;
+   fetch('/test/state', { method: 'POST', body: 'open=' + $('.tooltipster-base').length + ' sent=' + sent });
+}
+document.addEventListener('keydown', function (e) {
+   if (e.keyCode === 119) { post(); }                                    // F8: tell
+   if (e.keyCode === 120) { $('.tooltipstered').each(function () { try { $(this).tooltipster('hide'); } catch (x) {} }); }   // F9: close all
+});
+post();
+</script></body></html>

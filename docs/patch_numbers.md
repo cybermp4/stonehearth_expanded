@@ -8,7 +8,7 @@ this file and in the patch files; skip any number already listed.
 
 | Numbers | Branch | Worktree | What |
 |---|---|---|---|
-| 1-205 | main and earlier branches | - | see the patch files |
+| 1-205 | main and earlier branches | - | see the patch files; 5, 11, 14-17, 37, 40, 42, 54, 118, 119, 126, 150, 151 removed in 1.1.2 (docs\ace_0.9.6.23b_review.md); never reuse a number |
 | 206-213 | aoc-gp-ace (2026-12-05) | C:\Dev\StonehearthPerf-aoc-gp-ace | ACE gameplay fixes of bugs AOC fixes (docs\aoc_gameplay_fixes_ace.md) |
 | 299 | aoc-gp-stock (2026-12-05) | C:\Dev\StonehearthPerf-aoc-gp-stock | the ACE half of the stock gameplay fixes (docs\aoc_gameplay_fixes_stock.md); taken from the top of the free range (coordinator's rule for parallel branches); 214-298 stay free: the next claim in order is 214, not 300 |
 | 214 | main (2026-12-11) | - | 1.1 roadmap items (section "main, 1.1 roadmap items" below) |
@@ -18,8 +18,8 @@ this file and in the patch files; skip any number already listed.
 
 | PATCH | Switch (mods.stonehearth.stonehearth_expanded_...) | Bug |
 |---|---|---|
-| 206 | level_titles_event | V-1375 total-level titles never given |
-| 207 | consumable_ready_check | V-1486 an equipped consumable used without the readied item / condition |
+| 206 | level_titles_event | V-1375 total-level titles never given (removed in 1.1.2: ACE 0.9.6.23b has it) |
+| 207 | consumable_ready_check | V-1486 an equipped consumable used without the readied item / condition (removed in 1.1.2: ACE 0.9.6.23b has it) |
 | 208 | errand_valid_window | V-1104 restock errand validation window in milliseconds |
 | 209 | npc_entity_gear | V-665 Thorulf and Karuna without their gear |
 | 210 | shop_alias_targets | V-648 ACE shop aliases that do not exist |

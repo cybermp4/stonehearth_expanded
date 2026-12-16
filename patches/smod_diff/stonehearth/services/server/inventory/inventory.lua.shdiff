@@ -1,8 +1,10 @@
 SHEXPDIFF 1
 base 269479174E59BC221B9D21166079C712055EFD818CCE30AF90A08887580A31D3 1539
-result 4C3FDACC4B0E6C8764082B375F5977FB871DE273C1B36D5589B9649CE9072779 1539
+result 2782CA639CB677E7CABFE8F97BA382BB195DA9BB9128DA9F2C86D65752AA008A 1539
 @ 11 1 1
 local stonehearth_expanded_baked_ok, stonehearth_expanded_baked = pcall(require, 'stonehearth.stonehearth_expanded.baked') stonehearth_expanded_baked_ok = stonehearth_expanded_baked_ok and type(stonehearth_expanded_baked) == 'table'   -- [stonehearth_expanded] (the game's require answers nil for a missing module: radiant/lib/env.lua:45-74)
+@ 998 1 1
+   return item and item:is_valid() and self._container_for[item:get_id()] or nil  -- a destroyed item has no id, so no container
 @ 1054 1 1
          self:remove_item(iconic:get_id()) if stonehearth_expanded_baked_ok then stonehearth_expanded_baked.ran('alternate_form_remove', 'the other form of an added item left the inventory (stock inventory.lua:1046-1067)') end   -- [stonehearth_expanded] alternate_form_remove: stock passed the entity; remove_item takes an id (:615), so the other form was never removed
 @ 1062 1 1

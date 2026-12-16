@@ -27,7 +27,7 @@ $Work = Norm $Work; $Source = Norm $Source
 if ((& $Cli --version 2>&1 | Out-String).Trim() -notmatch ' dev$') { throw 'not a dev launcher build (SHEXP_TEST_NO_GAME is dev-only)' }
 if (Get-Process Stonehearth, Stonehearth_Expanded -ErrorAction SilentlyContinue) { throw 'a Stonehearth game is running: the test window would pop up over it. Run this when nobody plays.' }
 if (Get-Process StonehearthExpanded -ErrorAction SilentlyContinue) { throw 'a launcher window is open: close it first (one window at a time)' }
-$G = "$Work\gui_game"; $P = "$Work\gui_payload"; $ReportDir = "$Work\gui_reports"; $BackupDir = "$Work\gui_save_backups"; $DesktopDir = "$Work\gui_desktop"
+$G = "$Work\gui_game"; $P = "$Work\gui_payload"; $PayloadDir = $P; $ReportDir = "$Work\gui_reports"; $BackupDir = "$Work\gui_save_backups"; $DesktopDir = "$Work\gui_desktop"
 # a fixture ACE as Workshop item (dev builds read SHEXP_TEST_WORKSHOP_DIR instead of Steam's libraries): the window and
 # the --cli runs below see ACE installed and on, whatever this PC has
 $WorkshopAce = "$Work\gui_workshop_ace"
@@ -773,7 +773,7 @@ try {
     $from = (LogText).Length; Press $p 'Main' 'Settings'
     $shown = WaitLogText $from 'window shows: Settings: [^\r\n]*' 10
     Check ($shown -and $shown -notmatch '\bFixes\b|\bEdit|Recommended|features\.user') "player Settings: no Fixes row, no Edit / Recommended buttons ($shown)"
-    Check ($shown -match 'Repair' -and $shown -match 'Uninstall' -and $shown -match 'Lower memory use' -and $shown -match "Steam's Play button" -and $shown -match 'Close the launcher when the game is ready') 'player Settings keep Repair, Uninstall, Lower memory use, Steam''s Play button and the launcher options'
+    Check ($shown -match 'Repair' -and $shown -match 'Uninstall' -and $shown -match 'Lower memory use' -and $shown -notmatch "Steam's Play button" -and $shown -match 'Close the launcher when the game is ready') "player Settings keep Repair, Uninstall, Lower memory use and the launcher options; Steam's Play button needs no choice ($shown)"
     # user 2026-11-23: the game folder is shown in Settings (not on the main page), with Open folder (Explorer: logged here)
     Check ($shown -match '\bGame folder\b' -and $shown -match '\bOpen folder\b') 'player Settings show the game folder with Open folder'
     $from = (LogText).Length; PressSettings $p 'Open folder'
@@ -812,7 +812,7 @@ try {
     Check ($p.WaitForExit(5000)) 'the window closes'
     Remove-Item -LiteralPath $SGg -Recurse -Force
 
-    "== window 1d: Settings -> Steam's Play button: Set it for me / Remove, on FIXTURE Steam accounts (user 2026-11-23; never the real Steam)"
+    "== window 1d: Steam's Play button opens the launcher, set by INSTALL and at the launcher's start, on FIXTURE Steam accounts (GitHub issue 20; never the real Steam)"
     # a fixture Steam folder: 101 has Stonehearth without launch options (LF), 202 with options of its own (CRLF, quotes),
     # 303 without Stonehearth; SHEXP_TEST_STEAM_RUNNING=1 stands in for a running Steam ("Close Steam now" is simulated)
     $SF = "$Work\gui_steam"; RemoveScratch $SF
@@ -831,39 +831,74 @@ try {
     function SameBytes([string] $id) { $b = [IO.File]::ReadAllBytes("$SF\userdata\$id\config\localconfig.vdf"); ($b.Length -eq $origB[$id].Length) -and -not (Compare-Object $b $origB[$id] -SyncWindow 0) }
     function Esc([string] $v) { $v.Replace('\', '\\').Replace('"', '\"') }
     $exeL = "$G\stonehearth_expanded\StonehearthExpanded.exe"; $ours = "`"$exeL`" %command%"
-    $p = OpenWindow $NoDiscordPre '1' $false @{ SHEXP_TEST_STEAM_DIR = $SF; SHEXP_TEST_STEAM_RUNNING = '1' }
+    [void][IO.Directory]::CreateDirectory("$SF\steamapps")
+    [IO.File]::WriteAllText("$SF\steamapps\appmanifest_253250.acf", "`"AppState`"`n{`n`t`"appid`"`t`"253250`"`n`t`"installdir`"`t`"$(Esc $G)`"`n}`n")
+    $steamOn = @{ SHEXP_TEST_STEAM_DIR = $SF; SHEXP_TEST_STEAM_RUNNING = '1' }; $steamOff = @{ SHEXP_TEST_STEAM_DIR = $SF; SHEXP_TEST_STEAM_RUNNING = '0' }
+    # (built in steps: a quoted text inside $() inside a quoted text loses its inner quotes in Windows PowerShell)
+    $want101 = '"' + (Esc $ours) + '"'; $want202 = '"' + (Esc ($ours + ' -windowed "-x=a b"')) + '"'
+    function IsSet { (SteamText '101').Contains($want101) -and (SteamText '202').Contains($want202) -and (SameBytes '303') }
+    function PutBack { foreach ($k in $steamOff.Keys) { Set-Item "Env:\$k" $steamOff[$k] }; try { & $Cli --cli launch-option remove --game $G 2>&1 | Out-Null } finally { foreach ($k in $steamOff.Keys) { Remove-Item "Env:\$k" } } }
+    # an install that was killed: the window then offers INSTALL from the payload it has
+    function KillInstall { $env:SHEXP_TEST_FAULT = 'install-payload'; try { & $Cli --cli install --no-backup --game $G --payload $PayloadDir 2>&1 | Out-Null } catch { } finally { Remove-Item Env:\SHEXP_TEST_FAULT } }
+    $p = OpenWindow $NoDiscordPre '1' $false $steamOn
+    Check (WaitLog $script:WinFrom 'steam launch option: to be set, but Steam is running' 10) 'the launcher starts with Steam open: it waits, nothing is asked'
     $from = (LogText).Length; Press $p 'Main' 'Settings'
     $shown = WaitLogText $from 'window shows: Settings: [^\r\n]*' 10
-    Check ($shown -match 'Set it for me' -and $shown -match '\bCopy\b') "Settings: Steam's Play button offers Set it for me and Copy ($shown)"
-    $from = (LogText).Length; PressSettings $p 'Set it for me'
-    $ask = WaitLogText $from 'window message: Steam is running[^\r\n]*' 10
-    Check ($ask -match 'Close Steam now' -and $ask -match 'writes them back when it closes') "Steam running: it asks first and offers Close Steam now ($ask)"
+    Check ($shown -and $shown -notmatch "Steam's Play button|Set it for me|\bCopy\b") "Settings has no choice for Steam's Play button any more ($shown)"
     Check ((SameBytes '101') -and (SameBytes '202')) 'nothing written while Steam runs'
-    $from = (LogText).Length; Press $p 'Message' 'Close Steam now'
-    $done = WaitLogText $from "window message: Steam's Play button: [^\r\n]*" 20
-    Check (WaitLog $from 'TEST: Steam not really asked to close' 5) 'Close Steam now: simulated in the test (the real Steam is never closed by a dev build)'
-    Check ($done -match 'Done: ' -and $done -match 'Account 101: set' -and $done -match 'Account 202: set' -and $done -notmatch 'Account 303') "Set it for me: both accounts with Stonehearth set, the other one untouched ($done)"
-    $t101 = SteamText '101'; $line101 = "`t`t`t`t`t`t`"LaunchOptions`"`t`t`"$(Esc $ours)`"`n"
-    Check ($t101.Contains($line101) -and $t101.Replace($line101, '') -eq $acc['101']) 'account 101: exactly one line added in Stonehearth''s block (the launcher, %command%), every other byte as before'
-    $t202 = SteamText '202'; $want202 = "$ours -windowed `"-x=a b`""
-    Check ($t202 -eq $acc['202'].Replace("`"-windowed \`"-x=a b\`"`"", "`"$(Esc $want202)`"")) 'account 202: only the value changed, the player''s own options kept after %command% (CRLF kept)'
-    Check (SameBytes '303') 'account 303 (no Stonehearth): not touched'
-    $baks = @(Get-ChildItem -LiteralPath $SF -Recurse -Filter 'localconfig.vdf.shexp_*.bak')
-    Check ($baks.Count -eq 2 -and @($baks | Where-Object { -not (Compare-Object ([IO.File]::ReadAllBytes($_.FullName)) $origB[$_.Directory.Parent.Name] -SyncWindow 0) }).Count -eq 2) "a copy of each changed file next to it, byte for byte the original ($($baks.Count))"
+    CloseWindow $p; Check ($p.WaitForExit(5000)) 'the window closes'
+    $p = OpenWindow $NoDiscordPre '1' $false $steamOff
+    Check ((WaitLog $script:WinFrom 'steam launch option: set by the launcher' 10) -and (IsSet)) 'the launcher starts with Steam closed: both accounts with Stonehearth set, their own options kept, the third untouched'
+    Shot $p 'steam_play_set_at_start'
+    CloseWindow $p; Check ($p.WaitForExit(5000)) 'the window closes'
+    PutBack
+    Check ((SameBytes '101') -and (SameBytes '202') -and (SameBytes '303')) 'put back: every file byte for byte as before'
+    foreach ($answer in 'Later', 'Close Steam now') {
+        KillInstall
+        $p = OpenWindow $NoDiscordPre '1' $false $steamOn
+        $from = (LogText).Length; Press $p 'Main' 'INSTALL'
+        $inst = WaitLogText $from 'window message: (Installed|Stopped|Error|Refused)[^\r\n]*' 120
+        Check ($inst -match '^window message: Installed' -and $inst -notmatch "Steam's Play button") "INSTALL with Steam open: installed ($inst)"
+        $from = (LogText).Length; Press $p 'Message' 'OK'
+        $ask = WaitLogText $from "window message: Steam's Play button: [^\r\n]*" 10
+        $shown = WaitLogText $from 'window rects: Message [^\r\n]*' 10   # ("window shows" comes only with a change of page: this is Message after Message)
+        Check ($ask -match 'Steam has to be closed for that' -and $shown -match 'Close Steam now' -and $shown -match 'Later' -and $shown -notmatch 'Set it for me|Not now') "then the one step that is left: Close Steam now or Later ($shown)"
+        if ($answer -eq 'Later') { Shot $p 'steam_play_one_step_left' }
+        $from = (LogText).Length; Press $p 'Message' $answer
+        if ($answer -eq 'Later') {
+            Check ((WaitLog $from 'window page: Main' 10) -and (SameBytes '101') -and (SameBytes '202')) 'Later: the main page, nothing written'
+        } else {
+            $done = WaitLogText $from "window message: Steam's Play button: [^\r\n]*" 20
+            Check (WaitLog $from 'TEST: Steam not really asked to close' 5) 'Close Steam now: simulated in the test (the real Steam is never closed by a dev build)'
+            Check ($done -match 'now opens this launcher' -and $done -match 'You can start Steam again' -and (IsSet)) "Close Steam now: set ($done)"
+            $from = (LogText).Length; Press $p 'Message' 'OK'
+            Check (WaitLog $from 'window page: Main' 10) 'OK: the main page'
+        }
+        CloseWindow $p; Check ($p.WaitForExit(5000)) 'the window closes'
+    }
+    PutBack; KillInstall
+    $p = OpenWindow $NoDiscordPre '1' $false $steamOff
+    PutBack   # (the start itself has set it: undone, so INSTALL has to do it)
+    $from = (LogText).Length; Press $p 'Main' 'INSTALL'
+    $inst = WaitLogText $from 'window message: (Installed|Stopped|Error|Refused)[^\r\n]*' 120
+    Check ($inst -match "^window message: Installed" -and $inst -match "Steam's Play button now opens this launcher" -and (IsSet)) "INSTALL with Steam closed: set as part of it, said in the Installed message ($inst)"
     $from = (LogText).Length; Press $p 'Message' 'OK'
-    $shown = WaitLogText $from 'window shows: Settings: [^\r\n]*' 10
-    Check ($shown -match '\bRemove\b' -and $shown -notmatch 'Set it for me') "Settings now offers Remove ($shown)"
-    $from = (LogText).Length; PressSettings $p 'Remove'
-    $rm = WaitLogText $from "window message: Steam's Play button: [^\r\n]*" 20
-    Check ($rm -match 'Account 101: put back' -and $rm -match 'Account 202: put back') "Remove: both put back ($rm)"
-    Check ((SameBytes '101') -and (SameBytes '202') -and (SameBytes '303')) 'after Remove every file is byte for byte as before'
-    Check (-not (Test-Path -LiteralPath "$G\stonehearth_expanded\steam_launch_option.json")) 'the record of the change is gone'
-    Check (@(Get-ChildItem -LiteralPath $SF -Recurse -Filter 'localconfig.vdf.shexp_*.bak').Count -eq 0) 'and the launcher''s copies of the files are gone (security review 2026-11-23)'
-    $from = (LogText).Length; Press $p 'Message' 'OK'
-    $shown = WaitLogText $from 'window shows: Settings: [^\r\n]*' 10
-    Check ($shown -match 'Set it for me') "Settings offers Set it for me again ($shown)"
-    CloseWindow $p
-    Check ($p.WaitForExit(5000)) 'the window closes'
+    Check (WaitLog $from 'window page: Main' 10) 'OK: the main page, no question'
+    # uninstall: "Close Steam now" comes first (the uninstall itself: window 6, offline_test)
+    CloseWindow $p; Check ($p.WaitForExit(5000)) 'the window closes'
+    $p = OpenWindow $NoDiscordPre '1' $false $steamOn
+    $from = (LogText).Length; Press $p 'Main' 'Settings'; [void](WaitLog $from 'window page: Settings' 10)
+    $from = (LogText).Length; PressSettings $p "Uninstall$([char]0x2026)"; [void](WaitLog $from 'window page: Uninstall' 10)
+    Shot $p 'steam_play_uninstall_page'
+    $from = (LogText).Length; Press $p 'Uninstall' 'Uninstall'
+    $ask = WaitLogText $from 'window message: Steam is running[^\r\n]*' 10
+    $shown = WaitLogText $from 'window shows: Message: [^\r\n]*' 10
+    Check ($ask -match 'put Stonehearth.s launch option back' -and $shown -match 'Close Steam now' -and $shown -match 'Uninstall anyway' -and $shown -match 'Cancel') "Uninstall with Steam open: asks first ($shown)"
+    $from = (LogText).Length; Press $p 'Message' 'Cancel'
+    Check (WaitLog $from 'window page: Uninstall' 10) 'Cancel: back on the Uninstall page'
+    CloseWindow $p; Check ($p.WaitForExit(5000)) 'the window closes'
+    PutBack
+    Check ((SameBytes '101') -and (SameBytes '202') -and (SameBytes '303') -and -not (Test-Path -LiteralPath "$G\stonehearth_expanded\steam_launch_option.json")) 'put back: every file byte for byte as before, the record gone'
 
     "== window 1e: Settings -> Saves…: the save backups' folder, Change… (a FIXTURE folder, no picker shown) and Default (user 2026-11-23)"
     # SHEXP_TEST_PICK_FOLDER (dev builds) is the folder the picker would return; SHEXP_TEST_BACKUP_DIR still wins for the

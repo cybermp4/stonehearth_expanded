@@ -156,8 +156,8 @@
 --                   catalogue D1) the wait after failed path searches (up to 30 s) was counted per AI action, so
 --                   unreachable items delayed searches for reachable ones; it is now counted per destination.
 --   nearby_search_early_finish (on by default, GAMEPLAY, rare; off: mods.stonehearth_expanded_bugfix.nearby_search_early_finish = false; our finding
---                   under catalogue C11, not the other mod's fix; stock games: ACE overrides the file, see stonehearth_expanded_ace
---                   PATCH 37) a restock nearby-item search that had already ended still started a storage search (which
+--                   under catalogue C11, not the other mod's fix; games without ACE: ACE overrides
+--                   the file and fixed the same in 0.9.6.23b) a restock nearby-item search that had already ended still started a storage search (which
 --                   could add a late item to the errand) or a 30-minute timeout; now it starts neither.
 --   social_value_missing (catalogue E16) the talk-starting AI action read the social_satisfaction
 --                   resource unchecked, so a creature whose social component has no such resource failed on each of its
@@ -206,8 +206,8 @@
 --   blueprint_fixup_nil (on by default, error path; off: mods.stonehearth_expanded_bugfix.blueprint_fixup_nil = false; forum 2b #10) a saved blueprint
 --                   without its component stopped every service after building at load (seasons, weather, ...); now it is
 --                   skipped and logged. blueprint_bid_ge (on by default, changes ids) bumps the next id past a bid equal to it.
---   immigrant_fallback_restore (mods.stonehearth_expanded_bugfix.immigrant_fallback_restore = false; default true; forum 2b #12; ACE's lone
---                   wanderer: stonehearth_expanded_ace PATCH 54, the same key) an immigrant search resumed after a load
+--   immigrant_fallback_restore (mods.stonehearth_expanded_bugfix.immigrant_fallback_restore = false; default true; forum 2b #12; ACE fixed
+--                   its lone wanderer the same way in 0.9.6.23b) an immigrant search resumed after a load
 --                   used a nil fallback spot; now the spot is worked out again as start() does.
 --   pasture_feed_spot (on by default, error path; off: mods.stonehearth_expanded_bugfix.pasture_feed_spot = false; forum 2b #13; ACE games:
 --                   stonehearth_expanded_ace PATCH 55, the same key) feed dropped outside its pasture now goes by its centre.
@@ -319,7 +319,7 @@
 --                   that made no task (stock _issue_command_to_unit's silent returns: a task record already there, no
 --                   task group), the order path's search (time to solved, restarts, exhausted) and order spots the
 --                   topology does not connect. A report every 5 min; nothing changes. ACE's half: its PATCH 111.
---   kite_finish     (GAMEPLAY OPTION, ON by default since 2026-12-05: Settings > Gameplay "Ranged kiting";
+--   kite_finish     (GAMEPLAY OPTION, ON by default since 2026-12-05: Settings > Gameplay "Expanded's Ranged Kiting";
 --                   mods.stonehearth_expanded_bugfix.kite_finish = false to turn off; user yes 2026-12-04 + 12-05, item 29)
 --                   a ranged unit's kite walk away from a melee target within 10 blocks holds its next shot until the
 --                   unit is 12 blocks from it, the walk ends, the target changes or the unit leaves its leash, at most
@@ -5343,7 +5343,7 @@ end
 
 -- GUARD nearby_search_early_finish (on by default, GAMEPLAY, rare: a finished search stops adding items) -------------------------
 -- Our own finding while checking catalogue C11 (: its script error is in stock get_nearby_items_action.lua
--- and is NOT fixed here; ACE overrides this file, ACE games: stonehearth_expanded_ace PATCH 37). Stock
+-- and is NOT fixed here; ACE overrides this file and ended the same leftovers in 0.9.6.23b). Stock
 -- nearby_item_search.lua (the restock director's search for extra items next to the one it restocks) can end its search
 -- and still start or keep work for it:
 --  - the source's own storage: _exhausted_ground_item_finder (36-69) looks into the source itself first (62-64); when that
@@ -5370,7 +5370,7 @@ local function fix_nearby_search_early_finish()
    if not same_span(NIS.__init, NEARBY_FILE, 7, 30) or not same_span(NIS.destroy, NEARBY_FILE, 32, 34)
          or not same_span(NIS._exhausted_ground_item_finder, NEARBY_FILE, 36, 69) or not same_span(NIS._search, NEARBY_FILE, 71, 88)
          or not same_span(NIS._done_searching, NEARBY_FILE, 103, 109) or not same_span(NIS._cleanup, NEARBY_FILE, 111, 124) then
-      return 'NearbyItemSearch is not the stock one (' .. NEARBY_FILE .. ':7-88, 103-124; ACE games: stonehearth_expanded_ace nearby_search_early_finish)'
+      return 'NearbyItemSearch is not the stock one (' .. NEARBY_FILE .. ':7-88, 103-124; ACE games: the file is ACE\'s there, fixed in 0.9.6.23b)'
    end
    local stock_init, stock_destroy, stock_search, stock_done = NIS.__init, NIS.destroy, NIS._search, NIS._done_searching
    local n = { searches = 0, late = 0, skipped = 0, timers = 0 }
@@ -9242,7 +9242,7 @@ end
 --  callers go on without planning. A plan that fails counts as tried too. The restock errand is not taken
 --  (start_thinking gives no output, no errand is leased) while the backpack is full, or the hands hold an item that
 --  would fill it (the errand's pickup step could not think: stock pickup_item_into_backpack_action.lua 16-21; the
---  consider timeout would fail the errand for every hauler; ACE's PATCH 16 lets ACE's think pass, the gate is first),
+--  consider timeout would fail the errand for every hauler; ACE 0.9.6.23b lets its own think pass, the gate is first),
 --  and for at most GATE of game time while the citizen carries something or has items no unload has tried within RETRY,
 --  so the idle unload comes first (no errand is held during the walks); a busy worker that does not idle within GATE
 --  takes the errand with the items in its backpack: step 3 does not walk (switch backpack_to_storage_errand_stay, on by

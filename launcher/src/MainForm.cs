@@ -439,6 +439,9 @@ public class MainForm : Form {
         // before the 1.0 release; until then the game started at once unless a newer release was known). PLAY passes
         // Steam's arguments on (DoPlay); a newer release shows UPDATE with the rising PLAY, as in any start.
         if (m != null && m.Installed && ctx.SteamCommand != null) Log.W("steam play: the window waits for PLAY");
+        // Steam's Play button: still to be set (an install with Steam open, a moved game)? Only while Steam is closed; said in
+        // the status line (user 2026-12-06)
+        if (m != null && m.Installed && ctx.LaunchOptionAuto(m) == SteamConfig.Auto.Done) { status = LoDone; Invalidate(); }
         // the last game session ended unexpectedly (pre-beta idea 1: the game's session marker or Windows' crash record):
         // offer a bug report with the crash dumps preselected; asked once per session (the record is marked)
         if (m != null && m.Installed && startPage == null) {
@@ -779,25 +782,6 @@ public class MainForm : Form {
                                                                                          : L.T("ui.set_lowmem_desc", "PLAY starts a lower-memory copy of Stonehearth.exe"));
         OptionRow(g, ref y, L.T("ui.set_lowmem", "Lower memory use"), desc, 400,
                   note != null ? Color.FromArgb(0xFF, 0xC0, 0x80) : (Color?)null);
-        // Steam's Play button (S2): "Set it for me" writes the launch option into Steam's settings (user 2026-11-23,
-        // SteamConfig.cs), "Remove" puts back what it changed; "Copy" for doing it by hand
-        string playButton = L.T("ui.steam_play_title", "Steam's Play button");
-        Button(Rc(x1 - 76, y + 2, 76, 32), L.T("ui.btn_copy", "Copy"), "grey", 13, () => {
-            // the clipboard can be held by another program (ExternalException): said, never a crash (review item 11)
-            try { Clipboard.SetText(ctx.LaunchOptionText(m)); }
-            catch (Exception e) { ShowMessage(playButton, L.F("ui.copy_failed", "Could not copy to the clipboard ({0}). Type this into Steam's launch options instead:", e.Message) + "\n\n" + ctx.LaunchOptionText(m), () => Go(Page.Settings)); return; }
-            ShowMessage(playButton, L.T("ui.copied", "Copied. In Steam: right-click Stonehearth → Properties → General → Launch options, paste it there.") + "\n\n" + ctx.LaunchOptionText(m) +
-                "\n\n" + L.T("ui.copied_after", "Steam's Play button then starts Stonehearth through this launcher. Remove the text again before you uninstall Stonehearth Expanded."), () => Go(Page.Settings));
-        }, !Platform.IsWine);   // Wine / Proton: a Windows path in Linux Steam's launch options breaks its Play (Platform.cs)
-        if (launchOptOurs) Button(Rc(x1 - 76 - 8 - 118, y + 2, 118, 32), L.T("ui.btn_remove", "Remove"), "grey", 13, () => DoLaunchOptionRemove(() => Go(Page.Settings)), !busy);
-        else Button(Rc(x1 - 76 - 8 - 118, y + 2, 118, 32), L.T("ui.btn_set_for_me", "Set it for me"), "grey", 13, () => DoLaunchOptionSet(() => Go(Page.Settings)), !busy && m.Installed && launchOptStatus != "set" && !Platform.IsWine);
-        string los = Platform.IsWine && !launchOptOurs ? L.T("ui.lo_wine", "Not needed under Wine / Proton: Steam's Play starts Expanded")
-                   : launchOptStatus == "set" ? L.T("ui.lo_set", "Set: starts the game through this launcher")
-                   : launchOptStatus == "set for some accounts" ? L.T("ui.lo_some", "Set for some of your Steam accounts")
-                   : launchOptStatus == "set by something else" ? L.T("ui.lo_other", "Set by another tool (left as it is)")
-                   : launchOptStatus == "no Steam account has Stonehearth" ? L.T("ui.lo_no_account", "Not set (Stonehearth not in Steam's settings)")
-                   : L.T("ui.lo_not_set", "Not set: Steam starts Expanded without this launcher");
-        OptionRow(g, ref y, playButton, los, 250);
         // the game folder (user 2026-11-23: here, not on the main page): read only, with Open folder. The player's Settings
         // has the room (no Fixes row); dev builds show it in the footer line instead
         if (PlayerUi) {
@@ -998,7 +982,7 @@ public class MainForm : Form {
         Body(g, L.T("ui.uninstall_intro", "Every game file goes back to stock (checked byte for byte). All Stonehearth Expanded files are removed, including the launcher. Your saves are not touched."), Rc(x0, y, x1 - x0, 80), 12.5f);
         y += 86;
         Check(ref y, L.T("ui.uninstall_keep_logs", "Keep the logs for a bug report (stonehearth_expanded\\logs)"), keepLogs, v => keepLogs = v, x0);
-        if (launchOptOurs) Body(g, L.T("ui.uninstall_lo_ours", "The Steam launch option set by \"Set it for me\" is put back too (Steam must be closed for that)."), Rc(x0, y + 2, x1 - x0, 36), 11.5f, Color.FromArgb(0xFF, 0xC0, 0x80));
+        if (launchOptOurs) Body(g, L.T("ui.uninstall_lo_ours", "Steam's Play button is put back as it was too (Steam must be closed for that)."), Rc(x0, y + 2, x1 - x0, 36), 11.5f, Color.FromArgb(0xFF, 0xC0, 0x80));
         else if (launchOptSet) Body(g, L.T("ui.uninstall_lo_other", "Also remove the Stonehearth launch option in Steam afterwards, or Steam's Play will fail."), Rc(x0, y + 2, x1 - x0, 36), 11.5f, Color.FromArgb(0xFF, 0xC0, 0x80));
         Button(Rc(x0, 60 + 320 - 58, 150, 40), L.T("ui.btn_uninstall_now", "Uninstall"), "red", 16, DoUninstall, !busy);
         Button(Rc(x1 - 110, 60 + 320 - 58, 110, 40), L.T("ui.btn_cancel", "Cancel"), "grey", 15, () => Go(Page.Settings), !busy);
@@ -1199,14 +1183,12 @@ public class MainForm : Form {
     }
 
     // ------------------------------------------------------------------ actions
-    bool launchOptSet;
-    string launchOptStatus = "not set";   // SteamConfig.Status, read on each visit of Settings / Uninstall (never per paint)
-    bool launchOptOurs;                   // "Set it for me" changed Steam's settings (a record in stonehearth_expanded\): Remove / Uninstall put it back
+    bool launchOptSet;                    // (both read when the Uninstall page opens, never per paint)
+    bool launchOptOurs;                   // the launcher changed Steam's settings (a record in stonehearth_expanded\): Uninstall puts it back
     bool haveShortcut;                    // our desktop shortcut is there (Settings' Desktop shortcut row; read when the page opens)
     void Go(Page p) {
         if ((p == Page.Settings || p == Page.Uninstall) && m != null) {
             try { launchOptSet = ctx.LaunchOptionSet(m); } catch { launchOptSet = false; }
-            launchOptStatus = ctx.LaunchOptionStatus(m);
             launchOptOurs = m.Installed && SteamConfig.Load(m.Sh).Changes.Count > 0;
             haveShortcut = m.Installed && AppContext_.HasOurShortcut(m);
         }
@@ -1300,10 +1282,13 @@ public class MainForm : Form {
             try { AppContext_.CreateShortcut(m); status = ReadyStatus(m.Ace()) + L.T("ui.shortcut_created_suffix", "; desktop shortcut created"); } catch (Exception e) { status = L.F("ui.shortcut_failed", "Could not make the desktop shortcut: {0}", e.Message); }
             AfterInstalled();
         } });
-        Run(L.T("ui.installing", "Installing…"), () => { m.Progress = SetStatus; m.Install(payload, ctx.ExeDir); }, () => {
+        var lo = SteamConfig.Auto.Nothing;   // Steam's Play button is part of the install (Steam open: AfterInstalled asks)
+        Run(L.T("ui.installing", "Installing…"), () => { m.Progress = SetStatus; m.Install(payload, ctx.ExeDir); lo = ctx.LaunchOptionAuto(m); }, () => {
+            steamPlayLeft = lo == SteamConfig.Auto.SteamRuns;
             status = ReadyStatus(m.Ace()); sub = "";   // (L12: no install path on the main page; Settings shows the game folder)
             ShowMessage(L.T("ui.installed_title", "Installed"), L.T("ui.installed_in", "Stonehearth Expanded is installed in") + "\n" + WrapPath(m.Sh) + "\n\n" + saved + (m.InstallNotice != null ? m.InstallNotice + "\n\n" : "") +
                 (m.MoveLines.Count > 0 ? string.Join("\n", m.MoveLines) + "\n\n" : "") +
+                (lo == SteamConfig.Auto.Done ? LoDone + "\n\n" : "") +
                 // a setup install keeps this folder (its uninstaller, the payload the next update reads): only the
                 // downloaded setup file may go; an unzipped release folder may go as a whole
                 (AppContext_.SetupFolder(ctx.ExeDir)
@@ -1312,69 +1297,37 @@ public class MainForm : Form {
                 AfterInstalled, extra.ToArray());
         });
     }
-    // After the Installed message: Steam's Play button, asked ONCE per install (user 2026-11-23: opt-in, never silent)
+    // Steam's Play button opens this launcher: Install sets it (user 2026-12-06, GitHub issue 20: no choice, no Settings row;
+    // SteamConfig.Auto). Steam must be closed for that, so with Steam open one step is left after the Installed message:
+    // close it now, or later (then the launcher's next start while Steam is closed does it)
+    bool steamPlayLeft;
+    static string LoDone { get { return L.T("ui.lo_done", "Steam's Play button now opens this launcher."); } }
     void AfterInstalled() {
-        // (an elevated launcher does not change Steam's settings: asked at the next normal start instead, M2)
-        if (Elevation.Elevated()) { Go(Page.Main); return; }
-        // (Wine / Proton: never asked, the launcher does not set it there; Platform.cs)
-        if (Platform.IsWine) { Go(Page.Main); return; }
-        string st = ctx.LaunchOptionStatus(m);
-        if (m.S.LaunchOptionOffered || st == "set" || st == "set by something else" || st == "no Steam account has Stonehearth") { Go(Page.Main); return; }
-        m.S.LaunchOptionOffered = true; SaveSettings();
-        ShowAsk(L.T("ui.steam_play_title", "Steam's Play button"),
-            // (beta 3 A2: Steam's own Play already runs Stonehearth Expanded, our Lua DLL loads the hook; the launch option is
-            // only for players who want this launcher on every start)
-            L.T("ui.lo_ask_q", "Open this launcher every time you press Play in Steam?") + "\n\n" +
-            L.T("ui.lo_ask_text", "Steam's Play button already starts the game with Stonehearth Expanded. \"Set it for me\" makes it open this launcher " +
-            "first, for Lower memory use, start-up progress and error messages. Steam has to be closed for that (the launcher can " +
-            "close it). Settings → Steam's Play button → Remove puts it back exactly.") + "\n\n" +
-            L.T("ui.lo_ask_later", "Or leave Steam as it is. You can decide later in Settings."),
-            L.T("ui.btn_not_now", "Not now"), () => Go(Page.Main), new W { Text = L.T("ui.btn_set_for_me", "Set it for me"), Style = "grey", Click = () => DoLaunchOptionSet(() => Go(Page.Main)) });
+        Action main = () => Go(Page.Main);
+        if (!steamPlayLeft) { main(); return; }
+        steamPlayLeft = false;
+        AskCloseSteam(L.T("ui.steam_play_title", "Steam's Play button"),
+            L.T("ui.lo_ask", "One step is left: Steam's Play button should open this launcher, with Lower memory use, start-up progress and error messages. Steam has to be closed for that.") + "\n\n" +
+            L.T("ui.lo_ask_how", "\"Close Steam now\" asks Steam to exit and waits for it. \"Later\": the launcher does it at its next start while Steam is closed."),
+            L.T("ui.btn_later", "Later"), SetSteamPlay, main,
+            L.T("ui.lo_still_running", "Steam did not close within a minute. The launcher does it at its next start while Steam is closed."));
     }
-
-    // ---- Steam's Play button: "Set it for me" / "Remove" (SteamConfig.cs; Steam must be closed)
-    void DoLaunchOptionSet(Action back) {
-        if (!m.Installed) { ShowMessage(L.T("ui.steam_play_title", "Steam's Play button"), L.T("ui.lo_install_first", "Install Stonehearth Expanded first."), back); return; }
-        if (Elevation.Elevated()) { Log.W("elevated (run as administrator): refused Set it for me"); ShowMessage(L.T("ui.elevated_title", "Running as administrator"), Elevation.Text, back); return; }
-        if (SteamConfig.Running()) { AskCloseSteam(L.T("ui.close_steam_why_set", "Steam must be closed to set Stonehearth's launch option. It keeps its settings in memory and writes them back when it closes."), () => DoLaunchOptionSetNow(back), back); return; }
-        DoLaunchOptionSetNow(back);
-    }
-    void DoLaunchOptionSetNow(Action back) {
-        List<string> lines = null; string exe = AppContext_.InstalledLauncher(m);
-        Run(L.T("ui.lo_setting", "Setting Steam's launch option for Stonehearth…"), () => { lines = SteamConfig.Set(ctx.SteamDir, m.Sh, exe); }, () => {
-            bool any = SteamConfig.Load(m.Sh).Changes.Count > 0;
+    void SetSteamPlay() {
+        var r = SteamConfig.Auto.Nothing;
+        Run(L.T("ui.lo_setting", "Setting Steam's Play button…"), () => { r = ctx.LaunchOptionAuto(m); }, () =>
             ShowMessage(L.T("ui.steam_play_title", "Steam's Play button"),
-                (any ? L.T("ui.lo_done", "Done: Steam's Play button now starts Stonehearth through this launcher.") : L.T("ui.lo_nothing", "Nothing was changed.")) + "\n\n" + LaunchOptionLines(lines) +
-                (any ? "\n\n" + L.T("ui.lo_remove_hint", "Settings → Steam's Play button → Remove puts it back exactly as it was.") : "") + "\n\n" + L.T("ui.lo_start_steam_again", "You can start Steam again."), back);
-        });
+                (r == SteamConfig.Auto.Done ? LoDone : r == SteamConfig.Auto.SteamRuns ? L.T("ui.lo_steam_back", "Steam is running again. The launcher does it at its next start while Steam is closed.")
+                                            : L.T("ui.lo_failed", "Steam's Play button could not be set. It still starts the game with Stonehearth Expanded, only without this launcher. Details are in stonehearth_expanded\\launcher.log.")) +
+                (r == SteamConfig.Auto.SteamRuns ? "" : "\n\n" + L.T("ui.lo_start_steam_again", "You can start Steam again.")), () => Go(Page.Main)));
     }
-    void DoLaunchOptionRemove(Action back) {
-        if (SteamConfig.Running()) { AskCloseSteam(L.T("ui.close_steam_why_remove", "Steam must be closed to put Stonehearth's launch option back. It keeps its settings in memory and writes them back when it closes."), () => DoLaunchOptionRemoveNow(back), back); return; }
-        DoLaunchOptionRemoveNow(back);
-    }
-    void DoLaunchOptionRemoveNow(Action back) {
-        List<string> lines = null;
-        Run(L.T("ui.lo_removing", "Putting Steam's launch option back…"), () => { lines = SteamConfig.Remove(m.Sh); }, () =>
-            ShowMessage(L.T("ui.steam_play_title", "Steam's Play button"), L.T("ui.lo_removed_head", "Steam's launch option for Stonehearth:") + "\n\n" + LaunchOptionLines(lines) + "\n\n" + L.T("ui.lo_start_steam_again", "You can start Steam again."), back));
-    }
-    // a path in a line ("... kept: C:\...") wrapped readably, as the backup messages do
-    string LaunchOptionLines(List<string> lines) {
-        return string.Join("\n", (lines ?? new List<string>()).Select(l => {
-            var mm = System.Text.RegularExpressions.Regex.Match(l, @"[A-Za-z]:\\.*\.bak$");   // the copy's path at the end of a line
-            return mm.Success ? l.Substring(0, mm.Index) + "\n" + WrapPath(mm.Value) : l;
-        }));
-    }
-    // Steam is running: offer Steam's own graceful shutdown (never killed), or the player closes it; why: the sentence
-    // that says what Steam must be closed for
-    void AskCloseSteam(string why, Action then, Action back) {
-        ShowAsk(L.T("ui.steam_running_title", "Steam is running"),
-            why + "\n\n" +
-            L.T("ui.close_steam_how", "\"Close Steam now\" asks Steam to exit and waits for it. Or close Steam yourself, then press the button again."),
-            L.T("ui.btn_cancel", "Cancel"), back, new W { Text = L.T("ui.btn_close_steam", "Close Steam now"), Style = "grey", Click = () => {
+    // Steam is running: offer Steam's own graceful shutdown (never killed), or the player closes it. still: what is said
+    // when Steam did not close
+    void AskCloseSteam(string title, string text, string cancel, Action then, Action back, string still) {
+        ShowAsk(title, text, cancel, back, new W { Text = L.T("ui.btn_close_steam", "Close Steam now"), Style = "grey", Click = () => {
                 bool closed = false;
                 Run(L.T("ui.closing_steam", "Asking Steam to close…"), () => { closed = SteamConfig.CloseSteam(ctx.SteamDir, 60, SetStatus); }, () => {
                     if (closed) then();
-                    else ShowMessage(L.T("ui.steam_still_running_title", "Steam is still running"), L.T("ui.steam_still_running", "Steam did not close within a minute. Close it yourself (Steam's menu → Exit), then try again."), back);
+                    else ShowMessage(L.T("ui.steam_still_running_title", "Steam is still running"), still, back);
                 });
             } });
     }
@@ -1711,12 +1664,16 @@ public class MainForm : Form {
         catch (Exception e) { Log.W("bug report: browser: " + e.Message); status = L.F("ui.browser_failed", "Could not open the browser ({0}). Report the bug at {1}", e.Message, Product.GitHubUrl + "/issues"); Invalidate(); }
     }
 
-    // Uninstall puts back Steam's launch option that "Set it for me" wrote (its record is in stonehearth_expanded\, which goes): with
+    // Uninstall puts back Steam's launch option that the launcher set (its record is in stonehearth_expanded\, which goes): with
     // Steam running, first the choice to close it or to uninstall anyway (the message then says how to undo it by hand)
     void DoUninstall() {
         var lo = m.Installed ? SteamConfig.Load(m.Sh) : new SteamConfig.Record();
         if (lo.Changes.Count > 0 && SteamConfig.Running()) {
-            AskCloseSteam(L.T("ui.close_steam_why_uninstall", "Steam must be closed so the uninstall can put Stonehearth's launch option back. It keeps its settings in memory and writes them back when it closes."), DoUninstallNow, () => Go(Page.Uninstall));
+            AskCloseSteam(L.T("ui.steam_running_title", "Steam is running"),
+                L.T("ui.close_steam_why_uninstall", "Steam must be closed so the uninstall can put Stonehearth's launch option back. It keeps its settings in memory and writes them back when it closes.") + "\n\n" +
+                L.T("ui.close_steam_how", "\"Close Steam now\" asks Steam to exit and waits for it. Or close Steam yourself, then press the button again."),
+                L.T("ui.btn_cancel", "Cancel"), DoUninstallNow, () => Go(Page.Uninstall),
+                L.T("ui.steam_still_running", "Steam did not close within a minute. Close it yourself (Steam's menu → Exit), then try again."));
             msgButtons.Insert(0, new W { Text = L.T("ui.btn_uninstall_anyway", "Uninstall anyway"), Style = "grey", Click = DoUninstallNow });
             return;
         }

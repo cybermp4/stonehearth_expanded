@@ -1,14 +1,15 @@
-[h1]Stonehearth Expanded 1.1.1[/h1]
+[h1]Stonehearth Expanded 1.1.2[/h1]
 Stonehearth Expanded makes Stonehearth run faster, stutter less, use less memory and load quicker, and fixes many bugs, crashes and memory leaks of the base game and of Stonehearth ACE. It works with and without ACE, and your saves stay compatible with the base game.
 
 [b]Subscribing to this item does not install Stonehearth Expanded.[/b] Most of its work happens in the game's program files, which a Workshop mod cannot change, so it is a separate download with its own small launcher: [url=https://github.com/cybermp4/stonehearth_expanded/releases]get it on GitHub[/url].
 
 [h2]Highlights[/h2]
 [list]
-[*][b]Higher frame rate (new in 1.1):[/b] about 100 frames per second instead of the base game's 69 in a 200-hearthling town, 131 instead of 82 in a 100-hearthling town.
-[*][b]Faster:[/b] our test towns ran 27-32 % faster than the base game.
-[*][b]Smoother:[/b] about 30 % fewer stuttering frames in a 200-hearthling town, almost none left in a 100-hearthling town.
-[*][b]Less memory:[/b] 3.1-4.6 GB less in those towns, and many memory leaks fixed.
+[*][b]Higher frame rate (new in 1.1):[/b] about 80 frames per second instead of the base game's 65 in a 200-hearthling town, 120 instead of 80 in a 100-hearthling town.
+[*][b]Faster:[/b] our test towns ran 26-32 % faster than the base game.
+[*][b]Smoother:[/b] at least 30 % fewer stuttering frames in a 200-hearthling town, almost none left in a 100-hearthling town.
+[*][b]Less memory:[/b] 3.1-4.7 GB less in those towns, and many memory leaks fixed.
+[*][b]Updates itself:[/b] the launcher downloads and installs new releases for you.
 [*][b]Faster loading:[/b] a big save loads in about 40 seconds instead of 2 minutes.
 [*][b]Fewer problems:[/b] no more black screen at start-up, and dozens of crashes and stuck states fixed.
 [*][b]Modern interface:[/b] an up-to-date browser for the game's UI, new graphics options, Discord status and invites.
@@ -17,26 +18,27 @@ Stonehearth Expanded makes Stonehearth run faster, stutter less, use less memory
 [h2]Measured against the base game[/h2]
 Same PC, same saves, ACE on, 15 minutes each. Your numbers depend on your PC and your town.
 [table]
-[tr][th] [/th][th]Base game[/th][th]Stonehearth Expanded 1.1[/th][/tr]
-[tr][td]200 hearthlings at speed 1: frames per second[/td][td]69[/td][td]100 (44 % more)[/td][/tr]
-[tr][td]100 hearthlings at speed 1: frames per second[/td][td]82[/td][td]131 (60 % more)[/td][/tr]
-[tr][td]200 hearthlings at 4x: speed reached[/td][td]2.39x[/td][td]3.15x (32 % faster)[/td][/tr]
-[tr][td]200 hearthlings: frames under 15 fps[/td][td]21.8 %[/td][td]15.2 %[/td][/tr]
-[tr][td]200 hearthlings: memory used[/td][td]11.2 GB[/td][td]6.6 GB[/td][/tr]
-[tr][td]100 hearthlings at 1x: speed reached[/td][td]0.77x[/td][td]0.97x (27 % faster)[/td][/tr]
-[tr][td]100 hearthlings: frames under 15 fps[/td][td]20.6 %[/td][td]1.2 %[/td][/tr]
+[tr][th] [/th][th]Base game[/th][th]Stonehearth Expanded[/th][/tr]
+[tr][td]200 hearthlings at speed 1: frames per second[/td][td]65[/td][td]80 (23 % more)[/td][/tr]
+[tr][td]100 hearthlings at speed 1: frames per second[/td][td]80[/td][td]120 (50 % more)[/td][/tr]
+[tr][td]200 hearthlings at 4x: speed reached[/td][td]2.39x[/td][td]3.16x (32 % faster)[/td][/tr]
+[tr][td]200 hearthlings: frames under 15 fps[/td][td]21.8 %[/td][td]11.9 %[/td][/tr]
+[tr][td]200 hearthlings: memory used[/td][td]11.2 GB[/td][td]6.5 GB[/td][/tr]
+[tr][td]100 hearthlings at 1x: speed reached[/td][td]0.77x[/td][td]0.97x (26 % faster)[/td][/tr]
+[tr][td]100 hearthlings: frames under 15 fps[/td][td]20.6 %[/td][td]1.1 %[/td][/tr]
 [tr][td]100 hearthlings: memory used[/td][td]8.7 GB[/td][td]5.5 GB[/td][/tr]
 [/table]
+Measured with 1.1.1 (the frame rates before that); 1.1.2 only fixes bugs and was not measured again. The big town's stuttering varies from run to run (another run: 13.7 %).
 
 [h2]Bug fixes[/h2]
 [list]
-[*][b]Crashes:[/b] engine crashes while building and in long sessions, and the black screen at start-up.
-[*][b]Crafters (new in 1.1.1):[/b] they no longer give up on an ingredient while busy elsewhere, build a ladder to ingredients nobody can reach, show "stuck" with the reason instead of "idle", and try a stuck order again as soon as they can.
+[*][b]Crashes:[/b] engine crashes while building and in long sessions, the black screen at start-up, and (new in 1.1.2) one script error in a hearthling's task no longer closes the game.
+[*][b]Crafters:[/b] they no longer give up on an ingredient while busy elsewhere, build a ladder to ingredients nobody can reach, show "stuck" with the reason instead of "idle", and try a stuck order again as soon as they can.
 [*][b]Carrying:[/b] hearthlings no longer drop what they carry on the way to a task; backpacks are unloaded into storage, not onto the ground.
 [*][b]Building:[/b] walls with tall door or window holes, digs that stopped until you loaded the save again, and cancelled furniture no longer stall a building.
 [*][b]Combat:[/b] move orders work in big towns, soldiers can rescue downed hearthlings again, chases follow enemies round corners, and with ACE ranged units back away again.
 [*][b]Sound:[/b] music no longer goes silent in long or busy sessions.
-[*][b]Interface:[/b] the black screen after Load Game, windows dragged off the top of the screen, the Mods screen's "Open folder" button, empty crafter windows.
+[*][b]Interface:[/b] the black screen after Load Game, windows dragged off the screen and pop-ups that stayed open (both new in 1.1.2), the Mods screen's "Open folder" button, empty crafter windows.
 [*][b]Memory leaks[/b] in the engine, the game's scripts and the interface (sleep alarms, building templates, ACE windows and more).
 [*][b]ACE:[/b] script errors, stuck quests, hauling, the Firstbloom egg hunt, healers, and soldiers going back to bed in a loop.
 [/list]
@@ -45,7 +47,7 @@ Everything is listed in the [url=https://github.com/cybermp4/stonehearth_expande
 [h2]New options[/h2]
 In the game's Settings, Gameplay tab, "Stonehearth Expanded" block; each one can be switched on or off:
 [list]
-[*][b]Ranged kiting:[/b] ranged units back away from melee enemies before their next shot.
+[*][b]Expanded's Ranged Kiting:[/b] ranged units finish stepping back from a close enemy, then shoot again.
 [*][b]Leftover animals leave:[/b] hunt animals nobody hunted leave after a day.
 [*][b]Compact command buttons[/b] for hearthlings with many commands.
 [*][b]Template grid with folders[/b] for building templates.
@@ -58,16 +60,19 @@ Also new: tap [b]Left Alt[/b] to show your hearthlings' names, a [b]Refresh[/b] 
 [h2]The launcher[/h2]
 [list]
 [*]Installs and updates with one button, and backs up your saves first.
+[*]Opens from Steam's own Play button too, without any setup (new in 1.1.2).
 [*][b]Uninstall[/b] puts every game file back, byte for byte.
 [*][b]Play without Expanded[/b] starts the base game (your other mods still load).
-[*]Tells you when a new release is out, and writes a bug report for you.
+[*][b]Updates itself[/b] (from 1.1.1 on): UPDATE downloads the new release from GitHub, checks it, backs up your saves and installs it.
+[*]Subscribes you to the [b]Hearthling Names[/b] Workshop mod once (Settings, Mods: untick it to unsubscribe).
+[*]Writes a bug report for you.
 [*]In English or Russian.
 [/list]
 
 [h2]Works with[/h2]
 [list]
 [*][b]ACE[/b] (optional): the current Workshop version is supported.
-[*][b]Mods that fix the same bugs:[/b] both can be installed together. When both fix the same bug, only one fix runs. There is nothing to set. This is still a work in progress ([url=https://github.com/cybermp4/stonehearth_expanded/issues/11]what's next[/url]).
+[*][b]AOC (All Of The Compute):[/b] both can be installed together. When both fix the same bug, ours runs and AOC's steps aside by itself; AOC's settings are never changed and its other fixes keep running. There is nothing to set. This is still a work in progress ([url=https://github.com/cybermp4/stonehearth_expanded/issues/11]what's next[/url]).
 [*][b]Other mods[/b], and [b]multiplayer[/b] (for gameplay options, the host's settings count).
 [*][b]Your saves[/b] stay compatible with the base game.
 [*][b]Translation mods:[/b] all of Stonehearth Expanded's in-game texts are in one file, so a translation mod can translate them too ([url=https://github.com/cybermp4/stonehearth_expanded/blob/public/docs/translating.md]translator's guide[/url]).

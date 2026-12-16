@@ -68,13 +68,6 @@
    var tlSaved = tlQ === undefined ? undefined : tlQ === '1' ? true : tlQ === '0' ? false : tlQ === 'on' || tlQ === 'off' ? tlQ : 'maybe';
    var tlMod = /[?&]tlmod=1/.test(q), tlSent = [];
    window.stonehearthExpandedTemplateLayout = { set: function (v) { tlSent.push(v); }, modLayout: function () { return tlMod; } };
-   // "Reload button (modding)" (1.1, interface only: reload_button.js; System tab): ?rb=1 true saved, ?rb=0 false saved,
-   // ?rb=on / ?rb=off the word written by hand, ?rb=x no switch value (the default), without it nothing saved (the
-   // default: Off, from the real defaults.json). The script's set() (what OK hands the new value to) records here.
-   var rbQ = (/[?&]rb=(0|1|on|off|x)/.exec(q) || [])[1];
-   var rbSaved = rbQ === undefined ? undefined : rbQ === '1' ? true : rbQ === '0' ? false : rbQ === 'on' || rbQ === 'off' ? rbQ : 'maybe';
-   var rbSent = [];
-   window.stonehearthExpandedReload = { set: function (v) { rbSent.push(v); } };
    // The user's Workshop mods (1.0: "Enable Building Expansion (ACE only)", "Enable Combat Expansion (ACE only)",
    // "Enable Pet Expansion (ACE only)", "Enable Improved Follow Camera"; each switched with the game's own mod switches
    // mods.<type>.<name>.enabled): radiant:get_all_mods holds, for each of the four, ?bemod=ws the Workshop copy, on and
@@ -100,7 +93,7 @@
    var runningOf = function (m) { var mode = modeOf(m); return mode === 'ws' || mode === 'dev' || mode === 'cfg' || (mode === 'noace' && !m.ace); };
    var overlayCalls = [], urlCalls = [], allModsAsked = 0;
    // the rows of our Gameplay block, in order, the four Workshop mods last (a page without a Gameplay tab: they end the System block)
-   var GP_ROWS = 'Speed limit by town size/Unreachable storage warning/Ranged kiting/Leftover animals leave/Compact command buttons/' +
+   var GP_ROWS = 'Speed limit by town size/Unreachable storage warning/Expanded\'s Ranged Kiting/Ladders to unreachable ingredients/Leftover animals leave/Compact command buttons/' +
                  'Chat sound for new messages/Template grid and folders/' + WS_MODS.map(function (m) { return m.label; }).join('/');
    var cfg = { 'stonehearth_expanded_gfx': { render_scale: 100, fps_limit: 0, particles: 1, ao_quality: 0, anim_mode: animSaved, vsync_managed: vsyncManaged ? 2 : 1 },
                'renderer.enable_vsync': true, 'stonehearth_expanded_options.ui_host': true, 'stonehearth_expanded_options.ui_gpu_raster': false, 'stonehearth_expanded_options.discord_presence': 1,
@@ -109,8 +102,7 @@
                'mods.stonehearth.stonehearth_expanded_lua_gc': gcSaved, 'mods.stonehearth.stonehearth_expanded_event_menu_music': mmSaved,
                'mods.stonehearth_expanded_bugfix.animal_despawn': adSaved,
                'mods.stonehearth.stonehearth_expanded_compact_commands': ccSaved,
-               'mods.stonehearth.stonehearth_expanded_chat_sound': csSaved, 'mods.stonehearth.stonehearth_expanded_template_layout': tlSaved,
-               'mods.stonehearth.stonehearth_expanded_reload_button': rbSaved };
+               'mods.stonehearth.stonehearth_expanded_chat_sound': csSaved, 'mods.stonehearth.stonehearth_expanded_template_layout': tlSaved };
    if (beQ === 'dev') WS_MODS.forEach(function (m) {   // (as in the user's user_settings.json 2026-12-06 for Building Expansion)
       cfg['mods.steam_workshop.' + m.name + '.enabled'] = false;
       cfg['mods.steam_uploads.' + m.name + '.enabled'] = false;
@@ -158,7 +150,10 @@
    // layer, app.js's nor ours runs), and later it draws the System tab again (emptied, its own rows back) and replaces
    // the Sound tab's element. Our blocks must be there once each, shown, with their rows, and a toggle must save.
    // ?js=/h/<file>.js: load that settings script instead of this checkout's (mutation run: the old script must fail).
-   var foreign = (/[?&]foreign=(css|all)/.exec(q) || [])[1], stockInserted = false;
+   var foreign = (/[?&]foreign=(css|all|page)/.exec(q) || [])[1], stockInserted = false;
+   // ?foreign=page: another mod's own page over the Graphics tab (pageLayer below). ?lights=N / ?draw=N: the saved number of
+   // lights (400 without it: what 1.1.1 allowed, above our 350 now) and draw distance (1000).
+   var lightsSaved = parseInt((/[?&]lights=(\d+)/.exec(q) || [])[1] || '400', 10), drawSaved = parseInt((/[?&]draw=(\d+)/.exec(q) || [])[1] || '1000', 10);
    var settingsJs = (/[?&]js=(\/h\/[\w.\-]+\.js)/.exec(q) || [])[1] || '/wt/mods/stonehearth_expanded_settings/ui/stonehearth_expanded_settings.js';
    var realAjax = $.ajax;
    $.ajax = function (o) {
@@ -198,7 +193,8 @@
       var t = /<script type="text\/x-handlebars" data-template-name="settings">([\s\S]*?)<\/script>/.exec(html)[1];
       t = t.substring(0, t.indexOf('<div id="gameplayTab"')) + (gpMode ? GP_TAB : '') + t.substring(t.indexOf('<div id=buttons>'));   // drop the loop tabs
       t = t.replace(/\{\{input type="checkbox" id="([^"]+)"[^}]*\}\}/g, '<input type="checkbox" id="$1">');
-      t = t.replace(/\{\{i18n ([^}]+)\}\}/g, function (all, key) { return key.split('.').pop().replace(/_/g, ' '); });
+      var names = { gfx_custom: 'Custom', gfx_minimum: 'Min', gfx_low: 'Low', gfx_medium: 'Medium', gfx_high: 'High', gfx_ultra: 'Ultra' };   // (the game's English: the width of the preset row)
+      t = t.replace(/\{\{i18n ([^}]+)\}\}/g, function (all, key) { var last = key.split('.').pop(); return names[last] || last.replace(/_/g, ' '); });
       return t.replace(/\{\{[^}]*\}\}/g, '');
    }
    function compileLess(done) {
@@ -215,7 +211,7 @@
    }
    function loadScript(url, done) { var s = document.createElement('script'); s.src = url; s.onload = done; s.onerror = function () { check('load ' + url, false); }; document.body.appendChild(s); }
 
-   var view;
+   var view, aceView = {};
    function makeView() {
       view = $.extend(Object.create(App.SettingsView.prototype), {
          isDestroyed: false, isDestroying: false, isVisible: true,
@@ -230,7 +226,7 @@
                      shadow_quality: $('#shadowResSlider').slider('value'), max_lights: $('#maxLightsSlider').slider('value'),
                      max_shadows: $('#maxShadowsSlider').slider('value'), persistConfig: persist, draw_distance: $('#drawDistSlider').slider('value'),
                      enable_dynamic_icons: $('#opt_enableDynamicIcons').is(':checked'), use_high_quality: !$('#opt_disableDeferredRenderer').is(':checked'),
-                     enable_ssao: $('#opt_enableSsao').is(':checked'), graphics_preset: 0 };
+                     enable_ssao: $('#opt_enableSsao').is(':checked'), graphics_preset: this.graphicsPreset };
          },
          didInsertElement: function () { stockInserted = true; },
          willDestroyElement: function () {},
@@ -238,6 +234,16 @@
          applySettings: function () { this.applyConfig(true); },
          cancel: function () {}
       });
+      // ACE's own preset and slider functions, and the game's preset numbers (stonehearth.json renderer.graphics_presets)
+      ['graphics_presets', '_changeGraphicsPreset', '_updateGraphicsRadioButtons', '_updateGraphicsSliders', '_updateGfxTabPage'].forEach(function (k) {
+         if (!aceView[k]) { check('ACE\'s settings.js has ' + k, false); }
+         view[k] = aceView[k];
+      });
+      var preset = function (high, lights, shadows, detail, draw, ssao, aa, icons) {
+         return { use_high_quality: high, max_lights: lights, max_shadows: shadows, shadow_quality: detail, draw_distance: draw, enable_ssao: ssao, msaa_samples: aa, enable_dynamic_icons: icons };
+      };
+      view.graphicsPresets = { minimum: preset(false, 1, 0, 0, 500, false, 0, false), low: preset(true, 10, 1, 1, 750, false, 0, true), medium: preset(true, 30, 2, 2, 750, true, 1, true),
+                               high: preset(true, 50, 4, 4, 1000, true, 1, true), ultra: preset(true, 250, 16, 4, 1000, true, 1, true) };
       App.SettingsView.mixins.forEach(function (m) {          // Ember reopen: each function wraps the previous one (_super)
          $.each(m, function (k, fn) {
             if (typeof fn !== 'function') { view[k] = fn; return; }
@@ -249,27 +255,185 @@
       Ember.View.views.stage = view;
    }
    function stockInit() {   // what ACE's settings.js does when the window opens (values arrive a moment later)
-      $('#shadowResSlider').slider({ value: 3, min: 0, max: 5, step: 1 });
-      $('#maxLightsSlider').slider({ value: 50, min: 1, max: 400, step: 1 });
-      $('#maxShadowsSlider').slider({ value: 8, min: 0, max: 16, step: 1 });
-      $('#drawDistSlider').slider({ value: 1000, min: 500, max: 1000, step: 10 });
-      $('#drawDistDescription').text('1000');
       $('#opt_enableVsync').prop('checked', true);
-      // presets and "Use recommended graphics settings" set the box by script, as ACE's _updateGraphicsSliders does
-      $('#opt_useMinimumGraphics').on('click', function () { $('#opt_enableSsao').prop('checked', false); });
-      $('#opt_useUltraGraphics').on('click', function () { $('#opt_enableSsao').prop('checked', true); });
-      $('#useRecommendedGraphicsButton').on('click', function (e) { e.preventDefault(); $('#opt_enableSsao').prop('checked', true); });
+      var P = view.graphics_presets, click = function (sel, preset) { $(sel).on('click', function () { view._changeGraphicsPreset(preset); }); };
+      click('#opt_useCustomGraphics', P.CUSTOM); click('#opt_useMinimumGraphics', P.MINIMUM); click('#opt_useLowGraphics', P.LOW); click('#opt_useMediumGraphics', P.MEDIUM);
+      click('#opt_useHighGraphics', P.HIGH); click('#opt_useUltraGraphics', P.ULTRA); click('#opt_disableDeferredRenderer, #opt_enableSsao, #opt_enableAntiAliasing', P.CUSTOM);
+      $('#useRecommendedGraphicsButton').on('click', function (e) { e.preventDefault(); view._updateGraphicsRadioButtons(P.HIGH); view._changeGraphicsPreset(P.HIGH); });
       setTimeout(function () {                                 // the saved config arrives (Ember binding -> box, observer)
+         var o = gfxOptions(lightsSaved, drawSaved, 18, 3);
+         view.oldConfig = {};
+         $.each(o, function (k, v) { view.oldConfig[k] = v.value; });
          $('#opt_enableSsao').prop('checked', ssaoSaved);
-         view.set('context.enable_ssao', ssaoSaved);
-         // a saved max_shadows above the game's 16: ACE sets the slider to it and jQuery UI trims it to 16
-         $('#maxShadowsSlider').slider('value', 18); $('#maxShadowsDescription').text($('#maxShadowsSlider').slider('value'));
-         view.set('context.max_shadows', 18);
-         view.oldConfig = view.getGraphicsConfig(false);
+         $('#opt_enableAntiAliasing').prop('checked', true);
+         view._updateGfxTabPage(o);
       }, 150);
    }
+   function gfxOptions(lights, draw, shadows, detail) {   // radiant:get_config_options' answer
+      var o = {}, v = function (k, value) { o[k] = { value: value, allowed: true }; };
+      v('enable_shadows', detail > 0); v('shadow_quality', detail); v('max_lights', lights); v('max_shadows', shadows); v('enable_vsync', true); v('fullscreen', false);
+      v('msaa_samples', 1); v('draw_distance', draw); v('enable_ssao', ssaoSaved); v('enable_dynamic_icons', true); v('use_high_quality', true);
+      v('recommended_graphics_preset', 3); v('graphics_preset', -1);
+      return o;
+   }
+   // ---- the presets and the longer sliders (1.1.2, user 2026-12-15) ----
+   var radioText = function (name) { var r = $('input[name="' + name + '"]:checked'); return r.length === 1 ? $('label[for="' + r.attr('id') + '"]').text() : r.length + ' checked'; };
+   var gfxState = function () {
+      var c = view.getGraphicsConfig(false), p = view._shexpGfxValues().pending;
+      return [c.shadow_quality, c.max_lights, c.max_shadows, c.draw_distance, c.msaa_samples, +c.enable_ssao, +c.use_high_quality,
+              p.particles, p.ao_quality, p.lod0, p.render_scale].join('/');
+   };
+   var TOP_STATE = '5/350/25/2500/1/1/1/0/2/1/100';
+   function slidersPart() {
+      log('--- the longer sliders');
+      [['maxLights', 350, lightsSaved], ['maxShadows', 25, 18], ['drawDist', 2500, drawSaved]].forEach(function (x) {
+         var s = $('#' + x[0] + 'Slider'), want = Math.min(x[1], x[2]);
+         check(x[0] + ': up to ' + x[1] + ', the saved ' + x[2] + ' shown as ' + want, s.slider('option', 'max') === x[1] && s.slider('value') === want &&
+               $('#' + x[0] + 'Description').text() === String(want), 'max ' + s.slider('option', 'max') + ', value ' + s.slider('value') + ', text ' + $('#' + x[0] + 'Description').text());
+         s.slider('value', x[1]);
+         check('... and it goes to ' + x[1], s.slider('value') === x[1]);
+         s.slider('value', want);
+      });
+      check('nothing counts as changed (Cancel does not ask)', view.oldConfig.max_lights === Math.min(350, lightsSaved) && view.oldConfig.max_lights === view.getGraphicsConfig(false).max_lights &&
+            view.oldConfig.draw_distance === view.getGraphicsConfig(false).draw_distance && view.oldConfig.max_shadows === view.getGraphicsConfig(false).max_shadows, JSON.stringify(view.oldConfig));
+   }
+   function presetsPart(done) {
+      log('--- presets');
+      var order = $('input[name="graphicsPreset"]').map(function () { return $('label[for="' + this.id + '"]').text(); }).get();
+      check('"Expanded" is the last preset, after Ultra', order.length === 7 && order[6] === 'Expanded' && /ultra/i.test(order[5]), order.join(' / '));
+      var tops = $('input[name="graphicsPreset"]').map(function () { return Math.round($('label[for="' + this.id + '"]')[0].getBoundingClientRect().top); }).get();
+      check('all seven in one row', tops.every(function (t) { return t === tops[0]; }), tops.join(' '));
+      var box = $('.graphicsPresetSettings')[0].getBoundingClientRect(), end = $('label[for="shexpOpt_presetExpanded"]')[0].getBoundingClientRect().right;
+      check('... inside the box', end <= box.right + 1, end.toFixed(0) + ' of ' + box.right.toFixed(0));
+      var steps = [
+         ['Min', function () { $('#opt_useMinimumGraphics')[0].click(); }, function () { return partText() === 'Minimal' && view.graphicsPreset === 0; }],
+         ['Medium', function () { $('#opt_useMediumGraphics')[0].click(); }, function () { return partText() === 'Reduced' && view.graphicsPreset === 2; }],
+         ['Low', function () { $('#opt_useLowGraphics')[0].click(); }, function () { return partText() === 'Minimal' && view.graphicsPreset === 1; }],
+         ['High', function () { $('#opt_useHighGraphics')[0].click(); }, function () { return partText() === 'Full' && view.graphicsPreset === 3 && /high/i.test(radioText('graphicsPreset')); }],
+         ['"Use recommended" (High)', function () { $('#opt_useLowGraphics')[0].click(); $('#useRecommendedGraphicsButton')[0].click(); }, function () { return partText() === 'Full' && view.graphicsPreset === 3; }],
+         ['Particles by hand -> Custom', function () { clickLabel('particles', 'Reduced'); }, function () { return partText() === 'Reduced' && view.graphicsPreset === -1 && /custom/i.test(radioText('graphicsPreset')); }],
+         ['Ultra', function () { $('#opt_useUltraGraphics')[0].click(); }, function () { return partText() === 'Full' && view.graphicsPreset === 4; }],
+         ['(our rows before: AO Game default, render scale 75 %)', function () { clickLabel('ao_quality', 'Game default'); $('#shexpSlider_render_scale').slider('value', 3); },
+            function () { var p = view._shexpGfxValues().pending; return p.render_scale === 75 && p.ao_quality === 0 && p.lod0 === 0; }],
+         ['Expanded: everything at its highest', function () { $('label[for="shexpOpt_presetExpanded"]')[0].click(); }, function () { return gfxState() === TOP_STATE && radioText('graphicsPreset') === 'Expanded'; }],
+         ['a slider moved -> Custom', function () { $('#maxLightsSlider').slider('value', 349); view._changeGraphicsPreset(-1); }, function () { return /custom/i.test(radioText('graphicsPreset')); }],
+         ['... moved back -> Expanded', function () { $('#maxLightsSlider').slider('value', 350); view._changeGraphicsPreset(-1); }, function () { return radioText('graphicsPreset') === 'Expanded'; }],
+         ['distant detail off -> Custom', function () { clickLabel('lod0', 'Game default'); }, function () { return /custom/i.test(radioText('graphicsPreset')); }],
+         ['... Full again -> Expanded', function () { clickLabel('lod0', 'Full'); }, function () { return radioText('graphicsPreset') === 'Expanded'; }],
+         ['Custom clicked stays Custom, values kept', function () { $('#opt_useCustomGraphics')[0].click(); }, function () { return /custom/i.test(radioText('graphicsPreset')) && gfxState() === TOP_STATE; }],
+         ['Expanded again', function () { $('label[for="shexpOpt_presetExpanded"]')[0].click(); }, function () { return gfxState() === TOP_STATE && radioText('graphicsPreset') === 'Expanded'; }],
+         ['OK saves it', function () { sets.length = 0; sent.length = 0; view.applySettings(); }, function () {
+            var st = stockApplied[stockApplied.length - 1], url = sent[sent.length - 1] || '';
+            return st.max_lights === 350 && st.max_shadows === 25 && st.draw_distance === 2500 && st.shadow_quality === 5 && st.graphics_preset === -1 && /\/s100_f\d+_v-?\d_p0_a2_m\d_l1$/.test(url) &&
+                   radioText('graphicsPreset') === 'Expanded';
+         }],
+         ['Low after Expanded: AO, distant detail and render scale go back too', function () { $('#opt_useLowGraphics')[0].click(); }, function () {
+            var p = view._shexpGfxValues().pending; return partText() === 'Minimal' && p.ao_quality === 0 && p.lod0 === 0 && /low/i.test(radioText('graphicsPreset')) && $('#maxLightsSlider').slider('value') === 10;
+         }],
+         ['(back: AO Enhanced)', function () { clickLabel('ao_quality', 'Enhanced'); $('#shexpSlider_render_scale').slider('value', 0); }, function () { return view._shexpGfxValues().pending.ao_quality === 2; }]
+      ];
+      runSteps(steps, done);
+   }
+   function partText() { return $('#shexpRow_particles input:checked').next('label').text(); }
+   function runSteps(steps, done) {
+      var i = 0, next = function () {
+         if (i >= steps.length) { done(); return; }
+         var s = steps[i++];
+         s[1]();
+         later(140, function () { check(s[0], s[2](), gfxState() + ', ' + partText() + ', preset ' + radioText('graphicsPreset') + ' (' + view.graphicsPreset + ')'); next(); });
+      };
+      next();
+   }
+
+   // ?foreign=page: another mod draws its own page over the Graphics tab (our own stand-in, written from what such a page does,
+   // nothing of it is used): the game's controls are hidden by a stylesheet and keep the values; the page has its own
+   // preset row (ids ending in GfxPreset), lamp steps (GfxLights: a saved number between the steps is moved to the nearest one
+   // when the page is made) and switches that leave something out of the picture; it draws its values again every 250 ms
+   // and after each choice, and knows nothing of ours.
+   var PAGE_STEPS = [10, 50, 100, 250];
+   function drawPage(v) {
+      var $tab = $('#graphicsTab'), lights = $('#maxLightsSlider'), now = lights.slider('value');
+      if (!$('#hxPageCss').length) $('<style id="hxPageCss"></style>').text('#graphicsTab.hxPageOn > *:not(#hxGfx):not(h2) { display: none !important; }').appendTo('head');
+      $tab.find('#hxGfx').remove();
+      if (PAGE_STEPS.indexOf(now) < 0) {
+         var near = PAGE_STEPS.slice().sort(function (a, b) { return Math.abs(a - now) - Math.abs(b - now); })[0];
+         lights.slider('value', near); pageRounded++;
+         if (v.oldConfig) v.oldConfig.max_lights = near;
+      }
+      var buttons = function (id, list) {
+         return '<div class="setting">' + id + ' <span id="' + id + '">' + list.map(function (x) {
+            return '<span class="opt" data-v="' + x + '"><input type="radio" name="' + id + '" id="' + id + '_' + x + '" value="' + x + '"><label for="' + id + '_' + x + '">' + x + '</label></span>';
+         }).join('') + '</span></div>';
+      };
+      var $page = $('<div id="hxGfx">' + buttons('hxGfxPreset', ['best', 'perf', 'custom']) + buttons('hxGfxLights', PAGE_STEPS) +
+                    '<input type="checkbox" id="hxGfxNoFog"><label for="hxGfxNoFog">no fog</label><input type="checkbox" id="hxGfxSkip"><label for="hxGfxSkip">skip</label>' +
+                    '<div id="hxGfxOut"></div></div>');
+      var asked = false, show = function () {
+         var c = v.getGraphicsConfig(false), less = $('#hxGfxNoFog').is(':checked') || $('#hxGfxSkip').is(':checked'), preset = 'custom';
+         if (!asked && c.max_lights === 100 && c.draw_distance === 1000 && c.enable_ssao && !less) preset = 'best';
+         if (!asked && c.max_lights === 50 && c.draw_distance === 500 && !c.enable_ssao && less) preset = 'perf';
+         $('#hxGfxPreset input').each(function () { this.checked = this.value === preset; });
+         $('#hxGfxLights input').each(function () { this.checked = PAGE_STEPS.indexOf(c.max_lights) >= 0 && this.value === String(c.max_lights); });
+         $('#hxGfxOut').text(c.max_lights + ' lamps, ' + c.draw_distance);
+      };
+      $page.on('change', '#hxGfxPreset input', function () {
+         asked = this.value === 'custom';
+         var p = { best: [100, 1000, true, false], perf: [50, 500, false, true] }[this.value];
+         if (p) {
+            lights.slider('value', p[0]); $('#drawDistSlider').slider('value', p[1]); $('#opt_enableSsao').prop('checked', p[2]).trigger('change');
+            $('#hxGfxNoFog, #hxGfxSkip').prop('checked', p[3]);
+         }
+         v._changeGraphicsPreset(-1); show();
+      });
+      $page.on('change', '#hxGfxLights input', function () { lights.slider('value', parseInt(this.value, 10)); v._changeGraphicsPreset(-1); show(); });
+      $page.on('change', '#hxGfxNoFog, #hxGfxSkip', show);
+      $tab.append($page).addClass('hxPageOn');
+      clearInterval(pageTimer); pageTimer = setInterval(show, 250);
+      show();
+   }
+   var pageRounded = 0, pageTimer = null;
+   function pageLayer() {
+      App.SettingsView.reopen({ _updateGfxTabPage: function () { var r = this._super.apply(this, arguments); drawPage(this); return r; } });
+   }
+   function pageRun() {
+      log('--- another mod\'s page over the Graphics tab (our stand-in, ?foreign=page)');
+      $('#systemTab, #soundTab').hide(); $('#graphicsTab').show();
+      var text = function (row) { return $('#' + row + ' label').map(function () { return $(this).text(); }).get().join('/'); };
+      var on = function (row) { return $('#' + row + ' input:checked').map(function () { return $('label[for="' + this.id + '"]').text(); }).get().join('+') || '-'; };
+      var pick = function (row, label) { $('#' + row + ' label').filter(function () { return $(this).text() === label; })[0].click(); };
+      check('the game\'s own preset row is hidden, the page shown', !$('.graphicsPresetSettings').is(':visible') && $('#hxGfx').is(':visible'));
+      check('"Expanded" is in the page\'s presets, before Custom', text('hxGfxPreset') === 'best/perf/Expanded/custom', text('hxGfxPreset'));
+      check('350 is in its lamp steps', text('hxGfxLights') === '10/50/100/250/350', text('hxGfxLights'));
+      ['shexpGfxHeader', 'shexpGfx', 'shexpGfxSettings'].forEach(function (id) { check('our block #' + id + ' is shown', $('#' + id).is(':visible')); });
+      // (up to the game's 250 the page rounds the saved number itself, and that stays; above it, it never saw the number)
+      var want = lightsSaved > 250 ? Math.min(350, lightsSaved) : PAGE_STEPS.slice().sort(function (a, b) { return Math.abs(a - lightsSaved) - Math.abs(b - lightsSaved); })[0];
+      var step = PAGE_STEPS.concat(350).indexOf(want) >= 0;
+      check('the saved ' + lightsSaved + ' lights: ' + want + ', its step is on', $('#maxLightsSlider').slider('value') === want && view.oldConfig.max_lights === want && (!step || on('hxGfxLights') === String(want)),
+            $('#maxLightsSlider').slider('value') + ', old ' + view.oldConfig.max_lights + ', on ' + on('hxGfxLights') + ', rounded ' + pageRounded);
+      var more = function () { return on('hxGfxPreset') + ' | ' + on('hxGfxLights') + ' | ' + gfxState(); };
+      var steps = [
+         ['(its switches on)', function () { $('label[for="hxGfxNoFog"]')[0].click(); $('label[for="hxGfxSkip"]')[0].click(); }, function () { return $('#hxGfxNoFog').is(':checked') && $('#hxGfxSkip').is(':checked'); }],
+         ['Expanded picked: everything at its highest, its switches off', function () { pick('hxGfxPreset', 'Expanded'); },
+            function () { return gfxState() === TOP_STATE && on('hxGfxPreset') === 'Expanded' && on('hxGfxLights') === '350' && !$('#hxGfxNoFog').is(':checked') && !$('#hxGfxSkip').is(':checked'); }],
+         ['100 lamps -> custom', function () { pick('hxGfxLights', '100'); }, function () { return on('hxGfxPreset') === 'custom' && on('hxGfxLights') === '100' && $('#maxLightsSlider').slider('value') === 100; }],
+         ['350 lamps -> Expanded again', function () { pick('hxGfxLights', '350'); }, function () { return on('hxGfxPreset') === 'Expanded' && on('hxGfxLights') === '350'; }],
+         ['one of its switches on -> not Expanded', function () { $('label[for="hxGfxNoFog"]')[0].click(); }, function () { return on('hxGfxPreset') === 'custom'; }],
+         ['... off -> Expanded', function () { $('label[for="hxGfxNoFog"]')[0].click(); }, function () { return on('hxGfxPreset') === 'Expanded'; }],
+         ['our Particles row changed -> not Expanded', function () { clickLabel('particles', 'Reduced'); }, function () { return on('hxGfxPreset') === 'custom'; }],
+         ['... Full -> Expanded', function () { clickLabel('particles', 'Full'); }, function () { return on('hxGfxPreset') === 'Expanded'; }],
+         ['its Performance: particles Minimal, our other rows back', function () { pick('hxGfxPreset', 'perf'); },
+            function () { var p = view._shexpGfxValues().pending; return on('hxGfxPreset') === 'perf' && partText() === 'Minimal' && p.lod0 === 0 && p.ao_quality === 0 && on('hxGfxLights') === '50'; }],
+         ['its Best look: particles Full', function () { pick('hxGfxPreset', 'best'); }, function () { return on('hxGfxPreset') === 'best' && partText() === 'Full' && on('hxGfxLights') === '100'; }],
+         ['(Expanded)', function () { pick('hxGfxPreset', 'Expanded'); }, function () { return on('hxGfxPreset') === 'Expanded'; }],
+         ['... then Custom clicked: stays custom', function () { pick('hxGfxPreset', 'custom'); }, function () { return on('hxGfxPreset') === 'custom' && gfxState() === TOP_STATE; }],
+         ['the page drawn again: our two buttons once, right state', function () { pick('hxGfxPreset', 'Expanded'); view._updateGfxTabPage(gfxOptions(350, 2500, 25, 5)); },
+            function () { return text('hxGfxPreset') === 'best/perf/Expanded/custom' && text('hxGfxLights') === '10/50/100/250/350' && $('#maxLightsSlider').slider('value') === 350 && on('hxGfxLights') === '350' && on('hxGfxPreset') === 'Expanded'; }],
+         ['OK saves 350 / 25 / 2500', function () { view.applySettings(); }, function () { var st = stockApplied[stockApplied.length - 1]; return st.max_lights === 350 && st.max_shadows === 25 && st.draw_distance === 2500; }]
+      ].map(function (s) { return [s[0], s[1], function () { var ok = s[2](); if (!ok) log('      ' + more()); return ok; }]; });
+      runSteps(steps, gpDone);
+   }
    function ambientChecked() { var r = $('input[name="shexpOpt_ao_quality"]:checked'); return r.length ? $('label[for="' + r.attr('id') + '"]').text() : '(none)'; }
-   function clickLabel(rowKey, text) { $('#shexpRow_' + rowKey + ' label').filter(function () { return $(this).text() === text; }).click(); }
+   function clickLabel(rowKey, text) { $('#shexpRow_' + rowKey + ' label').filter(function () { return $(this).text() === text; }).toArray().forEach(function (l) { l.click(); }); }
    function later(ms, fn) { setTimeout(fn, ms); }
 
    function run() {
@@ -290,6 +454,8 @@
             $('#shexpRow_lod0 input:checked').next('label').text() === 'Game default' &&
             /changes the look far away/.test($('#shexpRow_lod0 .shexpSpeedNote').text()),
             $('#shexpRow_lod0 label').map(function () { return $(this).text(); }).get().join('/') + ' | ' + $('#shexpRow_lod0 .shexpSpeedNote').text());
+      // 1.1.2 draws the sun shadows as the game does: the row of the development builds is gone
+      check('no "Sun shadows" setting', $('#shexpRow_shadow_skip').length === 0);
       var animLabel = $('#shexpRow_anim_mode input:checked').next('label').text();
       check('Animation starts as ' + (animSaved === undefined ? 'the default, CPU multi-threaded (nothing saved)' : 'saved (' + animSaved + ')'),
             animLabel === (animWant === 1 ? 'CPU multi-threaded' : 'CPU (game default)'), animLabel);
@@ -297,13 +463,7 @@
       check('startup sync sends the hook m' + animWant + ' / l0 (distant detail: nothing saved)', syncs.length > 0 && /_m(\d)_l0$/.test(syncs[syncs.length - 1]) &&
             /_m(\d)_l0$/.exec(syncs[syncs.length - 1])[1] === String(animWant), syncs[syncs.length - 1]);
       check('AO starts as the save says', ambientChecked() === (ssaoSaved ? 'Game default' : 'Off'), ambientChecked());
-      var ms = $('#maxShadowsSlider');
-      check('Maximum Number of Shadows: slider up to 20, the saved 18 shown (not trimmed to 16)', ms.slider('option', 'max') === 20 && ms.slider('value') === 18 &&
-            $('#maxShadowsDescription').text() === '18' && view.getGraphicsConfig(false).max_shadows === 18,
-            'max ' + ms.slider('option', 'max') + ', value ' + ms.slider('value') + ', text ' + $('#maxShadowsDescription').text());
-      ms.slider('value', 20);
-      check('... and it goes to 20', ms.slider('value') === 20 && view.getGraphicsConfig(false).max_shadows === 20);
-      ms.slider('value', 18);
+      slidersPart();
       log('--- ambient occlusion = the game\'s box');
       clickLabel('ao_quality', 'Off');
       later(120, function () {
@@ -311,16 +471,16 @@
          clickLabel('ao_quality', 'Enhanced');
          later(120, function () {
             check('Enhanced: box ticked, ao_quality 2', $('#opt_enableSsao').is(':checked') && gfxValues().pending.ao_quality === 2 && ambientChecked() === 'Enhanced');
-            $('#opt_useMinimumGraphics').click();
+            $('#opt_useMinimumGraphics')[0].click();
             later(120, function () {
                check('preset turning the box off -> Off shown', ambientChecked() === 'Off', ambientChecked());
                check('... Enhanced remembered while off', gfxValues().pending.ao_quality === 2);
-               $('#opt_useUltraGraphics').click();
+               $('#opt_useUltraGraphics')[0].click();
                later(120, function () {
                   check('preset turning it on -> Enhanced again', ambientChecked() === 'Enhanced', ambientChecked());
-                  $('#opt_useMinimumGraphics').click();
+                  $('#opt_useMinimumGraphics')[0].click();
                   later(80, function () {
-                     $('#useRecommendedGraphicsButton').click();
+                     $('#useRecommendedGraphicsButton')[0].click();
                      later(120, function () {
                         check('"Use recommended" (box on) -> Enhanced', ambientChecked() === 'Enhanced', ambientChecked());
                         view.set('context.enable_ssao', false); $('#opt_enableSsao').prop('checked', false); view.set('context.enable_ssao', false);
@@ -335,7 +495,7 @@
                               $('#opt_disableDeferredRenderer').prop('checked', false).click().prop('checked', false);
                               later(120, function () {
                                  check('fallback off again: AO usable', $('#shexpRow_ao_quality input').toArray().every(function (i) { return !i.disabled; }));
-                                 part2();
+                                 presetsPart(part2);
                               });
                            });
                         });
@@ -536,8 +696,8 @@
       var checked = function () { var r = row().find('input:checked'); return r.length ? r.next('label').text() : '(none)'; };
       var note = function () { return sys.find('.shexpRestartNote').is(':visible'); };
       var saveNow = function () { sets.length = 0; view.applySettings(); var s = {}; sets.forEach(function (x) { s[x[0]] = x[1]; }); return s; };
-      check('row right after "Reload button (modding)": On / Off', row().length === 1 && labels === 'On/Off' &&
-            row().prev().find('.shexpLabel').text() === 'Reload button (modding)', labels);
+      check('row right after "Lua garbage collector": On / Off', row().length === 1 && labels === 'On/Off' &&
+            row().prev().find('.shexpLabel').text() === 'Lua garbage collector', labels);
       check('the hint warns against turning it off in large towns', /^Off is not recommended for large towns: /.test(row().find('.shexpNote').text()),
             row().find('.shexpNote').text());
       var tips = [row().find('.shexpLabel'), row().find('label').eq(0), row().find('label').eq(1)].map(function ($e) { return $e.attr('title') || ''; });
@@ -565,8 +725,8 @@
       var checked = function () { var r = row().find('input:checked'); return r.length ? r.next('label').text() : '(none)'; };
       var note = function () { return sys.find('.shexpRestartNote').is(':visible'); };
       var saveNow = function () { sets.length = 0; view.applySettings(); var s = {}; sets.forEach(function (x) { s[x[0]] = x[1]; }); return s; };
-      check('row right after "Ranged kiting": On / Off', row().length === 1 && labels === 'On/Off' &&
-            row().prev().find('.shexpLabel').text() === 'Ranged kiting', labels);
+      check('row right after "Ladders to unreachable ingredients": On / Off', row().length === 1 && labels === 'On/Off' &&
+            row().prev().find('.shexpLabel').text() === 'Ladders to unreachable ingredients', labels);
       check('the package default was read from defaults.json', defaultsAsked >= 1, defaultsAsked);
       var tips = [row().find('.shexpLabel'), row().find('label').eq(0), row().find('label').eq(1)].map(function ($e) { return $e.attr('title') || ''; });
       check('the tooltips (row: hunt animals incl. The Hunter\'s / trap critters, who stays, host; On: like Hunter Tweaks; Off) and no restart',
@@ -664,37 +824,8 @@
       check('back to ' + want + ': OK saves ' + (want === 'On') + ', the chat told again', s[KEY] === (want === 'On') && JSON.stringify(csSent) === JSON.stringify([want === 'On']) && !note(),
             JSON.stringify(s) + ' sent ' + JSON.stringify(csSent));
    }
-   function reloadButtonRow(sys) {
-      log('--- Reload button (modding) (System tab)');
-      var KEY = 'mods.stonehearth.stonehearth_expanded_reload_button';
-      var row = function () { return sys.find('#shexpSysRows .shexpSetting').filter(function () { return $(this).find('.shexpLabel').text() === 'Reload button (modding)'; }); };
-      var labels = row().find('label').map(function () { return $(this).text(); }).get().join('/');
-      var checked = function () { var r = row().find('input:checked'); return r.length ? r.next('label').text() : '(none)'; };
-      var note = function () { return sys.find('.shexpRestartNote').is(':visible'); };
-      var saveNow = function () { sets.length = 0; rbSent.length = 0; view.applySettings(); var s = {}; sets.forEach(function (x) { s[x[0]] = x[1]; }); return s; };
-      check('row right after "Lua garbage collector": On / Off', row().length === 1 && labels === 'On/Off' &&
-            row().prev().find('.shexpLabel').text() === 'Lua garbage collector', labels);
-      var tips = [row().find('.shexpLabel'), row().find('label').eq(0), row().find('label').eq(1)].map(function ($e) { return $e.attr('title') || ''; });
-      check('the tooltips (row: modders, Escape menu, single player, this PC; On: own slot; Off: base game) and no restart',
-            /For modders/.test(tips[0]) && /Escape menu/.test(tips[0]) && /Single player only/.test(tips[0]) && /This PC only/.test(tips[0]) && !/restart/.test(tips[0]) &&
-            /^Reload button \(modding\): On: Saves into its own slot/.test(tips[1]) &&
-            /^Reload button \(modding\): Off: Base game: no Reload button/.test(tips[2]), tips.join(' || '));
-      // shown the way the script reads it: true / "on" = On, false / "off" = Off, nothing / a junk word = Off (the default)
-      var want = rbSaved === true || rbSaved === 'on' ? 'On' : 'Off';
-      check('starts as the script reads it (' + (rbSaved === undefined ? 'nothing saved: Off, the default' : JSON.stringify(rbSaved) + ' -> ' + want) + ')', checked() === want, checked());
-      check('no restart note', !note());
-      var s = saveNow();
-      check('OK without a change: nothing saved, the script not told', !s.hasOwnProperty(KEY) && rbSent.length === 0, JSON.stringify(s) + ' sent ' + JSON.stringify(rbSent));
-      var other = want === 'On' ? 1 : 0;
-      row().find('input').eq(other).prop('checked', true).trigger('change');
-      check((other ? 'Off' : 'On') + ' picked: still no restart note (applies at once)', !note());
-      s = saveNow();
-      check('OK saves ' + KEY + ' = ' + (other ? 'false' : 'true') + ' and hands it to the script at once', s[KEY] === !other && JSON.stringify(rbSent) === JSON.stringify([!other]),
-            JSON.stringify(s) + ' sent ' + JSON.stringify(rbSent));
-      row().find('input').eq(1 - other).prop('checked', true).trigger('change');
-      s = saveNow();
-      check('back to ' + want + ': OK saves ' + (want === 'On') + ', the script told again', s[KEY] === (want === 'On') && JSON.stringify(rbSent) === JSON.stringify([want === 'On']) && !note(),
-            JSON.stringify(s) + ' sent ' + JSON.stringify(rbSent));
+   function reloadButtonGone(sys) {                        // 1.1.2: the Reload button comes with the Debug Tools mod, no setting
+      check('no "Reload button" setting on any tab', $('.shexpLabel').filter(function () { return /Reload button/.test($(this).text()); }).length === 0);
    }
    function templateLayoutRow(sys) {
       log('--- Template grid and folders (Gameplay entries; System block on a page without a Gameplay tab)');
@@ -877,7 +1008,7 @@
       memoryUseGone(sys);
       netCompression(sys);
       luaGcRow(sys);
-      reloadButtonRow(sys);
+      reloadButtonGone(sys);
       speedCap(sys);
       animalDespawnRow(sys);
       compactCommandsRow(sys);
@@ -891,7 +1022,7 @@
                                 options: [{ value: 1, label: 'Ask me', ram: 0, vram: 0, text: 'a' }, { value: 0, label: 'Off', ram: 0, vram: 0, text: 'b' }] });
       $('#stonehearth_expanded_ui_host_0').prop('checked', true).trigger('change');
       later(100, function () {
-         check('a late system entry appears at the next redraw', sys.find('#shexpSysRows .shexpLabel').map(function () { return $(this).text(); }).get().join('/') === 'Discord status/Multiplayer compression/Lua garbage collector/Reload button (modding)/' + GP_ROWS + '/Join through Discord',
+         check('a late system entry appears at the next redraw', sys.find('#shexpSysRows .shexpLabel').map(function () { return $(this).text(); }).get().join('/') === 'Discord status/Multiplayer compression/Lua garbage collector/' + GP_ROWS + '/Join through Discord',
                sys.find('#shexpSysRows .shexpLabel').map(function () { return $(this).text(); }).get().join('/'));
          check('no script errors', errors.length === 0, errors.join(' | '));
          $('#systemTab').hide(); $('#graphicsTab').show();
@@ -926,7 +1057,7 @@
       var $gp = $('#gameplayTab'), $acc = $gp.children('#modSettingsAccordion'), $b = $('#shexpGameplaySettings');
       var rowLabels = function () { return $b.find('#shexpGameplayRows .shexpLabel').map(function () { return $(this).text(); }).get().join('/'); };
       check('our gameplay entries are in the Gameplay block (not the System block)', rowLabels() === GP_ROWS &&
-            $('#shexpSysRows .shexpLabel').filter(function () { return /Speed limit|Unreachable storage|Ranged kiting|Leftover animals/.test($(this).text()); }).length === 0, rowLabels());
+            $('#shexpSysRows .shexpLabel').filter(function () { return /Speed limit|Unreachable storage|Ranged Kiting|Leftover animals/.test($(this).text()); }).length === 0, rowLabels());
       check('one block, at most one header of ours', $('#shexpGameplaySettings').length === 1 && $('.shexpModHeader').length <= 1);
       if (gpMode === 'none') {
          check('no ACE: the block is the tab\'s last child, a plain settingsBorder block', $gp.children().last()[0] === $b[0] && $b.hasClass('settingsBorder') && !$b.hasClass('modSettings'));
@@ -1032,7 +1163,7 @@
       var $sys = once('shexpSysSettings');
       check('System tab: our block once, on the tab' + (foreign === 'all' ? ' (drawn again by the stand-in)' : '') + ', shown, every row',
             $sys.length === 1 && $sys.parent().is('#systemTab') && $sys.is(':visible') &&
-            labels($sys) === 'Discord status/Multiplayer compression/Lua garbage collector/Reload button (modding)/' + GP_ROWS, $sys.length + ': ' + labels($sys));
+            labels($sys) === 'Discord status/Multiplayer compression/Lua garbage collector/' + GP_ROWS, $sys.length + ': ' + labels($sys));
       if (foreign === 'all') check('... the stand-in\'s own System rows there too', $('#systemTab').children().not($sys).length > 0);
       $('#systemTab').hide(); $('#soundTab').show();
       var $snd = once('shexpSoundSettings');
@@ -1061,6 +1192,12 @@
    }
 
    compileLess(function () {
+      $.each(['observes', 'property', 'on'], function (i, k) { if (!Function.prototype[k]) { Function.prototype[k] = function () { return this; }; } });
+      realAjax({ url: '/h/ace/settings.js', dataType: 'text', async: false }).done(function (text) {   // ACE's own view, for its preset and slider functions
+         var A = { View: { extend: function () { return arguments[arguments.length - 1]; } } };
+         try { new Function('App', 'Ember', text)(A, { ViewTargetActionSupport: {} }); } catch (err) { log('(ACE settings.js: ' + err + ')'); }
+         aceView = A.SettingsView || {};
+      });
       realAjax({ url: '/h/ace/settings.html', dataType: 'text' }).done(function (html) {
          $('#stage').html(staticTemplate(html));
          // the Discord entry registers before the settings script (stonehearth_expanded_presence.js: push when register is missing)
@@ -1087,10 +1224,11 @@
             new Function(app.substring(fa + '    _shexpSettingsFixes: function() {'.length, fb)).call(App);
             loadScript(settingsJs, function () {
                if (settingsJs.indexOf('/wt/') !== 0) log('(settings script: ' + settingsJs + ')');
-               if (foreign) foreignLayer();
+               if (foreign === 'page') pageLayer(); else if (foreign) foreignLayer();
                setTimeout(function () {
                   makeView();
                   stockInit();
+                  if (foreign === 'page') { view.didInsertElement(); setTimeout(pageRun, 2500); return; }
                   if (foreign) {
                      view.didInsertElement();
                      setTimeout(foreignRun, 6000);   // (the watcher's rounds, the stand-in's redraws, app.js's box made late)

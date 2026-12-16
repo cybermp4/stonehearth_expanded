@@ -4,7 +4,7 @@
 // Under Wine the launcher leaves out what is Windows-only or cannot work from inside Wine:
 //  - Lower memory use (the segment-heap copy of Stonehearth.exe: Wine has no segment heap; no exe edit at all);
 //  - Smart App Control (a Windows 11 feature: "not present");
-//  - Steam's launch option ("Set it for me" / Copy: Linux Steam runs launch options itself, a Windows path there fails);
+//  - Steam's launch option (Linux Steam runs launch options itself, a Windows path there fails);
 //  - the Steam check before PLAY (Steam's own process is outside Wine) and starting Steam;
 //  - its own Discord card while wine_safe is on (the hook turns its Discord connection off the same way);
 //  - the administrator check (Wine has no UAC boundary; some Wine versions report every process as elevated).

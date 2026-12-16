@@ -1,19 +1,16 @@
--- Offline test for stonehearth_expanded_ace PATCH 150-161 (the ACE side of the other mod (0.99.1) comparison, (2d): behaviour
--- fixes, each its own switch; 150-160 on by default, 161 off), on the real Workshop ACE files (0.9.6.22c; the pinned
+-- Offline test for stonehearth_expanded_ace PATCH 153-161 (the ACE side of the other mod (0.99.1) comparison, (2d): behaviour
+-- fixes, each its own switch), on the real Workshop ACE files (0.9.6.22c; the pinned
 -- functions are the same in 0.9.6.21b-0.9.6.22b where the block says so) and the stock files they patch, loaded under
 -- their real names so the span checks see the real code. Each case runs ACE's code (switch 0) and the patched code
 -- (default) on the same mocks; a changed ACE file (every line one lower) must stand the fix down with its reason:
---  150 building_demolish_exact_stacks  demolish with 48 thatch / 130 wood banked: ACE 120 / 180 stacks, fixed 48 / 130
---  151 healer_clear_no_patient   the combat patient healed up (nil target): ACE keeps the task and the friendly primary
---                                target; fixed: both end; a non-combat patient while healing a combat one: as ACE
 --  153 maintain_auto_order_items an automatic Maintain order for 4 items of a recipe making 2: ACE at_least 2, fixed 4;
 --                                a Make order as ACE
---  154 auto_queue_off_counts     coins with min_stacks, "auto-queue recipe dependencies" off: ACE stores 2500, fixed 50;
---                                with it on: 50 both (ACE's own reset); a saved order with 2500: ACE keeps it, fixed 50
---                                at load (restore, before activate); with the other mod: applies, the twin finds 50 at activate
+--  154 auto_queue_off_counts     a saved order with 2500 coins for 50 (made with an older ACE): ACE keeps it, fixed 50
+--                                at load (restore, before activate); with the other mod: applies, the twin finds 50 at
+--                                activate; a new order: ACE 0.9.6.23b stores 50 itself, auto-queue on or off
 --  155 pasture_type_old_animals  sheep pasture changed to chickens: ACE moves the sheep into itself (then untracked);
 --                                fixed: into the other sheep pasture, or freed; the destroy path as ACE
---  (152, 156, 157, 158: removed in 1.1, ACE 0.9.6.23 fixes those bugs itself)
+--  (152, 156, 157, 158: removed in 1.1, ACE 0.9.6.23 fixes those bugs itself; 150, 151 in 1.1.2, ACE 0.9.6.23b does)
 --  159 combat_rest_until_start   a soldier at 87 %: ACE stops resting, fixed rests on until 90 %; a worker as ACE
 --  160 unequip_to_storage        a cloak out of season: ACE never checks at start, its timer drops the cloak on the ground
 --                                and destroys the job outfit; fixed: checked at the first think (once per 2 game h),
@@ -21,11 +18,11 @@
 --                                NPC: nothing comes off; "Equipping Gear" on ConsiderUnequipping and UpgradeEquipmentPiece
 --                                (the mod's locale file has it)
 --  161 builder_material_rerate   (on by default since 2026-12-05; 0 = off) a ready hauler's material: ACE keeps the first utility; on: re-rated
--- Also: the mod file compiles (Lua 5.1 allows 200 locals in its main chunk), and the 8 fixes are in APPLY and ORDER once
+-- Also: the mod file compiles (Lua 5.1 allows 200 locals in its main chunk), and the 6 fixes are in APPLY and ORDER once
 -- the batch is registered (skipped with a note while none is).
 -- Usage: luarun.exe <lua dll> ace_other0991_behaviour_test.lua <stock stonehearth dir> <ACE stonehearth_ace dir>
 --        <stonehearth_expanded_ace_server.lua> [mutation]
---   mutation = demolishfull | take1348 | healnil | take1487 | take1284 | maintainnum | autoreset | loadreset | pasturenew
+--   mutation = take1284 | maintainnum | loadreset | pasturenew
 --              | reststop | restinner | nofirst | fullok | dropkeep | rerate | cemwrap | earlyimpl | earlystart
 --              (each removes one essential part of one fix): must FAIL
 local K, A, MOD_PATH, MUTATION = arg[1], arg[2], arg[3], arg[4]
@@ -38,15 +35,9 @@ local function mutate(from, to)
    MOD_SRC = MOD_SRC:sub(1, s - 1) .. to .. MOD_SRC:sub(e + 1)
 end
 local MUTATIONS = {
-   demolishfull = { '                     stacks_comp:set_stacks(num)                    -- the rest, exactly (ACE: a full item)\n', '' },
-   take1348 = { "   local took_v1348 = twin_holds(ace_fn, 'v1348_trade.lua')\n", "   local took_v1348 = false\n" },
    take1284 = { "   local took_v1284 = twin_holds(ace_req, 'v1284_merch.lua')\n", "   local took_v1284 = false\n" },
-   take1487 = { "   local took_v1487 = twin_holds(ace_heal, 'v1487_heal_release.lua')\n", "   local took_v1487 = false\n" },
-   healnil = { 'elseif target and current_target_in_combat and not target_in_combat then   -- [stonehearth_expanded] `target and`',
-               'elseif current_target_in_combat and not target_in_combat then   -- [stonehearth_expanded] `target and`' },
    maintainnum = { 'condition.at_least = amount                               -- [stonehearth_expanded]', 'condition.at_least = num                               -- [stonehearth_expanded]' },
-   autoreset = { '               ingredient.count = ingredient.original_count       -- as ACE\'s line 268', '               local _ = ingredient.original_count       -- as ACE\'s line 268' },
-   loadreset = { '      local changed = put_back(type(sv) == \'table\' and sv.recipe or nil)\n', '      local changed = 0\n' },
+   loadreset = { '               ingredient.count = ingredient.original_count       -- as ACE\'s add_order does for a new one\n', '' },
    pasturenew = { '         animal_type = from.type\n', '         animal_type = self:get_pasture_type()\n' },
    reststop = { '                     and percentage < start then\n', '                     and percentage < 0 then\n' },
    restinner = { '                  self:_create_status_unchanged_timer()           -- the body\'s "not yet" branch (ACE 32): rests on\n                  return\n', '' },
@@ -255,125 +246,6 @@ do
    expect(fn ~= nil and free >= 10, 'the mod file compiles, its main chunk has ' .. (200 - free) .. ' locals (' .. free .. ' free): ' .. tostring(err))
 end
 
--- 150 ---------------------------------------------------------------------------------------------------------------------
-local DEMOLISH = 'stonehearth_ace/monkey_patches/ace_building_destruction_job.lua'
-local function demolish_case(config, ace_src, slot_file)
-   world(config)
-   local BDJ = { start = noop }                                       -- the stock job (only ACE's function runs)
-   W.modules['stonehearth.components.building2.building_destruction_job'] = BDJ
-   local ACEB = load(A .. '/monkey_patches/ace_building_destruction_job.lua', DEMOLISH, ace_src)
-   W.modules['stonehearth_ace.monkey_patches.ace_building_destruction_job'] = ACEB
-   mixin(BDJ, ACEB)
-   local asked = { n = 0 }
-   if slot_file then                 -- The other mod's install first: its fix in the slot (a stand-in: our own pass-through named like its file)
-      BDJ._create_banked_resource_entities = assert(loadstring('local prev, asked = ...; return function(self, ...) asked.n = asked.n + 1; return prev(self, ...) end',
-            '@' .. slot_file))(BDJ._create_banked_resource_entities, asked)
-   end
-   local FULL = { ['test:thatch_bundle'] = 120, ['test:log'] = 60, ['test:stone'] = 60 }
-   radiant.entities.create_entity = function(uri)
-      local e = ent('made:' .. uri, { _uri = uri })
-      local s = { n = FULL[uri] or 1 }
-      e._comps['stonehearth:stacks'] = { get_stacks = function() return s.n end, set_stacks = function(_, v) s.n = v end }
-      return e
-   end
-   local status = apply_fix('building_demolish_exact_stacks')
-   local job = setmetatable({ _building_entity = ent('building') }, { __index = BDJ })
-   local ok, items = pcall(job._create_banked_resource_entities, job, { thatch = { count = 48 }, wood = { count = 130 }, stone = { count = 0 } })
-   local r = { status = status, result = outcome(ok, items), stacks = {}, items = 0 }
-   for _, item in pairs(ok and items or {}) do
-      r.items = r.items + 1
-      r.stacks[item:get_uri()] = (r.stacks[item:get_uri()] or 0) + item:get_component('stonehearth:stacks'):get_stacks()
-   end
-   r.n = stonehearth_expanded_ace._building_demolish_exact_stacks
-   r.asked, r.log = asked.n, logs()
-   return r
-end
-do
-   local ace, fix = demolish_case(off('building_demolish_exact_stacks')), demolish_case({})
-   expect(is_off(ace.status) and fix.status == nil, '150: switch 0 off, on by default: ' .. tostring(ace.status) .. ' / ' .. tostring(fix.status))
-   expect(ace.result == 'ok' and ace.stacks['test:thatch_bundle'] == 120 and ace.stacks['test:log'] == 180 and ace.stacks['test:stone'] == nil,
-          '150: ACE: 48 thatch come back as 120, 130 wood as 180 (' .. tostring(ace.stacks['test:thatch_bundle']) .. ' / ' .. tostring(ace.stacks['test:log']) .. ')')
-   expect(fix.result == 'ok' and fix.stacks['test:thatch_bundle'] == 48 and fix.stacks['test:log'] == 130 and fix.stacks['test:stone'] == nil
-          and fix.items == 4 and fix.n.trimmed == 2 and fix.n.saved == 72 + 50,
-          '150: fixed: exactly 48 / 130, four items (one bale, three logs), 122 stacks not made (' .. tostring(fix.stacks['test:thatch_bundle'])
-          .. ' / ' .. tostring(fix.stacks['test:log']) .. ', ' .. tostring(fix.items) .. ' items)')
-   local sd = demolish_case({}, shifted(A .. '/monkey_patches/ace_building_destruction_job.lua'))
-   expect(stood_down(sd.status), '150: a changed ACE file stands it down: ' .. tostring(sd.status))
-   -- D.0 (2026-12-12): the other mod installs first; ours takes the slot from its fix (the same fix) and never calls it
-   local tk = demolish_case({}, nil, 'aoc/patches/v1348_trade.lua')
-   expect(tk.status == nil and tk.asked == 0 and tk.stacks['test:thatch_bundle'] == 48 and tk.stacks['test:log'] == 130
-          and tk.log:find('; with another mod\'s fix present: ours replaced its fix of the same bug (v1348_trade.lua) in the slot', 1, true) ~= nil,
-          '150 with the other mod first: ours takes the slot from the twin, never calls it (' .. tostring(tk.status) .. ', the twin called ' .. tk.asked .. 'x, '
-          .. tostring(tk.stacks['test:thatch_bundle']) .. ' / ' .. tostring(tk.stacks['test:log']) .. ')')
-   local tks = demolish_case({}, shifted(A .. '/monkey_patches/ace_building_destruction_job.lua'), 'aoc/patches/v1348_trade.lua')
-   expect(stood_down(tks.status), '150 with the other mod first, a changed ACE file under the twin: stands down: ' .. tostring(tks.status))
-   local om = demolish_case({}, nil, 'other_mod/demolish.lua')
-   expect(stood_down(om.status) and om.asked == 1, '150: another mod\'s function in the slot: stands down: ' .. tostring(om.status))
-end
-
--- 151 ---------------------------------------------------------------------------------------------------------------------
-local HEALER = 'stonehearth_ace/monkey_patches/ace_find_healable_target_observer.lua'
-local function healer_case(config, target_kind, current_in_combat, ace_src, slot_file)
-   world(config)
-   local FHT = { activate = noop }                                    -- the stock observer (only ACE's _heal_target runs)
-   W.modules['stonehearth.ai.observers.find_healable_target_observer'] = FHT
-   local ACEF = load(A .. '/monkey_patches/ace_find_healable_target_observer.lua', HEALER, ace_src)
-   W.modules['stonehearth_ace.monkey_patches.ace_find_healable_target_observer'] = ACEF
-   mixin(FHT, ACEF)
-   local asked = { n = 0 }
-   if slot_file then                 -- The other mod's install first: its fix in the slot (a stand-in: our own pass-through named like its file)
-      FHT._heal_target = assert(loadstring('local prev, asked = ...; return function(self, ...) asked.n = asked.n + 1; return prev(self, ...) end',
-            '@' .. slot_file))(FHT._heal_target, asked)
-   end
-   local status = apply_fix('healer_clear_no_patient')
-   local r = { status = status, destroyed = 0, log = logs() }
-   stonehearth.combat = { is_in_combat = function(_, e) return e._in_combat == true end,
-                          get_primary_target = function() return r.primary end,
-                          set_primary_target = function(_, _, t) r.primary = t end }
-   local healer, patient = ent('cleric'), ent('patient', { _in_combat = current_in_combat })
-   local villager = ent('villager', { _in_combat = false })
-   r.primary = patient
-   local task = { get_args = function() return { target = patient } end }
-   local obs = setmetatable({ _log = nop_logger(), _entity = healer, _current_target = patient, _task = task }, { __index = FHT })
-   obs._destroy_task = function(self) r.destroyed = r.destroyed + 1; self._task = nil end
-   obs._check_for_target = noop
-   local target = target_kind == 'villager' and villager or nil
-   r.result = outcome(pcall(obs._heal_target, obs, target))
-   r.task_kept = obs._task == task
-   r.current = obs._current_target and obs._current_target._name or 'nobody'
-   r.primary = r.primary and r.primary._name or 'nobody'
-   r.n = stonehearth_expanded_ace._healer_clear_no_patient
-   r.asked = asked.n
-   return r
-end
-do
-   local ace, fix = healer_case(off('healer_clear_no_patient'), nil, true), healer_case({}, nil, true)
-   expect(is_off(ace.status) and fix.status == nil, '151: switch 0 off, on by default: ' .. tostring(ace.status) .. ' / ' .. tostring(fix.status))
-   expect(ace.result == 'ok' and ace.task_kept and ace.destroyed == 0 and ace.current == 'patient' and ace.primary == 'patient',
-          '151: ACE: the healed combat patient keeps the heal task and stays the primary target (' .. ace.current .. ' / ' .. ace.primary .. ')')
-   expect(fix.result == 'ok' and not fix.task_kept and fix.destroyed == 1 and fix.current == 'nobody' and fix.primary == 'nobody' and fix.n.cleared == 1,
-          '151: fixed: the task ends, no current or primary target (' .. fix.result .. ', ' .. fix.current .. ' / ' .. fix.primary .. ')')
-   local ace_v, fix_v = healer_case(off('healer_clear_no_patient'), 'villager', true), healer_case({}, 'villager', true)
-   expect(ace_v.task_kept and fix_v.task_kept and ace_v.current == 'patient' and fix_v.current == 'patient' and fix_v.n.cleared == 0,
-          '151: a non-combat patient while healing a combat one: ignored, as ACE')
-   local ace_q, fix_q = healer_case(off('healer_clear_no_patient'), nil, false), healer_case({}, nil, false)
-   expect(not ace_q.task_kept and not fix_q.task_kept and ace_q.current == 'nobody' and fix_q.current == 'nobody' and fix_q.n.cleared == 0,
-          '151: a non-combat patient healed up: the task ends, as ACE')
-   local sd = healer_case({}, nil, true, shifted(A .. '/monkey_patches/ace_find_healable_target_observer.lua'))
-   expect(stood_down(sd.status), '151: a changed ACE file stands it down: ' .. tostring(sd.status))
-   -- D.0 (2026-12-12): the other mod installs first; ours takes the slot from its fix (the same case) and never calls it
-   local tk = healer_case({}, nil, true, nil, 'aoc/patches/v1487_heal_release.lua')
-   expect(tk.status == nil and tk.asked == 0 and not tk.task_kept and tk.destroyed == 1 and tk.current == 'nobody' and tk.primary == 'nobody'
-          and tk.log:find('; with another mod\'s fix present: ours replaced its fix of the same bug (v1487_heal_release.lua) in the slot', 1, true) ~= nil,
-          '151 with the other mod first: ours takes the slot from the twin, never calls it (' .. tostring(tk.status) .. ', the twin called ' .. tk.asked .. 'x)')
-   local tkv = healer_case({}, 'villager', true, nil, 'aoc/patches/v1487_heal_release.lua')
-   expect(tkv.status == nil and tkv.asked == 0 and tkv.task_kept and tkv.current == 'patient', '151 with the other mod first: a non-combat patient: as ACE')
-   local tks = healer_case({}, nil, true, shifted(A .. '/monkey_patches/ace_find_healable_target_observer.lua'), 'aoc/patches/v1487_heal_release.lua')
-   expect(stood_down(tks.status), '151 with the other mod first, a changed ACE file under the twin: stands down: ' .. tostring(tks.status))
-   local om = healer_case({}, nil, true, nil, 'other_mod/heal.lua')
-   expect(stood_down(om.status) and om.asked == 1, '151: another mod\'s function in the slot: stands down: ' .. tostring(om.status))
-end
-
 -- 153 / 154 -----------------------------------------------------------------------------------------------------------------
 local ORDERS = 'stonehearth_ace/monkey_patches/ace_craft_order_list.lua'
 local ORDER = 'stonehearth_ace/monkey_patches/ace_craft_order.lua'
@@ -453,13 +325,11 @@ end
 do
    local ace, fix = coins_case(off('auto_queue_off_counts'), false), coins_case({}, false)
    expect(is_off(ace.status) and fix.status == nil, '154: switch 0 off, on by default: ' .. tostring(ace.status) .. ' / ' .. tostring(fix.status))
-   expect(ace.result == 'ok' and ace.count == 2500 and fix.result == 'ok' and fix.count == 50 and fix.n.reset == 1,
-          '154: auto-queue off: ACE stores 2500 coins, fixed 50 (' .. tostring(ace.count) .. ' / ' .. tostring(fix.count) .. ', ' .. fix.result .. ')')
+   expect(ace.result == 'ok' and ace.count == 50 and fix.result == 'ok' and fix.count == 50 and fix.n.loaded == 0,
+          '154: a new order, auto-queue off: 50 both, ACE 0.9.6.23b resets it itself (' .. tostring(ace.count) .. ' / ' .. tostring(fix.count) .. ', ' .. fix.result .. ')')
    local ace_on, fix_on = coins_case(off('auto_queue_off_counts'), true), coins_case({}, true)
    expect(ace_on.result == 'ok' and ace_on.count == 50 and fix_on.result == 'ok' and fix_on.count == 50,
           '154: auto-queue on: 50 both, ACE resets it itself (' .. tostring(ace_on.count) .. ' / ' .. tostring(fix_on.count) .. ', ' .. ace_on.result .. ')')
-   local sd = coins_case({}, false, shifted(A .. '/monkey_patches/ace_craft_order_list.lua'))
-   expect(stood_down(sd.status), '154: a changed ACE file stands it down: ' .. tostring(sd.status))
    local sdo = coins_case({}, false, nil, { order_src = shifted(A .. '/monkey_patches/ace_craft_order.lua') })
    expect(stood_down(sdo.status), '154: a changed ACE craft order file stands it down: ' .. tostring(sdo.status))
    local other_mod = coins_case({}, false, nil, { other_mod = true })
@@ -493,7 +363,7 @@ do
    local ace, fix = saved_case(off('auto_queue_off_counts')), saved_case({})
    expect(ace.result == 'ok' and ace.counts == '2500/4/30' and ace.marked == 0 and ace.assoc == 1,
           '154 saved: ACE keeps 2500 coins in a saved order (its restore still runs): ' .. ace.counts .. ', ' .. ace.result)
-   expect(fix.result == 'ok' and fix.counts == '50/4/30' and fix.marked == 1 and fix.assoc == 1 and fix.n.loaded == 1 and fix.n.reset == 0,
+   expect(fix.result == 'ok' and fix.counts == '50/4/30' and fix.marked == 1 and fix.assoc == 1 and fix.n.loaded == 1,
           '154 saved: fixed 50 at load, marked changed once, the others kept, ACE\'s restore still runs: ' .. fix.counts .. ', ' .. fix.result)
    local other_mod = saved_case({}, { other_mod = true })
    expect(other_mod.status == nil and other_mod.at_activate == 50,
@@ -846,7 +716,7 @@ do
    world({})
    local m = load_mod()
    local order_block = MOD_SRC:match('local ORDER = (%b{})') or ''
-   local names = { 'building_demolish_exact_stacks', 'healer_clear_no_patient', 'maintain_auto_order_items',
+   local names = { 'maintain_auto_order_items',
                    'auto_queue_off_counts', 'pasture_type_old_animals',
                    'combat_rest_until_start', 'unequip_to_storage', 'builder_material_rerate' }
    local missing, registered, late = {}, 0, 0
@@ -856,7 +726,7 @@ do
       if in_order then registered = registered + 1 end
       if type(m._fixes[name]) ~= 'function' or m._fixes[name] ~= m._late_test[name] or not in_order then missing[#missing + 1] = name end
    end
-   expect(late == #names, 'all 8 blocks registered in LATE_FIXES (' .. late .. ')')
+   expect(late == #names, 'all 6 blocks registered in LATE_FIXES (' .. late .. ')')
    if registered == 0 and #missing == #names then
       print('SKIP: APPLY / ORDER: none of the 8 registered yet (the coordinator adds them)')
    else

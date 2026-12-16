@@ -1,19 +1,19 @@
 -- Offline test for stonehearth_expanded_ace restock_watchdog_quiet (PATCH 22; GAMEPLAY, opt-in). Loads the REAL workshop ACE
--- 0.9.6.21b restock_director.lua and the REAL watchdog (ace_inventory.lua's _create_restock_directors, which makes the
+-- restock_director.lua and the REAL watchdog (ace_inventory.lua's _create_restock_directors, which makes the
 -- two directors and their 30-min watchdog intervals) in a fake world (inventory with 3 public stockpiles, calendar,
--- events, timers). Every case advances the clock past 3 game hours without a success and fires the RESTOCK watchdog:
---  A. applied by default; off (set to 0): has_items_in_queue / take_errand_to_consider untouched; ACE reboots a director with untaken errands
+-- events, timers). Every case advances the clock past 3 game hours without a success, a hauler asks (except B1), and fires the
+-- RESTOCK watchdog. (ACE 0.9.6.23b: rebooted when the last time a hauler asked is 3 h after the last success.)
+--  A. applied by default, take_errand_to_consider never touched; off (set to 0): has_items_in_queue untouched; ACE reboots a director with untaken errands
 --  B. on:
---     1 errands no hauler ever asked for (another faction's director)            -> not rebooted, logged
---     2 the same, but a hauler asked for an errand 1 game hour ago               -> rebooted (ACE)
+--     1 errands no hauler ever asked for (another faction's director)            -> not rebooted (ACE itself since 0.9.6.23b; nothing logged)
+--     2 the same, but a hauler asked                                             -> rebooted (ACE)
 --     3 main queues empty, reconsider items, failed-item requeue timer pending   -> not rebooted (INPUT_BIN case)
 --     4 main queues empty, reconsider items, nothing left that could run         -> rebooted (wedged)
 --     5 main queues empty, a finished nearby search left stored (C1)            -> rebooted; a running search -> not
 --     6 main-queue items, no errands                                             -> rebooted
 --     7 a success within 3 game hours                                            -> not rebooted (ACE), patch silent
 --     8 nothing queued at all                                                    -> not rebooted (ACE), returns false
---     9 take_errand_to_consider passes arguments and all three results through and stamps the director
---  C. with PATCH 20 (restock_probe) on as well: both apply, the probe's take wrapper is wrapped
+--  C. with PATCH 20 (restock_probe) on as well: both apply
 --  D. a moved ACE function: not applied
 -- Usage: luarun.exe <lua dll> restock_watchdog_quiet_test.lua <ACE restock_director.lua> <ACE ace_inventory.lua>
 --        <stonehearth_expanded_ace_server.lua>
@@ -184,8 +184,11 @@ local function world(AceInventory)
    assert(d and dog and d._director_name == 'RESTOCK', 'world: ACE made the RESTOCK director and its watchdog')
    return inv, d, dog
 end
-local function fire(inv, d, dog, hours)                             -- returns true if ACE's watchdog rebooted d
+local function fire(inv, d, dog, hours, nobody_asks)                -- returns true if ACE's watchdog rebooted d
    W.now = W.now + (hours or 3.01) * 3600
+   if not nobody_asks then
+      d._last_consider_time = W.now                                -- a hauler asks for an errand (take_errand_to_consider's stamp)
+   end
    dog()
    return inv._restock_directors.restock ~= d
 end
@@ -194,7 +197,7 @@ end
 local RDd = load_rd()
 local hd, td = RDd.has_items_in_queue, RDd.take_errand_to_consider
 apply(RDd, nil)
-expect(has('restock_watchdog_quiet: applied') and RDd.has_items_in_queue ~= hd and RDd.take_errand_to_consider ~= td, 'A: applied by default')
+expect(has('restock_watchdog_quiet: applied') and RDd.has_items_in_queue ~= hd and RDd.take_errand_to_consider == td, 'A: applied by default')
 local RD0 = load_rd()
 local h0, t0 = RD0.has_items_in_queue, RD0.take_errand_to_consider
 apply(RD0, 0)
@@ -220,17 +223,18 @@ do -- 1
    add_errand(d, 1); add_errand(d, 2)
    d._restockable_items_queue:push(1, entity())
    W.log = {}
-   expect(not fire(inv, d, dog), 'B1: errands nobody asked for -> not rebooted')
-   expect(has('restock_watchdog_quiet: RESTOCK director of player_9 not rebooted (2 errands no hauler asked for in its life); 1 times'), 'B1: logged')
-   expect(not fire(inv, d, dog, 0.5), 'B1: still not rebooted at the next check')
+   expect(not fire(inv, d, dog, nil, true), 'B1: errands nobody asked for -> not rebooted')
+   expect(not has('restock_watchdog_quiet:'), 'B1: ACE decides, nothing logged')
+   expect(not fire(inv, d, dog, 0.5, true), 'B1: still not rebooted at the next check')
 end
 do -- 2
    local inv, d, dog = world(INV)
-   W.now = W.now + 2.5 * 3600
+   W.now = W.now + 3.1 * 3600
    expect(d:take_errand_to_consider(hauler) == nil, 'B2: a hauler asks (no errand yet)')
+   expect(d._last_consider_time == W.now, 'B2: ACE notes the time')
    add_errand(d, 1)
    d._restockable_items_queue:push(1, entity())
-   expect(fire(inv, d, dog, 0.6), 'B2: asked 0.6 game h ago, 3.1 h without success -> rebooted (ACE)')
+   expect(fire(inv, d, dog, 0.5, true), 'B2: asked 3.1 h after the last success -> rebooted (ACE)')
 end
 do -- 3
    local inv, d, dog = world(INV)
@@ -275,18 +279,6 @@ do -- 8
    local inv, d, dog = world(INV)
    expect(not fire(inv, d, dog) and d:has_items_in_queue() == false, 'B8: nothing queued -> not rebooted, false')
 end
-do -- 9
-   local RDt = load_rd()
-   local seen
-   RDt.take_errand_to_consider = function(self, e, m) seen = { self, e, m }; return 'id7', 'errand7', 0.25 end
-   apply(RDt, 1)                                                  -- (type check only on take: PATCH 20 may wrap it)
-   local INVt = load_inventory(RDt)
-   local _, d = world(INVt)
-   W.now = W.now + 5
-   local a, b, c = d:take_errand_to_consider(hauler, 7)
-   expect(a == 'id7' and b == 'errand7' and c == 0.25 and seen[1] == d and seen[2] == hauler and seen[3] == 7, 'B9: pass-through')
-   expect(rawget(d, '_stonehearth_expanded_asked_at') == W.now, 'B9: stamped with the calendar time')
-end
 expect(not has('restock_watchdog_quiet: error'), 'B: no errors')
 print('B ok')
 
@@ -297,10 +289,11 @@ expect(has('restock_probe: applied') and has('restock_watchdog_quiet: applied'),
 do
    local INVC = load_inventory(RDC)
    local inv, d, dog = world(INVC)
-   expect(d:take_errand_to_consider(hauler) == nil and rawget(d, '_stonehearth_expanded_asked_at') == W.now, 'C: the take goes through both wrappers')
+   expect(d:take_errand_to_consider(hauler) == nil, 'C: a hauler asks')
    add_errand(d, 1)
    d._restockable_items_queue:push(1, entity())
-   expect(not fire(inv, d, dog, 2.0), 'C: asked 2 h ago, no success for 2 h -> not rebooted')
+   expect(not fire(inv, d, dog, 2.0), 'C: no success for 2 h -> not rebooted')
+   expect(fire(inv, d, dog, 1.1), 'C: 3.1 h -> rebooted')
 end
 print('C ok')
 
@@ -308,6 +301,6 @@ print('C ok')
 local RDm = load_rd('\n' .. RD_SRC)
 local hm = RDm.has_items_in_queue
 apply(RDm, 1)
-expect(has('restock_watchdog_quiet: NOT applied (RestockDirector is not the ACE 0.9.6.21b one') and RDm.has_items_in_queue == hm, 'D: moved -> not applied')
+expect(has('restock_watchdog_quiet: NOT applied (RestockDirector is not the ACE 0.9.6.21b-0.9.6.23b one') and RDm.has_items_in_queue == hm, 'D: moved -> not applied')
 print('D ok')
 print('PASS')

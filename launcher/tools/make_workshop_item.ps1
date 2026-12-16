@@ -137,23 +137,25 @@ To upload (the user, when ready):
 2. Upload it with the game's own Workshop uploader (Mods screen), as for the other Workshop items.
 3. Title: Stonehearth Expanded. Description: workshop_description.txt (Steam BBCode). A preview image is not made
    here: choose one (no Radiant artwork unless that is fine for you).
+   Nexus Mods page: nexus_description.txt (Nexus BBCode), made from the same text, with Nexus install steps.
 4. For an update: run make_workshop_item.ps1 again (it copies the current pop-up script and writes the version into
    README.txt, so every release changes the item), then upload again, after the GitHub release is out.
    The Nexus link goes into LINKS in patches\smod_new\stonehearth\ui\stonehearth_expanded\launcher_check.js (one place).
 
 '@
 $want['..\workshop_description.txt'] = @'
-[h1]Stonehearth Expanded 1.1.1[/h1]
+[h1]Stonehearth Expanded 1.1.2[/h1]
 Stonehearth Expanded makes Stonehearth run faster, stutter less, use less memory and load quicker, and fixes many bugs, crashes and memory leaks of the base game and of Stonehearth ACE. It works with and without ACE, and your saves stay compatible with the base game.
 
 [b]Subscribing to this item does not install Stonehearth Expanded.[/b] Most of its work happens in the game's program files, which a Workshop mod cannot change, so it is a separate download with its own small launcher: [url=https://github.com/cybermp4/stonehearth_expanded/releases]get it on GitHub[/url].
 
 [h2]Highlights[/h2]
 [list]
-[*][b]Higher frame rate (new in 1.1):[/b] about 100 frames per second instead of the base game's 69 in a 200-hearthling town, 131 instead of 82 in a 100-hearthling town.
-[*][b]Faster:[/b] our test towns ran 27-32 % faster than the base game.
-[*][b]Smoother:[/b] about 30 % fewer stuttering frames in a 200-hearthling town, almost none left in a 100-hearthling town.
-[*][b]Less memory:[/b] 3.1-4.6 GB less in those towns, and many memory leaks fixed.
+[*][b]Higher frame rate (new in 1.1):[/b] about 80 frames per second instead of the base game's 65 in a 200-hearthling town, 120 instead of 80 in a 100-hearthling town.
+[*][b]Faster:[/b] our test towns ran 26-32 % faster than the base game.
+[*][b]Smoother:[/b] at least 30 % fewer stuttering frames in a 200-hearthling town, almost none left in a 100-hearthling town.
+[*][b]Less memory:[/b] 3.1-4.7 GB less in those towns, and many memory leaks fixed.
+[*][b]Updates itself:[/b] the launcher downloads and installs new releases for you.
 [*][b]Faster loading:[/b] a big save loads in about 40 seconds instead of 2 minutes.
 [*][b]Fewer problems:[/b] no more black screen at start-up, and dozens of crashes and stuck states fixed.
 [*][b]Modern interface:[/b] an up-to-date browser for the game's UI, new graphics options, Discord status and invites.
@@ -162,26 +164,27 @@ Stonehearth Expanded makes Stonehearth run faster, stutter less, use less memory
 [h2]Measured against the base game[/h2]
 Same PC, same saves, ACE on, 15 minutes each. Your numbers depend on your PC and your town.
 [table]
-[tr][th] [/th][th]Base game[/th][th]Stonehearth Expanded 1.1[/th][/tr]
-[tr][td]200 hearthlings at speed 1: frames per second[/td][td]69[/td][td]100 (44 % more)[/td][/tr]
-[tr][td]100 hearthlings at speed 1: frames per second[/td][td]82[/td][td]131 (60 % more)[/td][/tr]
-[tr][td]200 hearthlings at 4x: speed reached[/td][td]2.39x[/td][td]3.15x (32 % faster)[/td][/tr]
-[tr][td]200 hearthlings: frames under 15 fps[/td][td]21.8 %[/td][td]15.2 %[/td][/tr]
-[tr][td]200 hearthlings: memory used[/td][td]11.2 GB[/td][td]6.6 GB[/td][/tr]
-[tr][td]100 hearthlings at 1x: speed reached[/td][td]0.77x[/td][td]0.97x (27 % faster)[/td][/tr]
-[tr][td]100 hearthlings: frames under 15 fps[/td][td]20.6 %[/td][td]1.2 %[/td][/tr]
+[tr][th] [/th][th]Base game[/th][th]Stonehearth Expanded[/th][/tr]
+[tr][td]200 hearthlings at speed 1: frames per second[/td][td]65[/td][td]80 (23 % more)[/td][/tr]
+[tr][td]100 hearthlings at speed 1: frames per second[/td][td]80[/td][td]120 (50 % more)[/td][/tr]
+[tr][td]200 hearthlings at 4x: speed reached[/td][td]2.39x[/td][td]3.16x (32 % faster)[/td][/tr]
+[tr][td]200 hearthlings: frames under 15 fps[/td][td]21.8 %[/td][td]11.9 %[/td][/tr]
+[tr][td]200 hearthlings: memory used[/td][td]11.2 GB[/td][td]6.5 GB[/td][/tr]
+[tr][td]100 hearthlings at 1x: speed reached[/td][td]0.77x[/td][td]0.97x (26 % faster)[/td][/tr]
+[tr][td]100 hearthlings: frames under 15 fps[/td][td]20.6 %[/td][td]1.1 %[/td][/tr]
 [tr][td]100 hearthlings: memory used[/td][td]8.7 GB[/td][td]5.5 GB[/td][/tr]
 [/table]
+Measured with 1.1.1 (the frame rates before that); 1.1.2 only fixes bugs and was not measured again. The big town's stuttering varies from run to run (another run: 13.7 %).
 
 [h2]Bug fixes[/h2]
 [list]
-[*][b]Crashes:[/b] engine crashes while building and in long sessions, and the black screen at start-up.
-[*][b]Crafters (new in 1.1.1):[/b] they no longer give up on an ingredient while busy elsewhere, build a ladder to ingredients nobody can reach, show "stuck" with the reason instead of "idle", and try a stuck order again as soon as they can.
+[*][b]Crashes:[/b] engine crashes while building and in long sessions, the black screen at start-up, and (new in 1.1.2) one script error in a hearthling's task no longer closes the game.
+[*][b]Crafters:[/b] they no longer give up on an ingredient while busy elsewhere, build a ladder to ingredients nobody can reach, show "stuck" with the reason instead of "idle", and try a stuck order again as soon as they can.
 [*][b]Carrying:[/b] hearthlings no longer drop what they carry on the way to a task; backpacks are unloaded into storage, not onto the ground.
 [*][b]Building:[/b] walls with tall door or window holes, digs that stopped until you loaded the save again, and cancelled furniture no longer stall a building.
 [*][b]Combat:[/b] move orders work in big towns, soldiers can rescue downed hearthlings again, chases follow enemies round corners, and with ACE ranged units back away again.
 [*][b]Sound:[/b] music no longer goes silent in long or busy sessions.
-[*][b]Interface:[/b] the black screen after Load Game, windows dragged off the top of the screen, the Mods screen's "Open folder" button, empty crafter windows.
+[*][b]Interface:[/b] the black screen after Load Game, windows dragged off the screen and pop-ups that stayed open (both new in 1.1.2), the Mods screen's "Open folder" button, empty crafter windows.
 [*][b]Memory leaks[/b] in the engine, the game's scripts and the interface (sleep alarms, building templates, ACE windows and more).
 [*][b]ACE:[/b] script errors, stuck quests, hauling, the Firstbloom egg hunt, healers, and soldiers going back to bed in a loop.
 [/list]
@@ -190,7 +193,7 @@ Everything is listed in the [url=https://github.com/cybermp4/stonehearth_expande
 [h2]New options[/h2]
 In the game's Settings, Gameplay tab, "Stonehearth Expanded" block; each one can be switched on or off:
 [list]
-[*][b]Ranged kiting:[/b] ranged units back away from melee enemies before their next shot.
+[*][b]Expanded's Ranged Kiting:[/b] ranged units finish stepping back from a close enemy, then shoot again.
 [*][b]Leftover animals leave:[/b] hunt animals nobody hunted leave after a day.
 [*][b]Compact command buttons[/b] for hearthlings with many commands.
 [*][b]Template grid with folders[/b] for building templates.
@@ -203,16 +206,19 @@ Also new: tap [b]Left Alt[/b] to show your hearthlings' names, a [b]Refresh[/b] 
 [h2]The launcher[/h2]
 [list]
 [*]Installs and updates with one button, and backs up your saves first.
+[*]Opens from Steam's own Play button too, without any setup (new in 1.1.2).
 [*][b]Uninstall[/b] puts every game file back, byte for byte.
 [*][b]Play without Expanded[/b] starts the base game (your other mods still load).
-[*]Tells you when a new release is out, and writes a bug report for you.
+[*][b]Updates itself[/b] (from 1.1.1 on): UPDATE downloads the new release from GitHub, checks it, backs up your saves and installs it.
+[*]Subscribes you to the [b]Hearthling Names[/b] Workshop mod once (Settings, Mods: untick it to unsubscribe).
+[*]Writes a bug report for you.
 [*]In English or Russian.
 [/list]
 
 [h2]Works with[/h2]
 [list]
 [*][b]ACE[/b] (optional): the current Workshop version is supported.
-[*][b]Mods that fix the same bugs:[/b] both can be installed together. When both fix the same bug, only one fix runs. There is nothing to set. This is still a work in progress ([url=https://github.com/cybermp4/stonehearth_expanded/issues/11]what's next[/url]).
+[*][b]AOC (All Of The Compute):[/b] both can be installed together. When both fix the same bug, ours runs and AOC's steps aside by itself; AOC's settings are never changed and its other fixes keep running. There is nothing to set. This is still a work in progress ([url=https://github.com/cybermp4/stonehearth_expanded/issues/11]what's next[/url]).
 [*][b]Other mods[/b], and [b]multiplayer[/b] (for gameplay options, the host's settings count).
 [*][b]Your saves[/b] stay compatible with the base game.
 [*][b]Translation mods:[/b] all of Stonehearth Expanded's in-game texts are in one file, so a translation mod can translate them too ([url=https://github.com/cybermp4/stonehearth_expanded/blob/public/docs/translating.md]translator's guide[/url]).
@@ -235,6 +241,49 @@ Press [b]Bug report[/b] in the launcher, then post it on [url=https://github.com
 
 Not affiliated with or endorsed by Radiant Entertainment or Riot Games. Stonehearth Expanded is a standalone project, not affiliated with ACE (Authorized Community Expansion) or its team.
 '@
+# ..\nexus_description.txt: the Nexus Mods page text, made FROM the Workshop text above so the two never drift apart.
+# Nexus BBCode has no [h1]/[h2]/[table]/[olist]: headings become [size], the table a list; the Workshop-only parts
+# (the subscribe note, the install steps, "What this Workshop item does") are swapped. A swap whose anchor is gone throws.
+function ConvertTo-NexusText([string] $steam) {
+    $arrow = [string][char]0x2192
+    $t = $steam.Replace("`r`n", "`n")
+    function Set-Section([string] $s, [string] $pattern, [string] $with) {
+        $rx = New-Object Text.RegularExpressions.Regex($pattern, 'Singleline')
+        if (-not $rx.IsMatch($s)) { throw "nexus text: no match for $pattern (the Workshop text changed: update ConvertTo-NexusText)" }
+        return $rx.Replace($s, $with.Replace('$', '$$'), 1)
+    }
+    $t = Set-Section $t '\[b\]Subscribing to this item does not install Stonehearth Expanded\.\[/b\][^\n]*\n' (
+        "Stonehearth Expanded comes with its own small launcher: it installs everything into the game folder, and its Uninstall puts every file back. Vortex and other mod managers are not needed and not supported.`n")
+    $t = Set-Section $t '\[h2\]What this Workshop item does\[/h2\]\n.*?(?=\[h2\])' ''
+    $t = Set-Section $t '\[h2\]Get Stonehearth Expanded\[/h2\]\n.*?(?=\[h2\])' (@"
+[h2]Install[/h2]
+You need Windows 10 or 11 (64-bit) and Stonehearth from Steam. ACE is optional.
+[olist]
+[*]Download the zip from the Files tab (Manual download), unzip it anywhere [b]outside[/b] the game folder and run [b]StonehearthExpanded.exe[/b]. Or run the setup from [url=https://github.com/cybermp4/stonehearth_expanded/releases]GitHub[/url].
+[*]Press [b]INSTALL[/b]. Your saves are backed up first.
+[*]Press [b]PLAY[/b].
+[/olist]
+The files are not code-signed yet, so Windows may warn: click "More info", then "Run anyway".
+[b]Updates:[/b] from 1.1.1 on, the launcher's UPDATE downloads and installs new releases itself (from GitHub), so you only download from here once.
+"@ + "`n`n").Replace("`r`n", "`n")
+    $tm = [regex]::Match($t, '\[table\]\n(.*?)\[/table\]\n', 'Singleline')
+    if (-not $tm.Success) { throw 'nexus text: no [table] (the Workshop text changed: update ConvertTo-NexusText)' }
+    $head = [regex]::Match($tm.Groups[1].Value, '\[tr\]\[th\][^\[]*\[/th\]\[th\](.*?)\[/th\]\[th\](.*?)\[/th\]\[/tr\]')
+    if (-not $head.Success) { throw 'nexus text: the table has no header row' }
+    $list = "[b]$($head.Groups[1].Value) $arrow $($head.Groups[2].Value)[/b]`n[list]`n"
+    foreach ($r in [regex]::Matches($tm.Groups[1].Value, '\[tr\]\[td\](.*?)\[/td\]\[td\](.*?)\[/td\]\[td\](.*?)\[/td\]\[/tr\]')) {
+        $c = $r.Groups[3].Value; $i = $c.IndexOf(' (')
+        if ($i -gt 0) { $c = "[b]$($c.Substring(0, $i))[/b]$($c.Substring($i))" } else { $c = "[b]$c[/b]" }
+        $list += "[*]$($r.Groups[1].Value.Replace(': ', ', ')): $($r.Groups[2].Value) $arrow $c`n"
+    }
+    $t = $t.Substring(0, $tm.Index) + $list + "[/list]`n" + $t.Substring($tm.Index + $tm.Length)
+    $t = [regex]::Replace($t, '\[h1\](.*?)\[/h1\]', '[size=6][b]$1[/b][/size]')
+    $t = [regex]::Replace($t, '\[h2\](.*?)\[/h2\]', '[size=5][b]$1[/b][/size]')
+    $t = $t.Replace('[olist]', '[list=1]').Replace('[/olist]', '[/list]')
+    if ($t -match '\[/?(h1|h2|table|tr|th|td|olist)\]') { throw "nexus text: a Steam-only tag is left: $($Matches[0])" }
+    return $t
+}
+$want['..\nexus_description.txt'] = ConvertTo-NexusText $want['..\workshop_description.txt']
 $bad = 0
 foreach ($k in $want.Keys) {
     $p = Join-Path $Out $k; $text = $want[$k].Replace("`r`n", "`n")

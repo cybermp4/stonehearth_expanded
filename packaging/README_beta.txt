@@ -14,7 +14,7 @@ WHAT YOU NEED
 - Windows 10 or 11, 64-bit.
 - Stonehearth from Steam, version 1.1.0.949, 64-bit (the current Steam version). Steam must be installed; the launcher
   starts it if it is not running.
-- Mods are fine. Stonehearth ACE is supported in the Workshop versions 0.9.6.22 and 0.9.6.23 (tested up to 0.9.6.23, the
+- Mods are fine. Stonehearth ACE is supported in the Workshop versions 0.9.6.22 and 0.9.6.23 (tested up to 0.9.6.23b, the
   current one; 0.9.6.21b works too).
 - The game folder's path must be at most about 110 characters (D:\SteamLibrary\steamapps\common\Stonehearth is fine).
   The launcher says so if it is too long.
@@ -38,17 +38,19 @@ INSTALL
    - It offers a desktop shortcut "Stonehearth Expanded". After the install you can delete the unzipped folder.
 5. The button is now the green PLAY.
 
-UPDATING FROM AN EARLIER VERSION (any beta): close the game and every Stonehearth Expanded window, start the new
-release (its setup, or StonehearthExpanded.exe in the unzipped folder) and press the yellow UPDATE button (if you used
-"Set it for me", close Steam first: the launcher asks). Your saves, settings and save backups are kept. From beta 1
-or beta 2, Stonehearth Expanded's folders in the game folder also get their new name, stonehearth_expanded (those
-betas still used the project's old working name); the desktop shortcut and Steam's launch option are changed to match.
+UPDATING FROM 1.1.1 OR LATER: press the yellow UPDATE button in the launcher (see NEW RELEASES below).
+UPDATING FROM AN OLDER VERSION (1.1, 1.0 or any beta): close the game and every Stonehearth Expanded window, start the
+new release (its setup, or StonehearthExpanded.exe in the unzipped folder) and press the yellow UPDATE button. Your
+saves, settings and save backups are kept. From beta 1 or beta 2, Stonehearth Expanded's folders in the game folder also
+get their new name, stonehearth_expanded (those betas still used the project's old working name); the desktop shortcut
+and Steam's launch option are changed to match.
 
 NEW RELEASES: when the launcher's window opens, it asks GitHub once for the list of Stonehearth Expanded releases (in
 the background; nothing about you or your PC is sent, and nothing is downloaded). If there is a newer release, the
-PLAY button becomes a yellow UPDATE button that opens that release's download page in your browser. To play your
+PLAY button becomes a yellow UPDATE button. Press it, and the launcher downloads the new release from GitHub, checks
+it, backs up your saves and installs it; if anything goes wrong, it opens the release page instead. To play your
 installed version anyway, point at UPDATE, click its small arrow or press the Up key: PLAY appears right above it.
-This is the launcher's only connection to the internet. To turn it off, put
+These are the launcher's only connections to the internet. To turn them off, put
 update_check=0 into stonehearth_expanded\launcher.ini in the game folder.
 
 
@@ -81,21 +83,19 @@ PLAYING
   emojis. The message keeps the code, so players without Stonehearth Expanded see the code as typed.
 - With ACE, while an ACE season event is on, the title screen plays the event's music (a change made by our ACE fixes mod).
   Settings -> Sound -> "Restore default main menu music" turns that off: the game's own title music plays again.
-- Steam's own Play button also starts the game WITH Stonehearth Expanded (the game's own Lua library, replaced by
-  ours, loads it). It skips the launcher, so it has no "Lower memory use" (see below) and no start-up
-  progress or messages. If you want the launcher on every start, it can make Steam's Play button go through it
-  (Steam's Play then opens this window, and its PLAY starts the game; "Set it for me", optional; it asks once after
-  INSTALL, and it is in Settings -> "Steam's Play button" any time):
-    1. Press "Set it for me". Steam has to be closed while its settings change (Steam keeps them in memory and
-       writes them back when it closes); the launcher offers "Close Steam now", which asks Steam to exit as its own
-       menu's Exit does. Or close Steam yourself first.
-    2. The launcher puts itself into Stonehearth's launch options for every Steam account on this PC that has
-       Stonehearth, and changes nothing else. Launch options you had are kept after it. If another tool already
-       wraps the game there, that account is left alone and the launcher says so.
-    3. A copy of each changed Steam settings file is kept next to it (localconfig.vdf.shexp_<date>.bak).
-  To undo it: Settings -> "Steam's Play button" -> "Remove" puts back exactly what was there before (Steam closed
-  again). Uninstalling does the same. To do it by hand instead: "Copy" in the same row, then in Steam right-click
-  Stonehearth -> Properties -> General -> Launch options, and paste it there.
+- Steam's own Play button opens this launcher too (INSTALL sets that up); its PLAY then starts the game.
+  - The launcher puts itself into Stonehearth's launch options for every Steam account on this PC that has
+    Stonehearth, and changes nothing else. Launch options you have are kept after it. If another tool already wraps
+    the game there, that account is left alone. A copy of each changed Steam settings file is kept next to it
+    (localconfig.vdf.shexp_<date>.bak).
+  - Steam has to be closed while this is written (it keeps its settings in memory and writes them back when it
+    closes). If Steam is open during INSTALL, the launcher offers "Close Steam now", which asks Steam to exit as its
+    own menu's Exit does, or "Later": then it does it at its next start while Steam is closed.
+  - Uninstalling puts back exactly what was there before. Please uninstall with the launcher: if you only delete its
+    folder, Steam's Play looks for a launcher that is gone.
+  - If you do not want it: clear the launch options in Steam (right-click Stonehearth -> Properties -> General ->
+    Launch options). The launcher does not set them again. Steam's Play then starts the game WITH Stonehearth Expanded
+    at once, without the launcher: no "Lower memory use" (see below), start-up progress or messages.
 - Your saves, mods and settings stay as they are. Saves you make with Stonehearth Expanded list its ACE fixes mod
   (stonehearth_expanded_ace) among their mods. With ACE, an older save opens the game's "Different Mods" window once,
   with stonehearth_expanded_ace under "New": press "Continue Anyway".
@@ -171,9 +171,9 @@ Launcher -> Settings -> "Uninstall...".
   removed from the game folder, the launcher too, and the desktop shortcut.
 - Your saves, your settings, the game's own log and caches are not touched. Your save backups stay in
   Documents\Stonehearth Expanded\Save backups, or in the folder you chose.
-- If you used "Set it for me", the uninstall puts Steam's launch option back as it was (Steam has to be closed; the
-  launcher offers to close it, or tells you what to type back by hand). If you typed the launch option in yourself,
-  remove it in Steam afterwards (the launcher reminds you), or Steam's Play fails.
+- Steam's launch option for Stonehearth goes back to what it was (Steam has to be closed; the launcher offers to close
+  it, or tells you what to type back by hand). If you typed the launch option in yourself, remove it in Steam
+  afterwards (the launcher reminds you), or Steam's Play fails.
 - You can tick "Keep the logs for a bug report" if you uninstall because of a problem.
 
 
@@ -223,9 +223,9 @@ KNOWN ISSUES
   than the game's own (1.0.2h). The game uses them only for encrypted connections in multiplayer.
 - The Workshop item of Stonehearth Expanded (a small notice for players who have the mod but not the launcher) is not
   published yet.
-- Built and tested for Stonehearth ACE Workshop versions 0.9.6.23, 0.9.6.22 (up to 0.9.6.22c) and 0.9.6.21b. With
-  another ACE version, fixes that do not match it are skipped (the game log says which). Where ACE fixed a bug itself,
-  our fix steps aside.
+- Built and tested for Stonehearth ACE Workshop versions 0.9.6.23 (up to 0.9.6.23b), 0.9.6.22 (up to 0.9.6.22c) and
+  0.9.6.21b. With another ACE version, fixes that do not match it are skipped (the game log says which). Where ACE fixed a
+  bug itself, our fix steps aside or is gone.
 - Other mods that fix the same bugs: tested together with one such mod, with ACE 0.9.6.23 and without ACE. Where both fix the
   same bug, only one of the two fixes runs (the game log says which); the other mod's own settings are never changed, and its
   fixes of bugs we do not fix keep running.

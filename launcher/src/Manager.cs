@@ -980,7 +980,7 @@ public class Manager {
     }
 
     // ---- beta 1's folders (OldNames.cs: <game>\shperf, x64\shperf, shperf_cache), renamed for beta 2 (user 2026-11-23)   (old-name-ok)
-    // Install with Steam's launch option from "Set it for me" set: Steam must be closed, because that option names the
+    // Install with Steam's launch option as beta 1 set it: Steam must be closed, because that option names the
     // launcher in the old folder and is pointed at the moved one (Steam writes its settings back when it exits)
     void CheckOldLayoutMove() {
         if (!OldLayout && !OldLaunchOption()) return;
@@ -988,7 +988,7 @@ public class Manager {
             throw new StopException(L.T("mgr.move_steam_running", "Steam is running. Close Steam first: this update renames Stonehearth Expanded's folder and changes Steam's launch option to " +
                                     "match, which needs Steam closed."));
     }
-    // Steam's launch option as beta 1's "Set it for me" wrote it: naming the launcher in the old folder
+    // Steam's launch option as beta 1 wrote it: naming the launcher in the old folder
     string OldLauncherExe { get { return Path.Combine(OldSh, "StonehearthExpanded.exe"); } }
     bool OldLaunchOption() {
         try { return SteamConfig.Load(Sh).Changes.Any(c => c.Ours != null && c.Ours.IndexOf(OldLauncherExe, StringComparison.OrdinalIgnoreCase) >= 0); }

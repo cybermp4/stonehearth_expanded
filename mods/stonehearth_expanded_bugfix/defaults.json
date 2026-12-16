@@ -1,11 +1,10 @@
 {
-   "_about": "Package defaults of switches that the Settings page (stonehearth_expanded_settings.js) AND the code that runs them (the server, stonehearth_expanded_bugfix; compact_commands: the baked UI script stonehearth/ui/stonehearth_expanded/compact_commands.js; chat_sound: the patched stonehearth/ui/game/chat/chat.js; template_layout: the baked UI script stonehearth/ui/stonehearth_expanded/template_layout.js; reload_button: the baked UI script stonehearth/ui/stonehearth_expanded/reload_button.js) both need: the ONE place for them. Baked as stonehearth/stonehearth_expanded/defaults.json (patches/smod_add.txt). A player's saved choice (user_settings.json mods.stonehearth_expanded_bugfix.<name>; compact_commands: mods.stonehearth.stonehearth_expanded_compact_commands; chat_sound: mods.stonehearth.stonehearth_expanded_chat_sound; template_layout: mods.stonehearth.stonehearth_expanded_template_layout; reload_button: mods.stonehearth.stonehearth_expanded_reload_button) always wins.",
+   "_about": "Package defaults of switches that the Settings page (stonehearth_expanded_settings.js) AND the code that runs them (the server, stonehearth_expanded_bugfix; compact_commands: the baked UI script stonehearth/ui/stonehearth_expanded/compact_commands.js; chat_sound: the patched stonehearth/ui/game/chat/chat.js; template_layout: the baked UI script stonehearth/ui/stonehearth_expanded/template_layout.js) both need: the ONE place for them. Baked as stonehearth/stonehearth_expanded/defaults.json (patches/smod_add.txt). A player's saved choice (user_settings.json mods.stonehearth_expanded_bugfix.<name>; compact_commands: mods.stonehearth.stonehearth_expanded_compact_commands; chat_sound: mods.stonehearth.stonehearth_expanded_chat_sound; template_layout: mods.stonehearth.stonehearth_expanded_template_layout) always wins.",
    "unreachable_storage_warning": false,
    "kite_finish": true,
    "crafter_ladders": true,
    "animal_despawn": true,
    "compact_commands": true,
    "chat_sound": true,
-   "template_layout": true,
-   "reload_button": false
+   "template_layout": true
 }

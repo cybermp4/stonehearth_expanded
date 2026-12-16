@@ -7,7 +7,8 @@
 --  with the switches on: setup logs the immigrant / wanderer starts, the feed check (inside the pasture: true), the
 --  formation count (a 0/0 case: 0 NaN to the caller); the searchers' callbacks place both newcomers (one next step each);
 --  finish adds the broken blueprint entry and pauses; check lists the services; the log lines forum_game_test.ps1 parses
---  with the switches off: no next step (the callbacks throw), the feed outside, 1 NaN to the caller
+--  with the switches off: no immigrant (stock's callback throws), the wanderer arrives (ACE 0.9.6.23b keeps the fallback
+--  spot itself), the feed outside, 1 NaN to the caller
 -- Usage: luarun.exe <lua dll> forumprobe_test.lua <extracted stonehearth.smod root> <Workshop ACE stonehearth_ace dir>
 --        <stonehearth_expanded_bugfix_server.lua> <stonehearth_expanded_ace_server.lua> <mods\stonehearth_expanded_forumprobe dir>
 local ROOT, ACE_ROOT, BUGFIX_PATH, ACEMOD_PATH, PROBE_DIR = arg[1], arg[2], arg[3], arg[4], arg[5]
@@ -232,18 +233,19 @@ for _, on in ipairs({ true, false }) do
    expect(count('FAILED') == 0 or not on, tag .. ': no probe step failed')
    expect(has('formation setup: counting intercept speeds'), tag .. ': formation counting')
    expect(has('immigrant setup: search started (fallback spot (10,20,-4) cleared, as a load leaves it)'), tag .. ': immigrant started, field cleared')
-   expect(has('wanderer setup: search started (fallback spot (3,20,7) cleared, as a load leaves it)'), tag .. ': wanderer started, field cleared')
+   expect(has('wanderer setup: search started (fallback spot nil cleared, as a load leaves it)'), tag .. ': wanderer started (ACE 0.9.6.23b has no such field: it works the spot out when asked)')
    expect(has('feed check: carried feed at (-497,20,-497)') and has('inside the pasture: ' .. tostring(on)), tag .. ': feed check line')
    local s = formation_case()
    drive_searchers()
    if on then
       expect(s == 6, 'on: the 0/0 case gets the cap')
       expect(count('stonehearth_expanded_forumprobe: immigrant next step') == 1 and has('immigrant_fallback_restore: an immigrant search resumed after a load'), 'on: the immigrant arrives once')
-      expect(count('stonehearth_expanded_forumprobe: wanderer next step') == 1 and has('wanderer_fallback_restore: a lone wanderer search resumed after a load'), 'on: the wanderer arrives once')
+      expect(count('stonehearth_expanded_forumprobe: wanderer next step') == 1, 'on: the wanderer arrives once (ACE 0.9.6.23b itself)')
       expect(has('pasture_feed_spot_ace: ') and has('would have dropped feed outside'), 'on: PATCH 55 moved the feed')
    else
       expect(s ~= s, 'off: stock gives NaN')
-      expect(count('next step') == 0, 'off: no newcomer arrives (the callbacks throw)')
+      expect(count('immigrant next step') == 0, 'off: no immigrant arrives (stock\'s callback throws)')
+      expect(count('wanderer next step') == 1, 'off: the wanderer arrives (ACE 0.9.6.23b itself)')
    end
    stonehearth_expanded_forumprobe.finish()
    expect(has(string.format('formation counts: 1 intercept speeds, %d NaN reached the caller', on and 0 or 1)), tag .. ': formation counts line')

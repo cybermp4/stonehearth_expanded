@@ -1,17 +1,12 @@
--- Offline test for stonehearth_expanded_ace PATCH 206-210, 212 and 213: our own fixes of ACE gameplay bugs that the other mod
+-- Offline test for stonehearth_expanded_ace PATCH 46, 208-210, 212 and 213: our own fixes of ACE gameplay bugs that the other mod
 -- also fixes (our notes; written from the ACE files only, no other mod code). The real Workshop ACE files
 -- are loaded under their real names, so the span checks see the real code. Each case runs ACE's code (switch 0) and the
 -- patched code (default) on the same mocks; a changed ACE file (every line one lower) must stand the fix down; stand-ins
 -- for the other mod's fixes of the same bugs (our own one-line wrappers, in chunks named like the other mod's files) check the pairing.
---  206 level_titles_event     ACE's real level_up, StatisticsComponent and TitlesComponent._on_stat_changed: ACE gives no
---                             total-level title; fixed: one stat_changed per level-up, the titles of the level reached;
---                             the other mod's fix in the slot: ours takes it (the stand-in is not called)
---  207 consumable_ready_check ACE's real UseEquippedConsumable (ready, then run): healed in between / another item in the
---                             slot: ACE uses it, fixed not (no clear_think_output while running); still needed: used, in
---                             PATCH 46's order (ACE's with 46 off); the other mod's fix over ours: back at the first game loop;
---                             the other mod's fixes first: PATCH 46 takes the slot, ours goes around it; with 46 off:
---                             stands down; a newer ACE: both refuse; the other mod's fix alone: 46 replaces it, ours around 46;
---                             the other mod's fix alone: 46 takes it while 207 is on, else the other mod's run stays
+--  46  consumable_use_once    ACE's real UseEquippedConsumable (ready, then run): ACE removes the item after the animation,
+--                             fixed before it; healed / gone / another item in between: as ACE's own check; the other mod's
+--                             fixes first: ours takes the slot; a newer ACE there: refused
+--  (206 level_titles_event, 207 consumable_ready_check: removed in 1.1.2, ACE 0.9.6.23b fixes those bugs itself)
 --  208 errand_valid_window    ACE's real _is_errand_valid on a game-millisecond clock: ACE's 20 ms window never hits;
 --                             fixed: 20 game seconds, an item stored / a filter changed / an item gone inside the window:
 --                             as ACE; the other mod's fix in the slot: ours takes it
@@ -28,10 +23,10 @@
 --                             faction ACE's default, other settings its own; a guest's limit_network_data change ignored
 --  213 title_criteria_sender  ACE's real handler + TitlesComponent:_select_new_title, three kingdoms: ACE re-selects all;
 --                             fixed: the sender's and the NPC's, not the other player's; a new title / no handler: ACE's
--- Also: the file compiles with >= 10 free main-chunk locals; the seven fixes are in LATE_FIXES, APPLY and ORDER.
+-- Also: the file compiles with >= 10 free main-chunk locals; the five new ones are in LATE_FIXES, APPLY and ORDER.
 -- Usage: luarun.exe <lua dll> ace_other_gameplay_test.lua <stock stonehearth dir> <ACE stonehearth_ace dir>
 --        <stonehearth_expanded_ace_server.lua> [mutation]
---   mutation = shopskip | shoporder | shopcat | shopnone | shopreuse | shopreuse2 | shoptake | shopstash | levelsend | levelslot | swapcheck | recheck | otherloop | windowsec | insidecheck | onecand | slotfilled |
+--   mutation = shopskip | shoporder | shopcat | shopnone | shopreuse | shopreuse2 | shoptake | shopstash | windowsec | insidecheck | onecand | slotfilled |
 --              tuningskip | aliashook | aliasarm | aliasscope | aliasunique | aliasorder | aliasstem | hostread | guestlimit |
 --              npcdefault | hostset | sendernil | npccheck  (each must FAIL)
 local K, A, MOD_PATH, MUTATION = arg[1], arg[2], arg[3], arg[4]
@@ -51,11 +46,6 @@ local MUTATIONS = {
    shopreuse2 = { '      if not (current and seen == s.count) then', '      if not current then' },
    shoptake = { "      took = true\n   elseif not same_span(matcher_now, SHOP_ACE, 48, 91) then", "      took = false\n   elseif not same_span(matcher_now, SHOP_ACE, 48, 91) then" },
    shopstash = { "            or not same_span(rawget(Shop, '_sperf_old_stock_shop'), SHOP_ACE, 94, 278) then", "            or false then" },
-   levelsend = { "         stats:_trigger_on_changed('totals', 'levels', total)\n", '' },
-   levelslot = { "ace_level_up = okm and type(ACEJ) == 'table' and rawget(ACEJ, 'level_up') or nil", 'ace_level_up = ace_level_up' },
-   swapcheck = { 'if readied ~= nil and (not readied:is_valid() or readied:get_id() ~= item:get_id()) then', 'if false then' },
-   recheck = { '      if ok and not still then\n         return \'not_needed\'', '      if false then\n         return \'not_needed\'' },
-   otherloop = { "if UEC.run ~= ours and twin_holds(UEC.run, 'v1486_potioncheck.lua') then", 'if false then' },
    windowsec = { 'local window_ms = window_s * 1000', 'local window_ms = window_s' },
    insidecheck = { "         if main_item and main_item:is_valid() and storage and storage:is_valid()\n               and fast_call_filter_fn(ai_service, self._is_restockable_predicate, main_item)\n",
                    "         if main_item and main_item:is_valid() and storage and storage:is_valid()\n" },
@@ -334,87 +324,8 @@ do
    expect(fn ~= nil and free >= 10, 'the mod file compiles, its main chunk has ' .. (200 - free) .. ' locals (' .. free .. ' free): ' .. tostring(err))
 end
 
--- 206 level_titles_event --------------------------------------------------------------------------------------------------
-local JOB_206 = 'stonehearth_ace/monkey_patches/ace_job_component.lua'
-local STATS_206 = 'stonehearth_ace/components/statistics/statistics_component.lua'
-local TITLES = 'stonehearth_ace/components/titles/titles_component.lua'
-local LEVEL_RANKS = { 6, 11, 16, 31, 61, 91 }                       -- data/titles/population_titles.json, totals / levels
-local function level_case(config, o)
-   o = o or {}
-   world(config)
-   local JC = { activate = noop, post_activate = noop, __user_destroy = noop, _on_job_json_changed = noop, demote = noop,
-                _update_job_work_order = noop }
-   W.modules['stonehearth.components.job.job_component'] = JC
-   local ACEJ = load(A .. '/monkey_patches/ace_job_component.lua', JOB_206, o.job_src)
-   W.modules['stonehearth_ace.monkey_patches.ace_job_component'] = ACEJ
-   mixin(JC, ACEJ)
-   if o.other_mod then JC.level_up = twin_standin('v1375_leveltitles.lua', JC.level_up) end
-   local SC = load(A .. '/components/statistics/statistics_component.lua', STATS_206, o.stats_src)
-   W.modules['stonehearth_ace.components.statistics.statistics_component'] = SC
-   local TC = load(A .. '/components/titles/titles_component.lua', TITLES)
-   local status = apply_fix('level_titles_event')
-   local attrs = { total_level = o.level or 5 }
-   local e = ent('hearthling')
-   e._comps['stonehearth:attributes'] = { get_attribute = function(_, k) return attrs[k] end, set_attribute = function(_, k, v) attrs[k] = v end }
-   local stats = setmetatable({ _sv = { _statistics = {} }, _entity = e }, { __index = SC })
-   e._comps['stonehearth_ace:statistics'] = stats
-   local job = setmetatable({ _entity = e, _sv = { job_uri = 'stonehearth:jobs:footman', curr_job_name = 'footman' },
-                              _job_json = { display_name = 'Footman' }, __saved_variables = datastore(),
-                              _default_level_announcement = 'level up' }, { __index = JC })
-   job._call_job = function(_, m) if m == 'get_job_level' then return 2 end end
-   job._apply_perk_for_level = function() return {} end
-   job._set_custom_description, job._get_current_job_title = noop, noop
-   job._add_race_perks = function() return {} end
-   job.get_job_info = function() return nil end
-   job.is_trainable = function() return true end
-   job._calculate_xp_to_next_lv = function() return 100 end
-   -- the titles: the population's rule for numbers (the highest rank whose value is reached), ACE's _on_stat_changed
-   local given = {}
-   stonehearth.population = { get_population = function() return { get_titles_for_statistic = function(_, _, args)
-      if args.category == 'totals' and args.name == 'levels' and type(args.value) == 'number' then
-         local r
-         for i, need in ipairs(LEVEL_RANKS) do if args.value >= need then r = i end end
-         if r then return { ['level_title'] = r } end
-      end
-   end } end }
-   local titles = setmetatable({ _entity = e, _sv = { titles = {} } }, { __index = TC })
-   titles.add_title = function(_, t, r) given[#given + 1] = t .. ' ' .. r end
-   local sent = 0
-   for _ = 1, (o.levels or 1) do
-      job:level_up(true)
-      local q = W.async
-      W.async = {}
-      for _, ev in ipairs(q) do
-         if ev.obj == e and ev.ev == 'stonehearth_ace:stat_changed' then
-            sent = sent + 1
-            titles:_on_stat_changed(ev.args)
-         end
-      end
-   end
-   return { status = status, given = table.concat(given, ','), sent = sent, total = attrs.total_level,
-            stat = stats:get_stat('totals', 'levels'), n = stonehearth_expanded_ace._level_titles_event }
-end
-do
-   local s, f = level_case(off('level_titles_event')), level_case({})
-   expect(is_off(s.status), '206: switch 0 turns it off: ' .. tostring(s.status))
-   expect(s.stat == 6 and s.sent == 0 and s.given == '', '206 ACE: level 5 -> 6: the statistic is 6, no stat_changed, no title (' .. s.given .. ')')
-   expect(f.status == nil and f.stat == 6 and f.sent == 1 and f.given == 'level_title 1' and f.n and f.n.sent == 1,
-          '206 fixed: one stat_changed, the first total-level title (' .. f.given .. ', ' .. tostring(f.status) .. ')')
-   local m = level_case({}, { level = 5, levels = 7 })
-   expect(m.total == 12 and m.sent == 7 and m.given:match('level_title 2$'), '206 fixed: 5 -> 12: one event per level-up, the rank of 11 last (' .. m.given .. ')')
-   local c1 = level_case({}, { stats_src = shifted(A .. '/components/statistics/statistics_component.lua') })
-   expect(stood_down(c1.status) and c1.sent == 0, '206: a changed statistics_component.lua stands it down: ' .. tostring(c1.status))
-   local c2 = level_case({}, { job_src = shifted(A .. '/monkey_patches/ace_job_component.lua') })
-   expect(stood_down(c2.status), '206: a changed ace_job_component.lua stands it down: ' .. tostring(c2.status))
-   local a = level_case({}, { other_mod = true })
-   expect(a.status == nil and a.given == 'level_title 1' and W.twin_calls == 0 and has_log('ours took JobComponent:level_up'),
-          '206: the other mod\'s fix in the slot: ours takes it (stand-in calls ' .. W.twin_calls .. ', ' .. tostring(a.status) .. ')')
-   local ac = level_case({}, { other_mod = true, job_src = shifted(A .. '/monkey_patches/ace_job_component.lua') })
-   expect(type(ac.status) == 'string' and ac.status:find('another mod\'s fix holds JobComponent:level_up', 1, true) == 1, '206: the other mod in the slot, ACE changed: refused: ' .. tostring(ac.status))
-end
-
--- 207 consumable_ready_check ----------------------------------------------------------------------------------------------
-local UEC_207 = 'stonehearth_ace/ai/actions/use_equipped_consumable_action.lua'
+-- 46 consumable_use_once (with ACE's own ready check, since 0.9.6.23b; until 1.1.1 that was our PATCH 207) -----------------
+local UEC_46 = 'stonehearth_ace/ai/actions/use_equipped_consumable_action.lua'
 local function consumable_case(config, o)
    o = o or {}
    world(config)
@@ -424,7 +335,7 @@ local function consumable_case(config, o)
       use_consumable = function(c) used[#used + 1] = c._name; order[#order + 1] = 'use'; return true end,
       get_consumable_data = function() return { use_effect = 'drink_effect' } end,
    }
-   local UEC = load(A .. '/ai/actions/use_equipped_consumable_action.lua', UEC_207, o.src)
+   local UEC = load(A .. '/ai/actions/use_equipped_consumable_action.lua', UEC_46, o.src)
    W.modules['stonehearth_ace:actions:use_equipped_consumable'] = UEC
    if o.other_first then
       _G.aoc = {}
@@ -432,14 +343,8 @@ local function consumable_case(config, o)
       if o.other_first ~= 'v1486' then inner = twin_standin('v608_potiononce.lua', inner) end
       if o.other_first ~= 'v608' then inner = twin_standin('v1486_potioncheck.lua', inner) end
       UEC.run = inner
-   elseif o.other_after then
-      _G.aoc = {}
    end
-   local s46, s207 = apply_fixes({ 'consumable_use_once', 'consumable_ready_check' })
-   if o.other_after then                                              -- The other mod's fix goes over ours, then the first game loop
-      UEC.run = twin_standin('v1486_potioncheck.lua', UEC.run)
-      for _, fn in ipairs(W.loop) do fn() end
-   end
+   local s46 = apply_fixes({ 'consumable_use_once' })
    W.twin_calls = 0
    local slot = {}
    local hearthling = ent('hearthling', { _comps = { ['stonehearth:equipment'] = { get_item_in_slot = function(_, s) return slot[s] end } } })
@@ -449,62 +354,36 @@ local function consumable_case(config, o)
       e._valid = false
       if slot.consumable == e then slot.consumable = nil end
    end
-   local need, cleared = true, 0
-   local ai = { set_think_output = noop, clear_think_output = function() cleared = cleared + 1 end,
-                execute = function() order[#order + 1] = 'effect' end }
+   local need = true
+   local ai = { set_think_output = noop, clear_think_output = noop, execute = function() order[#order + 1] = 'effect' end }
    local action = UEC()
    action:start_thinking(ai, hearthling, {})
    action:_on_equipped_consumable_usable(function() return need end)   -- what the usable event hands over
    local ready = action._ready
    if o.healed then need = false end
    if o.swap then slot.consumable = ent('antidote') end
+   if o.gone then slot.consumable._valid = false end
    local ok, err = pcall(UEC.run, action, ai, hearthling, {})
-   return { s46 = s46, s207 = s207, ok = ok, err = err, ready_before = ready, ready_after = action._ready, cleared = cleared,
-            used = table.concat(used, ','), order = table.concat(order, ' '), other_mod = W.twin_calls,
-            n = stonehearth_expanded_ace._consumable_ready_check or {} }
+   return { s46 = s46, ok = ok, err = err, ready = ready, used = table.concat(used, ','), order = table.concat(order, ' '), other_mod = W.twin_calls }
 end
 do
-   local s, f = consumable_case(off('consumable_ready_check'), { healed = true }), consumable_case({}, { healed = true })
-   expect(is_off(s.s207) and s.s46 == nil, '207: switch 0 turns it off (PATCH 46 on): ' .. tostring(s.s207))
-   expect(s.ready_before and s.used == 'healing_potion', '207 ACE: healed after the action readied: the potion is drunk anyway (' .. s.used .. ')')
-   expect(f.s207 == nil and f.ok and f.used == '' and f.n.not_needed == 1 and f.ready_after == false and f.cleared == 0,
-          '207 fixed: healed: not used, the action unready, no clear_think_output while running (' .. f.used .. ', ' .. tostring(f.err) .. ')')
-   local s2, f2 = consumable_case(off('consumable_ready_check'), { swap = true }), consumable_case({}, { swap = true })
-   expect(s2.used == 'antidote' and f2.used == '' and f2.n.swapped == 1, '207: another item swapped into the slot: ACE uses it, fixed not (' .. s2.used .. ' / ' .. f2.used .. ')')
-   local f3, f4 = consumable_case({}), consumable_case(off('consumable_use_once'))
-   expect(f3.used == 'healing_potion' and f3.order == 'use destroy effect' and f3.n.checked == 1, '207: still needed: used, in PATCH 46\'s order (' .. f3.order .. ')')
-   expect(is_off(f4.s46) and f4.s207 == nil and f4.used == 'healing_potion' and f4.order == 'use effect destroy', '207 with PATCH 46 off: ACE\'s run and order (' .. f4.order .. ')')
-   local f5 = consumable_case(off('consumable_use_once'), { healed = true })
-   expect(f5.used == '' and f5.n.not_needed == 1, '207 with PATCH 46 off: healed: not used (around ACE\'s run)')
-   local c = consumable_case({}, { src = shifted(A .. '/ai/actions/use_equipped_consumable_action.lua'), healed = true })
-   expect(stood_down(c.s207) and c.used == 'healing_potion', '207: a changed use_equipped_consumable_action.lua stands it down: ' .. tostring(c.s207))
-   -- The other mod
-   local a1 = consumable_case({}, { other_after = true, healed = true })
-   expect(a1.s207 == nil and a1.used == '' and a1.other_mod == 0 and has_log('ours is back in UseEquippedConsumable:run'),
-          '207: the other mod\'s fix went over ours: ours is back at the first game loop (stand-in calls ' .. a1.other_mod .. ')')
-   local a2, a3 = consumable_case({}, { other_first = 'both', healed = true }), consumable_case({}, { other_first = 'both' })
-   expect(a2.s46 == nil and a2.s207 == nil and a2.used == '' and a2.other_mod == 0 and has_log('another mod loaded first: ours replaced its fixes in that slot (PATCH 207 goes around ours)'),
-          '207: the other mod\'s fixes first: PATCH 46 takes the slot, 207 goes around it, healed: not used (' .. tostring(a2.s46) .. ')')
-   expect(a3.used == 'healing_potion' and a3.order == 'use destroy effect' and a3.other_mod == 0, '207: the other mod first, still needed: used in PATCH 46\'s order (' .. a3.order .. ')')
-   local a4 = consumable_case(off('consumable_use_once'), { other_first = 'both', healed = true })
-   expect(type(a4.s207) == 'string' and a4.s207:find('another mod is installed', 1, true) == 1 and a4.other_mod > 0,
-          '207: the other mod first, PATCH 46 off: stands down for the other mod (' .. tostring(a4.s207) .. ')')
-   local a5 = consumable_case({}, { other_first = 'both', version = '0.9.6.24' })
-   expect(type(a5.s207) == 'string' and a5.s207:find('is not 0.9.6.23 or older', 1, true), '207: the other mod first on a newer ACE: refused: ' .. tostring(a5.s207))
-   expect(type(a5.s46) == 'string' and a5.s46:find('is not 0.9.6.23 or older', 1, true), '46: the other mod first on a newer ACE: refused: ' .. tostring(a5.s46))
-   local a6 = consumable_case({}, { other_first = 'v608', healed = true })
-   expect(a6.s207 == nil and a6.used == '' and a6.n.not_needed == 1, '207: the other mod\'s fix alone in the slot: ours goes around it')
-   -- PATCH 46 over another mod loaded first (2026-12-12): it takes the slot from the twin alone, and from the twin while 207 is on
-   local a6b = consumable_case({}, { other_first = 'v608' })
-   expect(a6.s46 == nil and a6.other_mod == 0 and a6b.used == 'healing_potion' and a6b.order == 'use destroy effect' and a6b.other_mod == 0
-          and has_log('consumable_use_once: on (an equipped consumable is removed before its use animation; another mod loaded first: ours replaced its fix of the same bug)'),
-          '46: the other mod\'s fix alone first: ours replaces it, used in our order, the twin never called (' .. a6b.order .. ', ' .. a6b.other_mod .. ')')
-   local a7 = consumable_case(off('consumable_ready_check'), { other_first = 'v1486', healed = true })
-   expect(is_off(a7.s207) and type(a7.s46) == 'string' and a7.s46:find('another mod is installed', 1, true) == 1 and a7.other_mod > 0,
-          '46: the other mod\'s fix first, PATCH 207 off: the other mod\'s run stays (' .. tostring(a7.s46) .. ')')
-   local a8 = consumable_case({}, { other_first = 'v1486' })
-   expect(a8.s46 == nil and a8.s207 == nil and a8.order == 'use destroy effect' and a8.other_mod == 0,
-          '46: the other mod\'s fix first, PATCH 207 on: ours takes the slot, 207 around it (' .. tostring(a8.s46) .. ', ' .. a8.order .. ')')
+   local s, f = consumable_case(off('consumable_use_once')), consumable_case({})
+   expect(is_off(s.s46) and s.ready and s.used == 'healing_potion' and s.order == 'use effect destroy', '46: switch 0: ACE\'s order (' .. s.order .. ')')
+   expect(f.s46 == nil and f.ready and f.used == 'healing_potion' and f.order == 'use destroy effect', '46: fixed: gone before the animation (' .. f.order .. ')')
+   for _, how in ipairs({ 'healed', 'gone', 'swap' }) do             -- ours decides as ACE's own check does
+      local a, b = consumable_case(off('consumable_use_once'), { [how] = true }), consumable_case({}, { [how] = true })
+      expect(a.ok and b.ok and a.used == b.used and (how == 'swap' or b.used == ''), '46: ' .. how .. ' between ready and run: as ACE (' .. a.used .. ' / ' .. b.used .. ')')
+   end
+   local c = consumable_case({}, { src = shifted(A .. '/ai/actions/use_equipped_consumable_action.lua') })
+   expect(stood_down(c.s46), '46: a changed use_equipped_consumable_action.lua stands it down: ' .. tostring(c.s46))
+   -- another mod loaded first: ours takes the slot from its fix of the same bug, its ready check, or both
+   for _, which in ipairs({ 'v608', 'v1486', 'both' }) do
+      local a, b = consumable_case({}, { other_first = which }), consumable_case({}, { other_first = which, healed = true })
+      expect(a.s46 == nil and a.order == 'use destroy effect' and a.other_mod == 0 and b.used == '' and b.other_mod == 0,
+             '46: the other mod first (' .. which .. '): ours replaces it, used in our order, healed: not used (' .. tostring(a.s46) .. ', ' .. a.order .. ', ' .. a.other_mod .. ')')
+   end
+   local n = consumable_case({}, { other_first = 'both', version = '0.9.6.24' })
+   expect(type(n.s46) == 'string' and n.s46:find('is not 0.9.6.23b or older', 1, true), '46: the other mod first on a newer ACE: refused: ' .. tostring(n.s46))
 end
 
 -- 208 errand_valid_window -------------------------------------------------------------------------------------------------
@@ -1071,6 +950,7 @@ do
 end
 
 -- 213 title_criteria_sender -----------------------------------------------------------------------------------------------
+local TITLES = 'stonehearth_ace/components/titles/titles_component.lua'
 local function title_case(config, o)
    o = o or {}
    world(config)
@@ -1122,14 +1002,13 @@ do
    local m = load_mod()
    local order_block = MOD_SRC:match('local ORDER = (%b{})')
    local missing = {}
-   for _, name in ipairs({ 'level_titles_event', 'consumable_ready_check', 'errand_valid_window', 'npc_entity_gear',
+   for _, name in ipairs({ 'errand_valid_window', 'npc_entity_gear',
                            'shop_alias_targets', 'host_only_settings', 'title_criteria_sender' }) do
       if not (m._late_test[name] and m._fixes[name] and order_block:find("'" .. name .. "'", 1, true)) then missing[#missing + 1] = name end
    end
-   expect(#missing == 0, '206-210, 212, 213 in LATE_FIXES, APPLY and ORDER (missing: ' .. table.concat(missing, ', ') .. ')')
-   local p46, p207 = order_block:find("'consumable_use_once'", 1, true), order_block:find("'consumable_ready_check'", 1, true)
+   expect(#missing == 0, '208-210, 212, 213 in LATE_FIXES, APPLY and ORDER (missing: ' .. table.concat(missing, ', ') .. ')')
    local p2, p210 = order_block:find("'shop_stock_lookup'", 1, true), order_block:find("'shop_alias_targets'", 1, true)
-   expect(p46 and p207 and p46 < p207 and p2 and p210 and p2 < p210, '207 after PATCH 46 and 210 after PATCH 2 in ORDER')
+   expect(p2 and p210 and p2 < p210, '210 after PATCH 2 in ORDER')
 end
 
 print(string.format('%d passed, %d failed', passes, fails))

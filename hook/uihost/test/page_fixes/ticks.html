@@ -1,0 +1,46 @@
+<!DOCTYPE html>
+<!-- page_fixes_test.cpp "ticks": buttons with the game's hover and click sounds (sound.js); the sounds are only counted. -->
+<html><head><style>
+body { margin: 0; overflow: hidden; font: 14px sans-serif; }
+.b { position: absolute; width: 40px; height: 40px; background: #364; box-sizing: border-box; border: 2px solid #111; }
+.b .in { width: 20px; height: 20px; margin: 8px; background: #9c6; }
+#list { position: absolute; left: 700px; top: 180px; width: 200px; height: 200px; overflow: hidden; }
+#list .r { height: 50px; box-sizing: border-box; border: 1px solid #111; background: #643; }
+#outer { position: absolute; left: 700px; top: 450px; width: 120px; height: 120px; background: #345; }
+#outer .b { left: 40px; top: 40px; }
+</style>
+<script src="/test/jquery.js"></script></head><body>
+<script>var n = { hover: 0, click: 0, own: 0, ownclick: 0 };
+var radiant = { call: function (f, a) {
+   if (f !== 'radiant:play_sound') { return; }
+   var t = a.track;
+   n[/action_hover$/.test(t) ? 'hover' : /action_click$/.test(t) ? 'click' : t]++;
+} };</script>
+<script src="/test/sound.js"></script>
+<script>
+// rows at y 180, 240, 300, 360: never redrawn / whole buttons replaced / only their inside replaced / with sounds of their own
+function row(k) {
+   var h = '';
+   for (var i = 0; i < 8; i++) {
+      h += '<div class="b ' + (k === 3 ? '" hoversound="own" clicksound="ownclick"' : 'uisounds"') +
+           ' style="left:' + (40 + 60 * i) + 'px;top:' + (180 + 60 * k) + 'px"><div class="in"></div></div>';
+   }
+   return h;
+}
+var rows = [];
+for (var k = 0; k < 4; k++) { rows[k] = $('<div>').appendTo('body').html(row(k)); }
+setInterval(function () {
+   rows[1].html(row(1));
+   rows[2].children().each(function () { this.innerHTML = '<div class="in"></div>'; });
+}, 100);
+var h = '';
+for (var i = 0; i < 40; i++) { h += '<div class="r uisounds">row ' + i + '</div>'; }
+$('<div id="list">').html(h).appendTo('body');
+$('<div id="outer" class="uisounds"><div class="b uisounds"></div></div>').appendTo('body');   // a button in a button: two sounds
+function post() { fetch('/test/state', { method: 'POST', body: 'hover=' + n.hover + ' click=' + n.click + ' own=' + n.own + ' ownclick=' + n.ownclick + ' ' }); }
+document.addEventListener('keydown', function (e) {
+   if (e.keyCode === 119) { post(); }                                      // F8: tell
+   if (e.keyCode === 120) { document.getElementById('list').scrollTop += 50; }   // F9: one row further, the mouse stays
+});
+post();
+</script></body></html>

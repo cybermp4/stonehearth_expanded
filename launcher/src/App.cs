@@ -121,11 +121,13 @@ public class AppContext_ {
         return stockOutcome;
     }
 
-    public string LaunchOptionText(Manager m) { return SteamConfig.LauncherValue(InstalledLauncher(m)); }
     public static string InstalledLauncher(Manager m) { return Path.Combine(m.Sh, "StonehearthExpanded.exe"); }
-    // "set" | "not set" | "set by something else" | "set for some accounts" | "no Steam account has Stonehearth"
-    public string LaunchOptionStatus(Manager m) {
-        try { return SteamConfig.Status(SteamConfig.Accounts(SteamDir, InstalledLauncher(m))); } catch (Exception e) { Log.W("steam launch option status: " + e.Message); return "not set"; }
+    // Steam's Play button opens this launcher: set without asking after Install and at the launcher's start (SteamConfig.Auto)
+    public SteamConfig.Auto LaunchOptionAuto(Manager m) {
+        if (m == null || !m.Installed) return SteamConfig.Auto.Nothing;
+        string why; var r = SteamConfig.SetByItself(SteamDir, m.Sh, m.Game, InstalledLauncher(m), out why);
+        Log.W("steam launch option: " + (r == SteamConfig.Auto.Done ? "set by the launcher" : r == SteamConfig.Auto.SteamRuns ? "to be set, but Steam is running" : r == SteamConfig.Auto.Failed ? "could not be set: " + why : "nothing to do (" + why + ")"));
+        return r;
     }
     public bool LaunchOptionSet(Manager m) {
         string lo = Steam.LaunchOptions(SteamDir);

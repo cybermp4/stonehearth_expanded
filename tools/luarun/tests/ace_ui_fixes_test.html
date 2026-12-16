@@ -4,8 +4,8 @@
 <!-- Offline test of mods/stonehearth_expanded_ace/ui/expanded_ace_ui.js against the real files of the Workshop ACE 0.9.6.21b
      (our notes). Serve three roots over http (file:// pages cannot fetch the scripts):
        /repo/ = this worktree, /src/ = the extracted stock / radiant smods (stonehearth/..., radiant/...),
-       /ace/    = C:\Dev\ace_workshop_0.9.6.22c\stonehearth_ace (the ACE the game loads since 2026-12-01; was 0.9.6.22, the
-                  beta 3 baseline; the other mod (0.99.1) cases (PATCH 126-141, pinnedTo) are pinned to 0.9.6.22c's prints)
+       /ace/    = C:\Dev\ace_workshop_0.9.6.23b\stonehearth_ace (the ACE the game loads since 2026-12-15; was 0.9.6.22, the
+                  beta 3 baseline; the other mod (0.99.1) cases (PATCH 127-141, pinnedTo) are pinned to 0.9.6.22c's prints)
        /ace21b/ = C:\Dev\ace_workshop_0.9.6.21b\stonehearth_ace (players still on 0.9.6.21b: the cases whose ACE file
                   differs have a 21b twin; for every other case the run checks its ACE files are the same in 21b, so the
                   0.9.6.22 run covers both; skipped with a note where /ace21b/ is not served)
@@ -1375,7 +1375,7 @@ CASES.dispatch_abandon_keep = {
    check: dispatchAbandonCheck
 };
 
-// ---- the other mod (0.99.1) list (PATCH 126-141, 2026-12-04): fixes pinned to ACE 0.9.6.22c's prints (pinnedTo: their ACE files may
+// ---- the other mod (0.99.1) list (PATCH 127-141, 2026-12-04; 126 removed in 1.1.2: ACE 0.9.6.23b fixed it): fixes pinned to ACE 0.9.6.22c's prints (pinnedTo: their ACE files may
 // differ in 0.9.6.21b - the fixes stand down there where a pinned function differs; the coverage check lists them) ----
 var THROTTLE_JS = '/src/stock/stonehearth/ui/root/js/libs/jquery.ba-throttle-debounce.js';
 var DATA_TRACE_JS = '/src/stock/stonehearth/ui/game/traces/data_trace.js';
@@ -1389,60 +1389,6 @@ function workshopView() {
    return v;
 }
 function countCalls(fn) { return FakeEngine.calls.filter(function (c) { return c.fn === fn; }); }
-
-// PATCH 126 workshop_amount_nan (the twin): Enter in an order's amount box without a number in it
-CASES.workshop_amount_nan = {
-   guard: true, pinnedTo: '0.9.6.22c',
-   files: [THROTTLE_JS, DATA_TRACE_JS, WORKSHOP_JS],
-   aceEdit: [WORKSHOP_JS, 'var val = Math.min(99, Math.max(1, parseInt($modifyAmount.val())));', 'var val = Math.min(99, Math.max(1, parseInt($modifyAmount.val()))) ;'],
-   mutations: [
-      ["if (e.key !== 'Enter' || !isNaN(parseInt($(this).val()))) { return; }", 'if (true) { return; }'],
-      ["count(name, 'no amount: nothing sent');\n                  view._destroyModifyOrderDiv();", "count(name, 'no amount: nothing sent');"]
-   ],
-   run: async function () {
-      var E = FakeEngine, d = {};
-      App.tooltipHelper = { createTooltip: function () { return '<div>t</div>'; } };
-      var v = workshopView();
-      // the game's Ember build reads a watched property (model) from the object's meta values: an own meta for it
-      Ember.meta(v).values.model = v.model = { alias: 'w:carpenter', order_list: { __self: 'object://game/ol', secondary_orders: [], auto_craft_orders: [],
-                                                                                    orders: [{ id: 7, condition: { remaining: 3 }, recipe: {} }] } };
-      var row = $('<div class="orders" id="orders"><div class="orderListItem" data-orderid="7"></div></div>').appendTo(v._root).find('.orderListItem');
-      // a key press: keydown, then keyup where the focus is (the box, or the page once the box is gone)
-      var press = function (box, key) {
-         box.trigger($.Event('keydown', { key: key }));
-         ($.contains(document, box[0]) ? box : $(document.body)).trigger($.Event('keyup', { key: key }));
-      };
-      var step = async function (label, value, key) {
-         E.calls.length = 0;
-         var box;
-         d[label + '_open'] = attempt(function () { v._setupModifyOrder(row); });
-         box = row.find('.modifyOrderAmount');
-         d[label + '_box'] = box.length;
-         box.val(value);
-         d[label + '_press'] = attempt(function () { press(box, key); });
-         await E.settle();
-         d[label + '_sent'] = JSON.stringify(countCalls('stonehearth_ace:modify_order_amount').map(function (c) { return c.args[2]; }));
-         d[label + '_left'] = row.find('.modifyOrder').length;
-      };
-      await step('empty', '', 'Enter');
-      await step('five', '5', 'Enter');
-      await step('same', '3', 'Enter');
-      await step('esc', '', 'Escape');
-      return d;
-   },
-   check: function (variant, d) {
-      var f = [], want = function (ok, what) { if (!ok) { f.push(what + ' (' + JSON.stringify(d) + ')'); } };
-      ['empty', 'five', 'same', 'esc'].forEach(function (s) {
-         want(d[s + '_open'] === 'ok' && d[s + '_box'] === 1 && d[s + '_press'] === 'ok', s + ': the editor opens with its box, no error');
-         want(d[s + '_left'] === 0, s + ': the editor is closed after the key');
-      });
-      want(d.five_sent === '[5]', 'a number is sent');
-      want(d.same_sent === '[]' && d.esc_sent === '[]', 'the same amount / Escape send nothing');
-      if (variant === 'fixed') { want(d.empty_sent === '[]', 'an empty box sends nothing'); }
-      else { want(d.empty_sent === '[null]', 'stock: an empty box sends NaN (null in the call)'); }
-      return f;
-   }
-};
 
 // PATCH 127 town_no_population (the twin): the town button (App.stonehearthClient.showTownMenu, ACE's
 // stonehearth_client.js) pressed before the population trace's answer with a kingdom
@@ -2560,6 +2506,11 @@ if (RUN) {
       // are the same; a file that differs needs a 21b case of its own (aceRoot /ace21b/), else the suite fails
       // (a case with pinnedTo: its fixes are pinned to that ACE version's prints, and stand down in 0.9.6.21b where a
       // pinned function differs: its files that differ are listed, not failed - unless another case needs them)
+      // Only with a 0.9.6.22 on /ace/: a newer ACE changed more files. So run the page twice: /ace/ = the current ACE and
+      // /ace/ = 0.9.6.22c (that run covers 0.9.6.22 and 0.9.6.21b)
+      var aceVersion = '?';
+      try { aceVersion = /"version"\s*:\s*"([^"]*)"/.exec(await (await fetch('/ace/version.json', { cache: 'no-store' })).text())[1]; } catch (e) { }
+      lines.push('ACE tested: ' + aceVersion);
       var covered21b = {}, checkedFiles = {}, same = 0, ace21bServed = false, pinnedOnly = {};
       Object.keys(CASES).forEach(function (n) {
          var cc = CASES[n];
@@ -2574,7 +2525,9 @@ if (RUN) {
          });
       });
       try { ace21bServed = (await fetch('/ace21b/ui/root/js/stonehearth/view.js', { cache: 'no-store' })).ok; } catch (e) { ace21bServed = false; }
-      if (ace21bServed) {
+      if (!/^0\.9\.6\.22/.test(aceVersion)) {
+         lines.push('note: the ACE 0.9.6.21b coverage check needs a run with ACE 0.9.6.22c on /ace/');
+      } else if (ace21bServed) {
          var toCheck = ['/ace/ui/root/js/stonehearth/view.js'];
          names.forEach(function (n) {
             var cc = CASES[n];

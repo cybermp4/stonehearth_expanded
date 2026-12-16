@@ -1,6 +1,6 @@
 -- Offline test for best-of step (a), the ACE file and the markers (our notes): with the other mod,
 -- ours runs in either load order where the other mod's function in a slot we read or wrap is a pass-through of ANOTHER bug (PATCH 6,
--- 21, 23, 26, 38, 42, 115, markers Town), or where ours takes the slot back from the other mod's twin of the same bug (PATCH 155).
+-- 21, 23, 26, 38, 115, markers Town), or where ours takes the slot back from the other mod's twin of the same bug (PATCH 155).
 -- The mod files are loaded on a permissive world (any class a fix asks for is a table whose functions come from a chunk
 -- named like the game's file). The slot functions under test are stand-ins of our own: one-line functions at the exact
 -- line spans of the ACE / stock functions (a chunk named like that file, padded with empty lines), or defined in a chunk
@@ -31,7 +31,7 @@
 -- Usage: luarun.exe <lua dll> other_best_of2_ace_test.lua <stonehearth_expanded_ace_server.lua>
 --        <stonehearth_expanded_markers_server.lua> [mutation | show]
 --   show      also prints each case's result and log lines
---   mutation  p21_holds | p21_sibling | p23_holds | p26_holds | p26_ace | p38_holds | p42_holds | p115_files | p115_stop |
+--   mutation  p21_holds | p21_sibling | p23_holds | p26_holds | p26_ace | p38_holds | p115_files | p115_stop |
 --             p115_any | p122_take | p122_later | p122_atload | p2_take | p2_stash | p48_take | p48_atload | p70_keep | p3_later | p6_other | p6_under | p195_under |
 --             p155_holds | p155_ace | p155_one | p155_spans | mk_holds | mk_sibling | p4_keep | p6_later | p6_span |
 --             p161_keep (each breaks one part): must FAIL
@@ -47,7 +47,6 @@ local MUTATIONS = {
    p26_holds = { 'ace', "twin_holds(Monitor._update_material_status, 'v1021_wins.lua')", 'false' },
    p26_ace = { 'ace', "\n            and same_span(rawget(AceMonitor, '_update_material_status'), ACE_MONITOR_FILE, 3, 27)", '' },
    p38_holds = { 'ace', "local over_k4 = twin_holds(FTO._attack_target, 'v120_wins.lua')", 'local over_k4 = false' },
-   p42_holds = { 'ace', "local over_v1027 = type(RD) == 'table' and twin_holds(RD._on_storage_removed, 'v1021_wins.lua')", 'local over_v1027 = false' },
    p115_files = { 'ace', "local TWIN_ERRAND_WRAPPERS = { 'v852_restockfailfast.lua', 'v275_errand.lua', 'v564_nearcap.lua' }", 'local TWIN_ERRAND_WRAPPERS = {}' },
    p115_stop = { 'ace', "twin_errand_wrapper(stop_thinking, { 'v852_restockfailfast.lua', 'v275_errand.lua' })", 'twin_errand_wrapper(stop_thinking, TWIN_ERRAND_WRAPPERS)' },
    p115_any = { 'ace', '      if twin_holds(fn, f) then\n         return f', '      if true then\n         return f' },
@@ -346,36 +345,6 @@ do
    for _, f in ipairs({ false, 'v1021_wins.lua' }) do
       c = p26('switch 0, ' .. (f and 'the other mod first' or 'ours first'), f or nil, { cfg = { ['mods.stonehearth_expanded_markers.needs_materials'] = 0 } })
       expect(c.off and c.slot() == (c.other_mod or c.ace), 'PATCH 26 switch 0 (' .. c.label .. '): off (' .. c.desc .. ')')
-   end
-end
-
--- PATCH 42 restock_wake_on_space: the other mod's copy (v1021_wins.lua) of _on_storage_removed, which ours only reads ------
-do
-   local MOD, FILE = 'stonehearth.services.server.inventory.restock_director', 'stonehearth_ace/services/server/inventory/restock_director.lua'
-   local function p42(label, over, cfg)
-      return case(label, { fix = 'restock_wake_on_space', cfg = cfg, setup = function(c)
-         c.F = span_fns(FILE, { { '_mark_ready_to_generate_new_errands', 394, 401 }, { '_on_item_added', 404, 436 },
-            { '_on_storage_added', 438, 505 }, { '_on_storage_removed', 507, 527 } })
-         for k, v in pairs(c.F) do slot(MOD, k, v) end
-         c.other_mod = {}
-         for k, f in pairs(over or {}) do c.other_mod[k] = twin_fn(f); slot(MOD, k, c.other_mod[k]) end
-         c.slot = function(n) return rawget(module(MOD), n) end
-      end })
-   end
-   local c = p42('ours first')
-   expect(c.applied and c.line('restock_wake_on_space: on (a storage that has room again offers the waiting items at once)') and not c.twin_text
-         and c.slot('_on_storage_added') ~= c.F._on_storage_added, 'PATCH 42 ours first: applied, no other mod text (' .. c.desc .. ')')
-   c = p42('the other mod first (the twin)', { _on_storage_removed = 'v1021_wins.lua' })
-   expect(c.applied and c.line('; another mod\'s copy holds _on_storage_removed (v1021_wins.lua, another bug))')
-         and c.slot('_on_storage_removed') == c.other_mod._on_storage_removed and c.slot('_on_storage_added') ~= c.F._on_storage_added,
-         'PATCH 42 the other mod first: applied, the twin left in _on_storage_removed (' .. c.desc .. ')')
-   c = p42('another file of the other mod in _on_storage_removed', { _on_storage_removed = 'v9999_other.lua' })
-   expect(c.refused('RestockDirector is not the ACE 0.9.6.21b one'), 'PATCH 42: another file of the other mod: refused (' .. c.desc .. ')')
-   c = p42('the other mod\'s file in _on_storage_added', { _on_storage_added = 'v1021_wins.lua' })
-   expect(c.refused('RestockDirector is not the ACE 0.9.6.21b one'), 'PATCH 42: a function of the other mod in the slot ours wraps: refused (' .. c.desc .. ')')
-   for _, f in ipairs({ false, 'v1021_wins.lua' }) do
-      c = p42('switch 0, ' .. (f and 'the other mod first' or 'ours first'), f and { _on_storage_removed = f } or nil, { ['mods.stonehearth.stonehearth_expanded_restock_wake_on_space'] = 0 })
-      expect(c.off and c.slot('_on_storage_added') == c.F._on_storage_added, 'PATCH 42 switch 0 (' .. c.label .. '): off (' .. c.desc .. ')')
    end
 end
 
@@ -947,4 +916,4 @@ if fails > 0 then
    print(string.format('FAILED: %d of %d checks', fails, checks))
    os.exit(1)
 end
-print(string.format('PASS (%d checks: PATCH 21 / 23 / 26 / 38 / 42 / 115 / 155 and the markers Town part, ours first, the other mod first, refused, switch 0; PATCH 4 / 70 kept for the other mod; PATCH 2 / 48 / 122 in place of the twins; PATCH 3 / 6 with the other mod)', checks))
+print(string.format('PASS (%d checks: PATCH 21 / 23 / 26 / 38 / 115 / 155 and the markers Town part, ours first, the other mod first, refused, switch 0; PATCH 4 / 70 kept for the other mod; PATCH 2 / 48 / 122 in place of the twins; PATCH 3 / 6 with the other mod)', checks))

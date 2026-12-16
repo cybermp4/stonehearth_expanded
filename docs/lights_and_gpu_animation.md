@@ -187,7 +187,7 @@ fragment that passes for the point light passed for it too. Every point light's 
    there is no need to lower the user's setting.
 4. Not worth it: depth bounds (above), and a 16-bit light buffer instead of RGBA32F (the pass is only 0.3 ms GPU).
 
-### Max Lights slider up to 400 (user request, 2026-11-20)
+### Max Lights slider up to 400 (user request, 2026-11-20; 350 since 1.1.2, user 2026-12-15)
 
 **Engine: safe above 250 (decompile).**
 - The config reader (the `renderer.*` reader in the decompile's `_global_006.c`: `renderer.max_lights` →

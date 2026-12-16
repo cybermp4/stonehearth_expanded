@@ -89,6 +89,7 @@ stonehearth/ui/stonehearth_expanded/window_bounds.js <= patches/smod_new/stonehe
 # Item pop-ups (1.1 item 20, ACE market stall): after a scroll, an open tooltip whose element is no longer under the
 # pointer closes (as its mouseleave would have done). Both engines. Loaded by app.js (_shexpBakedUi).
 stonehearth/ui/stonehearth_expanded/tooltip_scroll.js <= patches/smod_new/stonehearth/ui/stonehearth_expanded/tooltip_scroll.js
+stonehearth/ui/stonehearth_expanded/pointer_leave.js <= patches/smod_new/stonehearth/ui/stonehearth_expanded/pointer_leave.js
 # Compact command buttons (1.1 item 16, the user's Combat Expansion layout; Settings > Gameplay, on by default): a
 # hearthling of this player (any job) with more than 4 command buttons gets smaller buttons in rows. Stock and ACE unit
 # frames; on Combat Expansion's own frame it stands down for combat units (that frame draws them compact itself) and
@@ -131,3 +132,6 @@ stonehearth/ui/stonehearth_expanded/mods_refresh.js <= patches/smod_new/stonehea
 # calls (as the stock multiplayer mod sync), turns a subscribed mod's switch on, clears the key and shows a notice with
 # the download. Switch mods.stonehearth.stonehearth_expanded_workshop_requests (unset = on). Loaded by app.js (_shexpBakedUi).
 stonehearth/ui/stonehearth_expanded/workshop_requests.js <= patches/smod_new/stonehearth/ui/stonehearth_expanded/workshop_requests.js
+# An eighth loading picture (user 2026-12-15): the patched loading.html / loading_screen.js pick bg0..bg7 (stock bg0..bg5;
+# bg6 comes with the game but was never shown). assets/loading_screens/README.md.
+stonehearth/ui/shell/loading_screen/images/bg7.jpg <= assets/loading_screens/shepherd_and_lamb.jpg

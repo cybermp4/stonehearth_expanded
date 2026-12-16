@@ -108,7 +108,6 @@ typedef char (*cullbox_t)(const void* frustum, const float* box);
 static pose_t g_poseOrig;
 static render_t g_renderOrig;
 static shadow_t g_shadowOrig;
-static shadow_t g_scShadow;                                   // pass_cull.h shadow_cull: wraps the shadow pass (calls g_shadowOrig)
 static setmat_t g_setMatOrig;
 static settrs_t g_setTrsOrig;
 
@@ -843,13 +842,13 @@ static int64_t g_shadowCalls;
 static void hk_shadow(void* r, uint8_t* light, void* p3, float f4, float f5, int i6) {
     if (g_lpMain) {                                               // light_probe: shadow passes of the main view
         int64_t t0 = now_qpc();
-        (g_scShadow ? g_scShadow : g_shadowOrig)(r, light, p3, f4, f5, i6);
+        g_shadowOrig(r, light, p3, f4, f5, i6);
         g_ls.shCpu += now_qpc() - t0;
         g_ls.shPasses++;
         if (light && *(uint8_t*)(light + 0x984)) g_ls.shSun++;
         if (light != g_lpShLast) { g_ls.shLights++; g_lpShLast = light; }
     } else {
-        (g_scShadow ? g_scShadow : g_shadowOrig)(r, light, p3, f4, f5, i6);
+        g_shadowOrig(r, light, p3, f4, f5, i6);
     }
     g_shadowCalls++;
     if (!light || !*(uint8_t*)(light + 0x984)) return;            // directional light (the sun) only

@@ -1,8 +1,8 @@
 SHEXPDIFF 1
 base 8CDB32D58E2FF0C5DBB162ADF098B916082D623717EEFD5A190ADDC2A41822C4 252
-result 057DCDDA0D413E7BD83FEC8CDCBEE963AFD8AD6B1C8A4932EA0ABFDA63B1964C 310
+result B4A1B7E4D4610155D2616A4A71C468F26B609758CC8A4C6A5A28E583C7F809BC 310
 @ 147 1 1
-      var numBackgrounds = 7;   // [stonehearth_expanded] stock 6: bg6.jpg (the trapper) was never shown (user, play test 2026-11-20)
+      var numBackgrounds = 8;   // [stonehearth_expanded] stock 6: bg6.jpg (the trapper) was never shown (user, play test 2026-11-20); bg7.jpg is ours (the shepherd, user 2026-12-15)
 @ 240 2 3
                shexpRelease('timer');
             }

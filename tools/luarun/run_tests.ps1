@@ -19,7 +19,7 @@
 # stock archives + patches\smod_diff\ with the launcher's own diff code.
 # Exit code: 0 = no test failed (skipped tests do not fail the run), 1 = at least one failed.
 param([string] $StockSmods = 'C:\Dev\Stonehearth\stonehearth_expanded_smods\original',
-      [string] $Ace = 'C:\Dev\ace_workshop_0.9.6.22b\stonehearth_ace',
+      [string] $Ace = 'C:\Dev\ace_workshop_0.9.6.23b\stonehearth_ace',
       [string[]] $LuaDll = @(),
       [string] $Work = (Join-Path $env:TEMP 'stonehearth_expanded_luatests'),
       [string] $Only = '',

@@ -168,28 +168,6 @@
    });
    $.ajax({ url: '/stonehearth/ui/stonehearth_expanded_hook/luagc', dataType: 'text', cache: false }).done(luaGcReply);
 
-   // "Reload button (modding)" (user 2026-12-08, roadmap 1.1 "Debug Reload button for modders"; System tab): a Reload button
-   // in the in-game menu (Escape) that saves the game into its own slot and loads it again, so changed mod files are read
-   // (baked stonehearth/ui/stonehearth_expanded/reload_button.js). Interface only, so this PC's choice: saved as
-   // mods.stonehearth.stonehearth_expanded_reload_button (true / false) and handed to the script on OK (the next Escape
-   // menu has it). Only the host of a game closed to other players sees the button. Package default from defaults.json
-   // reload_button: OFF. (switchValue: the function declaration below.)
-   var rbEntry = {
-      key: 'reload_button', cfg: 'mods.stonehearth.stonehearth_expanded_reload_button', tab: 'system',
-      label: T('settings.reload_button.label', 'Reload button (modding)'),
-      restart: false, def: false,   // (OFF; this literal only if defaults.json cannot be read)
-      savedAs: function (v) { return switchValue(v, rbEntry.def); },
-      onSave: function (v) { var r = window.stonehearthExpandedReload; if (r && r.set) r.set(v); },
-      text: T('settings.reload_button.text', 'For modders: a Reload button in the Escape menu. Single player only. This PC only.'),
-      options: [
-         { value: true, label: T('settings.reload_button.on', 'On'), ram: 0, vram: 0,
-           text: T('settings.reload_button.on_text', 'Saves into its own slot and loads it again: changed mod files are read again.') },
-         { value: false, label: T('settings.reload_button.off', 'Off'), ram: 0, vram: 0,
-           text: T('settings.reload_button.off_text', 'Base game: no Reload button.') }
-      ]
-   };
-   ShExpSettings.register(rbEntry);
-
    // "Speed limit by town size" (user decision 2026-11-26, beta 3; Gameplay tab since 2026-11-28 (System before), our "Stonehearth Expanded" block): the
    // speed cap by town size (stonehearth_expanded_bugfix speed_cap, docs\speed_cap.md; on by default: 4x off above 80 hearthlings, only
    // 1x above 100). Saved under the cap's own switch mods.stonehearth_expanded_bugfix.speed_cap (true / false). The server reads it at
@@ -234,7 +212,7 @@
       ]
    };
    ShExpSettings.register(uswEntry);
-   // "Ranged kiting" (was "Archers finish stepping back"; user yes 2026-12-04, Public release 1.0 item 29 / GitHub #7; default
+   // "Expanded's Ranged Kiting" (renamed by the user 2026-12-15; was "Ranged kiting", first "Archers finish stepping back"; user yes 2026-12-04, Public release 1.0 item 29 / GitHub #7; default
    // ON and renamed: user 2026-12-05 after the play test; Gameplay tab, our "Stonehearth Expanded" block):
    // stonehearth_expanded_bugfix kite_finish. Any ranged unit's kite walk (stock AttackRanged: our archers, ACE's ranged
    // classes and enemy ranged units alike) away from a melee enemy within 10 blocks holds its next shot until the unit is
@@ -244,15 +222,15 @@
    // once. In multiplayer the host's setting counts. Package default from defaults.json as above: ON.
    var kfEntry = {
       key: 'kite_finish', cfg: 'mods.stonehearth_expanded_bugfix.kite_finish', tab: 'gameplay',
-      label: T('settings.kite_finish.label', 'Ranged kiting'),
+      label: T('settings.kite_finish.label', 'Expanded\'s Ranged Kiting'),
       restart: false, def: false,   // (ON from defaults.json; this literal only if that file cannot be read: off, like the server's fallback)
       savedAs: function (v) { return v === true; },   // like the server: only true is on (a missing value is the default)
-      text: T('settings.kite_finish.text', 'Ranged units back away from close enemies. Enemies too.'),
+      text: T('settings.kite_finish.text', 'How ranged units back away when an enemy gets close. Enemies too.'),
       options: [
          { value: true, label: T('settings.kite_finish.on', 'On'), ram: 0, vram: 0,
-           text: T('settings.kite_finish.on_text', 'They gain more distance but shoot a bit less often.') },
+           text: T('settings.kite_finish.on_text', 'They finish stepping back, then shoot again.') },
          { value: false, label: T('settings.kite_finish.off', 'Off'), ram: 0, vram: 0,
-           text: T('settings.kite_finish.off_text', 'Base game: they rarely gain distance.') }
+           text: T('settings.kite_finish.off_text', 'Base game: they stop stepping back as soon as they can shoot again.') }
       ]
    };
    ShExpSettings.register(kfEntry);
@@ -540,6 +518,32 @@
       label: T('settings.follow_camera.label', 'Enable Improved Follow Camera'),
       text: T('settings.follow_camera.text', 'Workshop mod: a closer follow camera and a key to hide the cursor. Works without ACE.')
    }));
+   // "Enable Hearthling Names" (user 2026-12-15: "can you also add hearthling names here"; the last row, under the Workshop
+   // mods). Not a workshopModEntry: with Expanded running, its own names answer Left Alt (baked names_toggle.js +
+   // names_client.lua) and the Workshop mod Hearthling Names (cy_hearthling_names) stands aside, so switching that mod
+   // would change nothing. The row is the switch both read at each tap (mods.<name>.alt_toggle), written for both, so
+   // "Play without Expanded" follows it too. It works without the Workshop mod and applies at once: names on screen go
+   // when it is switched off (a toggle while the switch is off hides them, and never shows any).
+   var NAMES_KEY = 'mods.stonehearth_expanded_names.alt_toggle';
+   ShExpSettings.register({
+      key: 'hearthling_names', cfg: NAMES_KEY, tab: 'gameplay',
+      label: T('settings.hearthling_names.label', 'Enable Hearthling Names'),
+      restart: false, def: true,
+      savedAs: function (v) { return switchValue(v, true); },
+      store: function (v) {
+         radiant.call('radiant:set_config', 'mods.cy_hearthling_names.alt_toggle', v);
+         radiant.call('radiant:set_config', NAMES_KEY, v).done(function () {
+            if (v === false) radiant.call('stonehearth:stonehearth_expanded_toggle_names');
+         });
+      },
+      text: T('settings.hearthling_names.text', 'Tap Left Alt to show or hide your hearthlings\' names above their heads.'),
+      options: [
+         { value: true, label: T('settings.hearthling_names.on', 'On'), ram: 0, vram: 0,
+           text: T('settings.hearthling_names.on_text', 'Left Alt shows and hides the names.') },
+         { value: false, label: T('settings.hearthling_names.off', 'Off'), ram: 0, vram: 0,
+           text: T('settings.hearthling_names.off_text', 'No names. Left Alt on its own does nothing.') }
+      ]
+   });
    $.ajax({ url: '/stonehearth/stonehearth_expanded/defaults.json', dataType: 'json', cache: false }).done(function (d) {
       if (d && typeof d.unreachable_storage_warning === 'boolean') uswEntry.def = d.unreachable_storage_warning;
       if (d && typeof d.kite_finish === 'boolean') kfEntry.def = d.kite_finish;
@@ -548,7 +552,6 @@
       if (d && typeof d.compact_commands === 'boolean') ccEntry.def = d.compact_commands;
       if (d && typeof d.chat_sound === 'boolean') csEntry.def = d.chat_sound;
       if (d && typeof d.template_layout === 'boolean') tlEntry.def = d.template_layout;
-      if (d && typeof d.reload_button === 'boolean') rbEntry.def = d.reload_button;
       if (state.$page) loadSaved(state.$page);   // (the window is already open: read the saved values again)
    });
 

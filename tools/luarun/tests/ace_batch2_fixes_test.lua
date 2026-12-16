@@ -1,17 +1,16 @@
--- Offline test for stonehearth_expanded_ace PATCH 40-44, 46, 48, 49 + 51 (the other mod batch 2; all on by default since 2026-11-22) on the real
--- Workshop ACE 0.9.6.21b files (loaded under their real names, so the span checks see ACE's code), the stock files ACE mixes
+-- Offline test for stonehearth_expanded_ace PATCH 41, 43, 44, 46, 48, 49 + 51 (the other mod batch 2; all on by default since 2026-11-22) on the real
+-- Workshop ACE files (loaded under their real names, so the span checks see ACE's code), the stock files ACE mixes
 -- into, and radiant's effect manager. Each case runs ACE's own code (switch 0) and the patched code (switch on) on the same mocks:
---  40 storage_rating_free     a storage whose matches are all reserved rates 0 (ACE: 1 / the best item's rating)
 --  41 storage_lease_wake      a storage pick with every match reserved chooses again one game loop after a release;
 --                             stop_thinking drops the wait
---  42 restock_wake_on_space   "has room again" re-offers the waiting items that pass that storage's filter (next game
---                             loop, once); "full" still fails the storage's errands; storage removal destroys the listener
 --  43 restock_watchdog_spread the two watchdogs of an inventory start after distinct 1-29 minute offsets, then ACE's
 --                             30-minute interval; destroy() before the start stops both; calendar method restored
 --  44 best_item_consistent    a better item found after the search ran out is not replaced by the old item at the next
 --                             exhausted(); an identical re-publish is skipped; once the plan has not started for
 --                             best_item_restart_ms (default 15000 game ms) the next identical one goes through (issue 19); 0 = never
---  46 consumable_use_once     the consumable is destroyed before the use effect (ACE: after)
+--  46 consumable_use_once     the consumable is destroyed before the use effect (ACE: after); not ready, gone or no longer usable:
+--                             nothing, as ACE 0.9.6.23b
+--  (40 storage_rating_free and 42 restock_wake_on_space are gone: ACE 0.9.6.23b, docs\ace_0.9.6.23b_review.md)
 --  48 cistern_roof_recheck    a roof built / removed during rain changes the fill rate at the next game loop after the
 --                             change in the terrain's water-tight region over its column (D.0 2026-12-12), else at the
 --                             next 30-minute check; the other mod first: ACE's _startup back in place of its fix (stand-in);
@@ -21,9 +20,8 @@
 --  51 rabbit_chop_length      the two rabbit effects lose their typeless sound2 track; other effects untouched
 -- Usage: luarun.exe <lua dll> ace_batch2_fixes_test.lua <stock stonehearth dir> <ACE stonehearth_ace dir> <radiant dir>
 --        <stonehearth_expanded_ace_server.lua> [mutation]
---   mutation = rating   PATCH 40 counts reserved items again: must FAIL;  realign   PATCH 44 does not realign: must FAIL
+--   mutation = realign   PATCH 44 does not realign: must FAIL
 --   mutation = norestart  PATCH 44 never lets an identical result through: must FAIL
---   mutation = space    PATCH 42 ignores "has room again": must FAIL
 --   mutation = destroyspan  PATCH 48 reads WSC.destroy again (ACE's class library's wrapper): must FAIL
 --   mutation = roofall | roofnow | v368 | traceleak  PATCH 48: every change re-checks every cistern / at once in the trace /
 --              keeps _startup / the trace stays after the rain: must FAIL
@@ -38,10 +36,8 @@ local function mutate(from, to)
    assert(s, 'mutation did not apply: ' .. from)
    MOD_SRC = MOD_SRC:sub(1, s - 1) .. to .. MOD_SRC:sub(e + 1)
 end
-if MUTATION == 'rating' then mutate("                  if not stonehearth.ai:can_acquire_ai_lease(item, entity, owner_player_id) then\n                     reserved = reserved + 1\n                     return\n                  end\n", '')
-elseif MUTATION == 'norestart' then mutate('if restart_ms <= 0 or t0 == nil or now() - t0 < restart_ms then', 'if true then')
+if MUTATION == 'norestart' then mutate('if restart_ms <= 0 or t0 == nil or now() - t0 < restart_ms then', 'if true then')
 elseif MUTATION == 'realign' then mutate('         self._best_item, self._best_rating = item, rating\n         self._stonehearth_expanded_rating = rating', '         self._stonehearth_expanded_rating = rating')
-elseif MUTATION == 'space' then mutate('               else\n                  room_again(self, key)\n', '')
 elseif MUTATION == 'destroyspan' then mutate("(rawget(WSC, '__user_destroy') or WSC.destroy)", 'WSC.destroy')
 elseif MUTATION == 'roofall' then mutate("if not okb or b == nil or touches(b, self) then", "if true then")
 elseif MUTATION == 'roofnow' then mutate("pending_loop = radiant.on_game_loop_once('stonehearth_expanded_ace cistern roof change', function()",
@@ -258,7 +254,7 @@ local function world(on, ace_cls)
    W.modules['radiant.modules.effects.effect_manager'] = W.EM
 
    if on ~= 'default' then                                         -- on by default since 2026-11-22: off is 0
-      for _, name in ipairs({ 'storage_rating_free', 'storage_lease_wake', 'restock_wake_on_space', 'restock_watchdog_spread',
+      for _, name in ipairs({ 'storage_lease_wake', 'restock_watchdog_spread',
                               'best_item_consistent', 'consumable_use_once',
                               'cistern_roof_recheck', 'graze_needs_feed', 'rabbit_chop_length' }) do
          W.config['mods.stonehearth.stonehearth_expanded_' .. name] = on and 1 or 0
@@ -268,7 +264,7 @@ local function world(on, ace_cls)
    assert(loadstring(MOD_SRC, '@stonehearth_expanded_ace_server.lua'))()
    if MID then MID(W) end                                          -- (the other mod cases) the other mod's install: after our file load, before our apply
    local apply = stonehearth_expanded_ace._fixes
-   for _, name in ipairs({ 'storage_rating_free', 'storage_lease_wake', 'restock_wake_on_space', 'restock_watchdog_spread',
+   for _, name in ipairs({ 'storage_lease_wake', 'restock_watchdog_spread',
                            'best_item_consistent', 'consumable_use_once',
                            'cistern_roof_recheck', 'graze_needs_feed', 'rabbit_chop_length' }) do
       local ok, why = pcall(apply[name])
@@ -293,66 +289,25 @@ local function applied(name, what)
    expect(has(name .. ': applied'), name .. ' applied ' .. what .. ': ' .. table.concat(W.log, ' / '))
 end
 world(true)
-for _, name in ipairs({ 'storage_rating_free', 'storage_lease_wake', 'restock_wake_on_space', 'restock_watchdog_spread',
+for _, name in ipairs({ 'storage_lease_wake', 'restock_watchdog_spread',
                         'best_item_consistent', 'consumable_use_once',
                         'cistern_roof_recheck', 'graze_needs_feed', 'rabbit_chop_length' }) do
    applied(name, 'on the Workshop ACE files')
 end
 world('default')
-for _, name in ipairs({ 'storage_rating_free', 'storage_lease_wake', 'restock_wake_on_space', 'restock_watchdog_spread',
+for _, name in ipairs({ 'storage_lease_wake', 'restock_watchdog_spread',
                         'best_item_consistent', 'consumable_use_once',
                         'cistern_roof_recheck', 'graze_needs_feed', 'rabbit_chop_length' }) do
    applied(name, 'by default')
 end
 world(false)
-expect(has('storage_rating_free: NOT applied (off'), 'off with 0')
+expect(has('storage_lease_wake: NOT applied (off'), 'off with 0')
 
--- 40 ----------------------------------------------------------------------------------------------------------------------
+-- 41 ----------------------------------------------------------------------------------------------------------------------
 local function storage_with(list)
    local comp = { eval_best_passing_item = function(_, filter, fn) for i, it in ipairs(list) do if fn(i, it) then return end end end }
    return ent('crate', { _comps = { ['stonehearth:storage'] = comp }, _loc = { x = 0 } })
 end
-local function rate(on, reserved_all, rating_fn, description)
-   world(on)
-   local a, b = ent('log_a'), ent('log_b')
-   if reserved_all then W.lease_free[a], W.lease_free[b] = false, false else W.lease_free[a] = false end
-   local out
-   local ai = { set_think_output = function(_, o) out = o end }
-   W.FRS._base_action.start_thinking(setmetatable({}, W.FRS._base_action), ai, ent('hauler'),
-         { filter_fn = function() return true end, rating_fn = rating_fn, description = description })
-   return out.storage_rating_fn(storage_with({ a, b }), ent('hauler'))
-end
-local half = function() return 0.5 end
-expect(rate(false, true) == 1 and rate(true, true) == 0, 'PATCH 40: all reserved, no item rating: ACE 1, ours 0')
-expect(rate(false, false) == 1 and rate(true, false) == 1, 'PATCH 40: one free match: 1 both')
-expect(rate(false, true, half) == 0.5 and rate(true, true, half) == 0, 'PATCH 40: all reserved, item rating: ACE 0.5, ours 0')
-expect(rate(true, false, half) == 0.5, 'PATCH 40: one free match with rating: 0.5')
--- ACE's gold-coin chain takes coins without a reservation: it keeps ACE's rating (2026-12-12, as the other mod's fix)
-expect(rate(true, true, nil, 'stonehearth:loot:gold') == 1 and rate(false, true, nil, 'stonehearth:loot:gold') == 1
-       and rate(true, true, nil, 'stonehearth:resources:wood') == 0, 'PATCH 40: the gold-coin chain keeps ACE\'s rating (reserved coins can still be taken)')
--- another mod loaded first (2026-12-12): its fix holds start_thinking (stand-in: our own counting pass-through in a chunk named
--- like the other mod's file): ours takes the slot, rates as above, the twin never called; another mod: not applied
-do
-   local v566_calls = 0
-   PRE = function(W)
-      local B = W.FRS._base_action
-      B.start_thinking = assert(loadstring('local f, note = ...; return function(...) note(); return f(...) end', '@aoc/patches/v566_fix.lua'))(
-            B.start_thinking, function() v566_calls = v566_calls + 1 end)
-   end
-   local r1, line1 = rate(true, true), has('storage_rating_free: applied') and has('with a free match; another mod loaded first: ours replaced its fix of the same bug)')
-   local r2 = rate(true, false, half)
-   PRE = function(W)
-      local B = W.FRS._base_action
-      B.start_thinking = assert(loadstring('local f = ...; return function(...) return f(...) end', '@other_mod/frs.lua'))(B.start_thinking)
-   end
-   world(true)
-   local other = has('storage_rating_free: NOT applied (FindReachableStorageContainingBestEntityType is not the ACE')
-   PRE = nil
-   expect(line1 and r1 == 0 and r2 == 0.5 and v566_calls == 0, 'PATCH 40 (the twin first): ours takes the slot, rates 0 / 0.5, the twin never called (' .. v566_calls .. ')')
-   expect(other, 'PATCH 40: another mod\'s start_thinking: not applied')
-end
-
--- 41 ----------------------------------------------------------------------------------------------------------------------
 local function pick(on, stop_first)
    world(on)
    local i1, i2 = ent('plank_1'), ent('plank_2')
@@ -403,50 +358,6 @@ do
           'PATCH 41 (the twin first): ours replaces it, woken one loop after the release, stop drops the wait, the twin never called (' .. o3 .. ', ' .. v1048_calls .. ')')
    expect(other, 'PATCH 41: another mod\'s start_thinking: not applied')
 end
-
--- 42 ----------------------------------------------------------------------------------------------------------------------
-local function director(on)
-   world(on)
-   local rd = setmetatable({ _player_id = 'p', _storage_filters = {}, _storages_by_filter = {}, _errands = {}, _failed_items = {},
-      _reconsidering_items = {}, _covered_items = {}, _item_quality_cache = {}, _started = true,
-      _is_storage_predicate = function() return true end, _inventory = { container_for = function() return nil end },
-      _restockable_items_queue = _radiant.queue.PriorityQueue(), _restockable_high_quality_items_queue = _radiant.queue.PriorityQueue() }, W.RD)
-   rd._filter_to_key = function() return 'logs' end
-   rd._filter_to_filter_fn = function() return function(item) return item._log == true end end
-   rd._ensure_started = function() end
-   rd._ensure_stopped = function() end
-   rd._rate_item = function() return 1 end
-   rd._generate_next_errand = function() W.calls[#W.calls + 1] = 'generate' end
-   rd._on_errand_failed = function(self, id) W.calls[#W.calls + 1] = 'failed ' .. id; self._errands[id] = nil end
-   local storage_comp = { get_filter = function() return {} end, get_prioritize_restocking_high_quality = function() return false end }
-   local storage = ent('chest', { _comps = { ['stonehearth:storage'] = storage_comp } })
-   function storage:get(n) return self._comps[n] end
-   rd:_on_storage_added(storage)
-   run_loops(); W.calls = {}
-   local f1, f2 = ent('oak_log', { _log = true }), ent('stone', { _log = false })
-   rd._failed_items[f1:get_id()] = f1
-   rd._failed_items[f2:get_id()] = f2
-   radiant.events.trigger(storage, 'stonehearth:storage:fullness_changed', false)
-   local sync_moved = rd._failed_items[f1:get_id()] == nil
-   radiant.events.trigger(storage, 'stonehearth:storage:fullness_changed', false)  -- a second event in the same tick
-   run_loops(); run_loops()
-   local result = { sync = sync_moved, f1 = rd._failed_items[f1:get_id()] == nil, f2 = rd._failed_items[f2:get_id()] ~= nil,
-                    queued = rd._restockable_items_queue:get_size(), calls = table.concat(W.calls, ',') }
-   rd._errands[7] = { storage = storage }
-   W.calls = {}
-   radiant.events.trigger(storage, 'stonehearth:storage:fullness_changed', true)
-   result.full = table.concat(W.calls, ',')
-   rd:_on_storage_removed(storage:get_id())
-   local live = 0
-   for _, l in ipairs(W.events) do if l.alive and l.obj == storage then live = live + 1 end end
-   result.live = live
-   return result
-end
-local d0, d1 = director(false), director(true)
-expect(not d0.f1 and d0.queued == 0, 'PATCH 42: ACE ignores "has room again"')
-expect(not d1.sync and d1.f1 and d1.f2 and d1.queued == 1 and d1.calls == 'generate', 'PATCH 42: next loop: the matching item offered once, the other stays: ' .. d1.calls .. ' q' .. d1.queued)
-expect(d0.full == 'failed 7' and d1.full == 'failed 7', 'PATCH 42: "full" still fails the storage\'s errands (' .. d1.full .. ')')
-expect(d0.live == 0 and d1.live == 0, 'PATCH 42: storage removal destroys the listener')
 
 -- 43 ----------------------------------------------------------------------------------------------------------------------
 local function watchdogs(on, destroy_early)
@@ -541,18 +452,22 @@ expect(e1 == 'set item_a 0.5, clear, set item_b 0.8, clear, set item_b 0.8, clea
 expect(e2 == 'set item_a 0.5, clear, set item_b 0.8', 'PATCH 44 with best_item_restart_ms = 0: never restarts (1.1.0): ' .. e2)
 
 -- 46 ----------------------------------------------------------------------------------------------------------------------
-local function drink(on, usable)
+local function drink(on, usable, ready, gone)
    world(on)
    W.use_ok = usable
    local potion = ent('potion')
+   potion.is_valid = function() return not gone end
    local drinker = ent('drinker', { _comps = { ['stonehearth:equipment'] = { get_item_in_slot = function() return potion end } } })
    local ai = { execute = function(_, n, a) W.calls[#W.calls + 1] = 'effect ' .. a.effect end }
-   W.UEC.run(setmetatable({}, W.UEC), ai, drinker, {})
+   local action = setmetatable({ _ready = ready ~= false, _equipped_consumable = potion, _recheck_fn = function() return usable end }, W.UEC)
+   W.UEC.run(action, ai, drinker, {})
    return table.concat(W.calls, ', ')
 end
 expect(drink(false, true) == 'effect drink, destroy potion', 'PATCH 46: ACE destroys after the effect: ' .. drink(false, true))
 expect(drink(true, true) == 'destroy potion, effect drink', 'PATCH 46: ours destroys first: ' .. drink(true, true))
-expect(drink(true, false) == '' and drink(false, false) == '', 'PATCH 46: not usable: nothing, as ACE')
+for _, on in ipairs({ true, false }) do
+   expect(drink(on, false) == '' and drink(on, true, false) == '' and drink(on, true, true, true) == '', 'PATCH 46: not usable, not ready or gone: nothing, as ACE (' .. tostring(on) .. ')')
+end
 
 -- 48 ----------------------------------------------------------------------------------------------------------------------
 local function cistern(on, ace_cls)

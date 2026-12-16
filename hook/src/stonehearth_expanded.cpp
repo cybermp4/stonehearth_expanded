@@ -333,6 +333,7 @@ struct Features { bool alias = true, sampler = true, update = true, phases = tru
                   int luaHeapCensus = 0;         // > 0: Lua heap census every N minutes + on a trigger file (our lua dll; diagnostic)
                   bool clockWrapFix = false;     // Lua real-time clocks + native real-time trackers survive 32-bit clock wraps
                   bool compoundThinkFix = false; // a compound action that is not thinking takes no think output (no 878 + 444 CHECK pair)
+                  bool aiCallGuard = false;      // a Lua error in an AI action outside any protected call: reported, the game goes on (ai_call_guard.h)
                   bool abJobTrim = false;        // in-run A/B: the trim only in the "on" periods
                   bool abRo = false;             // in-run A/B: read-only accessors only in the "on" periods
                   int heap = 0;                  // A* open-set heap ops, f comparator inlined: 1 = on, 2 = + verify 1/256 on a copy
@@ -412,7 +413,6 @@ struct Features { bool alias = true, sampler = true, update = true, phases = tru
                   bool msgsProbe = false;        // render_probe.h (with client_phases): the zones of "process msgs" 0x264FB0
                   bool drawProbe = false;                // draw_probe.h (1.1 B): ms, batches, triangles per drawGeometry / LOD pass (measurement only)
                   int passCull = 0;                      // pass_cull.h (1.1 B.0): exact per-object cull, LOD band + fog passes (2 = verify)
-                  int shadowCull = 0;                    // pass_cull.h (1.1 B.4): exact per-object cull in the shadow maps (2 = verify, 3 = count only)
                   int refillMemo = 0;                    // refill_memo.h (1.1 B.1): skip unchanged render-queue item refills (2 = verify)
                   int resQueryMemo = 0;                  // res_query_memo.h (1.1 B.5): skip the unchanged "any resource unloaded?" walk (2 = verify)
                   int flushProbe = 0;                    // flush_probe.h (1.1 B.2): client trace flush split by site / consumer (measurement only)
@@ -582,6 +582,7 @@ static void set_feature(const char* name, int v) {
         else if (!strcmp(name, "job_astar_floor_ms")) g_feat.jobAstarFloorMs = v < 0 ? 0 : (v > 25 ? 25 : v);
         else if (!strcmp(name, "job_guard_skip_max")) g_feat.jobGuardSkipMax = v < 0 ? 0 : (v > 64 ? 64 : v);
         else if (!strcmp(name, "compound_think_fix")) g_feat.compoundThinkFix = on;   // (second chain: the first is at C1061)
+        else if (!strcmp(name, "ai_call_guard")) g_feat.aiCallGuard = on;
         else if (!strcmp(name, "sensor_mt")) g_feat.sensorMt = v < 0 ? 0 : (v > 2 ? 2 : v);
         else if (!strcmp(name, "save_gc_lazy")) g_feat.saveGcLazy = v < 0 ? 0 : (v > 2 ? 2 : v);
         else if (!strcmp(name, "lua_gc_sepsweep")) g_feat.gcSepSweep = v < 0 ? 0 : (v > 2 ? 2 : v);
@@ -667,7 +668,6 @@ static void set_feature(const char* name, int v) {
         else if (!strcmp(name, "fow_probe")) g_feat.fowProbe = on;
         else if (!strcmp(name, "draw_probe")) g_feat.drawProbe = on;
         else if (!strcmp(name, "pass_cull")) g_feat.passCull = v < 0 ? 0 : (v > 2 ? 2 : v);
-        else if (!strcmp(name, "shadow_cull")) g_feat.shadowCull = v < 0 ? 0 : (v > 3 ? 3 : v);
         else if (!strcmp(name, "refill_memo")) g_feat.refillMemo = v < 0 ? 0 : (v > 2 ? 2 : v);
         else if (!strcmp(name, "res_query_memo")) g_feat.resQueryMemo = v < 0 ? 0 : (v > 2 ? 2 : v);
         else if (!strcmp(name, "flush_probe")) g_feat.flushProbe = on;
@@ -9258,6 +9258,7 @@ static void glb_hook(uint64_t scriptHost) { if (g_glbState < 2) glb_step(scriptH
 #include "sound_cache.h"     // sound_cache_cap_mb (D4, a limiter, off by default): idle decoded sounds freed past a cap (client thread)
 #define LPR_LOG(...) logf(__VA_ARGS__)
 #include "lua_panic_report.h" // the Lua stack of a "lua panic" (an error outside any protected call) in hook.log before the exit
+#include "ai_call_guard.h"    // ai_call_guard: a Lua error in an AI action is reported instead of ending the game
 
 static DWORD WINAPI snapshot_thread(LPVOID) {
     if (g_feat.memBreakdown) mem_open_files();
@@ -9960,7 +9961,7 @@ static DWORD WINAPI init_thread(LPVOID) {
         || g_feat.animMode == 1 || (g_feat.animMode < 0 && g_feat.gfx) || g_feat.drawProbe || g_feat.passCull || g_feat.selEmptySkip || g_feat.animStillSkip)   // client_perf.h
         cperf::install((uint8_t*)eng);
     if (g_feat.drawProbe) dprobe::install((uint8_t*)eng);   // draw_probe.h (after cperf: its hooks call ours)
-    if (g_feat.passCull || g_feat.shadowCull) pcull::install((uint8_t*)eng);    // pass_cull.h (after cperf: hk_draw_geo calls it)
+    if (g_feat.passCull) pcull::install((uint8_t*)eng);    // pass_cull.h (after cperf: hk_draw_geo calls it)
     if (g_feat.refillMemo) rmemo::install((uint8_t*)eng);  // refill_memo.h
     if (g_feat.resQueryMemo) rqmemo::install((uint8_t*)eng);   // res_query_memo.h
     if (g_feat.jsonCache && g_feat.jsonCache != 3) {       // json_cache.h: engine JSON file cache census (1) / + eviction (2)
@@ -10326,6 +10327,14 @@ static DWORD WINAPI init_thread(LPVOID) {
         logf("GC floor (gc_floor_ms=%d): OFF - needs job_budget_trim_ms > 0 and job_trim_speed_max > 0", g_feat.gcFloorMs);
     if (g_feat.clockWrapFix) clk_install((uint8_t*)eng);
     if (g_feat.compoundThinkFix) ca_install((uint8_t*)eng);
+    if (g_feat.aiCallGuard) {                              // ai_call_guard.h: GitHub issue 21
+        const char* why = acg::bind(lua);
+        if (!why && !acg::site_ok((uint8_t*)eng)) why = "the engine's call site bytes differ";
+        if (!why && !patch_call((uint8_t*)eng + acg::kRvaCall, (uint8_t*)eng + acg::kRvaLuaCallThunk, (void*)acg::call, "AI action method (ai_call_guard)"))
+            why = "the call could not be patched";
+        if (why) logf("ai call guard: OFF - %s", why);
+        else logf("ai call guard: ON (a Lua error in an AI action outside any protected call is reported, the game goes on)");
+    } else logf("ai call guard: off (ai_call_guard=0)");
     const bool parV7 = g_feat.astarParallel == 2;
     if (parV7 && (!g_roMode || !g_crossTileOrig || !g_modNearOrig || !g_frcCheckOrig)) {
         logf("parallel A* v7 (astar_parallel=2): OFF (needs astar_ro, astar_edge_cache and astar_mod_memo installed)");

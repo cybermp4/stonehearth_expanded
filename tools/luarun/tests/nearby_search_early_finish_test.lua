@@ -1,34 +1,27 @@
--- Offline test for the nearby_search_early_finish guards (opt-in; our finding under catalogue C11, not the other mod's fix):
--- stonehearth_expanded_ace PATCH 37 on ACE 0.9.6.21b's nearby_item_search.lua (on top of PATCH 5's __init wrapper; the REAL
--- ACE restock_director.lua is loaded so PATCH 5 applies) and its stock twin in stonehearth_expanded_bugfix on the stock 1.1.0.949 file.
+-- Offline test for the nearby_search_early_finish guard (on by default; our finding under catalogue C11) in
+-- stonehearth_expanded_bugfix on the stock 1.1.0.949 file. (ACE 0.9.6.23b has its own fix: our ACE part, PATCH 37, is gone.)
 -- Uses the real stock components/item_finder/item_search.lua and the real NearbyItemSearch, with a fake native item
 -- finder that answers during start() (items found, ran out) or later, one answer per step. (The engine's finder never
 -- answers during start(), it only schedules its work: those answers exercise the guard's safety net, whose count stays 0
 -- in game; the own-storage and out-of-the-world cases are the ones the game has.) Then:
---  A. ACE: on by default, at 0 not applied; stock: off by default, not applied
+--  A. on by default, off with false
 --  B. 3,000 random searches (source in / out of the world, a storage itself or not, items found during start or later,
---     finders that run out during start or later or never, max results 1-4, covered / rejected items, ACE ratings, the
+--     finders that run out during start or later or never, max results 1-4, covered / rejected items, ratings, the
 --     timeout or the director's destroy at a random step), each run with the guard off and on with the same answers:
 --     the done callback comes once, at the same step, with the same results. On: after the search ended (done or
 --     destroyed) no item finder and no timeout is alive at any step, no item finder is made, and the result list the
 --     callback got never changes. Off: the leftovers, the item finders made after the end and the late additions to
 --     the result list happen (counted, must occur), and the guard's counters are non-zero exactly in those searches
---  C. moved / the other file (ACE under the stock guard) / ACE's __init replaced: not applied; the other mod (stock): applied; ACE without
---     PATCH 5 (no restock director): applied on ACE's own __init
---  C2. another mod loaded first (stand-ins for the twins): the twin's slot taken back, the chain kept under ours
--- Usage: luarun.exe <lua dll> nearby_search_early_finish_test.lua ace <stock item_search.lua> <ACE nearby_item_search.lua>
---          <stonehearth_expanded_ace_server.lua> <ACE restock_director.lua>
---        luarun.exe <lua dll> nearby_search_early_finish_test.lua stock <stock item_search.lua> <stock nearby_item_search.lua>
+--  C. moved / ACE's file under the stock guard: not applied; with the other mod: applied
+-- Usage: luarun.exe <lua dll> nearby_search_early_finish_test.lua <stock item_search.lua> <stock nearby_item_search.lua>
 --          <stonehearth_expanded_bugfix_server.lua> <ACE nearby_item_search.lua>
-local MODE, IS_PATH, NIS_PATH, MOD_PATH, EXTRA_PATH = arg[1], arg[2], arg[3], arg[4], arg[5]
-local ACE = MODE == 'ace'
-assert(ACE or MODE == 'stock', 'first argument: ace or stock')
+local IS_PATH, NIS_PATH, MOD_PATH, EXTRA_PATH = arg[1], arg[2], arg[3], arg[4]
 local function read(p) local f = assert(io.open(p, 'rb')); local s = f:read('*a'); f:close(); return (s:gsub('\r', '')) end
 local IS_SRC, NIS_SRC, MOD_SRC, EXTRA_SRC = read(IS_PATH), read(NIS_PATH), read(MOD_PATH), read(EXTRA_PATH)
 debug.getupvalue, debug.setupvalue, debug.sethook, debug.getregistry, debug.setlocal = nil, nil, nil, nil, nil
-local NIS_NAME = ACE and '@stonehearth_ace/services/server/inventory/nearby_item_search.lua' or '@stonehearth/services/server/inventory/nearby_item_search.lua'
-local SWITCH = ACE and 'mods.stonehearth.stonehearth_expanded_nearby_search_early_finish' or 'mods.stonehearth_expanded_bugfix.nearby_search_early_finish'
-local TAG = ACE and 'stonehearth_expanded_ace' or 'stonehearth_expanded_bugfix'
+local NIS_NAME = '@stonehearth/services/server/inventory/nearby_item_search.lua'
+local SWITCH = 'mods.stonehearth_expanded_bugfix.nearby_search_early_finish'
+local TAG = 'stonehearth_expanded_bugfix'
 
 local W = { log = {}, ents = {}, finders = {}, now = 1000, loop = {} }
 local function class() local c = {}; c.__index = c; return setmetatable(c, { __call = function(cls, ...) local o = setmetatable({}, cls); if o.__init then o:__init(...) end; return o end }) end
@@ -121,12 +114,12 @@ _G.stonehearth = {
                 parse_duration = function() return 10800 end },
 }
 
--- one class set: the real ItemSearch, the real NearbyItemSearch (and in ACE mode the real ACE restock director), then
+-- one class set: the real ItemSearch, the real NearbyItemSearch, then
 -- the mod applied with the guard off / on. Returns NIS and the guard's counters (nil when off).
 local real_require = require
 local function load_set(opts)
    opts = opts or {}
-   local IS, NIS, RD
+   local IS, NIS
    _G.require = function(p)
       if p == 'constants' or p == 'stonehearth.constants' then return constants end
       if p == 'stonehearth.components.item_finder.item_search' or p == 'components.item_finder.item_search' then return IS end
@@ -139,29 +132,24 @@ local function load_set(opts)
    NIS = assert(loadstring(opts.nis_src or NIS_SRC, nis_name))()
    if opts.init then NIS.__init = opts.init end
    if opts.pre then opts.pre(NIS) end
-   if ACE and not opts.no_rd then
-      RD = assert(loadstring(EXTRA_SRC, '@stonehearth_ace/services/server/inventory/restock_director.lua'))()
-   end
    _G.require = real_require
-   -- off: both guards are on by default since 2026-11-22, so off is set explicitly (ACE 0, the stock twin false); unset
-   -- only with opts.default
+   -- off: the guard is on by default since 2026-11-22, so off is set explicitly; unset only with opts.default
    local off_value = nil
-   if not opts.default then off_value = ACE and 0 or false end
-   W.log, W.config = {}, { [SWITCH] = opts.on and (ACE and 1 or true) or off_value }
+   if not opts.default then off_value = false end
+   W.log, W.config = {}, { [SWITCH] = opts.on and true or off_value }
    _G.stonehearth_expanded_ace, _G.stonehearth_expanded_bugfix = nil, nil
    _G.aoc = opts.other_mod
    W.apply_fns = {}
    W.loop = {}
    radiant.mods = { require = function(p)
-      if p == 'stonehearth.services.server.inventory.restock_director' then return RD end
       if p == 'stonehearth.services.server.inventory.nearby_item_search' then return NIS end
       if p == 'stonehearth.constants' then return constants end
       return nil
    end, load_script = function(p) error('not stubbed: ' .. tostring(p)) end }
-   assert(loadstring(MOD_SRC, ACE and '@stonehearth_expanded_ace/stonehearth_expanded_ace_server.lua' or '@stonehearth/stonehearth_expanded/bugfix_server.lua'))()
+   assert(loadstring(MOD_SRC, '@stonehearth/stonehearth_expanded/bugfix_server.lua'))()
    for _, fn in ipairs(W.apply_fns) do fn() end
    if opts.post then opts.post(NIS) end
-   local g = ACE and stonehearth_expanded_ace or stonehearth_expanded_bugfix
+   local g = stonehearth_expanded_bugfix
    return NIS, g._nearby_search_early_finish, W.log
 end
 local function has(log, s) for _, l in ipairs(log) do if l:find(s, 1, true) then return true end end return false end
@@ -246,7 +234,7 @@ local function run(NIS, seed)
       r.calls = r.calls + 1
       r.step, r.snap, r.ref, r.n = W.step, ids(res), res, #res
       W.ended = true
-   end, ACE and sc.rating or nil)
+   end)
    boundary()
    local es = sc.event_seed
    local function ernd(k) es = (es * 16807) % 2147483647; return es % k + 1 end
@@ -278,18 +266,12 @@ do
    expect(nd ~= nil and has(logd, 'nearby_search_early_finish: applied'), 'A: applied by default', logd)
 end
 local _, n0, log0 = load_set()
-if ACE then
-   expect(n0 == nil and has(log0, 'nearby_search_early_finish: NOT applied (off (' .. SWITCH .. ' = 0; default 1)'), 'A: off with 0', log0)
-else
-   expect(n0 == nil and has(log0, 'nearby_search_early_finish: NOT applied (off (' .. SWITCH .. ' = false; default true)'), 'A: off with false', log0)
-end
-if ACE then expect(has(log0, 'restock_cache_leak: applied'), 'A: PATCH 5 applied (its __init wrapper is under test too)', log0) end
+expect(n0 == nil and has(log0, 'nearby_search_early_finish: NOT applied (off (' .. SWITCH .. ' = false; default true)'), 'A: off with false', log0)
 
 -- B
 local NIS_OFF = load_set({ on = false })
 local NIS_ON, N, log_on = load_set({ on = true })
 expect(N ~= nil and has(log_on, TAG .. ': nearby_search_early_finish: applied'), 'B: applied', log_on)
-if ACE then expect(has(log_on, 'restock_cache_leak: applied'), 'B: with PATCH 5', log_on) end
 local tally = { done = 0, leak = 0, late = 0, grew = 0, counted = 0, ended_in_ctor = 0 }
 for seed = 1, 3000 do
    local before = N.late + N.skipped + N.timers
@@ -311,13 +293,12 @@ for seed = 1, 3000 do
    if a.grew then tally.grew = tally.grew + 1 end
    if d > 0 then tally.counted = tally.counted + 1 end
 end
-expect(tally.done > 1500 and tally.ended_in_ctor > 300 and tally.leak > 200 and tally.late > 30 and tally.grew >= (ACE and 3 or 30),   -- ACE drops repeated items (_result_ids)
+expect(tally.done > 1500 and tally.ended_in_ctor > 300 and tally.leak > 200 and tally.late > 30 and tally.grew >= 30,
       string.format('B: coverage (%d done, %d ended in the constructor, off: %d with leftovers, %d with item finders made after the end, %d with late results)',
             tally.done, tally.ended_in_ctor, tally.leak, tally.late, tally.grew), log_on)
 expect(N.searches == 3000 and N.late > 0 and N.skipped > 0 and N.timers > 0,
       string.format('B: counters (%d searches, %d late, %d skipped, %d timers)', N.searches, N.late, N.skipped, N.timers), log_on)
 expect(has(log_on, 'nearby_search_early_finish: 1 nearby-item searches so far') or has(log_on, 'nearby-item searches so far'), 'B: counter line', log_on)
-if ACE then expect(has(log_on, 'nearby_search_early_finish: patched code is running'), 'B: first-run line', log_on) end
 
 -- B2: as the engine: no answer during start(). The own-storage and out-of-the-world cases still leave work behind off, and
 -- the guard counts them; its "destroyed at once" count stays 0
@@ -343,99 +324,13 @@ NOSYNC = false
 
 -- C
 local _, nm, logm = load_set({ on = true, nis_src = '\n' .. NIS_SRC })
-expect(nm == nil and has(logm, 'nearby_search_early_finish: NOT applied (NearbyItemSearch is not the ' .. (ACE and 'ACE 0.9.6.21b' or 'stock') .. ' one'), 'C: moved', logm)
-if ACE then
-   local _, nn, logn = load_set({ on = true, no_rd = true })
-   expect(nn ~= nil and has(logn, 'restock_cache_leak: NOT applied') and has(logn, 'nearby_search_early_finish: applied'), 'C: without PATCH 5: applied on ACE\'s own __init', logn)
-   local _, nr, logr = load_set({ on = true, init = function() end })
-   expect(nr == nil and has(logr, 'restock_cache_leak: NOT applied') and has(logr, 'nearby_search_early_finish: NOT applied (NearbyItemSearch is not the ACE'), 'C: __init replaced', logr)
-else
-   local _, na, loga = load_set({ on = true, other_mod = {} })
-   expect(na ~= nil and has(loga, 'nearby_search_early_finish: applied'), 'C: the other mod: applied (the other mod has no fix of this bug)', loga)
-   local _, nx, logx = load_set({ on = true, nis_src = EXTRA_SRC, nis_name = '@stonehearth_ace/services/server/inventory/nearby_item_search.lua' })
-   expect(nx == nil and has(logx, 'nearby_search_early_finish: NOT applied (NearbyItemSearch is not the stock one') and has(logx, 'ACE games: stonehearth_expanded_ace'), 'C: ACE file under the stock guard', logx)
-end
+expect(nm == nil and has(logm, 'nearby_search_early_finish: NOT applied (NearbyItemSearch is not the ' .. 'stock' .. ' one'), 'C: moved', logm)
+local _, na, loga = load_set({ on = true, other_mod = {} })
+expect(na ~= nil and has(loga, 'nearby_search_early_finish: applied'), 'C: the other mod: applied (the other mod has no fix of this bug)', loga)
+local _, nx, logx = load_set({ on = true, nis_src = EXTRA_SRC, nis_name = '@stonehearth_ace/services/server/inventory/nearby_item_search.lua' })
+expect(nx == nil and has(logx, 'nearby_search_early_finish: NOT applied (NearbyItemSearch is not the stock one') and has(logx, 'ACE games: the file is ACE'), 'C: ACE file under the stock guard', logx)
 
--- C2 (2026-12-12): another mod loaded first (stand-ins: our own counting pass-throughs in chunks named like the other mod's files): the twin on
--- _exhausted_ground_item_finder, the twins on __init and _cleanup, the twin on destroy, the twins on _search.
--- Applied: the twin's slot holds ACE's lines again (the twin never called), the chain stays and runs under ours; 600 searches
--- as in B against the same chain with ours off: the same done callback, nothing left behind. Another mod on
--- _exhausted_ground_item_finder: not applied
-if ACE then
-   local function other_chain(NIS, calls)
-      local function wrap(name, file)
-         NIS[name] = assert(loadstring('local f, c, k = ...; return function(...) c[k] = (c[k] or 0) + 1; return f(...) end',
-                                       '@aoc/patches/' .. file))(NIS[name], calls, file)
-      end
-      wrap('_exhausted_ground_item_finder', 'v1448_restock_done.lua')
-      wrap('__init', 'v417_fix.lua'); wrap('__init', 'v334_searchowner.lua')
-      wrap('destroy', 'v417_fix.lua')
-      wrap('_search', 'v334_searchowner.lua'); wrap('_search', 'v832_sharedground.lua')
-      wrap('_cleanup', 'v417_fix.lua'); wrap('_cleanup', 'v334_searchowner.lua')
-   end
-   local calls = {}
-   local NIS_A, NA, loga = load_set({ on = true, other_mod = {}, pre = function(NIS) other_chain(NIS, calls) end })
-   expect(NA ~= nil and has(loga, 'nearby_search_early_finish: applied') and has(loga, '; another mod loaded first: ACE\'s _exhausted_ground_item_finder put back in place of its fix of the same bug')
-          and has(loga, '; over another mod\'s wrappers (another bug\'s fix, kept)'), 'C2: applied over the chain, the twin\'s slot taken', loga)
-   local NIS_AOFF = load_set({ on = false, other_mod = {}, pre = function(NIS) other_chain(NIS, {}) end })
-   local c2 = { leak = 0, counted = 0 }
-   for seed = 1, 600 do
-      local before = NA.late + NA.skipped + NA.timers
-      local a = run(NIS_AOFF, seed * 104729)
-      local b = run(NIS_A, seed * 104729)
-      expect(a.calls == b.calls and a.step == b.step and a.snap == b.snap, 'C2: seed ' .. seed .. ': the same done callback', loga)
-      expect(not b.leak and not b.grew and b.late_created == 0, 'C2: seed ' .. seed .. ': on: nothing left behind', loga)
-      if a.leak or a.late_created > 0 then c2.leak = c2.leak + 1 end
-      if NA.late + NA.skipped + NA.timers > before then c2.counted = c2.counted + 1 end
-   end
-   expect((calls['v1448_restock_done.lua'] or 0) == 0 and (calls['v832_sharedground.lua'] or 0) > 0
-          and (calls['v334_searchowner.lua'] or 0) > 0 and (calls['v417_fix.lua'] or 0) > 0 and c2.leak > 20 and c2.counted == c2.leak,
-          string.format('C2: the twin never called (%d), the chain runs under ours (the twin %d, the twin %d, the twin %d); off left work behind in %d, ours counted %d',
-                calls['v1448_restock_done.lua'] or 0, calls['v832_sharedground.lua'] or 0, calls['v334_searchowner.lua'] or 0,
-                calls['v417_fix.lua'] or 0, c2.leak, c2.counted), loga)
-   local _, nx, logx = load_set({ on = true, other_mod = {}, pre = function(NIS)
-         NIS._exhausted_ground_item_finder = assert(loadstring('local f = ...; return function(...) return f(...) end', '@other_mod/nis.lua'))(NIS._exhausted_ground_item_finder)
-      end })
-   expect(nx == nil and has(logx, 'nearby_search_early_finish: NOT applied (NearbyItemSearch is not the ACE'), 'C2: another mod: not applied', logx)
-   B2_TEXT = B2_TEXT .. string.format('; the other mod first: the twin taken, over the twins, %d of 600 searches left work behind off', c2.leak)
-end
 
--- C3 (2026-12-12): ours first (the load order changes from boot to boot; the 03:17 in-game boot): the other mod's fix (a
--- stand-in put in after our apply) installs on ACE's lines after ours, the chain does not (the other mod's own checks skip it). At
--- the first game loop ours puts ACE's lines back in the twin's slot; then 200 searches as in B: the same done callback as
--- ACE's own, nothing left behind, the twin never called. Nothing in the slot at the loop: logged, slot left alone
-if ACE then
-   local calls3 = {}
-   local function fire_loop()
-      local fired = 0
-      for _, l in ipairs(W.loop) do
-         if tostring(l.name):find('nearby_search_early_finish', 1, true) then l.fn(); fired = fired + 1 end
-      end
-      return fired
-   end
-   local NIS_B, NB, logb = load_set({ on = true, other_mod = {}, post = function(NIS)
-         NIS._exhausted_ground_item_finder = assert(loadstring('local f, c = ...; return function(...) c.n = (c.n or 0) + 1; return f(...) end',
-                                                               '@aoc/patches/v1448_restock_done.lua'))(NIS._exhausted_ground_item_finder, calls3)
-      end })
-   expect(NB ~= nil and has(logb, 'nearby_search_early_finish: applied') and not has(logb, 'put back in place of its fix of the same bug'),
-          'C3: applied, nothing taken at load', logb)
-   expect(fire_loop() == 1 and has(logb, 'nearby_search_early_finish: with another mod\'s fix present: its fix installed after ours; ACE\'s _exhausted_ground_item_finder put back in its place'), 'C3: the first game loop took the twin\'s slot', logb)
-   local NIS_BOFF = load_set({ on = false })
-   for seed = 1, 200 do
-      local a = run(NIS_BOFF, seed * 7919)
-      local b = run(NIS_B, seed * 7919)
-      expect(a.calls == b.calls and a.step == b.step and a.snap == b.snap, 'C3: seed ' .. seed .. ': the same done callback', logb)
-      expect(not b.leak and not b.grew and b.late_created == 0, 'C3: seed ' .. seed .. ': on: nothing left behind', logb)
-   end
-   expect((calls3.n or 0) == 0, 'C3: the twin never called after the first game loop (' .. tostring(calls3.n) .. ' calls)', logb)
-   local NIS_C, NC, logc = load_set({ on = true, other_mod = {} })
-   local before = NIS_C._exhausted_ground_item_finder
-   expect(fire_loop() == 1 and NIS_C._exhausted_ground_item_finder == before and has(logc, 'nearby_search_early_finish: with another mod\'s fix present: its fix is not in _exhausted_ground_item_finder'),
-          'C3: no the twin at the first game loop: the slot left alone', logc)
-   local _, ND, logd = load_set({ on = true })
-   expect(#W.loop == 0 or fire_loop() == 0, 'C3: without the other mod no first-game-loop step', logd)
-   B2_TEXT = B2_TEXT .. '; ours first: the twin installed after ours taken at the first game loop'
-end
 
-print(string.format('PASS %s (' .. B2_TEXT .. '; %d searches: %d ended in the constructor; off: %d left an item finder or timeout running, %d made item finders after the end, %d added late results; on: none, counted in %d)',
-      MODE, 3000, tally.ended_in_ctor, tally.leak, tally.late, tally.grew, tally.counted))
+print(string.format('PASS (' .. B2_TEXT .. '; %d searches: %d ended in the constructor; off: %d left an item finder or timeout running, %d made item finders after the end, %d added late results; on: none, counted in %d)',
+      3000, tally.ended_in_ctor, tally.leak, tally.late, tally.grew, tally.counted))

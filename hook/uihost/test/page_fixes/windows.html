@@ -1,0 +1,102 @@
+<!DOCTYPE html>
+<!-- page_fixes_test.cpp "windows": the layouts of the game's draggable windows, each dragged far out in eight directions.
+     citizens = ACE's Citizens window (drawn 284 px right of and 40 px below its wrapper), town and sheet = the Town window
+     and the character sheet, inner = another .title inside the window's content, plain = a window without a handle,
+     info = ACE's Entity Info (small, above the selected unit's panel). Over them lie the fixed parts of the interface, in
+     their places in the game (1920 x 1080): the selected unit's panel, the bottom menu, the town banner. A window is lost
+     when the mouse cannot reach enough of its handle; at least half of it, across and down, must stay on screen. big = a
+     wrapper as large as the screen around a small window. Last: a second window on top must not push a window away, and
+     a panel that is made to stick out of the screen (never dragged) stays where it is. -->
+<html><head><style>
+body { margin: 0; overflow: hidden; width: 1920px; height: 1080px; }
+.citizensManager { position: absolute; margin: auto; }
+.citizensManager .window { position: relative; top: 40px; left: 284px; width: 1465px; height: 820px; background: #865; }
+.title { height: 34px; background: #fa0; }
+.town .window { position: absolute; left: 500px; top: 100px; width: 700px; height: 670px; background: #568; }
+.sheet { position: absolute; top: 10px; left: 10px; width: 724px; height: 850px; background: #686; }
+.plain { position: absolute; left: 700px; top: 300px; width: 300px; height: 200px; background: #999; }
+.info { position: absolute; left: 39px; top: 429px; width: 420px; height: 470px; background: #433; }
+.info .title { height: 66px; }
+.big { position: absolute; left: 0; top: 0; width: 1920px; height: 1080px; }
+.big .window { position: absolute; left: 800px; top: 300px; width: 400px; height: 360px; background: #565; }
+.out { position: absolute; left: 1700px; top: 300px; width: 900px; height: 400px; background: #355; }
+.other { position: absolute; left: 600px; top: 500px; width: 800px; height: 300px; background: #444; z-index: 50; }
+.hud { position: fixed; z-index: 1000; background: #222; }
+</style>
+<script src="/test/jquery.js"></script></head><body>
+<div class="v" id="citizens"><div class="citizensManager"><div class="window"><div class="title">t</div></div></div></div>
+<div class="v" id="town"><div class="town"><div class="window"><div class="title">t</div></div></div></div>
+<div class="v" id="sheet"><div class="sheet"><div class="title" style="display:none">hidden</div><div class="title">t</div></div></div>
+<div class="v" id="inner"><div class="sheet"><div class="title">t</div><div style="margin:300px 200px"><div class="title">content</div></div></div></div>
+<div class="v" id="plain"><div class="plain">no handle</div></div>
+<div class="v" id="info"><div class="info"><div class="title">t</div></div></div>
+<div class="v" id="big"><div class="big"><div class="window"><div class="title">t</div></div></div></div>
+<div class="v" id="out"><div class="out"><div class="title">t</div></div></div>
+<div id="second"><div class="other"><div class="title">over it</div></div></div>
+<div class="hud" style="left:0;top:896px;width:40px;height:184px"></div>
+<div class="hud" style="left:72px;top:948px;width:560px;height:132px"></div>
+<div class="hud" style="left:0;top:1044px;width:1920px;height:36px"></div>
+<div class="hud" style="left:636px;top:1006px;width:650px;height:74px"></div>
+<div class="hud" style="left:1860px;top:978px;width:54px;height:60px"></div>
+<div class="hud" style="left:1800px;top:10px;width:110px;height:178px"></div>
+<script src="/test/jquery-ui.js"></script><script src="/test/window_bounds.js"></script>
+<script>
+var out = [], lost = 0, all = 0, less = 0;
+function fire(type, node, x, y) { node.dispatchEvent(new MouseEvent(type, { bubbles: true, cancelable: true, view: window, clientX: x, clientY: y, button: 0, buttons: 1 })); }
+function handle(id) { return $('#' + id).find('.title:visible')[0] || $('#' + id).find('.plain')[0]; }
+// how much of the window (what is drawn, known here for each layout) is on screen, across and down, in percent
+function shares(id) {
+   var c = $('#' + id).find('.window, .sheet, .plain, .info')[0].getBoundingClientRect();
+   return [Math.round(100 * (Math.min(c.right, innerWidth) - Math.max(c.left, 0)) / c.width), Math.round(100 * (Math.min(c.bottom, innerHeight) - Math.max(c.top, 0)) / c.height)];
+}
+// how many points of the handle, 12 x 6 px apart, the mouse would really hit
+function points(g) {
+   var c = g.getBoundingClientRect(), n = 0, x, y, h;
+   for (y = Math.max(c.top, 0) + 3; y < Math.min(c.bottom, innerHeight); y += 6) {
+      for (x = Math.max(c.left, 0) + 4; x < Math.min(c.right, innerWidth); x += 12) {
+         h = document.elementFromPoint(x, y);
+         if (h && (h === g || g.contains(h))) { n++; }
+      }
+   }
+   return n;
+}
+function drag(id, dx, dy) {
+   var g = handle(id), r = g.getBoundingClientRect(), x = r.left + 30, y = r.top + 12;
+   fire('mousedown', g, x, y);
+   for (var i = 1; i <= 12; i++) { fire('mousemove', document, x + dx * i / 12, y + dy * i / 12); }
+   fire('mouseup', document, x + dx, y + dy);
+   return g;
+}
+$('.v').each(function () { $(this).draggable(this.id === 'plain' ? {} : { handle: '.title' }); });
+$('#second').draggable({ handle: '.title' }).hide();
+['citizens', 'town', 'sheet', 'inner', 'plain', 'info', 'big'].forEach(function (id) {
+   [['right', 1700, 0], ['left', -1900, 0], ['down', 0, 1060], ['up', 0, -900],
+    ['down right', 1700, 1060], ['down left', -1900, 1060], ['up right', 1700, -900], ['up left', -1900, -900]].forEach(function (d) {
+      $('.v').css({ left: 0, top: 0 }).hide();
+      $('#' + id).show();
+      var g = drag(id, d[1], d[2]);
+      if (window.stonehearthExpandedWindowBoundsCheck) { window.stonehearthExpandedWindowBoundsCheck(); }
+      var r = g.getBoundingClientRect(), n = points(g), ok = n >= 10;
+      var s = shares(id); if (s[0] < 49 || s[1] < 49) { less++; }
+      all++; if (!ok) { lost++; }
+      out.push('  ' + id + ' dragged ' + d[0] + ': at ' + Math.round(r.left) + ',' + Math.round(r.top) + ', ' + n + ' points to grab ' + (ok ? 'ok' : 'LOST') + ', on screen ' + s[0] + ' % x ' + s[1] + ' %' + (s[0] < 49 || s[1] < 49 ? ' LESS THAN HALF' : ''));
+   });
+});
+// windows that may not be moved: one in the open, and one whose title bar lies under another window
+var stay = 0;
+[['in the open', 200, 150], ['under another window', 560, 90]].forEach(function (d, i) {
+   $('.v').css({ left: 0, top: 0 }).hide(); $('#info').show(); $('#second').toggle(i === 1);
+   var r0 = handle('info').getBoundingClientRect(), g = drag('info', d[1], d[2]), r = g.getBoundingClientRect();
+   var ok = Math.round(r.left - r0.left) === d[1] && Math.round(r.top - r0.top) === d[2];
+   if (ok) { stay++; }
+   out.push('  info put down ' + d[0] + ': ' + points(g) + ' points to grab, ' + (ok ? 'stays there ok' : 'MOVED to ' + r.left + ',' + r.top));
+});
+$('.v').css({ left: 0, top: 0 }).hide(); $('#second').hide(); $('#out').show();
+var o0 = handle('out').getBoundingClientRect().left;
+if (window.stonehearthExpandedWindowBoundsCheck) { window.stonehearthExpandedWindowBoundsCheck(); }
+var o1 = handle('out').getBoundingClientRect().left;
+if (o0 === o1) { stay++; }
+out.push('  a panel made to stick out, never dragged: ' + (o0 === o1 ? 'stays there ok' : 'MOVED from ' + o0 + ' to ' + o1));
+out.push('RESULT: lost ' + lost + ' less than half ' + less + ' of ' + all + ' stays ' + stay + ' of 3');
+fetch('/test/state', { method: 'POST', body: out.join('\n') });
+</script></body></html>

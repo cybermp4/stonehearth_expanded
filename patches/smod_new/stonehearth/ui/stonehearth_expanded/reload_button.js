@@ -1,8 +1,10 @@
 // Stonehearth Expanded: "Reload" in the in-game menu (Escape), for modders (user 2026-12-08: "a debug only pause button
 // that just reloads the save for modding purposes"; roadmap 1.1 "Debug Reload button for modders").
-// OFF by default: Settings > System "Reload button (modding)", saved as mods.stonehearth.stonehearth_expanded_reload_button
-// (true / false; the package default is defaults.json reload_button). This PC's choice, read at start and handed over on
-// OK (set), so the next Escape menu has it.
+// It comes with the game's Debug Tools mod (1.1.2, user 2026-12-14: "reload should only appear when debug tools is
+// enabled"): there while that mod is enabled on the Mods screen, not there without it, and no setting of its own (the
+// Settings entry of 1.1 is gone and its saved value is no longer read). How the page knows: Debug Tools' own interface
+// scripts load with the page only while the mod is enabled, and its debug dock defines App.StonehearthDebugDockView (the
+// game's ui/debug/debug.js asks the same way). Asked each time the Escape menu opens.
 // Shown only to the host while no other player is in the game: App.stonehearthClient.isHostPlayer(), then the presence
 // data (stock presence_client.js getPresenceData) has no other player connected or connecting (the states stock
 // start_menu.js counts for its player badge). Checked again on the click. A guest never sees it, and nobody else is in
@@ -18,7 +20,6 @@
 (function () {
    if (window.stonehearthExpandedReload) { return; }
 
-   var CFG = 'mods.stonehearth.stonehearth_expanded_reload_button';
    var SLOT = 'stonehearth_expanded_reload';
 
    function T(key, english, values) {
@@ -26,30 +27,11 @@
       return String(english);
    }
 
-   // A saved value the way the Settings row reads it (stonehearth_expanded_settings.js switchValue, the server's one rule):
-   // off = false / 0 / "0" / "false" / "off", on = true / 1 / "1" / "true" / "on", anything else = the default.
-   function switchValue(v, def) {
-      if (v === false || v === 0) { return false; }
-      if (v === true || v === 1) { return true; }
-      if (typeof v === 'string') {
-         var s = $.trim(v).toLowerCase();
-         if (s === '0' || s === 'false' || s === 'off') { return false; }
-         if (s === '1' || s === 'true' || s === 'on') { return true; }
-      }
-      return def;
-   }
-
    var R = window.stonehearthExpandedReload = {
-      on: false,          // the setting (false until the saved value is read)
-      def: false,         // the package default (defaults.json reload_button: OFF; this literal only if it cannot be read)
-      saved: undefined,   // the saved value as read (undefined: none)
       busy: false,        // a reload is under way (one at a time)
       SLOT: SLOT,
-      // the Settings row (onSave) and tests: the new value
-      set: function (v) {
-         R.saved = v;
-         R.on = switchValue(v, R.def) === true;
-      },
+      // the game's Debug Tools mod is enabled
+      debugTools: function () { return !!(window.App && App.StonehearthDebugDockView); },
       // the save data, as the game's save screen writes it (save_view.js _saveGame); every part read defensively
       saveData: function () {
          var d = new Date();
@@ -123,7 +105,7 @@
       didInsertElement: function () {
          this._super.apply(this, arguments);
          var view = this;
-         if (!R.on) { return; }
+         if (!R.debugTools()) { R.state = 'no debug tools'; return; }
          var $save = view.$('#saveButton');
          if (!$save || !$save.length) { return; }
          var $btn = $('<button id="shexpReloadButton" clicksound="stonehearth:sounds:ui:start_menu:small_click"></button>')
@@ -165,18 +147,4 @@
       var again = function () { if (!install() && ++tries < 300) { setTimeout(again, 100); } };
       setTimeout(again, 100);
    }
-
-   // The package default, then the saved choice, which always wins over the default.
-   var readSaved = function () {
-      if (!window.radiant || !radiant.call) { return; }
-      radiant.call('radiant:get_config', CFG).done(function (o) {
-         var v = o ? o[CFG] : undefined;
-         if (R.saved === undefined) { R.set(v === null ? undefined : v); }   // (a Settings OK meanwhile wins)
-      }).fail(function () {
-         if (R.saved === undefined) { R.set(undefined); }
-      });
-   };
-   $.ajax({ url: '/stonehearth/stonehearth_expanded/defaults.json', dataType: 'json', cache: false })
-      .done(function (d) { if (d && typeof d.reload_button === 'boolean') { R.def = d.reload_button; } })
-      .always(readSaved);
 })();

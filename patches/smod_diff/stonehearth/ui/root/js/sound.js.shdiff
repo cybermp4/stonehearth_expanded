@@ -1,0 +1,27 @@
+SHEXPDIFF 1
+base 2E3A00F638C6A0ECB4D28DA62C8534A36F05DC25AFBE48C9C430E7620741AE3B 20
+result E754142F49291F1BE0286A860EA3B531A5258D8F9E44540EC92F057D6F306941 39
+@ 2 0 17
+   // Stonehearth Expanded (1.1.2): no repeated hover sound. When a button is redrawn under a mouse that stands still, the
+   // browser sends a new 'mouseover' for it, and its sound played again at every redraw (several times a second). Quiet only
+   // if the mouse has not moved since the last hover sound AND it is the same button, or that button was taken out of the
+   // page. Another button that comes under the mouse (a list is scrolled, a window opens) sounds as always. ES5 only.
+   var x, y, moved = true, last = null, quiet = false;
+   function follow(e) {
+      if (e.clientX !== x || e.clientY !== y) { x = e.clientX; y = e.clientY; moved = true; }
+   }
+   document.addEventListener('mousemove', follow, true);
+   document.addEventListener('mouseover', function(e) {
+      follow(e);
+      var el = $(e.target).closest('.uisounds, [hoversound]')[0];
+      quiet = !!el && !moved && (el === last || !document.documentElement.contains(last));
+      if (el) { last = el; moved = false; }
+   }, true);
+   function again(e) { return quiet && !!e.originalEvent; }
+
+@ 7 1 2
+   $('body').on( 'mouseover', '.uisounds', function(e) {
+      if (again(e)) { return; }
+@ 16 1 2
+   $('body').on( 'mouseover', '[hoversound]', function(e) {
+      if (again(e)) { return; }

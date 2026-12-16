@@ -84,8 +84,6 @@
 //                          good. Their dialog has no Abandon button now; the server keeps them anyway (stonehearth_expanded_bugfix
 //                          dispatch_abandon_keep, the same switch). Quests with an abandon edge are unchanged.
 // Further fixes (2026-12-04; our own fixes, all on by default; prints of ACE 0.9.6.22c):
-//   workshop_amount_nan    PATCH 126 (error path): Enter in a workshop order's amount box with no number in it sent
-//                          NaN (rejected by the server). It now sends nothing and closes the editor.
 //   town_no_population     PATCH 127 (error path): the town window asked for before the population was known
 //                          raised in init and did not open. Such a press is held; the window opens once it is known.
 //   command_button_hotkeys PATCH 128 (leak): every selection left its command buttons' hotkey handlers on the
@@ -1043,33 +1041,6 @@
                this.$('#abandonButton').toggle(!hide);
                if (hide) { count(name, 'Abandon hidden (quest without an abandon edge)'); }
             }.observes('model.data')
-         });
-      }
-   });
-
-   // ---------------------------------------------------------------------------------------------------------------------
-   // PATCH 126 workshop_amount_nan: ACE ui/game/show_workshop/show_team_workshop.js,
-   // App.StonehearthTeamCrafterView._setupModifyOrder (a click on a queued order opens a small editor with an amount box).
-   // Enter in that box sent Math.min(99, Math.max(1, parseInt(value))) to the server: an empty box (or one without a
-   // number) made that NaN, the server rejected it, and the editor closed as if it had worked. Enter on such a box now
-   // sends nothing and closes the editor, as ACE does after an Enter that changes nothing. ACE sends at the keyup; ours
-   // runs at the keydown before it and removes the editor, so that keyup never reaches the box.
-   fixes.push({
-      name: 'workshop_amount_nan', guard: true, cls: 'StonehearthTeamCrafterView',
-      expect: { _setupModifyOrder: '5092/5f34677c', _destroyModifyOrderDiv: '290/30ff8878' },
-      install: function (C, P, name) {
-         C.reopen({
-            _setupModifyOrder: function ($el) {
-               var r = this._super.apply(this, arguments);
-               var view = this;
-               var box = $el && typeof $el.find === 'function' ? $el.find('.modifyOrder .modifyOrderAmount') : $();
-               box.on('keydown.shexpAmountNaN', function (e) {
-                  if (e.key !== 'Enter' || !isNaN(parseInt($(this).val()))) { return; }
-                  count(name, 'no amount: nothing sent');
-                  view._destroyModifyOrderDiv();
-               });
-               return r;
-            }
          });
       }
    });

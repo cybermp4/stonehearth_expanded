@@ -160,3 +160,5 @@ EXPORTS
     radiant_gcweak
     ; [perf] extra: lua panic report (src\ldo.c luaD_throw): the stonehearth_expanded hook logs the Lua stack before the engine's panic exit
     radiant_set_panic_report
+    ; [perf] extra: guarded call (src\ldo.c, ai_call_guard): the stonehearth_expanded hook calls AI action methods through it
+    radiant_guarded_call

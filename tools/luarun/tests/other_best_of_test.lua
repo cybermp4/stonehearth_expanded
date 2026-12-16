@@ -170,14 +170,10 @@ local AI_PAIRS = {
 }
 local ACE_PAIRS = {
    -- (field_sky_rays: since D.0 2026-12-12 ours goes over the twins; field_sky_rays_test case F)
-   -- (fish_trap_setup_destroyed: since D.0 2026-12-12 ours takes the twin's slot; ace_other0991_fixes_test has the case)
-   -- (harvest_crop_gone_ace: since D.0 2026-12-12 ours takes the twin's slot; ace_other0991_fixes_test has the case)
    -- (water_top_layer_height_ace: since D.0 2026-12-12 ours takes the twin's slot unless the twin is on; ace_other0991_fixes_test has the case)
    -- (vine_season_first_model: since D.0 2026-12-12 ours applies beside the twin (another slot); ace_other0991_fixes_test has the case)
    -- (engineer_recipe_texts: since D.0 2026-12-12 ours goes over the twins and renames first; ace_other0991_fixes_test has the case)
    -- (elbezar_return_edge: since D.0 2026-12-12 ours goes over the twin; ace_other0991_fixes_test has the case)
-   -- (building_demolish_exact_stacks: since D.0 2026-12-12 ours takes the twin's slot; ace_other0991_behaviour_test has the case)
-   -- (healer_clear_no_patient: since D.0 2026-12-12 ours takes the twin's slot; ace_other0991_behaviour_test has the case)
    -- (maintain_auto_order_items: since D.0 2026-12-12 ours takes the twin's slot; ace_other0991_behaviour_test has the case)
    -- (builder_material_rerate left this list with runner 8, 2026-12-05: it stands down whenever another mod is installed;
    -- other_best_of2_ace_test has its rows)

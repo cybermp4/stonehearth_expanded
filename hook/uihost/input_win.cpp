@@ -147,9 +147,11 @@ bool Win32InputTranslator::Handle(CefRefPtr<CefBrowserHost> host, HWND hwnd, UIN
     }
     case WM_MOUSELEAVE: {
       tracking_ = false;
-      POINT p;
-      ::GetCursorPos(&p);
-      if (hwnd) ::ScreenToClient(hwnd, &p);
+      POINT p = {GET_X_LPARAM(lp), GET_Y_LPARAM(lp)};  // without a window (the game's ShUiHost): the sender's position
+      if (hwnd) {
+        ::GetCursorPos(&p);
+        ::ScreenToClient(hwnd, &p);
+      }
       CefMouseEvent ev;
       ev.x = p.x;
       ev.y = p.y;

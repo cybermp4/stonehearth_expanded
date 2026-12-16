@@ -153,6 +153,12 @@
       font-style: italic;
       opacity: 0.75;
    }
+   // the game's preset row with our "Expanded" after Ultra: seven buttons, closer together so they stay in one row
+   .graphicsPresetSettings.shexpPresets {
+      margin-left: 0;
+      white-space: normal;
+      label { padding: 0 2px 0 29px; }   // (the game's: 10px / 36px; its button picture has 8 px of air on each side)
+   }
 }
 
 // The tabs we add to end above the OK / Cancel bar: the stock .tabPage (bottom: 80px) reaches under it, so rows scrolled

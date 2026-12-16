@@ -5,9 +5,6 @@
 //   pass_cull=2   verify: as 1, and every kVerifyEvery-th pass of each kind is drawn twice on the same target - stock,
 //                 the target restored from a read-back, then culled - and the two results compared (summary.txt
 //                 pc_*_verify_differ must stay 0; hook.log "pass_cull verify: MISMATCH")
-//   shadow_cull=1 (1.1 B.4) the same per object and instanced group in the directional shadow maps: skipped when wholly
-//                 outside the cascade's clip box (see "shadow maps" below); 2 = verify per cascade on the depth target
-//                 (pc_shadow_verify_differ must stay 0; hook.log "shadow_cull verify: MISMATCH"); 3 = count only
 //
 // Why it is exact. Horde's scene query (0x1274F50 -> 0x1274420) returns grid CELLS, so a pass on a thin frustum slice
 // still queues almost every visible object (draw_probe run 20261211_025048: 1,393 per LOD for a 2 %-deep band).
@@ -42,8 +39,8 @@
 
 namespace pcull {
 
-enum Kind { K_NONE = 0, K_BAND = 1, K_FOG = 2, K_SHADOW = 3, K_N = 4 };
-static const char* const kKindName[K_N] = { "-", "band", "fog", "shadow" };
+enum Kind { K_NONE = 0, K_BAND = 1, K_FOG = 2, K_N = 3 };
+static const char* const kKindName[K_N] = { "-", "band", "fog" };
 static const uint32_t kVerifyEvery = 300;                  // verify mode: one checked pass of each kind per 300
 
 static const Site kSiteItem = { 0x1294F70, {0x48,0x89,0x5C,0x24,0x20,0x56,0x48,0x83,0xEC,0x30,0x49,0x8B,0xD8,0x48,0x8B,0xF2}, 5,
@@ -56,8 +53,7 @@ static const Site kSiteGroup = { 0x1293B60, {0x48,0x8B,0xC4,0x55,0x56,0x57,0x41,
                                  "Horde draw one instanced group (pass_cull)" };
 typedef void (*group_t)(void* r, uint64_t count, uint8_t* grp, uint64_t mask, uint64_t p5, uint64_t lod);
 static group_t g_groupOrig;
-static int g_mode;                                         // pass_cull: 0 off, 1 cull, 2 cull + verify
-static int g_smode;                                        // shadow_cull: 0 off, 1 cull, 2 cull + verify, 3 count only
+static int g_mode;                                         // 0 off, 1 cull, 2 cull + verify
 static uint8_t* g_eng;
 static Kind g_armed = K_NONE;                              // inside a band / fog drawGeometry on the render thread
 static DWORD g_armTid;
@@ -121,64 +117,6 @@ static int mat_ok(const uint8_t* m) {
     return ok;
 }
 
-// ---------------------------------------------------------------- shadow maps: the cascade's clip box
-// updateShadowMap 0x12A1C90 draws each cascade (split) with drawRenderables mode 2 after setting the renderer's
-// view-projection matrix (+0xCC; Horde's _viewMat +0x0C, _viewMatInv +0x4C, _projMat +0x8C, _viewProjMat +0xCC,
-// _viewProjMatInv +0x10C) and, with more than one cascade, a viewport / scissor quadrant of the shadow atlas. The
-// queue comes from a grid query (cells, not objects). Every shadow-casting material in use draws the context
-// DIRECTIONAL_SHADOWMAP with voxel/flat_color.shader (gl_Position = viewProjMat * calcWorldPos(vertPos): worldMat or the
-// instance transform, bones, modelScale; no vertex offset; stock and ACE's GLSL 4.10 port alike; another mod's shadow
-// voxel.material.json points at the same files) and states/voxel/replace.state (no depth clamp in any state file). So an
-// object whose world box lies wholly outside the written region (viewport intersected with the scissor box) on one
-// side, or wholly beyond the near or far plane while GL_DEPTH_CLAMP is off, rasterises no fragment: skipping it leaves
-// the shadow map bit-identical. The region is re-read from GL whenever the matrix changes (once per cascade).
-struct ShadowClip { float M[16]; bool valid, ok, zTest; double x0, x1, y0, y1; uint64_t refreshes, unusable; };
-static ShadowClip g_sh;
-static bool sh_refresh(const uint8_t* r) {
-    const float* M = (const float*)(r + 0xCC);
-    if (g_sh.valid && !memcmp(g_sh.M, M, sizeof(g_sh.M))) return g_sh.ok;
-    memcpy(g_sh.M, M, sizeof(g_sh.M));
-    g_sh.valid = true; g_sh.ok = false; g_sh.refreshes++;
-    for (int i = 0; i < 16; i++) if (!(fabs((double)M[i]) < 1e7)) { g_sh.unusable++; return false; }
-    for (int k = 0; k < 8 && glGetError() != GL_NO_ERROR; k++) {}
-    GLint vp[4] = {0, 0, 0, 0}, sb[4] = {0, 0, 0, 0};
-    glGetIntegerv(GL_VIEWPORT, vp);
-    const GLboolean sc = glIsEnabled(GL_SCISSOR_TEST);
-    if (sc) glGetIntegerv(GL_SCISSOR_BOX, sb);
-    const GLboolean clamp = glIsEnabled(0x864F);           // GL_DEPTH_CLAMP
-    if (glGetError() != GL_NO_ERROR || vp[2] <= 0 || vp[3] <= 0) { g_sh.unusable++; return false; }
-    double x0 = -1, x1 = 1, y0 = -1, y1 = 1;                // the viewport in NDC
-    if (sc) {
-        if (sb[2] <= 0 || sb[3] <= 0) { g_sh.unusable++; return false; }
-        x0 = (std::max)(x0, 2.0 * (sb[0] - vp[0]) / vp[2] - 1); x1 = (std::min)(x1, 2.0 * (sb[0] + sb[2] - vp[0]) / vp[2] - 1);
-        y0 = (std::max)(y0, 2.0 * (sb[1] - vp[1]) / vp[3] - 1); y1 = (std::min)(y1, 2.0 * (sb[1] + sb[3] - vp[1]) / vp[3] - 1);
-        if (!(x0 < x1) || !(y0 < y1)) { g_sh.unusable++; return false; }
-    }
-    const double mx = 4.0 / vp[2], my = 4.0 / vp[3];       // 2 pixels of margin on every side
-    g_sh.x0 = x0 - mx; g_sh.x1 = x1 + mx; g_sh.y0 = y0 - my; g_sh.y1 = y1 + my;
-    g_sh.zTest = clamp == GL_FALSE;
-    g_sh.ok = true;
-    return true;
-}
-static Why shadow_test(const uint8_t* r, const double mn[3], const double mx[3]) {
-    if (!sh_refresh(r)) return W_ERROR;
-    const float* M = g_sh.M;                                // column-major: clip_i = sum_j M[j*4+i] p_j
-    bool L = true, R = true, B = true, T = true, N = true, F = true;
-    for (int c = 0; c < 8; c++) {
-        const double px = (c & 1) ? mx[0] : mn[0], py = (c & 2) ? mx[1] : mn[1], pz = (c & 4) ? mx[2] : mn[2];
-        const double w = M[3] * px + M[7] * py + M[11] * pz + M[15];
-        if (!(w > 1e-6)) return W_KEPT_DEPTH;
-        const double x = (M[0] * px + M[4] * py + M[8] * pz + M[12]) / w, y = (M[1] * px + M[5] * py + M[9] * pz + M[13]) / w,
-                     z = (M[2] * px + M[6] * py + M[10] * pz + M[14]) / w;
-        if (!(x == x) || !(y == y) || !(z == z)) return W_ERROR;
-        L = L && x < g_sh.x0; R = R && x > g_sh.x1; B = B && y < g_sh.y0; T = T && y > g_sh.y1;
-        N = N && z < -1.0 - 1e-4; F = F && z > 1.0 + 1e-4;
-    }
-    if (L || R || B || T) return W_CULLED;
-    if (g_sh.zTest && (N || F)) return W_CULLED;
-    return W_KEPT_DEPTH;
-}
-
 // ---------------------------------------------------------------- the per-object decision
 static Why decide_node(const uint8_t* r, const uint8_t* node) {
     if (!node) return W_NO_NODE;
@@ -191,7 +129,6 @@ static Why decide_node(const uint8_t* r, const uint8_t* node) {
         mn[i] = b[i]; mx[i] = b[3 + i];
         if (!(mn[i] == mn[i]) || !(mx[i] == mx[i]) || fabs(mn[i]) > 1e7 || fabs(mx[i]) > 1e7 || mn[i] > mx[i]) return W_BAD_BOX;
     }
-    if (g_armed == K_SHADOW) return shadow_test(r, mn, mx);
     const uint8_t* cam = *(const uint8_t* const*)(r + 0x420);
     if (!cam) return W_ERROR;
     const float* V = (const float*)(cam + 0x1B0);         // view matrix, column-major: view z = row 2
@@ -240,7 +177,7 @@ static uint8_t hk_item(void* r, void* dev, uint8_t* item, uint32_t mask, int lod
     s.items++;
     const Why w = decide((const uint8_t*)r, item);
     s.why[w]++;
-    if (w == W_CULLED && !(g_armed == K_SHADOW && g_smode == 3)) return 0;   // the engine's own "not drawn" (shadow_cull=3: count only)
+    if (w == W_CULLED) return 0;                            // the engine's own "not drawn"
     return g_itemOrig(r, dev, item, mask, lod);             // (its batches are counted by the caller after the loop)
 }
 static void hk_group(void* r, uint64_t count, uint8_t* grp, uint64_t mask, uint64_t p5, uint64_t lod) {
@@ -251,7 +188,7 @@ static void hk_group(void* r, uint64_t count, uint8_t* grp, uint64_t mask, uint6
     uint64_t seen = 0;
     const Why w = decide_group((const uint8_t*)r, grp, count, seen);
     s.gwhy[w]++;
-    if (w == W_CULLED) { s.instancesCulled += (uint32_t)count; if (!(g_armed == K_SHADOW && g_smode == 3)) return; }
+    if (w == W_CULLED) { s.instancesCulled += (uint32_t)count; return; }
     const uint32_t b0 = batches_now();                      // (this one counts its own batches)
     g_groupOrig(r, count, grp, mask, p5, lod);
     const uint32_t b1 = batches_now();
@@ -265,18 +202,20 @@ typedef void (APIENTRY* fb_att_t)(GLenum, GLenum, GLenum, GLint*);
 static bind_fb_t p_bindFb; static bind_buf_t p_bindBuf; static fb_att_t p_fbAtt;
 struct Rt { GLint fbo, tex, level, vp[4]; };
 static std::vector<float> g_bufA, g_bufB;
-static bool rt_find_procs() {
+static bool rt_find(Rt& t) {
     if (!p_bindFb) {
         p_bindFb = (bind_fb_t)wglGetProcAddress("glBindFramebuffer"); p_bindBuf = (bind_buf_t)wglGetProcAddress("glBindBuffer");
         p_fbAtt = (fb_att_t)wglGetProcAddress("glGetFramebufferAttachmentParameteriv");
     }
-    return p_bindFb && p_bindBuf && p_fbAtt;
-}
-static bool rt_find(Rt& t) {
-    if (!rt_find_procs()) return false;
+    if (!p_bindFb || !p_bindBuf || !p_fbAtt) return false;
     for (int k = 0; k < 8 && glGetError() != GL_NO_ERROR; k++) {}
     glGetIntegerv(0x8CA6, &t.fbo);                          // GL_DRAW_FRAMEBUFFER_BINDING
     glGetIntegerv(GL_VIEWPORT, t.vp);
+    // the engine only notes a new viewport in its RenderDevice (+0x44) and applies it inside the next draw (pending bit 1 at
+    // +0x37B8, commitStates 0x12498C0): until then GL still has the one before
+    const uint8_t* dev = g_eng ? *(uint8_t* const volatile*)(g_eng + 0x3965A98) : nullptr;
+    if (!dev) return false;
+    if (*(const uint32_t*)(dev + 0x37B8) & 1) memcpy(t.vp, dev + 0x44, sizeof(t.vp));
     if (t.fbo <= 0 || t.vp[2] <= 0 || t.vp[3] <= 0 || t.vp[2] > 8192 || t.vp[3] > 8192 || t.vp[0] < 0 || t.vp[1] < 0) return false;
     GLint samples = -1, type = 0, layer = 0, face = 0;
     glGetIntegerv(0x80A9, &samples);                        // GL_SAMPLES
@@ -396,148 +335,14 @@ static bool draw(void* r, uint64_t cls, void* ctx, float fs, float fe, int64_t l
     return true;
 }
 
-// ---------------------------------------------------------------- shadow maps: the pass (updateShadowMap) and its verify
-// void updateShadowMap(renderer, LightNode*, scene, float minDist, float maxDist, int cubeFace) (decompile 0x12A1C90;
-// called once per shadow-casting light from 0x12A1B90's caller): armed for the whole call, on the render thread.
-static const Site kSiteShadow = { 0x12A1C90, {0x48,0x8B,0xC4,0x55,0x41,0x54,0x41,0x55,0x41,0x56,0x41,0x57,0x48,0x8D,0xA8,0x68}, 6,
-                                  "Horde updateShadowMap (shadow_cull)" };
-typedef void (*shadow_t)(void* r, uint8_t* light, void* scene, float minD, float maxD, int face);   // = cperf::shadow_t
-static shadow_t g_shadowOrig;
-// verify (shadow_cull=2): every kVerifyEvery-th updateShadowMap call, each cascade's drawRenderables (0x1295250, mode 2) is
-// run stock, its depth region read back, restored, run culled, read back and compared
-static const Site kSiteRend = { 0x1295250, {0x48,0x8B,0xC4,0x44,0x89,0x48,0x20,0x4C,0x89,0x40,0x18,0x48,0x89,0x48,0x08,0x55}, 7,
-                                "Horde drawRenderables (shadow_cull verify)" };
-typedef void (*rend_t)(void* r, uint64_t scene, void* q, uint64_t mode, void* ctx, uint64_t ctxId, uint64_t lod);
-static rend_t g_rendOrig;
-static bool g_shVerifyNow;
-struct Drt { GLint fbo, tex, level, rect[4]; GLenum fmt, type; size_t bpp; };
-static std::vector<uint8_t> g_dA, g_dB;
-static bool drt_find(Drt& t) {
-    if (!rt_find_procs()) return false;
-    for (int k = 0; k < 8 && glGetError() != GL_NO_ERROR; k++) {}
-    GLint vp[4] = {0, 0, 0, 0}, sb[4] = {0, 0, 0, 0};
-    glGetIntegerv(0x8CA6, &t.fbo); glGetIntegerv(GL_VIEWPORT, vp);
-    if (t.fbo <= 0 || vp[2] <= 0 || vp[3] <= 0 || vp[0] < 0 || vp[1] < 0) return false;
-    int x0 = vp[0], y0 = vp[1], x1 = vp[0] + vp[2], y1 = vp[1] + vp[3];
-    if (glIsEnabled(GL_SCISSOR_TEST)) {
-        glGetIntegerv(GL_SCISSOR_BOX, sb);
-        x0 = (std::max)(x0, (int)sb[0]); y0 = (std::max)(y0, (int)sb[1]); x1 = (std::min)(x1, (int)(sb[0] + sb[2])); y1 = (std::min)(y1, (int)(sb[1] + sb[3]));
-    }
-    if (x1 <= x0 || y1 <= y0 || x1 - x0 > 8192 || y1 - y0 > 8192) return false;
-    t.rect[0] = x0; t.rect[1] = y0; t.rect[2] = x1 - x0; t.rect[3] = y1 - y0;
-    GLint samples = -1, type = 0, layer = 0, face = 0, prev = 0, fmt = 0;
-    glGetIntegerv(0x80A9, &samples);                        // GL_SAMPLES
-    p_fbAtt(0x8CA9, 0x8D00, 0x8CD0, &type);                 // DRAW_FRAMEBUFFER, DEPTH_ATTACHMENT, OBJECT_TYPE
-    p_fbAtt(0x8CA9, 0x8D00, 0x8CD1, &t.tex);
-    p_fbAtt(0x8CA9, 0x8D00, 0x8CD2, &t.level);
-    p_fbAtt(0x8CA9, 0x8D00, 0x8CD3, &face);
-    p_fbAtt(0x8CA9, 0x8D00, 0x8CD4, &layer);
-    if (glGetError() != GL_NO_ERROR || samples != 0 || type != 0x1702 || t.tex <= 0 || face != 0 || layer != 0) return false;
-    glGetIntegerv(0x8069, &prev);                           // GL_TEXTURE_BINDING_2D
-    glBindTexture(GL_TEXTURE_2D, (GLuint)t.tex);
-    const bool bound = glGetError() == GL_NO_ERROR;
-    if (bound) glGetTexLevelParameteriv(GL_TEXTURE_2D, t.level, 0x1003, &fmt);
-    glBindTexture(GL_TEXTURE_2D, (GLuint)prev);
-    if (!bound || glGetError() != GL_NO_ERROR) return false;
-    // exact round trips: unorm depth as normalised 32-bit integers, float depth as float, packed depth-stencil as 24_8
-    if (fmt == 0x81A5 || fmt == 0x81A6 || fmt == 0x81A7 || fmt == 0x1902) { t.fmt = 0x1902; t.type = GL_UNSIGNED_INT; t.bpp = 4; }
-    else if (fmt == 0x8CAC) { t.fmt = 0x1902; t.type = GL_FLOAT; t.bpp = 4; }
-    else if (fmt == 0x88F0) { t.fmt = 0x84F9; t.type = 0x84FA; t.bpp = 4; }       // DEPTH24_STENCIL8: DEPTH_STENCIL, UNSIGNED_INT_24_8
-    else return false;
-    return true;
-}
-static bool drt_read(const Drt& t, std::vector<uint8_t>& out) {
-    GLint rfb = 0, pack = 0, rowLen = 0, align = 4, skipR = 0, skipP = 0;
-    glGetIntegerv(0x8CAA, &rfb); glGetIntegerv(0x88ED, &pack);
-    glGetIntegerv(0x0D02, &rowLen); glGetIntegerv(0x0D05, &align); glGetIntegerv(0x0D03, &skipR); glGetIntegerv(0x0D04, &skipP);
-    p_bindFb(0x8CA8, (GLuint)t.fbo);
-    if (pack) p_bindBuf(0x88EB, 0);
-    glPixelStorei(0x0D02, 0); glPixelStorei(0x0D05, 4); glPixelStorei(0x0D03, 0); glPixelStorei(0x0D04, 0);
-    out.resize((size_t)t.rect[2] * t.rect[3] * t.bpp);
-    for (int k = 0; k < 8 && glGetError() != GL_NO_ERROR; k++) {}
-    glReadPixels(t.rect[0], t.rect[1], t.rect[2], t.rect[3], t.fmt, t.type, out.data());
-    const bool ok = glGetError() == GL_NO_ERROR;
-    glPixelStorei(0x0D02, rowLen); glPixelStorei(0x0D05, align); glPixelStorei(0x0D03, skipR); glPixelStorei(0x0D04, skipP);
-    if (pack) p_bindBuf(0x88EB, (GLuint)pack);
-    p_bindFb(0x8CA8, (GLuint)rfb);
-    return ok;
-}
-static bool drt_write(const Drt& t, const std::vector<uint8_t>& in) {
-    GLint prev = 0, unpack = 0, rowLen = 0, align = 4, skipR = 0, skipP = 0;
-    glGetIntegerv(0x8069, &prev); glGetIntegerv(0x88EF, &unpack);
-    glGetIntegerv(0x0CF2, &rowLen); glGetIntegerv(0x0CF5, &align); glGetIntegerv(0x0CF3, &skipR); glGetIntegerv(0x0CF4, &skipP);
-    if (unpack) p_bindBuf(0x88EC, 0);
-    glPixelStorei(0x0CF2, 0); glPixelStorei(0x0CF5, 4); glPixelStorei(0x0CF3, 0); glPixelStorei(0x0CF4, 0);
-    glBindTexture(GL_TEXTURE_2D, (GLuint)t.tex);
-    for (int k = 0; k < 8 && glGetError() != GL_NO_ERROR; k++) {}
-    glTexSubImage2D(GL_TEXTURE_2D, t.level, t.rect[0], t.rect[1], t.rect[2], t.rect[3], t.fmt, t.type, in.data());
-    const bool ok = glGetError() == GL_NO_ERROR;
-    glBindTexture(GL_TEXTURE_2D, (GLuint)prev);
-    glPixelStorei(0x0CF2, rowLen); glPixelStorei(0x0CF5, align); glPixelStorei(0x0CF3, skipR); glPixelStorei(0x0CF4, skipP);
-    if (unpack) p_bindBuf(0x88EC, (GLuint)unpack);
-    return ok;
-}
-static void hk_rend(void* r, uint64_t scene, void* q, uint64_t mode, void* ctx, uint64_t ctxId, uint64_t lod) {
-    if (!g_shVerifyNow || g_armed != K_SHADOW || GetCurrentThreadId() != g_armTid) { g_rendOrig(r, scene, q, mode, ctx, ctxId, lod); return; }
-    Stats& s = g_st[K_SHADOW];
-    Drt t = {};
-    if (!drt_find(t) || !drt_read(t, g_dA)) { s.notCheckable++; g_rendOrig(r, scene, q, mode, ctx, ctxId, lod); return; }
-    g_armed = K_NONE;
-    g_rendOrig(r, scene, q, mode, ctx, ctxId, lod);         // stock
-    g_armed = K_SHADOW;
-    if (!drt_read(t, g_dB) || !drt_write(t, g_dA)) { s.notCheckable++; return; }   // (the stock shadow map stays)
-    g_rendOrig(r, scene, q, mode, ctx, ctxId, lod);         // culled, on the restored region
-    if (!drt_read(t, g_dA)) { s.notCheckable++; return; }
-    const size_t px = (size_t)t.rect[2] * t.rect[3];
-    const uint32_t* a = (const uint32_t*)g_dA.data(); const uint32_t* b = (const uint32_t*)g_dB.data();
-    uint64_t differ = 0; size_t first = (size_t)-1; double maxAbs = 0;
-    for (size_t i = 0; i < px; i++) if (a[i] != b[i]) {
-        differ++;
-        if (first == (size_t)-1) first = i;
-        const double ad = t.type == GL_FLOAT ? fabs((double)((const float*)a)[i] - (double)((const float*)b)[i])
-                                             : fabs((double)(a[i] >> 8) - (double)(b[i] >> 8)) / 16777215.0;
-        if (ad > maxAbs) maxAbs = ad;
-    }
-    s.verified++;
-    if (differ) {
-        s.verifyDiffer++;
-        if (differ > s.maxDiffPx) s.maxDiffPx = differ;
-        if (maxAbs > s.maxAbs) s.maxAbs = maxAbs;
-        if (s.verifyDiffer <= 10)
-            logf("shadow_cull verify: MISMATCH in a shadow cascade: %llu of %zu texels differ (max |depth diff| %g; first at %zu,%zu of %dx%d at %d,%d)",
-                 (unsigned long long)differ, px, maxAbs, first % (size_t)t.rect[2], first / (size_t)t.rect[2], t.rect[2], t.rect[3], t.rect[0], t.rect[1]);
-    }
-}
-static void hk_shadow(void* r, uint8_t* light, void* scene, float minD, float maxD, int face) {
-    if (g_armed != K_NONE) { g_shadowOrig(r, light, scene, minD, maxD, face); return; }
-    Stats& s = g_st[K_SHADOW];
-    AcquireSRWLockExclusive(&g_lock);
-    s.passes++;
-    const uint64_t n = s.passes;
-    ReleaseSRWLockExclusive(&g_lock);
-    const uint32_t b0 = batches_now();
-    g_mc.n = 0; g_sh.valid = false;                         // material verdicts and the clip box are per pass
-    g_shVerifyNow = g_smode == 2 && g_rendOrig && n % kVerifyEvery == 0;
-    g_armTid = GetCurrentThreadId(); g_armed = K_SHADOW;
-    g_shadowOrig(r, light, scene, minD, maxD, face);
-    g_armed = K_NONE; g_shVerifyNow = false;
-    const uint32_t b1 = batches_now();
-    if (b1 >= b0) s.passBatches += b1 - b0;
-    if (n == 1) logf("shadow_cull: first shadow map pass");
-}
-
 // ---------------------------------------------------------------- summary / install
 static void summary(FILE* f) {
-    if (!g_feat.passCull && !g_feat.shadowCull) return;
+    if (!g_feat.passCull) return;
     Stats st[K_N];
     AcquireSRWLockShared(&g_lock); memcpy(st, g_st, sizeof(st)); ReleaseSRWLockShared(&g_lock);
-    fprintf(f, "pc_mode\t%s\npc_active\t%d\npc_group_hook\t%d\npc_materials\t%s\n", g_mode == 2 ? "verify" : (g_mode ? "cull" : "off"),
+    fprintf(f, "pc_mode\t%s\npc_active\t%d\npc_group_hook\t%d\npc_materials\t%s\n", g_mode == 2 ? "verify" : "cull",
             g_itemOrig && cperf::g_pcDraw ? 1 : 0, g_groupOrig ? 1 : 0, g_matNames[0] ? g_matNames : "-");
-    fprintf(f, "pc_shadow_mode\t%s\npc_shadow_active\t%d\npc_shadow_verify_hook\t%d\npc_shadow_clip_refreshes\t%llu\npc_shadow_clip_unusable\t%llu\n",
-            g_smode == 3 ? "count" : (g_smode == 2 ? "verify" : (g_smode ? "cull" : "off")), g_itemOrig && g_shadowOrig ? 1 : 0, g_rendOrig ? 1 : 0,
-            (unsigned long long)g_sh.refreshes, (unsigned long long)g_sh.unusable);
     for (int k = K_BAND; k < K_N; k++) {
-        if (k == K_SHADOW ? !g_smode : !g_mode) continue;
         const Stats& s = st[k];
         const char* kn = kKindName[k];
         fprintf(f, "pc_%s_passes\t%llu\npc_%s_items\t%llu\n", kn, (unsigned long long)s.passes, kn, (unsigned long long)s.items);
@@ -547,7 +352,7 @@ static void summary(FILE* f) {
         for (int w = 0; w < W_N; w++) fprintf(f, "pc_%s_group_%s\t%llu\n", kn, kWhyName[w], (unsigned long long)s.gwhy[w]);
         fprintf(f, "pc_%s_pass_batches\t%llu\npc_%s_group_batches\t%llu\npc_%s_single_batches\t%llu\n", kn, (unsigned long long)s.passBatches, kn,
                 (unsigned long long)s.groupBatches, kn, (unsigned long long)(s.passBatches > s.groupBatches ? s.passBatches - s.groupBatches : 0));
-        if (k == K_SHADOW ? g_smode == 2 : g_mode == 2)
+        if (g_mode == 2)
             fprintf(f, "pc_%s_verified\t%llu\npc_%s_verify_differ\t%llu\npc_%s_verify_not_checkable\t%llu\npc_%s_verify_max_px\t%llu\npc_%s_verify_max_abs\t%g\n",
                     kn, (unsigned long long)s.verified, kn, (unsigned long long)s.verifyDiffer, kn, (unsigned long long)s.notCheckable, kn,
                     (unsigned long long)s.maxDiffPx, kn, s.maxAbs);
@@ -556,28 +361,14 @@ static void summary(FILE* f) {
 static void install(uint8_t* eng) {
     g_eng = eng;
     g_mode = g_feat.passCull;
-    g_smode = g_feat.shadowCull;
-    if (g_mode && !cperf::g_drawGeoOrig) { logf("pass_cull: band / fog OFF (drawGeometry hook not installed)"); g_mode = 0; }
-    if (!g_mode && !g_smode) return;
+    if (!cperf::g_drawGeoOrig) { logf("pass_cull: OFF (drawGeometry hook not installed)"); return; }
     install_hook(eng + kSiteItem.rva, kSiteItem.expect, kSiteItem.stolen, (void*)hk_item, kSiteItem.name, (void**)&g_itemOrig);
-    if (!g_itemOrig) { logf("pass_cull / shadow_cull: OFF (per-object draw hook not installed)"); return; }
+    if (!g_itemOrig) { logf("pass_cull: OFF (per-object draw hook not installed)"); return; }
     install_hook(eng + kSiteGroup.rva, kSiteGroup.expect, kSiteGroup.stolen, (void*)hk_group, kSiteGroup.name, (void**)&g_groupOrig);
-    if (g_mode) {
-        cperf::g_pcDraw = draw;
-        logf("pass_cull: ON (%s; cross-fade band DEFERRED_ALBEDO_LOD + fog FOG: objects%s that cannot change a pixel are not drawn)",
-             g_mode == 2 ? "verify: every 300th pass of each kind drawn stock and culled on the same target and compared" : "cull",
-             g_groupOrig ? " and instanced groups" : " (instanced groups: hook NOT installed, drawn)");
-    }
-    if (g_smode) {
-        if (g_smode == 2)
-            install_hook(eng + kSiteRend.rva, kSiteRend.expect, kSiteRend.stolen, (void*)hk_rend, kSiteRend.name, (void**)&g_rendOrig);
-        if (cperf::g_shadowOrig) { g_shadowOrig = cperf::g_shadowOrig; cperf::g_scShadow = hk_shadow; }   // client_perf already hooks it (anim_offscreen_skip / light_probe): wrap through its tap
-        else install_hook(eng + kSiteShadow.rva, kSiteShadow.expect, kSiteShadow.stolen, (void*)hk_shadow, kSiteShadow.name, (void**)&g_shadowOrig);
-        logf("shadow_cull: %s (%s; objects%s wholly outside a shadow cascade's clip box are not drawn)", g_shadowOrig ? "ON" : "OFF (hook not installed)",
-             g_smode == 3 ? "count only: nothing skipped" : (g_smode == 2 ? (g_rendOrig ? "verify: every 300th shadow pass compared per cascade"
-                                                                                       : "verify hook NOT installed: cull without checks") : "cull"),
-             g_groupOrig ? " and instanced groups" : "");
-    }
+    cperf::g_pcDraw = draw;
+    logf("pass_cull: ON (%s; cross-fade band DEFERRED_ALBEDO_LOD + fog FOG: objects%s that cannot change a pixel are not drawn)",
+         g_mode == 2 ? "verify: every 300th pass of each kind drawn stock and culled on the same target and compared" : "cull",
+         g_groupOrig ? " and instanced groups" : " (instanced groups: hook NOT installed, drawn)");
 }
 
 }  // namespace pcull

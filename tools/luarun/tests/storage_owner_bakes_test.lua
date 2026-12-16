@@ -4,6 +4,7 @@
 --   storage_owner_change (switch)         components/storage/storage_component.lua :688, :699, :705, :711 and
 --                                         components/stockpile/stockpile_component.lua :380, :392
 --   alternate_form_remove (no switch)     services/server/inventory/inventory.lua :1055, :1063, :1068
+--   container_for (no switch)             services/server/inventory/inventory.lua :999 (part G)
 --  A. each file: stock's line count, only the listed lines differ, every function head and end at stock's line;
 --  B. stock's and the patched file, each loaded whole in a chunk named like the game file, on the same scripted inputs:
 --     a load (restore, the controllers' activate, radiant:game_loaded); a storage and a stockpile moving A -> B -> A (stock
@@ -21,7 +22,7 @@
 --   mutation (each must FAIL): tracker_kept (the replaced tracker not destroyed) | destroy_now (destroyed in restore,
 --   before the load activates it) | remove_storage_left (the stockpile still calls remove_storage) | storage_listed (the
 --   old inventory keeps the storage) | container_kept (the old container entry kept) | altform_entity (the entity passed
---   to remove_item again)
+--   to remove_item again) | destroyed_item (container_for asks a destroyed item for its id)
 local STOCK_DIR, PATCHED_DIR, BAKED_PATH, BUGFIX_PATH, ACE_DIR, MUTATION = arg[1], arg[2], arg[3], arg[4], arg[5], arg[6]
 assert(STOCK_DIR and PATCHED_DIR and BAKED_PATH and BUGFIX_PATH, 'usage: see the header')
 if ACE_DIR == '-' then ACE_DIR = nil end
@@ -51,6 +52,8 @@ elseif MUTATION == 'storage_listed' then
    mutate('sc', 'then old_inventory:remove_storage(self._entity:get_id())', 'then local _ = self._entity:get_id()')
 elseif MUTATION == 'container_kept' then
    mutate('sc', 'then old_inventory:update_item_container(id, nil) end', 'then end')
+elseif MUTATION == 'destroyed_item' then
+   mutate('inv', 'return item and item:is_valid() and self._container_for', 'return self._container_for')
 elseif MUTATION == 'altform_entity' then
    mutate('inv', 'self:remove_item(iconic:get_id())', 'self:remove_item(iconic)')
    mutate('inv', 'self:remove_item(root:get_id())', 'self:remove_item(root)')
@@ -66,7 +69,7 @@ local noop = function() end
 
 -- A: the files ----------------------------------------------------------------------------------------------------------------
 do
-   local want = { sc = '2,61,75,77,84,688,699,705,711', sp = '10,380,392', inv = '12,1055,1063,1068' }
+   local want = { sc = '2,61,75,77,84,688,699,705,711', sp = '10,380,392', inv = '12,999,1055,1063,1068' }
    for _, k in ipairs({ 'sc', 'sp', 'inv' }) do
       local S, P = lines_of(SRC.stock[k]), lines_of(A_SRC[k])
       expect(#S == #P, 'A ' .. k .. ': same line count (' .. #S .. ' / ' .. #P .. ')')
@@ -476,6 +479,27 @@ do
    expect(W.INV._remove_alternate_forms == other and has('alternate_form_remove: NOT in its slot: _remove_alternate_forms is held by mods/othermod/wrap.lua') ~= nil,
           'E: another mod\'s function: left, said')
    expect(W.SC._stonehearth_expanded_replaced_tracker == helper_other and has('storage_replaced_tracker: NOT in its slot') ~= nil, 'E: the helper slot: left, said')
+end
+
+-- G: container_for with a destroyed item (GitHub #21: PickupItemFromStorage:start_thinking asks for an item destroyed a moment before) --
+for _, which in ipairs({ 'stock', 'patched' }) do
+   world(which)
+   local inv = new_inventory('p1')
+   local box = ent(50, { comps = { ['stonehearth:storage'] = { is_public = function() return true end } } })
+   local item, loose = ent(7), ent(8)
+   inv._container_for[7] = box
+   expect(inv:container_for(item) == box and inv:public_container_for(item) == box, 'G ' .. which .. ': an item in a storage: its storage')
+   expect(inv:container_for(loose) == nil and inv:public_container_for(loose) == nil, 'G ' .. which .. ': an item in no storage: nil')
+   item.dead = true
+   item.get_id = function() error('get_id of a destroyed entity') end   -- as in the game
+   local ok1, r1 = pcall(inv.container_for, inv, item)
+   local ok2, r2 = pcall(inv.public_container_for, inv, item)
+   local ok3, r3 = pcall(inv.container_for, inv, nil)
+   if which == 'stock' then
+      expect(not ok1 and not ok2 and not ok3, 'G stock: a destroyed or missing item raises an error')
+   else
+      expect(ok1 and r1 == nil and ok2 and r2 == nil and ok3 and r3 == nil, 'G patched: a destroyed or missing item: nil')
+   end
 end
 
 print(string.format('%d passed, %d failed', checks - fails, fails))

@@ -1,6 +1,6 @@
 SHEXPDIFF 1
 base 2BEFC5307F81083DB2A0C1660C084F3C08F867FECFF1D8DD669FAAFBACD2731E 394
-result DD08EF0EA5FB8F09AD836F823D843DAA8ACFD131135F7844DD9A6A12C91C1B31 1737
+result 87803165F8ABA7BBF22C52FF35A09AC294B6630CD24ABA888811F409754A9591 1902
 eol lf
 @ 0 0 13
 // Stonehearth Expanded: our own texts can be translated (docs\translation.md). stonehearthExpandedText(key, English,
@@ -705,29 +705,17 @@ window.stonehearthExpandedText = function(key, english, values) {
                 self._shexpVisionResync();   // Stonehearth Expanded: the slice / x-ray buttons follow the state restored from the save
 @ 64 0 1
                 self._shexpWorkshopCheck();  // Stonehearth Expanded: crafter window counts: missing inventory trackers asked again
-@ 90 0 544
+@ 90 0 709
     // Stonehearth Expanded (user request 2026-11-18): "STONEHEARTH / EXPANDED" logo and the Max Citizens slider up to 150 (200 until 2026-11-19) - ONLY while
     // our hook DLL is loaded. The hook answers /stonehearth/ui/stonehearth_expanded_hook/ping (feature ui_brand, it serves an
     // existing tiny file for that one path); without the hook that request fails with a 404 and nothing here changes.
-    // Same for the Max Lights slider up to 400 (user request 2026-11-19; stock and ACE 250): the engine reads
-    // renderer.max_lights unclamped (EngineConfig +0x24) and the light selection (0x129C390) only counts against it
-    // (growable lists, no fixed arrays); shadowed lights have their own cap (+0x28). The stock / ACE view re-creates the
-    // slider with max 250 each time the graphics config arrives (_updateGfxTabPage), so the max is raised right after;
-    // jQuery UI keeps the stored value untrimmed (it trims on read), so a saved 251-400 is shown and saved again as is.
-    // The default and the presets are unchanged.
+    // (The longer Max Lights slider was set here until 1.1.1; since 1.1.2 _shexpGfx raises all three sliders.)
     _shexpBrand: function() {
       $.ajax({ url: '/stonehearth/ui/stonehearth_expanded_hook/ping', dataType: 'text', cache: false }).done(function() {
          App.shexpHookActive = true;
          if (App.SettingsView) {
             App.SettingsView.reopen({
-               max_max_citizens: 150,   // stock 80; 150 since 2026-11-19 (user: safer for typical CPUs); the game reads mods.stonehearth.max_citizens unclamped
-               _updateGfxTabPage: function() {
-                  this._super.apply(this, arguments);
-                  var s = $('#maxLightsSlider');
-                  if (s.hasClass('ui-slider') && s.slider('option', 'max') < 400) {
-                     s.slider('option', 'max', 400);
-                  }
-               }
+               max_max_citizens: 150   // stock 80; 150 since 2026-11-19 (user: safer for typical CPUs); the game reads mods.stonehearth.max_citizens unclamped
             });
          }
          // The title logo (user 2026-11-21: the game's own, unused "STONEHEARTH / BETA" banner logo with EXPANDED on the
@@ -998,7 +986,13 @@ window.stonehearthExpandedText = function(key, english, values) {
       var SPEED_NOTE = T('graphics.speed_note', 'changes speed, not memory');
       var notes = { lod0: T('graphics.lod0.note', 'changes the look far away; Game default = as the game draws it') };
       var AO_OFF = -1;                                       // the ambient occlusion row's Off: the game's own box unticked
-      var MAX_SHADOWS = 20;                                  // the game's "Maximum Number of Shadows" slider goes up to this
+      // The game's own sliders go further with us (user requests 2026-11-19, 11-22, 12-15): lights 250 -> 350 (400 until
+      // 1.1.1), shadows 16 -> 25 (20 until 1.1.1), draw distance 1000 (ACE: 2000) -> 2500. The engine has no limit of its
+      // own for any of them (docs\graphics_options.md). These are also the values of the "Expanded" preset.
+      var SLIDERS = [{ id: 'maxLights', key: 'max_lights', max: 350 }, { id: 'maxShadows', key: 'max_shadows', max: 25 },
+                     { id: 'drawDist', key: 'draw_distance', max: 2500 }];
+      // The game's presets set Particles too (user 2026-12-15): 0 Full, 1 Reduced, 2 Minimal. Off stays the player's own choice.
+      var PRESET_PARTICLES = { MINIMUM: 2, LOW: 2, MEDIUM: 1, HIGH: 0, ULTRA: 0 };
       var indexOf = function(k, value) {
          var list = choices[k];
          for (var i = 0; i < list.length; i++) { if (list[i][0] === value) { return i; } }
@@ -1076,9 +1070,14 @@ window.stonehearthExpandedText = function(key, english, values) {
                   if (!input.is(':checked')) { return; }
                   var k = String(input.attr('name')).substring('shexpOpt_'.length), value = input.data('shexpValue');
                   radiant.call('radiant:play_sound', { 'track': 'stonehearth:sounds:ui:action_hover' });
+                  customPicked = false;
                   if (k === 'ao_quality') {
                      if (value !== AO_OFF) { aoKeep = value; }
                      ssaoBox().prop('checked', value !== AO_OFF).trigger('change');   // saved by the game's own code
+                  }
+                  // the presets hold these two: changed by hand = Custom, as the game does for its own sliders and boxes
+                  if ((k === 'particles' || k === 'ao_quality') && view._changeGraphicsPreset && view.graphics_presets) {
+                     view._changeGraphicsPreset(view.graphics_presets.CUSTOM);
                   }
                });
                ssaoBox().closest('.setting').hide();          // one ambient occlusion control: ours
@@ -1090,26 +1089,36 @@ window.stonehearthExpandedText = function(key, english, values) {
                // presets, "Use recommended graphics settings" and the fallback box change the game's boxes by script (no
                // events), and the saved values arrive asynchronously: re-read after any click on the tab and when the
                // view's enable_ssao changes
-               setTimeout(aoRefresh, 300); setTimeout(aoRefresh, 1500);
-               tab.on('click change', function() { setTimeout(aoRefresh, 50); });
-               if (view.addObserver) { view.addObserver('context.enable_ssao', function() { setTimeout(aoRefresh, 30); }); }
-               // "Maximum Number of Shadows" up to MAX_SHADOWS (user request 2026-11-22): the game's slider stops at 16, the
-               // engine has no limit (EngineConfig::setOption 0x11 stores it unclamped; cost: docs\graphics_options.md). The
-               // slider is made when the game's values arrive, and jQuery UI trims a saved 17..MAX_SHADOWS to 16 then: raise
-               // its max and put the saved value back, once per slider - a slider whose max is still the game's is new
-               // (later moves and presets are the player's)
-               var shadowsRaise = function() {
-                  var s = tab.find('#maxShadowsSlider');
-                  if (!s.hasClass('ui-slider') || s.slider('option', 'max') >= MAX_SHADOWS) { return; }
-                  s.slider('option', 'max', MAX_SHADOWS);
-                  var saved = view.get('context.max_shadows');
-                  if (typeof saved === 'number' && saved > s.slider('value') && saved <= MAX_SHADOWS) {
-                     s.slider('value', saved);
-                     tab.find('#maxShadowsDescription').html(saved);
-                  }
+               var customPicked = false, wasTop = false;      // (presets, below) Custom clicked / the values are Expanded's
+               var refresh = function() { aoRefresh(); presetRefresh(); };
+               setTimeout(refresh, 300); setTimeout(refresh, 1500);
+               tab.on('click change slidestop', function() { setTimeout(refresh, 50); });
+               tab.on('slidestart', function() { customPicked = false; });
+               if (view.addObserver) { view.addObserver('context.enable_ssao', function() { setTimeout(refresh, 30); }); }
+               // The longer sliders (SLIDERS): the game makes its sliders when its values arrive (_updateGfxTabPage), with its own
+               // max, and jQuery UI trims a saved value above that max. Raise the max and show the saved value again, once
+               // per slider - one whose max is still the game's is new (later moves and presets are the player's). A value
+               // above ours (an older build's 351-400 lights) becomes our max; the "unsaved changes" check gets the same
+               // number, so Cancel does not ask about a change the player did not make. This runs after the whole call, so
+               // another mod's page that is drawn in it (and rounds to its own steps) still finds the game's max.
+               var raise = function() {
+                  $.each(SLIDERS, function(i, o) {
+                     var s = tab.find('#' + o.id + 'Slider');
+                     var before = s.hasClass('ui-slider') ? s.slider('option', 'max') : o.max;
+                     if (before >= o.max) { return; }
+                     s.slider('option', 'max', o.max);
+                     var saved = view.get('context.' + o.key);
+                     if (typeof saved !== 'number' || saved <= before) { return; }   // (nothing was trimmed)
+                     s.slider('value', Math.min(saved, o.max));
+                     if (saved > o.max && view.oldConfig && view.oldConfig[o.key] === saved) { view.oldConfig[o.key] = o.max; }
+                     tab.find('#' + o.id + 'Description').html(s.slider('value'));
+                  });
                };
-               setTimeout(shadowsRaise, 300); setTimeout(shadowsRaise, 1500);
-               if (view.addObserver) { view.addObserver('context.max_shadows', function() { setTimeout(shadowsRaise, 30); }); }
+               this._shexpRaise = function() { raise(); refresh(); };
+               raise(); setTimeout(raise, 300); setTimeout(raise, 1500);
+               if (view.addObserver) {
+                  $.each(SLIDERS, function(i, o) { view.addObserver('context.' + o.key, function() { setTimeout(view._shexpRaise, 30); }); });
+               }
                // the tab's scroll area ends above the OK / Cancel bar (stock .tabPage bottom: 80px reaches under it; ACE's
                // own Gameplay tab uses 150px for the same reason), so nothing scrolls under the buttons or is drawn on them
                tab.css('bottom', '150px');
@@ -1146,6 +1155,161 @@ window.stonehearthExpandedText = function(key, english, values) {
                   $.each(choices, function(k) { v[k] = valueOf(k); });
                   return { saved: $.extend({}, current), pending: v, labels: labels, choices: choices };
                };
+
+               // ---- the presets (user 2026-12-15) ----
+               // "Expanded", after Ultra: every picture option at its highest (shadow detail at the top of its slider, our 350
+               // lights / 25 shadows / 2500 draw distance, anti-aliasing, Enhanced ambient occlusion, full particles, full
+               // distant detail, render scale 100 %). The frame limit, VSync and Animation are not picture quality and stay.
+               // The game knows five presets and Custom, so it is saved as Custom; its button is on whenever the values match.
+               var TOP_ROWS = { render_scale: 100, particles: 0, ao_quality: aoOn, lod0: 1 };
+               // another mod's page over this tab (below): its switches that leave something out of the picture
+               var PAGE_LESS = ['GfxPerfShadows', 'GfxNoFog', 'GfxSkip', 'GfxFarLamps'];
+               var pageLess = function() {                    // ... the ones that are on
+                  return tab.find('input[type="checkbox"]:checked').filter(function() {
+                     var id = String(this.id);
+                     return PAGE_LESS.some(function(end) { return id.slice(-end.length) === end; });
+                  });
+               };
+               var gameSlider = function(id) { var s = tab.find('#' + id + 'Slider'); return s.hasClass('ui-slider') ? s : null; };
+               var setRow = function(k, value) {
+                  if (!rows[k]) { return; }
+                  if (k === 'ao_quality') { aoKeep = value; aoRefresh(); return; }
+                  if (radioRows[k]) { setRadio(k, value); return; }
+                  var at = indexOf(k, value);
+                  tab.find('#shexpSlider_' + k).slider('value', at);
+                  tab.find('#shexpDesc_' + k).text(choices[k][at][1]);
+               };
+               var isTop = function() {
+                  var detail = gameSlider('shadowRes');
+                  if (tab.find('#opt_disableDeferredRenderer').is(':checked') || !ssaoBox().is(':checked') ||
+                      !tab.find('#opt_enableAntiAliasing').is(':checked') || !detail ||
+                      detail.slider('value') !== detail.slider('option', 'max') || pageLess().length) { return false; }
+                  return SLIDERS.every(function(o) { var s = gameSlider(o.id); return s && s.slider('value') === o.max; }) &&
+                         Object.keys(TOP_ROWS).every(function(k) { return !rows[k] || valueOf(k) === TOP_ROWS[k]; });
+               };
+               var presetRefresh = function() {               // "Expanded" on when the values match, else the game's own button
+                  var top = !customPicked && isTop();
+                  wasTop = top;
+                  if (top) { topButton.prop('checked', true); }
+                  else if (topButton.is(':checked')) { tab.find('#opt_useCustomGraphics').prop('checked', true); }
+                  pageSync(top);
+               };
+               var beforeTop = null;                          // what our rows showed when Expanded was picked in this window
+               var pickTop = function() {
+                  raise();
+                  customPicked = false;
+                  if (!isTop()) { beforeTop = { render_scale: valueOf('render_scale'), ao_quality: valueOf('ao_quality'), lod0: valueOf('lod0') }; }
+                  var fallback = tab.find('#opt_disableDeferredRenderer');
+                  if (!fallback.prop('disabled')) {
+                     fallback.prop('checked', false);
+                     view.set('context.disable_high_quality', false);   // (as the game's presets do)
+                  }
+                  var detail = gameSlider('shadowRes');
+                  if (detail) {
+                     detail.slider('value', detail.slider('option', 'max'));
+                     tab.find('#shadowResDescription').html(i18n.t('stonehearth:ui.shell.settings.shadow_' + detail.slider('value')));
+                  }
+                  SLIDERS.forEach(function(o) {
+                     var s = gameSlider(o.id);
+                     if (s) { s.slider('value', o.max); tab.find('#' + o.id + 'Description').html(s.slider('value')); }
+                  });
+                  ssaoBox().prop('checked', true);
+                  tab.find('#opt_enableAntiAliasing, #opt_enableDynamicIcons').prop('checked', true);
+                  $.each(TOP_ROWS, setRow);
+                  if (view._changeGraphicsPreset && view.graphics_presets) { view._changeGraphicsPreset(view.graphics_presets.CUSTOM); }
+                  presetRefresh();
+               };
+               // any other preset: its particles; coming from Expanded, what that changed in our other rows goes back too
+               // (to what this window showed before, else to the game's way)
+               var pickOther = function(particles) {
+                  customPicked = false;
+                  setRow('particles', particles);
+                  if (wasTop) { $.each(beforeTop || { ao_quality: 0, lod0: 0 }, setRow); }
+                  beforeTop = null;
+                  wasTop = false;
+               };
+               this._shexpPresetPicked = function(preset) {   // from the game's _changeGraphicsPreset
+                  $.each(PRESET_PARTICLES, function(name, particles) {
+                     if (view.graphics_presets && view.graphics_presets[name] === preset) { pickOther(particles); }
+                  });
+                  setTimeout(refresh, 50);
+               };
+               var topButton = tab.find('#shexpOpt_presetExpanded'), ultra = tab.find('#opt_useUltraGraphics');
+               if (!topButton.length && ultra.length) {
+                  topButton = $('<input type="radio" id="shexpOpt_presetExpanded">').attr('name', ultra.attr('name'));
+                  var ultraLabel = tab.find('label[for="opt_useUltraGraphics"]');
+                  (ultraLabel.length ? ultraLabel : ultra).after(document.createTextNode(' '), topButton, $('<label for="shexpOpt_presetExpanded">').text(T('graphics.preset_expanded', 'Expanded')));
+                  topButton.closest('.graphicsPresetSettings').addClass('shexpPresets');   // (closer together: seven in one row)
+                  topButton.on('click', pickTop);
+                  tab.find('#opt_useCustomGraphics').on('click', function() { customPicked = true; });
+               }
+
+               // Another mod may draw its own page over this tab: the game's controls stay in the tab, hidden, and keep their
+               // jobs; the page has its own preset and lamp rows (radio buttons in an element whose id ends in "GfxPreset" /
+               // "GfxLights"). There "Expanded" joins its presets, before Custom, and our 350 its lamp steps: copies of the
+               // page's own last button, so they look like the others. Picking Expanded sets the game's controls and our rows
+               // as above, before that page's own handler runs and shows them; its row of lamp steps takes our number by
+               // itself. After each time that page draws its values our two buttons are set again.
+               var EXPANDED = 'shexp_expanded', LAMPS = String(SLIDERS[0].max);
+               var page = null, pageObserver = null;
+               var pageRow = function(end) { return tab.find('[id$="' + end + '"]').filter(function() { return $(this).find('input[type="radio"]').length > 1; }).first(); };
+               var pageButton = function(row, value) { return row.find('input[type="radio"]').filter(function() { return this.value === value; }); };
+               var pageAdd = function(row, value, text) {
+                  if (!row.length || pageButton(row, value).length) { return false; }
+                  var last = row.children().last(), copy = last.clone(), id = 'shexpPage_' + value;
+                  if (copy.find('input[type="radio"]').length !== 1 || copy.find('label').length !== 1) { return false; }
+                  copy.attr('data-v', value).removeAttr('data-rec');
+                  copy.find('input').attr({ id: id, value: value }).prop({ checked: false, disabled: false });
+                  copy.find('label').attr('for', id).text(text);
+                  if (value === EXPANDED) { last.before(copy); } else { last.after(copy); }
+                  return true;
+               };
+               var pageSync = function(top) {
+                  if (!page) { return; }
+                  var presets = pageRow('GfxPreset'), mine = pageButton(presets, EXPANDED);
+                  if (top) { mine.prop('checked', true); }
+                  else if (mine.is(':checked')) { mine.prop('checked', false); pageButton(presets, 'custom').prop('checked', true); }
+                  var lights = gameSlider('maxLights');
+                  if (lights) { pageButton(pageRow('GfxLights'), LAMPS).prop('checked', lights.slider('value') === SLIDERS[0].max); }
+               };
+               var pageFind = function() {
+                  var presets = pageRow('GfxPreset');
+                  if (!presets.length || !pageAdd(presets, EXPANDED, T('graphics.preset_expanded', 'Expanded'))) { return; }
+                  pageAdd(pageRow('GfxLights'), LAMPS, LAMPS);
+                  page = presets[0];
+                  while (page.parentNode && page.parentNode !== tab[0]) { page = page.parentNode; }
+                  presets[0].addEventListener('change', function(e) {   // (capture: before that page's own handler)
+                     var value = e.target.value;
+                     customPicked = value === 'custom';
+                     if (value === EXPANDED) {
+                        pageLess().each(function() { $(this).prop('checked', false).trigger('change'); });
+                        pickTop();
+                     } else if (value === 'best') { pickOther(PRESET_PARTICLES.ULTRA); }
+                     else if (value === 'perf') { pickOther(PRESET_PARTICLES.LOW); }
+                  }, true);
+                  if (pageObserver) { pageObserver.disconnect(); }
+                  pageObserver = new MutationObserver(function() { presetRefresh(); });
+                  pageObserver.observe(page, { childList: true, subtree: true });
+                  presetRefresh();
+               };
+               if (window.MutationObserver) {
+                  new MutationObserver(pageFind).observe(tab[0], { childList: true });   // (that page is drawn later, or again)
+                  pageFind();
+               }
+
+               presetRefresh();
+            },
+            // the game makes its sliders here, with its own max (again each time its values arrive)
+            _updateGfxTabPage: function() {
+               var r = this._super.apply(this, arguments);
+               if (this._shexpRaise) { setTimeout(this._shexpRaise, 0); }
+               return r;
+            },
+            // every way to a preset goes through this: the buttons, "Use recommended graphics settings", a slider moved (Custom)
+            _changeGraphicsPreset: function(preset) {
+               var r = this._super.apply(this, arguments);
+               if (this._shexpPresetPicked) { this._shexpPresetPicked(preset); }
+               return r;
             },
             applyConfig: function(persistConfig) {
                // the game's VSync value when this screen opened (oldConfig is set once, from radiant:get_config_options)
@@ -1184,11 +1348,12 @@ window.stonehearthExpandedText = function(key, english, values) {
            '/stonehearth/ui/stonehearth_expanded/storage_unreachable.js',   // storage window: "Nobody can reach this storage"
            '/stonehearth/ui/stonehearth_expanded/window_bounds.js',         // draggable windows stay reachable (GitHub #6)
            '/stonehearth/ui/stonehearth_expanded/tooltip_scroll.js',        // item pop-ups close when their list scrolls away (1.1 item 20)
+           '/stonehearth/ui/stonehearth_expanded/pointer_leave.js',         // pop-ups close when their icon was redrawn under the mouse (GitHub #22)
            '/stonehearth/ui/stonehearth_expanded/names_toggle.js',          // tap Left Alt: your hearthlings' names above their heads (1.1 item 7)
            '/stonehearth/ui/stonehearth_expanded/mods_refresh.js',          // Mods screen: Refresh = the engine's module reload, then the screen again (1.1 item 10)
            '/stonehearth/ui/stonehearth_expanded/workshop_requests.js',     // title screen: the launcher's Workshop subscribe / unsubscribe requests
            '/stonehearth/ui/stonehearth_expanded/compact_commands.js',      // Settings > Gameplay: compact command buttons (1.1 item 16)
-           '/stonehearth/ui/stonehearth_expanded/reload_button.js',         // Settings > System: Reload button in the Escape menu, for modders (1.1)
+           '/stonehearth/ui/stonehearth_expanded/reload_button.js',         // Reload button in the Escape menu while the Debug Tools mod is enabled (1.1.2)
            '/stonehearth/ui/stonehearth_expanded/template_layout.js'],      // Settings > Gameplay: template grid and folders (1.0 item 36)
       less: ['/stonehearth/ui/stonehearth_expanded/stonehearth_expanded_settings.less',
              '/stonehearth/ui/stonehearth_expanded/title_corner.less',

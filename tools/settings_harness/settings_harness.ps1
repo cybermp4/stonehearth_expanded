@@ -13,6 +13,9 @@
 # ?foreign=css / all: another mod's Settings layer (our own stand-in for GitHub issue #5, the other mod): css = a stylesheet hides
 # every child of the Graphics tab but its own box; all = that, plus a didInsertElement without _super, the System tab
 # drawn again and the Sound tab element replaced. Our blocks must be there once each, shown, and a toggle must save.
+# ?foreign=page: another mod's own page over the Graphics tab, with its own preset and lamp rows (a stand-in too): our
+# "Expanded" preset and the 350 lamps must be in them and work there. ?lights=N / ?draw=N: the saved lights / draw distance.
+# The presets and sliders run ACE's own functions (its settings.js, read from -Ace).
 # Mutation run: -Extra <an older stonehearth_expanded_settings.js, e.g. from git show> copies it into the temp folder;
 # then ?foreign=all&js=/h/<its file name> loads it instead of this checkout's (the old script must fail there).
 # Usage: powershell -File tools\settings_harness\settings_harness.ps1 [-Port 8765] [-Stock <dir with the original smods>] [-Ace <stonehearth_ace dir>]
@@ -38,7 +41,7 @@ foreach ($spec in @(@((Join-Path $Stock 'stonehearth.smod'), '^stonehearth/ui/ro
     } finally { $z.Dispose() }
 }
 New-Item -ItemType Directory -Force (Join-Path $H 'ace') | Out-Null
-Copy-Item (Join-Path $Ace 'ui\shell\settings\settings.html'), (Join-Path $Ace 'ui\shell\settings\settings.less') (Join-Path $H 'ace') -Force
+Copy-Item (Join-Path $Ace 'ui\shell\settings\settings.html'), (Join-Path $Ace 'ui\shell\settings\settings.less'), (Join-Path $Ace 'ui\shell\settings\settings.js') (Join-Path $H 'ace') -Force
 Copy-Item (Join-Path $PSScriptRoot 'harness.html'), (Join-Path $PSScriptRoot 'harness.js') $H -Force
 foreach ($extraFile in $Extra) { Copy-Item $extraFile $H -Force; "extra: /h/$(Split-Path $extraFile -Leaf)" }
 "$n game files in $H; this checkout: $repo"

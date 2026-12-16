@@ -10,15 +10,15 @@
 Stonehearth Expanded makes **Stonehearth** run better and use less memory. It fixes engine-level bugs and memory leaks
 of the base game, and includes optional bug fixes for the **Stonehearth ACE** mod.
 
-### ⬇ [Download the latest release](https://github.com/cybermp4/stonehearth_expanded/releases) (currently 1.1.1)
+### ⬇ [Download the latest release](https://github.com/cybermp4/stonehearth_expanded/releases) (currently 1.1.2)
 
 ## Highlights
 
-- **Higher frame rate (new in 1.1):** about 100 frames per second instead of the base game's 69 in our 200-hearthling
-  town, and 131 instead of 82 in the 100-hearthling town.
+- **Higher frame rate (new in 1.1):** about 80 frames per second instead of the base game's 65 in our 200-hearthling
+  town, and 120 instead of 80 in the 100-hearthling town.
 - **Faster:** our test towns ran 26–32 % faster than the base game.
 - **Less memory:** 3.1–4.7 GB less in those towns, and many memory leaks fixed.
-- **Updates itself (new in 1.1.1):** from now on the launcher's **UPDATE** downloads and installs new releases for you.
+- **Updates itself:** the launcher's **UPDATE** downloads and installs new releases for you.
 - **Faster loading:** loading a big save takes about 40 seconds instead of 2 minutes.
 - **Fewer problems:** no more black screen at start-up, and dozens of crashes and stuck states fixed.
 - **Modern interface:** an up-to-date browser for the game's UI, plus new graphics options and Discord invites.
@@ -29,32 +29,33 @@ of the base game, and includes optional bug fixes for the **Stonehearth ACE** mo
 
 ## Measured against the base game
 
-Same PC, same saves, ACE 0.9.6.23 on, 15 minutes each. Your numbers depend on your PC and your town.
+Measured with 1.1.1; 1.1.2 changes nothing that should affect these. Same PC, same saves, ACE 0.9.6.23 on,
+15 minutes each. Your numbers depend on your PC and your town.
 
 **Big town: 200 hearthlings at 4x speed**
 
-| | Base game | 1.1.1 | Difference |
+| | Base game | Stonehearth Expanded | Difference |
 |---|---|---|---|
 | Speed reached (4x is the goal) | 2.39x | 3.16x | **32 % faster** |
 | Stuttering frames (under 15 fps) | 21.8 % | 11.9 % | about 45 % fewer |
 | Memory used | 11.2 GB | 6.5 GB | **4.7 GB less** |
 
-The big town's stuttering varies from run to run (another 1.1.1 run: 13.7 %).
+The big town's stuttering varies from run to run (another run: 13.7 %).
 
 **Medium town: 100 hearthlings at 1x speed**
 
-| | Base game | 1.1.1 | Difference |
+| | Base game | Stonehearth Expanded | Difference |
 |---|---|---|---|
 | Speed reached (1x is the goal) | 0.77x | 0.97x | **26 % faster** |
 | Stuttering frames (under 15 fps) | 20.6 % | 1.1 % | almost none left |
 | Memory used | 8.7 GB | 5.5 GB | **3.1 GB less** |
 
-**Frames per second** (game speed 1, Ultra shadows; measured before 1.1.1, which changes nothing in drawing)
+**Frames per second** (game speed 1, Ultra shadows; measured with 1.1.2)
 
-| | Base game | 1.1.1 | Difference |
+| | Base game | Stonehearth Expanded | Difference |
 |---|---|---|---|
-| Big town (200 hearthlings) | 69 fps | 100 fps | **44 % more** |
-| Medium town (100 hearthlings) | 82 fps | 131 fps | **60 % more** |
+| Big town (200 hearthlings) | 65 | 80 | **23 % more** |
+| Medium town (100 hearthlings) | 80 | 120 | **50 % more** |
 
 ## Install
 
@@ -63,7 +64,7 @@ You need Windows 10 or 11 (64-bit) and Stonehearth from Steam. ACE is optional.
 1. Download the **setup** from the [Releases](https://github.com/cybermp4/stonehearth_expanded/releases) page and run it.
    No administrator needed. (Or take the **zip**, unzip it outside the game folder and run `StonehearthExpanded.exe`.)
 2. Press **INSTALL**. Your saves are backed up first.
-3. Press **PLAY**. Steam's own Play button works too (with the launcher's "Set it for me", it opens the launcher first).
+3. Press **PLAY**. Steam's own Play button opens the launcher too.
 
 **Update:** when a new release is out, the launcher's **PLAY** turns into a yellow **UPDATE**: press it, and the launcher
 downloads and installs the new release itself (from 1.1.1 on; from an older version, run the new setup once). Saves
@@ -74,7 +75,7 @@ and settings are kept.
 <summary><b>More install details</b></summary>
 
 - The game folder's path must be at most about 110 characters (`D:\SteamLibrary\steamapps\common\Stonehearth` is fine).
-- ACE: Workshop 0.9.6.23 (the current one) is supported; 0.9.6.22 (up to 0.9.6.22c) and 0.9.6.21b work too.
+- ACE: Workshop 0.9.6.23b (the current one) is supported; 0.9.6.23, 0.9.6.22 (up to 0.9.6.22c) and 0.9.6.21b work too.
 - Save backups go to `Documents\Stonehearth Expanded\Save backups`.
 - **Play without Expanded** in the launcher starts the base game (your other mods still load).
 - No game files are shipped: the launcher patches your own installation and keeps the original files, so it can
@@ -122,8 +123,8 @@ Where the files are (game folder = `<Steam library>/steamapps/common/Stonehearth
 <details>
 <summary><b>Speed and loading</b></summary>
 
-- **Drawing (new in 1.1):** each frame does much less work (objects and shadows that are not on screen are skipped,
-  results that did not change are reused), with the same picture: 44–60 % more frames per second than the base game.
+- **Drawing (new in 1.1):** each frame does much less work (objects that would not change the picture are skipped, results
+  that did not change are reused), with the same picture: 23 to 50 % more frames per second than the base game.
 - **Start-up (new in 1.1):** the game keeps the item catalog it builds at start and reuses it at the next start.
 - Faster pathfinding: the engine's path searches do much less repeated work.
 - A faster script engine: the game's Lua rebuilt from source with a faster memory allocator and cheaper object
@@ -168,7 +169,8 @@ Where the files are (game folder = `<Steam library>/steamapps/common/Stonehearth
 - **Modern interface:** the UI runs in an up-to-date browser (Chromium 156) instead of the game's Chrome 54 from 2016:
   about 350 MB less memory, faster UI, working dropdowns, and a UI crash restarts the UI instead of taking the game
   down. Windows 10 or 11; "Classic" stays available (Settings → System → "Interface engine").
-- **Graphics options:** render scale with upscaling, frame rate limit, particle amount, ambient occlusion detail,
+- **Graphics options:** an "Expanded" preset above Ultra, more lights, shadows and draw distance than the game's sliders allow,
+  render scale with upscaling, frame rate limit, particle amount, ambient occlusion detail,
   multi-threaded animation; the fallback renderer's white dots fixed.
 - **Discord:** a Rich Presence card; friends can ask to join your multiplayer game and you can invite them.
 - The shadow setting no longer resets; crafter and workload panels fixed; ACE's interface fixes also work in Classic.
@@ -191,6 +193,7 @@ Most of these fix a base-game bug.
 - **Workshop mods:** "[ACE Required] Enable Building Expansion", "... Combat Expansion", "... Pet Expansion"
   and "Enable Improved Follow Camera" turn these Steam Workshop mods on or off without the Mods screen, after a
   restart; a mod you are not subscribed to links to its Workshop page (Settings → Gameplay).
+- **Hearthling names:** tap Left Alt to show or hide them; "Enable Hearthling Names" turns them off (Settings → Gameplay).
 - **Multiplayer chat:** a quiet sound for new messages from other players (on by default, can be turned off: Settings →
   Gameplay → "Chat sound for new messages") and emojis (a picker next to the chat input, or typed codes such as `:)`
   and `:smile:`; players without Stonehearth Expanded see the code as typed).
@@ -211,11 +214,12 @@ Most of these fix a base-game bug.
 <details>
 <summary><b>Stonehearth ACE fixes</b> (optional, load only with ACE)</summary>
 
-All ACE fixes are in their own mod, `stonehearth_expanded_ace`. It checks your ACE version (0.9.6.23,
-0.9.6.22 up to 0.9.6.22c, 0.9.6.21b) and steps aside wherever ACE has fixed something itself.
+All ACE fixes are in their own mod, `stonehearth_expanded_ace`. It checks your ACE version (0.9.6.23 up to 0.9.6.23b,
+0.9.6.22 up to 0.9.6.22c, 0.9.6.21b) and steps aside wherever ACE has fixed something itself. Fixes that ACE has taken over
+are removed from it.
 
-- **Performance and memory:** restock errands leaking a search cache and background job each; old restock directors
-  kept in memory; shop stocking stalls of over a second; cached path, building-cost and harvest lookups; the item
+- **Performance and memory:** restocking started over although it was still working; restock checks all in one frame;
+  shop stocking stalls of over a second; cached path, building-cost and harvest lookups; the item
   catalog's material lists built only when needed.
 - **Bug fixes:** crafting "CHECK failed" pop-ups; double shepherd promotion XP; hidden healing items; damage modifiers
   read from the wrong unit; premium feed that never raised animal quality; pets leaving their item form in town;

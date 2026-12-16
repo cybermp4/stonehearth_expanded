@@ -81,6 +81,7 @@
          "minimal": "Minimal",
          "reduced": "Reduced"
       },
+      "preset_expanded": "Expanded",
       "render_scale": {
          "full": "100 % (off)",
          "label": "Render scale (3D view only, the UI stays sharp)"
@@ -196,6 +197,14 @@
       },
       "force_32bit": "Force 32-bit",
       "game": "Game",
+      "hearthling_names": {
+         "label": "Enable Hearthling Names",
+         "off": "Off",
+         "off_text": "No names. Left Alt on its own does nothing.",
+         "on": "On",
+         "on_text": "Left Alt shows and hides the names.",
+         "text": "Tap Left Alt to show or hide your hearthlings' names above their heads."
+      },
       "integrated_gpu": "(integrated: shares system RAM)",
       "interface": "Interface",
       "interface_heading": "Interface",
@@ -206,12 +215,12 @@
          "unknown": "not measured yet"
       },
       "kite_finish": {
-         "label": "Ranged kiting",
+         "label": "Expanded's Ranged Kiting",
          "off": "Off",
-         "off_text": "Base game: they rarely gain distance.",
+         "off_text": "Base game: they stop stepping back as soon as they can shoot again.",
          "on": "On",
-         "on_text": "They gain more distance but shoot a bit less often.",
-         "text": "Ranged units back away from close enemies. Enemies too."
+         "on_text": "They finish stepping back, then shoot again.",
+         "text": "How ranged units back away when an enemy gets close. Enemies too."
       },
       "legend": {
          "budget": "budget",
@@ -266,14 +275,6 @@
       },
       "processor": "Processor",
       "ram_lower": "RAM",
-      "reload_button": {
-         "label": "Reload button (modding)",
-         "off": "Off",
-         "off_text": "Base game: no Reload button.",
-         "on": "On",
-         "on_text": "Saves into its own slot and loads it again: changed mod files are read again.",
-         "text": "For modders: a Reload button in the Escape menu. Single player only. This PC only."
-      },
       "restart_dialog": {
          "message": "Game requires restart to apply changes:",
          "title": "Restart required"

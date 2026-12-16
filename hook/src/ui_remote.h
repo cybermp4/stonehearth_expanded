@@ -635,10 +635,23 @@ class RemoteBrowser {
     FnDestroy(paint);
   }
   virtual bool OnInput(const uint8_t* in) {                            // 4
-    if (*reinterpret_cast<const int32_t*>(in) != 4) return true;  // only raw Win32 messages, like the engine
+    const int32_t type = *reinterpret_cast<const int32_t*>(in);
+    // 1 = the engine's mouse event. It is the only place that says the pointer left the window (in_client_area at +0x22,
+    // set by its window code from WM_MOUSELEAVE); the stock interface engine skips it too, so the page was never told and
+    // an open pop-up stayed (GitHub issue 22). With a button held the mouse is captured: told when the button is up.
+    if (type == 1) {
+      const bool inside = in[0x22] != 0;
+      if (pointer_inside_ && !inside) leave_due_ = true;
+      if (inside) leave_due_ = false;
+      pointer_inside_ = inside;
+      if (leave_due_ && GetCapture() != hwnd_) SendLeave();
+      return true;
+    }
+    if (type != 4) return true;  // else only raw Win32 messages, like the engine
     const UINT msg = *reinterpret_cast<const UINT*>(in + 0xd0);
     const WPARAM wp = *reinterpret_cast<const WPARAM*>(in + 0xd8);
     LPARAM lp = *reinterpret_cast<const LPARAM*>(in + 0xe0);
+    if (msg == WM_MOUSEMOVE) last_move_ = lp;
     switch (msg) {  // the window-side effects the engine's translator (0x180299200) had
       case WM_LBUTTONDOWN: case WM_RBUTTONDOWN: case WM_MBUTTONDOWN:
         SetCapture(hwnd_);
@@ -664,6 +677,7 @@ class RemoteBrowser {
         break;
     }
     link_->Input(msg, wp, lp);
+    if (leave_due_ && (msg == WM_LBUTTONUP || msg == WM_RBUTTONUP || msg == WM_MBUTTONUP) && GetCapture() != hwnd_) SendLeave();
     return true;
   }
   virtual void SetCursorChangeCb(EFn* cb) {                          // 5
@@ -776,6 +790,11 @@ class RemoteBrowser {
   }
 
  private:
+  // client thread: the page hears that the pointer left the window (ShUiHost: a mouse move with "leave", at the last position)
+  void SendLeave() {
+    leave_due_ = false;
+    link_->Input(WM_MOUSELEAVE, 0, last_move_);
+  }
   RemoteBrowser() {
     memset(&cursor_fn_, 0, sizeof(cursor_fn_));
     memset(&request_fn_, 0, sizeof(request_fn_));
@@ -1044,6 +1063,8 @@ class RemoteBrowser {
   std::atomic<bool> gave_up_{false};      // kGaveUp arrived (reader thread -> UpdateDisplay)
   std::atomic<bool> page_loaded_{false};  // a real page (not about:blank) loaded at least once this session
   bool lock_kill_sent_ = false;           // client thread: TerminateHost sent for the current link
+  bool pointer_inside_ = true, leave_due_ = false;  // client thread (OnInput): the pointer left the game window
+  LPARAM last_move_ = 0;                  // client thread: the last WM_MOUSEMOVE position
   EFn cursor_fn_;
   EFn request_fn_;
   EFn dialog_fn_;                            // client thread: RunFileDialog's |done| until the dialog closes

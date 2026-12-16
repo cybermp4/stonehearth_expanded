@@ -72,9 +72,10 @@ static SRWLOCK g_lock = SRWLOCK_INIT;
 static Opt g_opt;                                       // wanted (settings file + overrides)
 static Opt g_applied;                                   // vsync / fps actually in effect (render thread)
 // distant detail (Opt.lod0): client_perf.h's drawGeometry + lodLevels hooks read g_lod0 on the render thread; it is
-// set there once per frame (hk_SwapBuffers) from the wanted value, and only while both hooks are in place
+// set there between frames (hk_SwapBuffers) from the wanted value, and only while both hooks are in place. The first
+// frames run before the hooks go in, so a saved "Full" is applied again as soon as they are there (until 1.1.1 it was lost)
 static volatile LONG g_lod0;
-static bool g_lod0Hooked;                               // set by client_perf.h's install (both hooks in place)
+static volatile bool g_lod0Hooked;                           // set by client_perf.h's install (both hooks in place)
 static bool lod0_wanted() { return g_feat.gfx && g_feat.gfxLod0 != 0; }   // gfx_lod0=0: kill switch, hooks not installed
 static bool lod0_active() { return g_lod0 != 0; }
 static bool g_haveFile;
@@ -997,10 +998,12 @@ static BOOL WINAPI hk_SwapBuffers(HDC dc) {
         g_applied.fps = o.fps; g_next = 0;
         logf("gfx: frame limiter %s", o.fps ? (std::to_string(o.fps) + " FPS").c_str() : "off");
     }
-    if (o.lod0 != g_applied.lod0) {                         // distant detail: read by client_perf.h's draw hooks (this thread)
-        g_applied.lod0 = o.lod0; InterlockedExchange(&g_lod0, o.lod0 && g_lod0Hooked ? 1 : 0);
+    const bool lod0Hooked = g_lod0Hooked;
+    const LONG lod0Now = o.lod0 && lod0Hooked ? 1 : 0;      // distant detail: read by client_perf.h's draw hooks (this thread)
+    if (o.lod0 != g_applied.lod0 || lod0Now != g_lod0) {    // the second part: the hooks went in after the option was read
+        g_applied.lod0 = o.lod0; InterlockedExchange(&g_lod0, lod0Now);
         logf("gfx: distant detail %s", !o.lod0 ? "as the game draws it (LOD 0 near, LOD 1 far)" :
-             g_lod0Hooked ? "full (LOD 0 at every distance)" : "full wanted, but its hooks are not installed: no effect");
+             lod0Hooked ? "full (LOD 0 at every distance)" : "full wanted, its hooks are not in yet: applied once they are");
     }
     int fps = o.fps;                                        // the limit for this frame
     if (g_menuCapOk) {                                      // screens tracked (and logged) also with menu_fps=0, for comparisons

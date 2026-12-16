@@ -46,9 +46,9 @@ local function mutate(from, to)
    MOD_SRC = MOD_SRC:sub(1, s - 1) .. to .. MOD_SRC:sub(e + 1)
 end
 local MUTATIONS = {
-   rain = { "      if left == nil or (left == 0 and stonehearth.weather:get_current_weather():is_rain()) then\n         ran()\n         n.rain",
-            '      if false then\n         ran()\n         n.rain' },
-   rain22 = { "left == nil or (left == 0 and stonehearth.weather:get_current_weather():is_rain()) then", 'left == nil then' },   -- (fails on ACE 0.9.6.22 only)
+   rain = { "         if left == nil or (left == 0 and raining()) then\n            ran()\n            n.rain",
+            '         if false then\n            ran()\n            n.rain' },
+   rain22 = { "left == nil or (left == 0 and raining()) then", 'left == nil then' },   -- (fails from ACE 0.9.6.22 on)
    delivery = { '         if not (container and container:is_valid()) then\n            ran()\n            n.aborted', '         if false then\n            ran()\n            n.aborted' },
    eggdestroy = { '            radiant.entities.destroy_entity(egg)                      -- [stonehearth_expanded]\n', '' },
    eggcap = { '            if tries_without_spot >= EGG_SPOT_TRIES then              -- [stonehearth_expanded]', '            if false then' },
@@ -207,7 +207,8 @@ local function world(config)
    _G.stonehearth = {
       constants = CONSTANTS,
       calendar = { get_elapsed_time = function() return 100 end },
-      weather = { get_current_weather = function() return { is_rain = function() return W.rain end } end },
+      weather = { get_current_weather = function() return { is_rain = function() return W.rain end } end,
+                  is_rain = function() return W.rain end },                     -- (ACE 0.9.6.23b asks the service)
       population = { get_population = function(_, pid) return W.pops and W.pops[pid] end },
       town = { get_town = function() return { get_landing_location = function() return W.landing end } end },
       terrain = { get_territory = function() return { get_region = function() return { get_bounds = function() return { min = { x = 0, y = 0 }, max = { x = 100, y = 100 } } end } end } end },

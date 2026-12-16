@@ -23,7 +23,8 @@
 //                              then it waits for the check and prints the cache it left (section 37; offline_test)
 //   backup-dir [<folder> | --default]   the save backups' folder: shown, or checked and set (as Settings → Saves… →
 //                              Change… / Default); earlier backups are not moved (printed: where they stay)
-//   launch-option status|set|remove [--steam <dir>]   Steam's launch option for Stonehearth ("Set it for me", SteamConfig.cs;
+//   launch-option status|set|auto|remove [--steam <dir>]   Steam's launch option for Stonehearth (auto: what install and the
+//                              window's start do, only where it was never set; SteamConfig.cs;
 //                              Steam must be closed; dev builds: SHEXP_TEST_STEAM_DIR / SHEXP_TEST_STEAM_RUNNING for tests)
 //   mods [ace on | ace off [--unsubscribe] | <mod name or Workshop id> on|off | defaults | write]   Settings -> Mods
 //                              (WorkshopMods.cs, section 39): the ACE switch (--unsubscribe: the window's question answered
@@ -214,7 +215,7 @@ public static class Cli {
                 }
 #endif
                 case "s2-check": return PrintS2Check(m.S, m.Installed ? m.J.Version : null);
-                case "launch-option": {   // launch-option status|set|remove [--steam <dir>]: Steam's Play button (SteamConfig.cs)
+                case "launch-option": {   // launch-option status|set|auto|remove [--steam <dir>]: Steam's Play button (SteamConfig.cs)
                     string sub = a.Count >= 2 ? a[1] : "status";
                     string sd = steamDir != null ? Fs.Full(steamDir) : ctx.SteamDir;
                     string exe = AppContext_.InstalledLauncher(m);
@@ -226,8 +227,9 @@ public static class Cli {
                         return 0;
                     }
                     if (!m.Installed) { Console.WriteLine("STOP: Stonehearth Expanded is not installed in " + m.Game); return 1; }
+                    if (sub == "auto") { Console.WriteLine("launch option: " + ctx.LaunchOptionAuto(m).ToString()); return 0; }   // what Install and the launcher's start do
                     var lines = sub == "set" ? SteamConfig.Set(sd, m.Sh, exe) : sub == "remove" ? SteamConfig.Remove(m.Sh) : null;
-                    if (lines == null) { Console.WriteLine("usage: launch-option status|set|remove [--steam <dir>]"); return 2; }
+                    if (lines == null) { Console.WriteLine("usage: launch-option status|set|auto|remove [--steam <dir>]"); return 2; }
                     foreach (var l in lines) Console.WriteLine(l);
                     Console.WriteLine("status: " + SteamConfig.Status(SteamConfig.Accounts(sd, exe)));
                     return 0;
@@ -272,6 +274,10 @@ public static class Cli {
                     Console.WriteLine("installed " + m.J.Version);
                     foreach (var l in m.MoveLines) Console.WriteLine("beta 1 layout: " + l);
                     if (m.InstallNotice != null) Console.WriteLine(m.InstallNotice);
+                    var lo = ctx.LaunchOptionAuto(m);   // Steam's Play button, as the window does
+                    if (lo != SteamConfig.Auto.Nothing)
+                        Console.WriteLine("steam launch option: " + (lo == SteamConfig.Auto.Done ? "set (Steam's Play button opens this launcher)" : lo == SteamConfig.Auto.SteamRuns ?
+                                          "Steam is running: the launcher sets it at its next start while Steam is closed" : "not set (launcher.log says why)"));
                     return 0;
                 }
                 case "stock": case "expanded": {
@@ -327,7 +333,7 @@ public static class Cli {
                     return g == StartOutcome.Ready ? 0 : g == StartOutcome.Guard ? 3 : 1;
                 }
                 case "uninstall": {
-                    // Steam's launch option that "Set it for me" wrote goes back first (its record lives in stonehearth_expanded\)
+                    // Steam's launch option goes back first (its record lives in stonehearth_expanded\)
                     var lo = SteamConfig.Load(m.Sh);
                     if (lo.Changes.Count > 0) {
                         if (SteamConfig.Running()) Console.WriteLine("steam launch option: Steam is running, so it was left as set. By hand (Steam: Stonehearth -> Properties -> General -> Launch options):\n" + SteamConfig.ManualUndo(lo));

@@ -114,7 +114,6 @@ public class Settings {
     public bool StartSteam = true;
     public string SegmentHeap = "auto";    // auto | on | off
     public bool OpensslFixInStock = false;
-    public bool LaunchOptionOffered = false;   // the after-Install question about Steam's Play button was asked (once)
     public string BackupDir = "";          // the save backups' folder the player chose ("" = Documents\Stonehearth Expanded\Save backups)
     public string Language = L.Auto;       // the launcher's language (Settings -> Language): auto (Windows' language) | en | a language file's code
     public bool UpdateCheck = true;        // at the window's start, ask GitHub's release list for a newer release (UpdateCheck.cs; 0 = never)
@@ -150,7 +149,6 @@ public class Settings {
                 case "segment_heap": s.SegmentHeap = v.ToLowerInvariant(); break;
                 case "log_detail": break;   // the old "Detailed logs" switch (read nowhere; removed, user beta 3 L9): ignored, not written again
                 case "openssl_fix_in_stock": s.OpensslFixInStock = b; break;
-                case "launch_option_offered": s.LaunchOptionOffered = b; break;
                 case "backup_dir": s.BackupDir = v; break;
                 case "language": s.Language = v.Length > 0 ? v.ToLowerInvariant() : L.Auto; break;
                 case "update_check": s.UpdateCheck = b; break;
@@ -188,7 +186,6 @@ public class Settings {
             "start_steam=" + (StartSteam ? 1 : 0) + "\r\n" +
             "segment_heap=" + SegmentHeap + "\r\n" +
             "openssl_fix_in_stock=" + (OpensslFixInStock ? 1 : 0) + "\r\n" +
-            "launch_option_offered=" + (LaunchOptionOffered ? 1 : 0) + "\r\n" +
             "# the save backups' folder (Settings -> Saves... -> Change...); empty = Documents\\Stonehearth Expanded\\Save backups\r\n" +
             "backup_dir=" + (BackupDir ?? "").Trim() + "\r\n" +
             "# the launcher's language (Settings -> Language): auto = Windows' language when the launcher has it, en, ru\r\n" +

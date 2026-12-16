@@ -190,7 +190,7 @@ cross-fade band (see "In game"); now cleared **per light and per LOD**: round 5 
   - The high-quality pipeline, the water pass (`WATER`) and the portraits (`PORTRAIT`) never draw that context, so they
     are not touched.
   - Omni (point) lights still use add.state, so near torches a T-junction pixel still gets that light twice (not
-    measured; it would need a clear per point light, up to 400 of them).
+    measured; it would need a clear per point light, up to 350 of them).
 - Cost: 4 stencil clears per frame (2 lights x 2 LODs), a stencil test in the light pass, no memory.
 - Tests only (`gfx_diag=1`): a file `gfx_light_once.req` ("0" / "1") in the run folder switches it at run time, so one
   paused scene can be shot both ways.
@@ -287,10 +287,48 @@ context `SHEXP_SEAMFILL`).
 - Play test 2026-11-22 (the user, with `gfx_light_once=1` and `gfx_seam_fill=1`): marked Fine. User decision 15:
   `gfx_light_once` on by default (main fd0a0d6); `gfx_seam_fill` stays opt-in.
 
-## Maximum Number of Shadows up to 20 (user request 2026-11-22)
+## Longer sliders and the "Expanded" preset (1.1.2, user 2026-12-15)
+
+| Slider | Base game | ACE | 1.1.1 | 1.1.2 |
+|---|---|---|---|---|
+| Maximum Number of Lights | 250 | 250 | 400 | **350** |
+| Maximum Number of Shadows | 16 | 16 | 20 | **25** |
+| Draw Distance | 1000 | 2000 | as the game / ACE | **2500** |
+
+- app.js `_shexpGfx`, table `SLIDERS`. The game makes its sliders in `_updateGfxTabPage`, each time its saved values
+  arrive, and jQuery UI trims a value above the slider's max then. Right after that call we raise the max and, if the
+  saved value was above the old max, show it again. A saved value above ours (1.1.1's 351 to 400 lights) is shown as 350,
+  and the "unsaved changes" check gets the same number.
+- **Draw distance:** `renderer.draw_distance` is the camera's far plane, read without a limit. The map is 1,280 blocks wide
+  (5x5 tiles of 256), 1,810 from corner to corner, so ACE's 2000 already shows nearly all of it and 2500 always shows all
+  of it, also when zoomed far out beyond its edge. No memory; the sun's shadow layers are fitted to the land that is
+  really visible (0x128F570), so a longer distance does not make shadows coarser.
+
+**The presets**
+- **Expanded**, after Ultra: shadow detail at the top of its slider, 350 lights, 25 shadows, draw distance 2500, ambient
+  occlusion on and Enhanced, anti-aliasing, speech bubble icons, Particles Full, Distant detail Full, render scale 100 %,
+  no fallback renderer. VSync, the frame limit, Animation and fullscreen are not picture quality and stay as they are.
+- The game knows Custom (-1) and five presets. Expanded is saved as Custom; its button is on whenever all the values match,
+  also after a restart. Clicking Custom keeps the values and shows Custom.
+- **Particles follow the presets:** Min and Low = Minimal, Medium = Reduced, High, Ultra and Expanded = Full. "Off" stays the
+  player's own choice. Also with "Use recommended graphics settings".
+- Changing Particles or Ambient occlusion by hand switches the preset to Custom, as the game's own sliders do.
+- Leaving Expanded for another preset puts Ambient occlusion, Distant detail and Render scale back to what they were when
+  Expanded was picked (after a restart: the game's way).
+
+**Another mod's graphics page** (AOC 1.0.0 draws its own page over the tab; the game's controls stay underneath and keep
+their values): "Expanded" joins its preset row, before Custom, and 350 its lamp steps. They are copies of the page's own
+buttons, found by the rows' ids, made when the page appears and again when it is redrawn. Picking Expanded also unticks
+that page's switches which leave something out of the picture; its shadow type stays. Its Best look sets Particles to
+Full, its Performance to Minimal. None of that mod's code is used.
+
+Tests: `tools\settings_harness` (presets and sliders run ACE's own functions; `?foreign=page` = our stand-in for such a
+page, `?lights=N`, `?draw=N`).
+
+## Maximum Number of Shadows up to 25 (user request 2026-11-22: 20; 2026-12-15: 25)
 
 The game's slider stops at 16 (ACE settings.js and stock settings.js, `max: 16`; the Ultra preset is 16). app.js
-(`_shexpGfx`, `MAX_SHADOWS`) raises the slider's max to 20 once the game has made it and puts a saved 17..20 back,
+(`_shexpGfx`, `SLIDERS`) raises the slider's max to 25 once the game has made it and puts a saved 17..25 back,
 which jQuery UI trims to 16 when the slider is made. Presets and later moves are the player's.
 
 **Engine (decompile):**

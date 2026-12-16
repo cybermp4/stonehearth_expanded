@@ -1,7 +1,8 @@
-// SteamConfig.cs - "Set it for me" (user decision 2026-11-23): Stonehearth's launch option in Steam, the S2 path
+// SteamConfig.cs - Stonehearth's launch option in Steam, the S2 path (2026-11-23 a button, by itself since 1.1.2, see Auto below)
 // ("<launcher>" %command%), written into Steam's own userdata\<id>\config\localconfig.vdf so that Steam's Play button
 // starts Stonehearth Expanded. Rules (docs\launcher_design.md section 22):
-//  - opt-in only: a button in Settings -> "Steam's Play button" and one question after Install; never silent;
+//  - Install, an update and every start of the launcher set it (user 2026-12-06, GitHub issue 20: no question, no Settings
+//    row); the uninstall puts it back; a player who clears it in Steam keeps it cleared;
 //  - Steam must be fully closed (no steam.exe): Steam keeps the file in memory and writes it back when it exits. "Close
 //    Steam now" asks Steam itself to shut down (steam.exe -shutdown) and waits; Steam is never killed;
 //  - every account whose localconfig.vdf has Stonehearth (apps\253250): a timestamped copy next to the file first
@@ -101,7 +102,7 @@ public static class SteamConfig {
         // Set wrote, Remove puts the original bytes back (any layout); null in a record from before 2026-11-23 rerun
         public string WrittenSha { get; set; } public string OriginalSha { get; set; } }
     public class Record { public List<Change> Changes { get; set; } = new List<Change>(); }
-    public class Account { public string Id, File, Value, Kind, Error; public bool HasApp; }   // Kind: ours | none | options | other | no_app | unreadable
+    public class Account { public string Id, File, Value, Kind, Error; public bool HasApp; }   // Kind: ours | none | options | stale | other | no_app | unreadable
 
     // ---------------------------------------------------------------- where, and is Steam running
     public static string SteamDir() {
@@ -161,6 +162,16 @@ public static class SteamConfig {
     public static bool IsOurs(string value, string launcherExe) {
         return value != null && value.IndexOf("%command%", StringComparison.OrdinalIgnoreCase) >= 0 && value.IndexOf(launcherExe, StringComparison.OrdinalIgnoreCase) >= 0;
     }
+    // our option with a launcher that is gone (the game was moved to another library): Steam's Play fails until it is renewed.
+    // rest: the player's own options after it
+    static readonly System.Text.RegularExpressions.Regex OurValue =
+        new System.Text.RegularExpressions.Regex(@"^\s*""([A-Za-z]:\\[^""]*\\StonehearthExpanded\.exe)""\s+%command%(.*)$", System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.Singleline);
+    static bool Stale(string value, out string rest) {
+        rest = null;
+        var m = OurValue.Match(value ?? "");
+        if (!m.Success || File.Exists(m.Groups[1].Value)) return false;
+        rest = m.Groups[2].Value.Trim(); return true;
+    }
     public static List<Account> Accounts(string steamDir, string launcherExe) {
         var r = new List<Account>();
         if (steamDir == null) return r;
@@ -176,7 +187,8 @@ public static class SteamConfig {
                 if (!a.HasApp) a.Kind = "no_app";
                 else {
                     a.Value = app.Kid("LaunchOptions")?.ValTok?.Value;
-                    a.Kind = string.IsNullOrWhiteSpace(a.Value) ? "none" : IsOurs(a.Value, launcherExe) ? "ours" : a.Value.IndexOf("%command%", StringComparison.OrdinalIgnoreCase) >= 0 ? "other" : "options";
+                    string rest;
+                    a.Kind = string.IsNullOrWhiteSpace(a.Value) ? "none" : IsOurs(a.Value, launcherExe) ? "ours" : Stale(a.Value, out rest) ? "stale" : a.Value.IndexOf("%command%", StringComparison.OrdinalIgnoreCase) >= 0 ? "other" : "options";
                 }
             } catch (Exception e) { a.Kind = "unreadable"; a.Error = e.Message; }
             r.Add(a);
@@ -336,9 +348,34 @@ public static class SteamConfig {
         return n;
     }
     public static string WineText { get { return L.T("steam.lo_wine", "Under Wine / Proton (Linux, Steam Deck) the launcher does not set Steam's launch option: Steam's Play already starts Expanded."); } }
-    // returns the lines to show; throws StopException when nothing could be done at all
-    public static List<string> Set(string steamDir, string sh, string launcherExe) {
-        Elevation.Refuse("Set it for me");   // (security review M2: Steam's settings are the player's, not an administrator's)
+    // ---- by itself (user 2026-12-06, GitHub issue 20): after Install (an update too) and at every start of the launcher.
+    // Never under Wine / Proton or as administrator, and only for the Stonehearth folder this Steam starts (a launcher run
+    // on a copy of the game leaves Steam's Play alone). An account that is in the record was set once: the player who has
+    // cleared or changed it in Steam since keeps that; only a launcher that is gone (a moved game) is renewed.
+    public enum Auto { Nothing, Done, SteamRuns, Failed }
+    static bool IsDue(Account a, Record rec) {
+        return a.Kind == "stale" || ((a.Kind == "none" || a.Kind == "options") && !rec.Changes.Any(c => c != null && string.Equals(c.File, a.File, StringComparison.OrdinalIgnoreCase)));
+    }
+    public static Auto SetByItself(string steamDir, string sh, string game, string launcherExe, out string why) {
+        why = Platform.IsWine ? "Wine / Proton" : Elevation.Elevated() ? "running as administrator" : steamDir == null ? "Steam's folder was not found" :
+              !Steam.FindGame(steamDir).Any(g => string.Equals(g.Dir.TrimEnd('\\'), Fs.Full(game).TrimEnd('\\'), StringComparison.OrdinalIgnoreCase)) ? "not the Stonehearth folder Steam starts" : null;
+        if (why != null) return Auto.Nothing;
+        try {
+            if (!Accounts(steamDir, launcherExe).Any(a => IsDue(a, Load(sh)))) { why = "set already, or the player's own choice"; return Auto.Nothing; }
+            if (Running()) { why = "Steam is running"; return Auto.SteamRuns; }
+            var lines = Set(steamDir, sh, launcherExe, true);
+            bool left = Accounts(steamDir, launcherExe).Any(a => IsDue(a, Load(sh)));
+            why = left ? string.Join(" ", lines) : "set";
+            return left ? Auto.Failed : Auto.Done;
+        }
+        catch (StopException e) { why = e.Message; return Auto.Failed; }
+        catch (GuardException e) { why = e.Message; return Auto.Failed; }
+        catch (Exception e) { why = e.Message; Log.W("steam launch option: " + e); return Auto.Failed; }
+    }
+
+    // returns the lines to show; throws StopException when nothing could be done at all. byItself: only what is due
+    public static List<string> Set(string steamDir, string sh, string launcherExe, bool byItself = false) {
+        Elevation.Refuse("setting Steam's launch option");   // (security review M2: Steam's settings are the player's, not an administrator's)
         // Wine / Proton (Platform.cs): the Linux Steam client runs launch options itself; "<launcher>" %command% with a
         // Windows path would break Steam's Play there. Steam's Play already starts the game with Stonehearth Expanded
         if (Platform.IsWine) { Log.W("launch option: refused under Wine / Proton"); throw new StopException(WineText); }
@@ -351,13 +388,16 @@ public static class SteamConfig {
         foreach (var a in accts) {
             if (a.Kind == "no_app") continue;
             if (a.Kind == "unreadable") { lines.Add(L.F("steam.acct_unreadable", "Account {0}: its Steam settings could not be read ({1}): not changed.", a.Id, a.Error)); continue; }
+            if (byItself && (a.Kind == "none" || a.Kind == "options") && !IsDue(a, rec)) continue;   // (the player's own choice since)
             if (a.Kind == "ours") { lines.Add(L.F("steam.acct_already", "Account {0}: already set.", a.Id)); continue; }
             if (a.Kind == "other") { lines.Add(L.F("steam.acct_other", "Account {0}: another tool already wraps the game ({1}): not changed. Remove it in Steam first if you want this one.", a.Id, a.Value)); continue; }
-            string ours = LauncherValue(launcherExe) + (string.IsNullOrWhiteSpace(a.Value) ? "" : " " + a.Value.Trim());
+            string own = a.Value, rest; bool stale = Stale(a.Value, out rest); if (stale) own = rest;   // (a gone launcher is replaced, not wrapped)
+            string ours = LauncherValue(launcherExe) + (string.IsNullOrWhiteSpace(own) ? "" : " " + own.Trim());
             string backup = BackupName(a.File);
             try {
                 bool hadKey; string prev = Edit(a.File, ours, backup, out hadKey);
-                string written = Hash.Sha256File(a.File), original = Hash.Sha256File(backup);
+                string written = Hash.Sha256File(a.File), original = stale ? null : Hash.Sha256File(backup);
+                if (stale) { prev = own.Length > 0 ? own : null; hadKey = prev != null; }   // what Remove puts back: never the gone launcher
                 rec.Changes.RemoveAll(c => string.Equals(c.File, a.File, StringComparison.OrdinalIgnoreCase));
                 rec.Changes.Add(new Change { File = a.File, Account = a.Id, HadKey = hadKey, Previous = prev, Ours = ours, Backup = backup, When = DateTime.Now.ToString("s"),
                                              WrittenSha = written, OriginalSha = original });
@@ -370,6 +410,8 @@ public static class SteamConfig {
         Log.W("steam launch option: set for " + done + " account(s)");
         return lines;
     }
+    // "<launcher>" %command% of a value we wrote (the player's own options follow it)
+    static string OurPart(string ours) { int i = (ours ?? "").IndexOf("%command%", StringComparison.OrdinalIgnoreCase); return i < 0 ? null : ours.Substring(0, i + 9); }
     // puts back what Set changed, where the value is still ours
     public static List<string> Remove(string sh) {
         var rec = Load(sh); var lines = new List<string>();
@@ -389,7 +431,14 @@ public static class SteamConfig {
                 Encoding enc; bool bom;
                 var app = AppNode(VdfText.Parse(VdfText.Lex(ReadText(c.File, out enc, out bom))));
                 string now = app?.Kid("LaunchOptions")?.ValTok?.Value;
-                if (now != c.Ours) { lines.Add(now == null ? L.F("steam.acct_changed_none", "Account {0}: the launch option was changed since (now: none): left as it is.", c.Account)
+                // the player added or removed options after our part: only our part goes, theirs stay (else Steam's Play would
+                // look for a launcher that is gone)
+                string head = OurPart(c.Ours);
+                if (now != c.Ours && now != null && head != null && now.TrimStart().StartsWith(head, StringComparison.OrdinalIgnoreCase)) {
+                    string kept = now.TrimStart().Substring(head.Length).Trim();
+                    c.HadKey = kept.Length > 0; c.Previous = kept.Length > 0 ? kept : null; c.OriginalSha = null;
+                }
+                else if (now != c.Ours) { lines.Add(now == null ? L.F("steam.acct_changed_none", "Account {0}: the launch option was changed since (now: none): left as it is.", c.Account)
                                                            : L.F("steam.acct_changed", "Account {0}: the launch option was changed since (now: {1}): left as it is.", c.Account, now)); rec.Changes.Remove(c); continue; }
                 // still exactly what Set wrote (Steam has not rewritten it): the copy from before Set goes back byte for byte;
                 // else only the value is put back (Edit: every other entry checked unchanged)
@@ -416,9 +465,9 @@ public static class SteamConfig {
         var rec = Load(sh); var lines = new List<string>();
         if (rec.Changes.Count == 0) return lines;
         string steamDir = SteamDir();
-        if (steamDir == null) { lines.Add(L.F("steam.repoint_no_dir", "Steam's folder was not found, so Stonehearth's launch option still names {0}. Use Settings → Set it for me again.", oldExe)); return lines; }
+        if (steamDir == null) { lines.Add(L.F("steam.repoint_no_dir", "Steam's folder was not found, so Stonehearth's launch option still names {0}. Change it in Steam (Stonehearth → Properties → General → Launch options).", oldExe)); return lines; }
         DropInvalid(rec, steamDir, lines);   // (L2)
-        if (Running()) { lines.Add(L.F("steam.repoint_running", "Steam is running, so Stonehearth's launch option still names {0}. Close Steam, then use Settings → Set it for me again.", oldExe)); Save(sh, rec); return lines; }
+        if (Running()) { lines.Add(L.F("steam.repoint_running", "Steam is running, so Stonehearth's launch option still names {0}. This launcher changes it at its next start while Steam is closed.", oldExe)); Save(sh, rec); return lines; }
         foreach (var c in rec.Changes) {
             if (c.Ours == null || c.Ours.IndexOf(oldExe, StringComparison.OrdinalIgnoreCase) < 0) continue;
             try {

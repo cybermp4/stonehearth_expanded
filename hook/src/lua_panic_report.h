@@ -66,34 +66,44 @@ static void describe(lua_State* L, int idx, char* out, size_t n) {
     else snprintf(out, n, "%s %p", type_name(t), g_api.topointer(L, idx));
 }
 
+// a table error object: its usual message fields, read raw; one "<tag>:   .field = value" line each
+static void log_fields(lua_State* L, int idx, const char* tag) {
+    if (g_api.type(L, idx) != TTABLE) return;
+    const int top = g_api.gettop(L);
+    char what[512];
+    static const char* const keys[] = { "message", "msg", "error", "what", "reason" };
+    for (const char* key : keys) {
+        g_api.pushstring(L, key); g_api.rawget(L, idx);
+        if (g_api.type(L, -1) != TNIL) { describe(L, -1, what, sizeof(what)); LPR_LOG("%s:   .%s = %s", tag, key, what); }
+        g_api.settop(L, top);
+    }
+    g_api.rawgeti(L, idx, 1);
+    if (g_api.type(L, -1) != TNIL) { describe(L, -1, what, sizeof(what)); LPR_LOG("%s:   [1] = %s", tag, what); }
+    g_api.settop(L, top);
+}
+// every Lua stack level from `level` on, "<tag>:   #n source:line (what namewhat name)"; returns the count (60 at most)
+static int log_stack(lua_State* L, const char* tag, int level = 0) {
+    for (; level < 60; level++) {
+        Debug ar; memset(&ar, 0, sizeof(ar));
+        if (!g_api.getstack(L, level, &ar)) break;
+        if (!g_api.getinfo(L, "Sln", &ar)) { LPR_LOG("%s:   #%d (no info)", tag, level); continue; }
+        ar.short_src[sizeof(ar.short_src) - 1] = 0;
+        const char* nw = ar.namewhat && *ar.namewhat ? ar.namewhat : "";
+        const char* nm = ar.name ? ar.name : "";
+        LPR_LOG("%s:   #%d %s:%d (%s%s%s%s%s)", tag, level, ar.short_src, ar.currentline, ar.what ? ar.what : "?",
+                *nw ? " " : "", nw, *nm ? " " : "", nm);
+    }
+    return level;
+}
+
 static void report_body(lua_State* L, int errcode) {
     int top = g_api.gettop(L);
     char what[512];
     if (top > 0) describe(L, top, what, sizeof(what)); else snprintf(what, sizeof(what), "none (empty stack)");
     LPR_LOG("lua panic: a Lua error outside any protected call ends the game (code %d, %s); state %p, the error object: %s",
             errcode, code_name(errcode), (void*)L, what);
-    if (top > 0 && g_api.type(L, top) == TTABLE) {          // a table error object: its usual message fields, read raw
-        static const char* const keys[] = { "message", "msg", "error", "what", "reason" };
-        for (const char* key : keys) {
-            g_api.pushstring(L, key); g_api.rawget(L, top);
-            if (g_api.type(L, -1) != TNIL) { describe(L, -1, what, sizeof(what)); LPR_LOG("lua panic:   .%s = %s", key, what); }
-            g_api.settop(L, top);
-        }
-        g_api.rawgeti(L, top, 1);
-        if (g_api.type(L, -1) != TNIL) { describe(L, -1, what, sizeof(what)); LPR_LOG("lua panic:   [1] = %s", what); }
-        g_api.settop(L, top);
-    }
-    int level = 0;
-    for (; level < 60; level++) {
-        Debug ar; memset(&ar, 0, sizeof(ar));
-        if (!g_api.getstack(L, level, &ar)) break;
-        if (!g_api.getinfo(L, "Sln", &ar)) { LPR_LOG("lua panic:   #%d (no info)", level); continue; }
-        ar.short_src[sizeof(ar.short_src) - 1] = 0;
-        const char* nw = ar.namewhat && *ar.namewhat ? ar.namewhat : "";
-        const char* nm = ar.name ? ar.name : "";
-        LPR_LOG("lua panic:   #%d %s:%d (%s%s%s%s%s)", level, ar.short_src, ar.currentline, ar.what ? ar.what : "?",
-                *nw ? " " : "", nw, *nm ? " " : "", nm);
-    }
+    if (top > 0) log_fields(L, top, "lua panic");
+    const int level = log_stack(L, "lua panic");
     LPR_LOG("lua panic: %d stack level(s)%s; the engine's panic function ends the game now", level, level >= 60 ? " shown (more not shown)" : "");
 }
 

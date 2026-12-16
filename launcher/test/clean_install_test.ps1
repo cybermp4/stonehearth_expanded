@@ -514,14 +514,9 @@ public static class ShexpClean {
         Log "  the message: $((LogText) -split "`r?`n" | Where-Object { $_ -match 'window message: Installed' } | Select-Object -Last 1)"
         $from = (LogText).Length
         if ($Shortcut) { Press $p 'Message' 'Create desktop shortcut' } else { Press $p 'Message' 'OK' }
-        # then, once per install, the question about Steam's Play button (user 2026-11-23: opt-in). The test ALWAYS answers
-        # "Not now": this window reads the REAL Steam settings (read only); "Set it for me" is tested on fixtures only
-        # (offline_test, gui_test). No question when Steam has no Stonehearth settings or it is already set.
-        $q = WaitLog $from "window message: Steam's Play button: Open this launcher every time you press Play in Steam[^\r\n]*" 5
-        if ($q) {
-            Check ($q -match 'Set it for me' -and $q -match 'Remove puts it back') "after INSTALL, once: the question about Steam's Play button (opt-in, says how to undo it)"
-            Press $p 'Message' 'Not now'
-        } else { Log "  no question about Steam's Play button (Steam has no Stonehearth settings here, or it is already set)" }
+        # Steam's Play button (GitHub issue 20): this is a COPY of the game, not the folder Steam starts, so the real Steam is
+        # never asked about or changed (the release launcher has no test stand-ins; the rule itself: offline_test, gui_test)
+        Check ((LogText) -match 'steam launch option: nothing to do \(not the Stonehearth folder Steam starts\)' -and (LogText) -notmatch 'steam launch option: set') "a copy of the game: the real Steam's Play button is left alone"
         Check (WaitLog $from 'window page: Main' 10) 'back on the main page'
         # beta 3 L12 (beta 2: the install path stayed on the main page, Settings looked disabled) and L7 ("Status: ...")
         $shownAfter = WaitLog $from 'window shows: Main: [^\r\n]*' 10

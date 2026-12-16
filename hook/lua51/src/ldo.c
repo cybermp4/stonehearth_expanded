@@ -586,3 +586,44 @@ int luaD_protectedparser (lua_State *L, ZIO *z, const char *name) {
 }
 
 
+
+#if defined(__cplusplus)
+/*
+** [Stonehearth Expanded] guarded call (1.1.2, GitHub #21): lua_call(L, nargs, 0) for engine code that calls Lua
+** without a protected call of its own. With a protected call active on L (errorJmp): exactly lua_call, so an error
+** goes where it goes today. Without one an error would reach the panic function and end the game: here it is caught,
+** `msgh` (a message handler, run on the stack as the error left it) reports it, and the call returns as if the Lua
+** function had returned. Returns -1 (protected above), 0 (no error) or the lua_pcall status.
+** The handler is kept once per Lua state in the registry (key: its address), so a call allocates nothing. A C++
+** exception that is no Lua error passes through as it does in lua_call, with errorJmp put back to NULL: luaD_
+** rawrunprotected leaves it pointing into a frame that is gone, which here would hide the next error from this check.
+*/
+extern "C" int radiant_guarded_call (lua_State *L, int nargs, lua_CFunction msgh) {
+  int func, status;
+  if (L->errorJmp) {
+    lua_call(L, nargs, 0);
+    return -1;
+  }
+  func = lua_gettop(L) - nargs;  /* stack index of the function */
+  lua_pushlightuserdata(L, (void *)msgh);
+  lua_rawget(L, LUA_REGISTRYINDEX);
+  if (lua_isnil(L, -1)) {
+    lua_pop(L, 1);
+    lua_pushlightuserdata(L, (void *)msgh);
+    lua_pushcfunction(L, msgh);
+    lua_rawset(L, LUA_REGISTRYINDEX);
+    lua_pushcfunction(L, msgh);
+  }
+  lua_insert(L, func);
+  try {
+    status = lua_pcall(L, nargs, 0, func);
+  }
+  catch (...) {
+    L->errorJmp = NULL;
+    throw;
+  }
+  lua_settop(L, func - 1);  /* the handler, and the error object of a failed call */
+  return status;
+}
+#endif
+

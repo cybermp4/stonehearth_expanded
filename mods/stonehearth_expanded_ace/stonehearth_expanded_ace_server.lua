@@ -1,4 +1,4 @@
--- Stonehearth Expanded ACE fixes (dev): runtime patches of ACE (Pre-Release 0.9.6.21b, workshop 1577375188), applied right after ACE's
+-- Stonehearth Expanded ACE fixes (dev): runtime patches of ACE (Pre-Release 0.9.6.23b, workshop 1577375188), applied right after ACE's
 -- own monkey patching ('stonehearth_ace:server:required_loaded'). ACE's files are not touched. To run without any of
 -- them, disable this mod: every ACE-specific change of ours lives here and nowhere else (user rule 2026-11-19), so with
 -- this mod off no ACE change is active (the engine's door_frc then stays vanilla under ACE, see PATCH 1 part 2). Every
@@ -10,7 +10,6 @@
 --                          (same stock, same draws); it runs in place of another mod's fix of the same bug (D.0)
 --   fabricate_chunk_once   PATCH 4: bug, set_think_output twice -> "CHECK failed" / script error popups
 --   shepherd_door_refresh  PATCH 1 part 2: makes the engine-side door filter fix (hook door_frc=1) safe with ACE
---   restock_cache_leak     PATCH 5: one permanent spatial cache + filler job per restock errand (leak)
 --   building_cost_cache    PATCH 6 (on by default since 2026-11-19; mods.stonehearth.stonehearth_expanded_building_cost_cache = 0 off,
 --                          2 verify):
 --                          building material checks redid every hauler's drop-off sum on every cost event
@@ -22,22 +21,6 @@
 --   food_choice_memory     PATCH 10 (GAMEPLAY change above 1x, on by default; off: mods.stonehearth.stonehearth_expanded_food_choice_memory = 0;
 --                          4x hunger F3): a restarted eat food search first offers last time's choice (at today's
 --                          rating) while it runs
---   restock_zombie_cleanup PATCH 11 (exact; on by default: mods.stonehearth.stonehearth_expanded_restock_zombie_cleanup = 0 off /
---                          2 verify): restock directors rebooted by ACE's watchdog stayed in memory for good
---   workshop_gone_crafter  PATCH 12 (error path only): a destroyed crafter asking for a fuelled workshop raised get_id
---   spawn_missing_uri      PATCH 13 (error path only): an undefined item alias in a loot / output table lost the output
---   restock_sync_search    PATCH 14 (GAMEPLAY: restores ACE's intended behaviour; opt-in mods.stonehearth.
---                          stonehearth_expanded_restock_sync_search = 1): a restock search that finished at once left its director
---                          stuck until ACE's watchdog rebooted it (catalogue C1); the count is logged either way
---   restock_uncover        PATCH 15 (GAMEPLAY: restores ACE's intended behaviour; opt-in mods.stonehearth.
---                          stonehearth_expanded_restock_uncover = 1): a restock search that made no errand left its target marked
---                          taken, so it was never restocked again until a reboot (catalogue C2); counted either way
---   restock_full_backpack  PATCH 16 (GAMEPLAY: restores ACE's intended behaviour; opt-in mods.stonehearth.
---                          stonehearth_expanded_restock_full_backpack = 1): a full backpack blocked planning a restock errand that
---                          empties the backpack first (catalogue C4); counted either way
---   restock_shared_cache   PATCH 17 (timing change; on by default, off: mods.stonehearth.stonehearth_expanded_restock_shared_cache = 0): rebooted
---                          restock directors share one predicate / native cache / FRC per (player, inventory, type)
---                          instead of making new immortal ones at every reboot
 --   harvest_filter_memo    PATCH 18 (timing change; on by default, off: mods.stonehearth.stonehearth_expanded_harvest_filter_memo = 0): ACE's
 --                          harvest search made a new filter (and an immortal native cache) at every think; now one
 --                          filter per player
@@ -48,8 +31,7 @@
 --   ai_destroyed_task_group PATCH 21 (error path only, on): stonehearth_expanded_bugfix's guard of the same name for ACE games, where
 --                          ACE's class library hides AIComponent's destroy behind its wrapper and bugfix's check fails
 --   restock_watchdog_quiet PATCH 22 (GAMEPLAY; on by default, off: mods.stonehearth.stonehearth_expanded_restock_watchdog_quiet = 0): ACE's watchdog
---                          no longer reboots a restock director that is still working (main queues empty) or whose
---                          errands no hauler asked for in 3 game hours
+--                          no longer reboots a restock director that is still working (main queues empty)
 --   stale_target_drop_ace  PATCH 23 (GAMEPLAY; on by default, off: mods.stonehearth.stonehearth_expanded_stale_target_drop_ace = 0, or the grace in
 --                          seconds): a combat unit drops a primary target that stays out of its sight past the grace
 --                          (10 s of game simulation), and re-scores when a hostile comes into sight meanwhile
@@ -88,21 +70,13 @@
 --   building_leftovers     PATCH 36 (GAMEPLAY; on by default, off: mods.stonehearth.stonehearth_expanded_building_leftovers = 0;
 --                          catalogue F5): material delivered to a building but not used vanished when it was finished;
 --                          whole items of it are now dropped at the delivery area
---   nearby_search_early_finish PATCH 37 (GAMEPLAY, rare; on by default, off: mods.stonehearth.stonehearth_expanded_nearby_search_early_finish = 0;
---                          our finding under catalogue C11): a restock nearby-item search that had
---                          already ended still started a storage search (which could add a late item to the errand)
---                          or a 30-minute timeout; now it starts neither
 --   follow_attack_order    PATCH 38 (GAMEPLAY; on by default, off: mods.stonehearth.stonehearth_expanded_follow_attack_order = 0; play-test note 29):
 --                          a unit under a player attack order (individual, or its party's) takes the ordered enemy as
 --                          its own target, so crossbow archers obey orders (stock: the own target won 16 of 17 shots)
 --   (PATCH 39 belongs to another branch, 50 is unused: see patch_numbers.md)
 --   Batch 2, all opt-in with mods.stonehearth.stonehearth_expanded_<name> = 1:
---   storage_rating_free    PATCH 40 (catalogue C6): a storage whose matching items are all reserved was
---                          rated like one with free items, so the fetch picked it and stalled; it now rates 0
 --   storage_lease_wake     PATCH 41 (C7): a storage pick with every match reserved set nothing that woke it; it
 --                          now waits for a reservation to end and chooses again on the next game loop
---   restock_wake_on_space  PATCH 42 (C10): items the restock director could not place waited 5-10 game minutes
---                          even when a storage got room; "has room again" now offers them at once
 --   restock_watchdog_spread PATCH 43 (C9): every restock watchdog fired in the same frame every 30 game minutes;
 --                          each now starts after its own 1-29 minute offset
 --   best_item_consistent   PATCH 44 (E6): the best-item search could publish its old item with a newer item's
@@ -140,9 +114,6 @@
 --                          1, or the number of extra waits 2-11): ACE's 5 s fabricate-chunk failsafe no longer throws away
 --                          a path search the builder started for that chunk while it still runs: up to N more 5 s waits
 --                          (1 = 3, at most 20 s); a chain stuck without a running search is still dropped at 5 s
---   wanderer_fallback_restore PATCH 54 (exact; opt-in mods.stonehearth_expanded_bugfix.immigrant_fallback_restore = true, the key of
---                          stonehearth_expanded_bugfix's stock part; forum 2b #12): ACE's lone wanderer search resumed after a load with
---                          a nil fallback spawn spot; the spot is worked out again, as ACE's _find_spawn_location does
 --   pasture_feed_spot_ace  PATCH 55 (error path; opt-in mods.stonehearth_expanded_bugfix.pasture_feed_spot = true, the key of
 --                          stonehearth_expanded_bugfix's stock part; forum 2b #13): ACE's feed action dropped feed outside the pasture
 --                          (e.g. at the map edge); such feed now goes by the pasture's centre
@@ -264,10 +235,6 @@
 --                          and 155 (that mod first: ours takes the slot from its twin); the other mod's kept for 154, 156, 159, 160):
 --   projectile_offworld_target PATCH 117 (error path): a projectile whose target is out of the world waits
 --                          instead of a script error on every game loop
---   fish_trap_setup_destroyed PATCH 118 (error path): a fish trap that removes itself for lack of water stops
---                          its setup
---   harvest_crop_gone_ace  PATCH 119 (error path): a crop gone during the harvest animation is not
---                          harvested (the loop ends; no drop)
 --   water_top_layer_height_ace PATCH 120 (error path): a height that a region removal leaves above
 --                          top layer index + 1 is cut back to index + 1, so normalize's assert no longer fails later
 --   sleep_alarm_sweep_ace  PATCH 122 (leak, exact): sleep tasks due at the same hour hang off a single
@@ -279,7 +246,6 @@
 --                          Elbezar's dialog
 --   Batch (2d) behaviour changes (user decisions 2026-12-04; behaviour, needs play test; on by default
 --                          (161 since 2026-12-05, was opt-in); off: mods.stonehearth.stonehearth_expanded_<name> = 0):
---   building_demolish_exact_stacks PATCH 150, healer_clear_no_patient PATCH 151,
 --                          maintain_auto_order_items PATCH 153, auto_queue_off_counts PATCH 154,
 --                          pasture_type_old_animals PATCH 155,
 --                          combat_rest_until_start PATCH 159, unequip_to_storage PATCH 160 (the removed
@@ -328,11 +294,6 @@
 --                          it PATCH 65 runs with another mod's fix too (that mod's copy off in either load order)
 --   Gameplay fixes (2026-12-05; GAMEPLAY, the
 --   user's yes for each, all on by default; mods.stonehearth.stonehearth_expanded_<name> = 0 turns one off):
---   level_titles_event     PATCH 206: a level-up tells the titles the new total level, so the six total-level
---                          titles (6 / 11 / 16 / 31 / 61 / 91) are given; with another mod's fix of it ours runs, that fix off
---   consumable_ready_check PATCH 207: the action consumes what it readied only if that item is still equipped
---                          and its use test still passes (a hearthling healed meanwhile keeps the potion); with another
---                          mod's fix of it ours runs and that fix is off
 --   errand_valid_window    PATCH 208: a restock errand found valid skips the topology query for 20 game seconds
 --                          (ACE's window was 20 ms); everything else is checked each time; with another mod's fix of it ours runs, that fix off
 --   npc_entity_gear        PATCH 209: Thorulf and Karuna get the gear their entity files list; with another mod's fix of it ours runs,
@@ -1235,233 +1196,6 @@ local function fix_shepherd_door_refresh()
    stonehearth_expanded_ace.door_refresh_active = true                  -- read by stonehearth_expanded_aifix door_frc_guard
 end
 
--- PATCH 5 ---------------------------------------------------------------------------------------------------------------
--- ACE's RestockDirector:_generate_next_errand (restock_director.lua:743-857 in 0.9.6.21b) builds a new closure for each
--- errand (best_filter_fn: the input-bin priority test, then the storage's filter) and hands it to NearbyItemSearch as
--- the search filter. The search keys a native spatial cache on that function, so every errand left a cache and a filler
--- job behind that nothing frees, and through the closure the director, the source entity and the storage stayed
--- referenced. Now the search gets the storage's own memoized filter (one function for all its errands) and the priority
--- test runs on each result the search adds, as an extra check given to NearbyItemSearch: an item is taken exactly when
--- ACE's closure would take it. The errand function below keeps ACE's code line for line apart from the lines marked
--- [stonehearth_expanded] (a few of its comments are worded our way). Taking ACE's closure apart instead is not possible:
--- the game's Lua sandbox has no debug.getupvalue.
--- PATCH 14 (restock_sync_search) switches RESTOCK_SYNC.fix on, PATCH 15 (restock_uncover) RESTOCK_SYNC.uncover; the
--- counts are kept either way (diagnostics). PATCH 193 (restock_extra_items_compact) sets RESTOCK_SYNC.compact and its
--- compact_fn.
--- With another mod loaded first (the game session; 2026-12-12, D.0; until then ours stood down there, and 14 / 15 / 193 with it):
---  - its fix of this bug holds _generate_next_errand: its own copy of ACE's function (which
---    still hands a fresh closure to the search) carrying the twins of PATCH 193 (holes), 15 and 14.
---    It checks ACE's function itself. Ours replaces the slot and never calls it; its one extra step for 15's bug is in PATCH 15.
---  - its fixes of another bug (retiring the caches of that copy's closures) wrap NearbyItemSearch.__init. Accepted
---    under ours; with that copy out of the slot they only pass the calls on.
-local RESTOCK_SYNC = { fix = false, count = 0, uncover = false, lost = 0, compact = false }
-local function restock_sync_seen()
-   RESTOCK_SYNC.count = RESTOCK_SYNC.count + 1
-   local c = RESTOCK_SYNC.count
-   if c == 1 or c % 50 == 0 then
-      log(string.format('restock_sync_search: a nearby-item search finished inside its constructor (%d times); %s', c,
-            RESTOCK_SYNC.fix and 'the director goes on (fix on)'
-            or 'ACE now keeps it as the running search, and that director starts no errand again until it is rebooted'))
-   end
-end
-local function restock_lost_seen()
-   RESTOCK_SYNC.lost = RESTOCK_SYNC.lost + 1
-   local c = RESTOCK_SYNC.lost
-   if c == 1 or c % 50 == 0 then
-      log(string.format('restock_uncover: a restock search ended without an errand (%d times); %s', c,
-            RESTOCK_SYNC.uncover and 'its target item was released (fix on)'
-            or 'ACE keeps its target item marked as taken, so that director never restocks it again until it is rebooted'))
-   end
-end
-
-local function fix_restock_cache_leak()
-   local inventory_dir = 'stonehearth.services.server.inventory.'
-   local RD = radiant.mods.require(inventory_dir .. 'restock_director')
-   local NIS = radiant.mods.require(inventory_dir .. 'nearby_item_search')
-   local took_v567 = false                           -- the other mod's file holds the errand generator
-   if type(RD) == 'table' then
-      took_v567 = twin_holds(RD._generate_next_errand, 'v567_restockholes.lua')
-   end
-   if not RD or not took_v567 and not same_span(RD._generate_next_errand, 'restock_director.lua', 743, 857, 753, 867) then
-      return 'RestockDirector._generate_next_errand is not the ACE 0.9.6.21b one or the 0.9.6.22 one (restock_director.lua:743-857 / 753-867)'
-   end
-   local over_init = type(NIS) == 'table' and (twin_holds(NIS.__init, 'v334_searchowner.lua') or twin_holds(NIS.__init, 'v417_fix.lua'))
-   if not NIS or not (over_init or same_span(NIS.__init, 'nearby_item_search.lua', 7, 33)) or not same_span(NIS._add_result, 'nearby_item_search.lua', 94, 112) then
-      return 'NearbyItemSearch is not the ACE 0.9.6.21b one (nearby_item_search.lua:7-33, 94-112; or another mod\'s wrappers on __init)'
-   end
-   local constants = radiant.mods.require('stonehearth.constants')
-   local get_world_location = radiant.entities.get_world_location
-   local get_item_quality = radiant.entities.get_item_quality
-   local MAX_EXTRA_ITEMS = constants and constants.inventory and constants.inventory.restock_director
-         and constants.inventory.restock_director.MAX_EXTRA_ITEMS
-   if type(get_world_location) ~= 'function' or type(get_item_quality) ~= 'function' or MAX_EXTRA_ITEMS == nil then
-      return 'restock_director helpers not found'
-   end
-   local say = log                                   -- (the status log; 'log' below is ACE's logger, as in its file)
-   local log = radiant.log.create_logger('restock_director')
-   local NearbyItemSearch = NIS
-   local ran = first_run('restock_cache_leak')
-
-   -- NearbyItemSearch: an optional extra check per result (9th constructor argument)
-   local orig_init, orig_add = NIS.__init, NIS._add_result
-   NIS.__init = function(self, player_id, src_entity, filter_fn, inclusion_filter_fn, exclusion_filter, max_results, done_cb, rating_fn, extra_check_fn)
-      self._stonehearth_expanded_extra_check = extra_check_fn   -- before the original __init: it starts the ground search right away
-      return orig_init(self, player_id, src_entity, filter_fn, inclusion_filter_fn, exclusion_filter, max_results, done_cb, rating_fn)
-   end
-   NIS._add_result = function(self, item)
-      local check = self._stonehearth_expanded_extra_check
-      if check and item ~= self._entity and not check(item) then
-         return false   -- what the per-errand filter rejected before
-      end
-      return orig_add(self, item)
-   end
-
-   RD._generate_next_errand = function(self)
-      if not next(self._storages_by_filter) then
-         return  -- We have nowhere to restock things to.
-      end
-      if self._active_nearby_item_search then
-         return  -- a search is still running; when it ends, this is called again
-      end
-      -- no new errand once the cap is reached
-      local num_errands = 0
-      local max_errands = self:_get_max_errands()
-      for _ in pairs(self._errands) do
-         num_errands = num_errands + 1
-         if num_errands >= max_errands then
-            return
-         end
-      end
-
-      -- the next item to restock, the storage it goes to and that storage's filter
-      local target_item, best_storage, filter_fn = self:_get_next_restockable_item()
-      if not target_item then
-         -- none now: the items that failed earlier get another try after a delay
-         if next(self._failed_items) then
-            self:_request_process_failed_items()
-         end
-         return
-      end
-
-      -- Find nearby items that we can opportunistically include.
-      local search_src_entity
-      if get_world_location(target_item) then
-         search_src_entity = target_item
-      else
-         search_src_entity = self._inventory:container_for(target_item)
-      end
-
-      local best_storage_component = best_storage:get('stonehearth:storage')
-      local storage_priority = best_storage_component:get_input_bin_priority()
-      -- [stonehearth_expanded] the per-errand priority check, applied to each search result (never a cache key)
-      local is_higher_priority = function(item)
-         return self:_is_higher_priority_for_item(item, search_src_entity, storage_priority)
-      end
-      ran()
-
-      local prioritize_high_quality = best_storage_component:get_prioritize_restocking_high_quality()
-      local rating_fn = function(item)
-         local item_quality = get_item_quality(item)
-         if prioritize_high_quality then
-            return item_quality - 1
-         elseif item_quality == stonehearth.constants.item_quality.NORMAL then
-            return 1
-         else
-            return 0
-         end
-      end
-
-      local errand_id = self._current_errand_id
-      local target_item_id = target_item:get_id()
-      self._covered_items[target_item_id] = errand_id  -- Need to do this before the search so we don't choose this as an extra item.
-      local storage_space_lease = best_storage:get_component('stonehearth:storage'):reserve_space(nil, 'restock errand')  -- Get an initial lease for one item.
-      -- [stonehearth_expanded] the storage's filter_fn (memoized) instead of a per-errand closure, + is_higher_priority as the extra check
-      local search_done = false                                    -- [stonehearth_expanded] PATCH 14 / diagnostic
-      local search = NearbyItemSearch(self._player_id, search_src_entity, filter_fn, self._is_restockable_predicate, self._covered_items, MAX_EXTRA_ITEMS, function(extra_items)
-            search_done = true                                     -- [stonehearth_expanded]
-            local item_location = get_world_location(search_src_entity)
-            if item_location and get_world_location(best_storage) then  -- The target item may have gotten moved/destroyed while we were searching.
-               -- Replace the initial lease with one that also includes the extra items, if possible.
-               storage_space_lease:destroy()
-               local best_storage_component = best_storage:get_component('stonehearth:storage')
-               if best_storage_component then  -- storage might be destroyed while searching for nearby items
-                  -- trim down the extra items to only those that are still valid and not already covered by another errand
-                  local listed = #extra_items                       -- [stonehearth_expanded] PATCH 193: the list's length before the trim
-                  for i, extra_item in ipairs(extra_items) do
-                     if extra_item and extra_item:is_valid() then
-                        if self._covered_items[extra_item:get_id()] then
-                           extra_items[i] = nil
-                        end
-                     else
-                        extra_items[i] = nil
-                     end
-                  end
-                  if RESTOCK_SYNC.compact then                      -- [stonehearth_expanded] PATCH 193: close the holes the trim left
-                     RESTOCK_SYNC.compact_fn(extra_items, listed)   -- [stonehearth_expanded]
-                  end                                               -- [stonehearth_expanded]
-
-                  storage_space_lease = best_storage_component:reserve_space(nil, 'restock errand', 1 + radiant.size(extra_items))
-                  if storage_space_lease then
-                     -- Create the errand.
-                     self._errands[errand_id] = {
-                        id = errand_id,
-                        filter_fn = filter_fn,
-                        filter_key = self._storage_filters[best_storage:get_id()],
-                        main_item = target_item,
-                        item_location = item_location,
-                        extra_items = extra_items,
-                        storage = best_storage,
-                        storage_space_lease = storage_space_lease,
-                     }
-
-                     for _, extra_item in ipairs(extra_items) do
-                        self._covered_items[extra_item:get_id()] = errand_id
-                     end
-
-                     self._errands[errand_id].score = self:_rate_errand(self._errands[errand_id])
-                     self._current_errand_id = (self._current_errand_id + 1) % 999999  -- avoid the (unlikely) float mantissa limit.
-
-                     radiant.events.trigger_async(self, 'stonehearth:restock:errand_available', errand_id)
-                  end
-               end
-            else
-               storage_space_lease:destroy()
-               log:debug('Item/storage %s or destination storage %s not in world, marking %s as failed', search_src_entity, best_storage, target_item)
-               self._failed_items[target_item_id] = target_item
-            end
-
-            -- [stonehearth_expanded] PATCH 15 / diagnostic: no errand was made, but the target is still marked as covered by it
-            if not self._errands[errand_id] and self._covered_items[target_item_id] == errand_id then
-               restock_lost_seen()
-               if RESTOCK_SYNC.uncover then
-                  self._covered_items[target_item_id] = nil
-                  self._failed_items[target_item_id] = target_item  -- as ACE's out-of-world branch above: its requeue tries it again
-               end
-            end
-
-            self._active_nearby_item_search = nil
-            self:_mark_ready_to_generate_new_errands()
-         end, rating_fn, is_higher_priority)
-      -- [stonehearth_expanded] ACE: self._active_nearby_item_search = NearbyItemSearch(...). When the search finished inside its
-      -- constructor (its done callback already cleared the field), that assignment stores a finished search for good.
-      if search_done then
-         restock_sync_seen()
-         if not RESTOCK_SYNC.fix then
-            self._active_nearby_item_search = search                -- as ACE
-         end
-      else
-         self._active_nearby_item_search = search
-      end
-   end
-   RESTOCK_SYNC.nis_init = NIS.__init           -- this patch's __init wrapper (PATCH 37 checks it is still in force)
-   RESTOCK_SYNC.patched = true
-   if took_v567 or over_init then
-      say('restock_cache_leak: on (another mod loaded first: '
-            .. (took_v567 and 'ours replaced its fix of the same bug in RestockDirector._generate_next_errand' or 'its fix of this bug is not in the slot')
-            .. (over_init and '; over its wrappers on NearbyItemSearch.__init (another bug\'s fix, kept)' or '') .. ')')
-   end
-end
-
 -- ---------------------------------------------------------------------------------------------------------------------
 -- PATCH 6 (on by default since 2026-11-19; switch 0 = off) ---------------------------------------------------------------
 -- AceBuilding:get_remaining_resource_cost(entity) (ace_building.lua:123-149) subtracts, for every material still needed,
@@ -2168,184 +1902,6 @@ local function fix_food_choice_memory()
    stonehearth_expanded_ace._food_memo_fns = { start_thinking = FB.start_thinking, _set_result = FB._set_result, start = FB.start }
 end
 
--- PATCH 11 (exact; on by default since its verify runs, 2026-11-20) -----------------------------------------------------
--- ACE's inventory watchdog (ace_inventory.lua:169-189) reboots a restock director that "has items in queue but no
--- success for 3 game hours": director:destroy() and a new RestockDirector. On the 200 save that happens to both directors
--- about every 2 real minutes (44 reboots in 40 min at 1x). destroy() (restock_director.lua:113-135) leaves the
--- per-storage 'fullness_changed' listeners in place, and their closures hold the old director, so every old director
--- stays alive for the session with its four native item queues (the whole inventory, pushed again by every new director:
--- docs\re_misc_growth.md 4a) and its item tables. It is not idle at first: errands that hearthlings already took finish
--- on it, and a finished errand makes it generate new errands. Once it has no errand, no pending errand timer, no running
--- nearby-item search and is stopped, none of its code can run again (its other listeners, finder and timers are gone and
--- the fullness listener only walks its - empty - errand table), so removing those listeners changes nothing but lets Lua
--- free it. With mods.stonehearth.stonehearth_expanded_restock_zombie_cleanup = 1 (the default) that is done (checked at each reboot
--- and every 30 s); = 0 turns it off; = 2 (verify) frees nothing, keeps watching every old director it would have freed
--- and logs a VIOLATION if one ever gets an errand, a timer, a search or restarts. Every reboot logs a census line
--- (errands taken / untaken, queue sizes). Verify runs rzverify_200 / rzon_200 (1x, 40 min): 92 reboots, 0 violations.
--- Not covered: the native spatial cache, fast-call FRC and filter entry each new director registers under its own
--- tostring(self) key stay (ai_service.lua: immortal by design); sharing one key would change what the new director's
--- item finder sees - not exact. Also not covered, and not exact to free: an old director that still has untaken
--- errands (most of them on the 200 save). When a storage fills, its fullness listener fails that errand and the old
--- director generates a new one from its queues, with a fresh 3-game-hour storage reservation the live director sees.
-local RD_FILE = 'stonehearth_ace/services/server/inventory/restock_director.lua'
-
-local function fix_restock_zombie_cleanup()
-   local okc, mode = true, switch('stonehearth_expanded_restock_zombie_cleanup', 1, nil, upto(0, 2))
-   if not okc then mode = 1 end
-   mode = mode == false and 0 or tonumber(mode) or 1
-   if mode ~= 1 and mode ~= 2 then
-      return 'off (mods.stonehearth.stonehearth_expanded_restock_zombie_cleanup = 0; 1 on (default) / 2 verify)'
-   end
-   local RD = radiant.mods.require('stonehearth.services.server.inventory.restock_director')
-   if type(RD) ~= 'table' then
-      return 'RestockDirector not found'
-   end
-   -- With another mod loaded first (the game session: it installs before this file's fixes apply), its speed fix of a
-   -- different problem sits in _on_storage_removed. Its version
-   -- still destroys the removed storage's fullness listener in the very table entry ACE's uses
-   -- (_storages_by_filter[key].fullness_listeners[id]), and that entry is all this patch depends on, so it is accepted
-   -- as PATCH 42 accepts it; before 2026-12-12 it made this patch stand down in every game with that mod.
-   local over_v1027 = twin_holds(RD._on_storage_removed, 'v1021_wins.lua')
-   -- Its share fix (a cost fix of the same leak family) wraps destroy: ACE's destroy, then it
-   -- releases its slot; accepted. It hands an old director's restock predicate to the next director, so with it the
-   -- old predicate's fast-call FRC is never emptied here (the live director may use it; as with PATCH 17's shared key).
-   -- Its handoff fix (another bug: an old director's leftovers handed to its successor; on by
-   -- default, it logs no install line) wraps destroy too: the one below once, then it retires that
-   -- generation's fullness listeners and pending errands. Accepted the same way: with ours first it wraps ours and both
-   -- ran in game (2026-12-12 03:17 / 03:42, 0 script errors); with that mod first its wrapper made this patch stand down (04:04).
-   -- Only the outermost wrapper can be seen, so with either one on destroy no fast-call FRC is emptied (emptying a result
-   -- cache changes no result; it is left alone in case the share fix sits under the handoff fix).
-   local destroy_by = twin_holds(RD.destroy, 'v167_share.lua') and 'share' or twin_holds(RD.destroy, 'v439_handoff.lua') and 'handoff' or nil
-   local over_v167 = destroy_by ~= nil
-   local differs = {}
-   for _, pin in ipairs({ { 'destroy', 113, 135 }, { '_on_storage_added', 438, 505 }, { '_on_storage_removed', 507, 527 },
-                          { '_ensure_stopped', 366, 392 }, { '_mark_ready_to_generate_new_errands', 394, 401 } }) do
-      if not same_span(RD[pin[1]], RD_FILE, pin[2], pin[3]) and not (pin[1] == '_on_storage_removed' and over_v1027)
-            and not (pin[1] == 'destroy' and over_v167) then
-         differs[#differs + 1] = pin[1]
-      end
-   end
-   if #differs > 0 then
-      return 'RestockDirector is not the ACE 0.9.6.21b one (restock_director.lua:113-135, 366-401, 438-527; differs: '
-            .. table.concat(differs, ', ') .. ')'
-   end
-   if over_v1027 then
-      log('restock_zombie_cleanup: _on_storage_removed is another mod\'s copy (v1021_wins.lua): accepted, it destroys the fullness listener as ACE\'s')
-   end
-   if destroy_by == 'share' then
-      log('restock_zombie_cleanup: destroy is another mod\'s wrapper (v167_share.lua): accepted; it shares restock predicates, so no fast-call FRC is emptied')
-   elseif destroy_by == 'handoff' then
-      log('restock_zombie_cleanup: destroy is another mod\'s wrapper (v439_handoff.lua, another bug: it retires the old director\'s leftovers): accepted; no fast-call FRC is emptied while that mod wraps destroy')
-   end
-   local verify = mode == 2
-   local zombies = setmetatable({}, { __mode = 'k' })        -- old director -> { name, t, inert_t, freed }
-   local n = { reboots = 0, freed = 0, violations = 0, listeners = 0 }
-
-   local function qsize(q)
-      local ok, s = pcall(function() return q and q:get_size() or 0 end)
-      return ok and s or -1
-   end
-   local function inert(d)
-      return not d._started and next(d._errands) == nil and not d._generate_on_next_frame_timer
-            and not d._active_nearby_item_search and not d._failed_item_requeue_timer
-   end
-   local function free_listeners(d)
-      local count = 0
-      for _, entry in pairs(d._storages_by_filter or {}) do
-         for id, listener in pairs(entry.fullness_listeners or {}) do
-            listener:destroy()
-            entry.fullness_listeners[id] = nil
-            count = count + 1
-         end
-      end
-      -- Its own restock predicate (unique per director: tostring(self) key) has a fast-call FRC in ai_service that
-      -- holds an entry per item ever checked; nothing can call it now (its lease listener, finder and searches are
-      -- gone), so emptying it changes no result (memattr2_200: ~1 new FRC per reboot, FRC +0.59 MB/min).
-      local pred = rawget(d, '_is_restockable_predicate')
-      -- (not when PATCH 17 gave it the shared key: the live director uses the same predicate and FRC)
-      if pred and not over_v167 and rawget(d, '_stonehearth_expanded_shared_key') == nil and stonehearth.ai and stonehearth.ai.clear_fast_call_cache then
-         local ok = pcall(stonehearth.ai.clear_fast_call_cache, stonehearth.ai, pred, 'stonehearth_expanded_ace restock_zombie_cleanup')
-         if ok then n.frcs_cleared = (n.frcs_cleared or 0) + 1 end
-      end
-      return count
-   end
-   local function check_all()
-      local now = radiant.get_realtime()
-      for d, z in pairs(zombies) do
-         if not z.inert_t then
-            if inert(d) then
-               z.inert_t = now
-               if not verify then
-                  n.listeners = n.listeners + free_listeners(d)
-                  z.freed = true
-                  n.freed = n.freed + 1
-               end
-            end
-         elseif verify and not inert(d) then
-            n.violations = n.violations + 1
-            if n.violations <= 20 then
-               log(string.format('restock_zombie_cleanup: VIOLATION %d: old %s director became active again %.0f s after it was idle',
-                     n.violations, tostring(z.name), now - z.inert_t))
-            end
-            z.inert_t = nil                                      -- watch it again from here
-         end
-      end
-   end
-   local function census()
-      local alive, idle = 0, 0
-      for _, z in pairs(zombies) do
-         alive = alive + 1
-         if z.inert_t then idle = idle + 1 end
-      end
-      log(string.format('restock_zombie_cleanup: %d reboots; old directors still in memory %d (idle %d); %s %d (%d listeners); %d violations; fast-call FRCs emptied %d',
-            n.reboots, alive, idle, verify and 'would free' or 'freed', verify and idle or n.freed, n.listeners, n.violations, n.frcs_cleared or 0))
-   end
-
-   local ace_destroy = RD.destroy
-   RD.destroy = function(self, ...)
-      local s = rawget(self, '_active_nearby_item_search')         -- before ACE's destroy clears it
-      local search_state = s == nil and 'none' or (rawget(s, '_done_cb') == nil and 'finished (stuck, PATCH 14)' or 'running')
-      local r = { ace_destroy(self, ...) }
-      local ok, err = pcall(function()
-         n.reboots = n.reboots + 1
-         local taken, untaken = 0, 0
-         for _, errand in pairs(self._errands or {}) do
-            if errand.executor then taken = taken + 1 else untaken = untaken + 1 end
-         end
-         local listeners = 0
-         for _, entry in pairs(self._storages_by_filter or {}) do
-            for _ in pairs(entry.fullness_listeners or {}) do listeners = listeners + 1 end
-         end
-         zombies[self] = { name = self._director_name, t = radiant.get_realtime() }
-         log(string.format('restock_zombie_cleanup: %s director destroyed: errands %d taken / %d untaken, queues %d / %d / %d / %d, fullness listeners %d, nearby search %s, player %s',
-               tostring(self._director_name), taken, untaken, qsize(self._restockable_items_queue),
-               qsize(self._restockable_high_quality_items_queue), qsize(self._reconsider_items_queue),
-               qsize(self._reconsider_high_quality_items_queue), listeners, search_state, tostring(rawget(self, '_player_id'))))
-         check_all()
-         if n.reboots % 20 == 0 then census() end
-      end)
-      if not ok then
-         log('restock_zombie_cleanup: bookkeeping error: ' .. tostring(err))
-      end
-      return unpack(r)
-   end
-   stonehearth_expanded_ace._restock_zombie_check = check_all           -- (offline test)
-   stonehearth_expanded_ace._restock_zombie_census = census
-
-   local last_census = radiant.get_realtime()
-   radiant.set_realtime_interval('stonehearth_expanded_ace restock_zombie_cleanup', 30000, function()
-         local ok, err = pcall(check_all)
-         if not ok then log('restock_zombie_cleanup: check error: ' .. tostring(err)) end
-         if radiant.get_realtime() - last_census >= 300 then
-            last_census = radiant.get_realtime()
-            pcall(census)
-         end
-      end)
-   if verify then
-      log('restock_zombie_cleanup: verify mode on (nothing is freed; old directors are watched for any activity)')
-   end
-end
-
 -- PATCH 12 (error path only) ---------------------------------------------------------------------------------------------
 -- ACE AceWorkshopComponent:available_for_work(crafter) (ace_workshop_component.lua:120-141), asked by stock
 -- work_at_workshop_type.lua:57, raised "invalid reference in native get_id" when the crafter entity was already destroyed
@@ -2438,170 +1994,6 @@ local function fix_spawn_missing_uri()
          end
       end
       return ace_spawn(uris, ...)
-   end
-end
-
--- PATCH 14 (GAMEPLAY change: restores ACE's intended behaviour; opt-in, play test) --------------------------------------
--- Our catalogue C1 (written from ACE's files only). RestockDirector:_generate_next_errand (PATCH 5's
--- copy) stores the new NearbyItemSearch as the director's running search. When the search finishes inside its own
--- constructor (the restock target and its container are out of the world, so both item finders "exhaust" at once:
--- nearby_item_search.lua:21-27, 75-81), its done callback has already cleared the field, and the assignment then stores
--- a finished search for good: _generate_next_errand returns at "We'll recurse later once we're done" from then on, and
--- that director makes no errand again until ACE's watchdog reboots it (no success for 3 game hours). With
--- mods.stonehearth.stonehearth_expanded_restock_sync_search = 1 the finished search is not stored. The count of such searches is
--- logged either way ("restock_sync_search: a nearby-item search finished inside its constructor (N times)").
-local function fix_restock_sync_search()
-   local okc, mode = true, switch('stonehearth_expanded_restock_sync_search', 1)
-   if not okc or tonumber(mode) ~= 1 then
-      return 'off (mods.stonehearth.stonehearth_expanded_restock_sync_search = 0; default 1; the count is logged anyway)'
-   end
-   if not RESTOCK_SYNC.patched then
-      return 'needs restock_cache_leak (PATCH 5), which is not applied'
-   end
-   RESTOCK_SYNC.fix = true
-end
-
--- PATCH 15 (GAMEPLAY change: restores ACE's intended behaviour; opt-in, play test) --------------------------------------
--- Our catalogue C2 (written from ACE's files only). _generate_next_errand marks the target item as
--- covered by the coming errand before its nearby-item search starts (restock_director.lua:804). When the search ends
--- without an errand (target or its storage out of the world, the destination storage gone, or no room left to reserve),
--- the mark stays, and _eval_item_for_restocking (line 700) rejects covered items: that director never restocks the item
--- again until it is rebooted (and a director with such items "has items in queue" but no success - the watchdog's
--- reboot condition). With mods.stonehearth.stonehearth_expanded_restock_uncover = 1 the mark is removed when no errand was made,
--- and the item goes on the director's failed list (as ACE's own out-of-world branch does), so ACE's failed-item requeue
--- tries it again after its delay (since 2026-12-12; until then ours only removed the mark, and the
--- item came back only when something re-added it).
--- Counted either way ("restock_uncover: a restock search ended without an errand (N times)").
-local function fix_restock_uncover()
-   local okc, mode = true, switch('stonehearth_expanded_restock_uncover', 1)
-   if not okc or tonumber(mode) ~= 1 then
-      return 'off (mods.stonehearth.stonehearth_expanded_restock_uncover = 0; default 1; the count is logged anyway)'
-   end
-   if not RESTOCK_SYNC.patched then
-      return 'needs restock_cache_leak (PATCH 5), which is not applied'
-   end
-   RESTOCK_SYNC.uncover = true
-end
-
--- PATCH 16 (GAMEPLAY change: restores ACE's intended behaviour; opt-in, play test) --------------------------------------
--- Our catalogue C4 (written from ACE's files only). ACE's restock errand chain
--- (execute_restock_errand_action.lua) runs drop_carrying_now -> drop_backpack_contents_on_ground ->
--- pickup_item_into_backpack(main item, is_restocking = true) -> ... But every step thinks before any of them runs, and
--- PickupItemIntoBackpack:start_thinking (ACE's override, pickup_item_into_backpack_action.lua:20-25) checks the
--- hauler's backpack as it is now: full -> no think output, so the plan never gets ready, the errand's consider timeout
--- fails it, and the item goes on the failed list for everyone. The backpack would be empty by then (the step before
--- empties it). On by default (off: mods.stonehearth.stonehearth_expanded_restock_full_backpack = 0), a full backpack does not block the
--- restock chain (is_restocking = true; the only caller that passes it is that chain); everything else as ACE. Counted. When
--- off, nothing is installed (until 2026-11-22 a counting wrapper stayed in when off).
-local PIB_ACE_FILE = 'stonehearth_ace/ai/actions/pickup_item_into_backpack_action.lua'
-local function fix_restock_full_backpack()
-   local okc, mode = true, switch('stonehearth_expanded_restock_full_backpack', 1)
-   local on = okc and tonumber(mode) == 1
-   if not on then                                   -- nothing installed when off (pre-beta review #7: no wrapper for others to see)
-      return 'off (mods.stonehearth.stonehearth_expanded_restock_full_backpack = 0; default 1)'
-   end
-   local PIB
-   for _, uri in ipairs({ 'stonehearth:actions:pickup_item_into_backpack', 'stonehearth/ai/actions/pickup_item_into_backpack_action.lua' }) do
-      local ok, obj = pcall(radiant.mods.load_script, uri)
-      if ok and type(obj) == 'table' then
-         PIB = type(obj._base_action) == 'table' and obj._base_action or obj
-         break
-      end
-   end
-   if type(PIB) ~= 'table' then
-      return 'PickupItemIntoBackpack not found'
-   end
-   -- With another mod loaded first (the game session): its fix of the same bug (same behaviour)
-   -- holds start_thinking and passes every other call to ACE's body. Ours goes over it and answers the full-backpack
-   -- restock case first, so its branch is never asked (D.0: ours runs). Until 2026-12-12 ours stood down there.
-   local over_v824 = twin_holds(PIB.start_thinking, 'v824_bpthink.lua')
-   if not over_v824 and not same_span(PIB.start_thinking, PIB_ACE_FILE, 20, 25) then
-      return 'PickupItemIntoBackpack is not the ACE 0.9.6.21b one (pickup_item_into_backpack_action.lua:20-25)'
-   end
-   local ace_start_thinking = PIB.start_thinking
-   local seen = 0
-   PIB.start_thinking = function(self, ai, entity, args)
-      if args and args.is_restocking == true then
-         local sc = entity:get_component('stonehearth:storage')
-         if sc and sc:is_full() then
-            seen = seen + 1
-            if seen == 1 or seen % 100 == 0 then
-               log(string.format('restock_full_backpack: a hauler with a full backpack planned a restock errand (%d times); %s', seen,
-                     on and 'planned on (the chain empties the backpack first; fix on)'
-                     or 'ACE: the plan never gets ready and the errand times out'))
-            end
-            if on then
-               ai:set_think_output()
-               return
-            end
-         end
-      end
-      return ace_start_thinking(self, ai, entity, args)
-   end
-   log('restock_full_backpack: fix on (a full backpack no longer blocks the restock chain'
-         .. (over_v824 and '; another mod loaded first: ours answers that case over its fix of the same bug)' or ')'))
-end
-
--- PATCH 17 (timing change; opt-in, play test) ---------------------------------------------------------------------------
--- Every RestockDirector registers its restock predicate under its own key, tostring(self) (restock_director.lua:59-60),
--- so each director ACE's watchdog reboots (about every 2 min on the 200 save) makes a new immortal native spatial cache
--- with its fill job (engine: no destroy, MT A* chat), a new fast-call FRC and a filter entry. memattr2_200: FRC
--- +0.59 MB/min, SpatialCacheFiller 138 MB live; the fill jobs' time grows 1.7 -> 3.7 ms/tick at 4x as caches pile up.
--- The predicate (_make_is_restockable_predicate, 1217-1320) closes over the player id, the inventory and allow_stored
--- only, so every director of one (player, inventory, type) builds the same filter. With
--- mods.stonehearth.stonehearth_expanded_restock_shared_cache = 1, a director takes the shared key 'stonehearth_expanded_restock:<player>:<type>:
--- <inventory>' when it first starts (before ACE's _ensure_started creates the cache and the item filter finder), so a
--- rebooted director reuses the cache, its FRC and its filter. The engine's item filter finder reads what is in the cache
--- (ring queries over its quadtree, MT A* chat, ItemFilterFinder::Work 0x17ED920), so the new director gets every item
--- already in it at once instead of after a fresh fill pass: same items, earlier - a timing change, hence opt-in.
-local function fix_restock_shared_cache()
-   local okc, mode = true, switch('stonehearth_expanded_restock_shared_cache', 1)
-   if not okc or tonumber(mode) ~= 1 then
-      return 'off (mods.stonehearth.stonehearth_expanded_restock_shared_cache = 0; default 1)'
-   end
-   local RD = radiant.mods.require('stonehearth.services.server.inventory.restock_director')
-   if type(RD) ~= 'table' then
-      return 'RestockDirector not found'
-   end
-   -- With another mod loaded first (the game session): its fix of the same bug (one predicate slot per inventory and
-   -- director type) wraps __init (and destroy). Accepted (2026-12-12; until then ours stood down there): ours
-   -- still decides the cache key in _ensure_started, that fix keeps running beside it (it may write a few diagnostic rows).
-   -- Taking __init back would need ACE's own function captured before that mod installs; loading this module at our file load
-   -- for that would freeze its top-level captures (radiant.entities.*) early, so that is left for later.
-   -- In ACE games that mod's restock rating cache (the one below, then one instance field) and its
-   -- handoff fix (another bug; on by default) wrap __init as well; each calls the one below
-   -- once with the same arguments, so ACE's __init still sets every field ours reads. Whichever of the three is outermost
-   -- is accepted (in game 2026-12-12 04:04, that mod first: the handoff wrapper there made ours stand down).
-   local init_by = twin_holds(RD.__init, 'v167_share.lua') and 'share' or twin_holds(RD.__init, 'v439_handoff.lua') and 'handoff'
-         or twin_holds(RD.__init, 'bugfixes.lua') and 'rating' or nil
-   local over_v167 = init_by ~= nil
-   if not same_span(RD._ensure_started, RD_FILE, 319, 364) or not same_span(RD._make_is_restockable_predicate, RD_FILE, 1217, 1320, 1227, 1330)
-         or not (over_v167 or same_span(RD.__init, RD_FILE, 52, 111)) then
-      return 'RestockDirector is not the ACE 0.9.6.21b one or the 0.9.6.22 one (restock_director.lua:52-111, 319-364, 1217-1320 / 1227-1330)'
-   end
-   local shared = 0
-   local ace_ensure_started = RD._ensure_started
-   RD._ensure_started = function(self)
-      if not self._started and rawget(self, '_stonehearth_expanded_shared_key') == nil then
-         local allow_stored = self._director_name == 'INPUT_BIN'               -- ACE __init line 56
-         local key = string.format('stonehearth_expanded_restock:%s:%s:%s', tostring(self._player_id), tostring(self._director_name),
-               tostring(self._inventory))
-         self._stonehearth_expanded_shared_key = key
-         self._is_restockable_predicate_key = key
-         self._is_restockable_predicate = stonehearth.ai:filter_from_key('restock_director', key,
-               self:_make_is_restockable_predicate(allow_stored))
-         shared = shared + 1
-         if shared == 1 or shared % 20 == 0 then
-            log(string.format('restock_shared_cache: %d restock directors started on a shared cache key (%s)', shared, key))
-         end
-      end
-      return ace_ensure_started(self)
-   end
-   if init_by == 'share' then
-      log('restock_shared_cache: on (another mod loaded first: its fix of the same bug wraps RestockDirector.__init and keeps running; ours decides the cache key)')
-   elseif init_by ~= nil then
-      log('restock_shared_cache: on (another mod loaded first: its ' .. (init_by == 'handoff' and 'handoff (v439_handoff.lua)' or 'rating cache (bugfixes.lua)')
-            .. ', another bug, is the outermost wrapper of RestockDirector.__init (its fix of the same bug may sit under it); accepted, ours decides the cache key)')
    end
 end
 
@@ -2780,8 +2172,10 @@ local function fix_heal_effect_stop()
    end
 end
 
+local RD_FILE = 'stonehearth_ace/services/server/inventory/restock_director.lua'
+
 -- PATCH 20 (diagnostic, logging only; opt-in) ----------------------------------------------------------------------------
--- Why are restock errands never done on the 100 / 200 saves? PATCH 11's reboot census: the RESTOCK director is rebooted
+-- Why are restock errands never done on the 100 / 200 saves? The reboot census of 2026-11: the RESTOCK director is rebooted
 -- every ~3.5 game hours with 12-15 untaken errands and nothing taken (40 of 41 reboots), so it never finishes one. With
 -- mods.stonehearth.stonehearth_expanded_restock_probe = 1 this counts each director's errand life cycle and logs it every 5 min. It
 -- changes nothing: every wrapper passes ACE's arguments and results through unchanged.
@@ -2809,10 +2203,10 @@ local function fix_restock_probe()
    if type(RD) ~= 'table' then
       return 'RestockDirector not found'
    end
-   if not same_span(RD.take_errand_to_consider, RD_FILE, 141, 189) or not same_span(RD.give_up_on_errand, RD_FILE, 191, 198)
-         or not same_span(RD.mark_errand_failed, RD_FILE, 200, 204) or not same_span(RD.try_start_errand, RD_FILE, 207, 222)
-         or not same_span(RD.finish_errand, RD_FILE, 275, 308) or not same_span(RD._on_errand_failed, RD_FILE, 909, 938, 919, 948)
-         or not same_span(RD._get_max_errands, RD_FILE, 1109, 1115, 1119, 1125) or not same_span(RD._are_reachable, RD_FILE, 1189, 1215, 1199, 1225) then
+   if not same_span(RD.take_errand_to_consider, RD_FILE, 141, 189, 150, 199) or not same_span(RD.give_up_on_errand, RD_FILE, 191, 198, 201, 208)
+         or not same_span(RD.mark_errand_failed, RD_FILE, 200, 204, 210, 214) or not same_span(RD.try_start_errand, RD_FILE, 207, 222, 217, 232)
+         or not same_span(RD.finish_errand, RD_FILE, 275, 308, 285, 318) or not same_span(RD._on_errand_failed, RD_FILE, 909, 938, 919, 948, 939, 968)
+         or not same_span(RD._get_max_errands, RD_FILE, 1109, 1115, 1119, 1125, 1139, 1145) or not same_span(RD._are_reachable, RD_FILE, 1189, 1215, 1199, 1225, 1219, 1245) then
       return 'RestockDirector is not the ACE 0.9.6.21b one or the 0.9.6.22 one (restock_director.lua:141-308, 909-938, 1109-1115, 1189-1215 / 919-948, 1119-1125, 1199-1225)'
    end
 
@@ -3120,16 +2514,15 @@ end
 -- or ANY reconsider or failed item. rprobe_200 (docs\ace_leaks.md) shows two kinds of director rebooted for nothing:
 --  - another faction's RESTOCK director, whose 12-13 errands no hauler ever asks for (7 reboots in 15 min at 1x);
 --  - player_1's INPUT_BIN director: its main queues are empty, and its ~2,760 reconsider items fit no input bin.
--- A reboot rebuilds the same errands from the same inventory. It also keeps the old director in memory while that has
--- errands (PATCH 11 frees idle ones only), and reloads the inventory: 15 reboots per 15 min at 1x, 240 per 40 min at 4x.
+-- A reboot rebuilds the same errands from the same inventory and reloads it: 15 reboots per 15 min at 1x, 240 per 40 min
+-- at 4x. ACE 0.9.6.23b asks for 3 game hours between the last success and the last time a hauler asked, so the first kind
+-- is no longer rebooted there (our own rule for it is gone); the second kind still is, since haulers do ask it.
 -- With mods.stonehearth.stonehearth_expanded_restock_watchdog_quiet = 1, the watchdog's question has_items_in_queue() answers "no"
--- (so ACE skips the reboot) when ACE would reboot and either:
---  a) both main queues are empty and the director is still working: it has an errand, a failed-item requeue timer, an
---     errand timer or a running nearby-item search, so its reconsider items come back on their own; or
---  b) it has errands and no hauler has asked it for one (take_errand_to_consider) for 3 game hours.
--- Otherwise ACE decides as before. A wedged director (main-queue items but nothing to do with them, nothing left that
--- could run, or a finished search left stored: catalogue C1) is still rebooted. has_items_in_queue has no other caller
--- (only ACE's and stock's watchdogs). Each skip is counted and logged (1st and every 20th per reason).
+-- (so ACE skips the reboot) when ACE could reboot, both main queues are empty and the director is still working: it has an
+-- errand, a failed-item requeue timer, an errand timer or a running nearby-item search, so its reconsider items come back on
+-- their own. Otherwise ACE decides as before. A wedged director (main-queue items but nothing to do with them, or nothing
+-- left that could run) is still rebooted. has_items_in_queue has no other caller (only ACE's and stock's watchdogs). Each
+-- skip is counted and logged (1st and every 20th).
 local function fix_restock_watchdog_quiet()
    local okc, mode = true, switch('stonehearth_expanded_restock_watchdog_quiet', 1)
    if not okc or tonumber(mode) ~= 1 then
@@ -3139,20 +2532,13 @@ local function fix_restock_watchdog_quiet()
    if type(RD) ~= 'table' then
       return 'RestockDirector not found'
    end
-   if not same_span(RD.has_items_in_queue, RD_FILE, 310, 313) or not same_span(RD.get_last_success_time, RD_FILE, 315, 317)
-         or type(RD.take_errand_to_consider) ~= 'function' then
-      return 'RestockDirector is not the ACE 0.9.6.21b one (restock_director.lua:310-317)'
+   if not same_span(RD.has_items_in_queue, RD_FILE, 310, 313, 320, 323)
+         or not same_span(RD.get_last_success_time, RD_FILE, 315, 317, 325, 327) then
+      return 'RestockDirector is not the ACE 0.9.6.21b-0.9.6.23b one (restock_director.lua:310-317 / 320-327)'
    end
    local cal = stonehearth.calendar
    local MAX_IDLE = cal:parse_duration('3h')                 -- ACE's RESTOCK_DIRECTOR_MAX_IDLE_TIME (ace_inventory.lua:171)
-   local skipped = { working = 0, unasked = 0 }
-
-   -- stamp each director when a hauler asks it for an errand (wraps ACE's function or PATCH 20's pass-through)
-   local prev_take = RD.take_errand_to_consider
-   RD.take_errand_to_consider = function(self, entity, maybe_errand_id)
-      rawset(self, '_stonehearth_expanded_asked_at', cal:get_elapsed_time())
-      return prev_take(self, entity, maybe_errand_id)
-   end
+   local skipped = { working = 0 }
 
    local function quiet_reason(self)
       local now = cal:get_elapsed_time()
@@ -3162,20 +2548,13 @@ local function fix_restock_watchdog_quiet()
       local errands = 0
       for _ in pairs(self._errands) do errands = errands + 1 end
       local search = rawget(self, '_active_nearby_item_search')
-      local search_running = search ~= nil and rawget(search, '_done_cb') ~= nil   -- a finished one left stored is C1
+      local search_running = search ~= nil and rawget(search, '_done_cb') ~= nil   -- (a finished one left stored: ACE before 0.9.6.23b)
       if self._restockable_high_quality_items_queue:get_size() == 0 and self._restockable_items_queue:get_size() == 0
             and (errands > 0 or rawget(self, '_failed_item_requeue_timer') or rawget(self, '_generate_on_next_frame_timer')
                  or search_running) then
          return 'working', string.format('main queues empty, still working: %d errands%s%s%s', errands,
                rawget(self, '_failed_item_requeue_timer') and ', requeue timer' or '',
                rawget(self, '_generate_on_next_frame_timer') and ', errand timer' or '', search_running and ', search' or '')
-      end
-      if errands > 0 then
-         local at = rawget(self, '_stonehearth_expanded_asked_at')
-         if at == nil or now - at > MAX_IDLE then
-            return 'unasked', string.format('%d errands no hauler asked for in %s', errands,
-                  at and string.format('%.1f game hours', (now - at) / 3600) or 'its life')
-         end
       end
       return nil
    end
@@ -4474,151 +3853,6 @@ local function fix_building_leftovers()
          .. ')')
 end
 
--- PATCH 37 (GAMEPLAY, rare: a finished search stops adding items; on by default, off: mods.stonehearth.stonehearth_expanded_nearby_search_early_finish = 0)
--- Our own finding while checking catalogue C11 (its script error is in stock get_nearby_items_action.lua
--- and is NOT fixed here); written from ACE's and the stock files only; stock games: stonehearth_expanded_bugfix
--- nearby_search_early_finish. ACE's nearby_item_search.lua (the restock director's search for extra items next to the one
--- it restocks) can end its search and still start or keep work for it:
---  - the source's own storage: _exhausted_ground_item_finder (39-73) looks into the source itself first (66-68); when that
---    fills the results, _done_searching (114-132) runs, and the storage search (70) is started anyway, for a search that
---    is over. Until it runs out, each storage it finds can append an item to the result list the director already used
---    (an errand's extra items: no storage space reserved, not marked as covered), and only then is it destroyed
---  - a source out of the world: _search (75-92) calls the exhausted callback at once (77-81), the whole search ends inside
---    __init (7-33), and __init then still starts its 30-minute timeout
--- With the switch on, a search that has ended (done or destroyed) starts no further item search, and the timeout of a
--- search that ended in its constructor is removed. The director gets the same results at the same time; only the late
--- additions are gone. Also guarded, though the engine never does it (item_finder:start() only schedules its work): an
--- item search that would answer while _search adds its callbacks and end the search there is destroyed at once (its
--- count stays 0 in game). Counted (one line per real-time minute at most). PATCH 5 wraps __init and _add_result; this
--- wraps PATCH 5's __init.
--- With another mod loaded first (the game session; 2026-12-12, D.0; until then ours stood down there):
---  - its twin of the first case above holds
---    _exhausted_ground_item_finder: ours takes the slot back with ACE's lines 39-73, unchanged (the twin pins those itself),
---    so ours handles that case as without that mod. With ours first (the order changes from boot to boot; seen in game
---    2026-12-12 03:17) the twin installs after ours on ACE's lines: ours takes its slot the same way at the first game loop.
---  - its fixes of another bug (PATCH 5's twins) wrap __init, destroy, _search and _cleanup; each
---    calls the one below it. Accepted under ours; they keep running.
-local NEARBY_ACE_FILE = 'stonehearth_ace/services/server/inventory/nearby_item_search.lua'
-
-local function fix_nearby_search_early_finish()
-   if tonumber(switch('stonehearth_expanded_nearby_search_early_finish', 1)) ~= 1 then
-      return 'off (mods.stonehearth.stonehearth_expanded_nearby_search_early_finish = 0; default 1)'
-   end
-   local NIS = radiant.mods.require('stonehearth.services.server.inventory.nearby_item_search')
-   if type(NIS) ~= 'table' then
-      return 'NearbyItemSearch not found'
-   end
-   local function held(fn, a, b)                -- another mod's wrapper of another bug's fix (it calls the one below it)
-      return twin_holds(fn, a) or b ~= nil and twin_holds(fn, b)
-   end
-   local init_ok = same_span(NIS.__init, NEARBY_ACE_FILE, 7, 33)
-         or (RESTOCK_SYNC.patched and NIS.__init == RESTOCK_SYNC.nis_init)
-         or held(NIS.__init, 'v334_searchowner.lua', 'v417_fix.lua')
-   local took_v1448 = twin_holds(NIS._exhausted_ground_item_finder, 'v1448_restock_done.lua')
-   if not init_ok or not (same_span(NIS.destroy, NEARBY_ACE_FILE, 35, 37) or held(NIS.destroy, 'v417_fix.lua'))
-         or not (took_v1448 or same_span(NIS._exhausted_ground_item_finder, NEARBY_ACE_FILE, 39, 73))
-         or not (same_span(NIS._search, NEARBY_ACE_FILE, 75, 92) or held(NIS._search, 'v832_sharedground.lua', 'v334_searchowner.lua'))
-         or not same_span(NIS._done_searching, NEARBY_ACE_FILE, 114, 132)
-         or not (same_span(NIS._cleanup, NEARBY_ACE_FILE, 134, 147) or held(NIS._cleanup, 'v334_searchowner.lua', 'v417_fix.lua')) then
-      return 'NearbyItemSearch is not the ACE 0.9.6.21b one (nearby_item_search.lua:7-92, 114-147; or PATCH 5\'s __init; or another mod\'s wrappers)'
-   end
-   local over_chain = held(NIS.__init, 'v334_searchowner.lua', 'v417_fix.lua') or held(NIS.destroy, 'v417_fix.lua')
-         or held(NIS._search, 'v832_sharedground.lua', 'v334_searchowner.lua') or held(NIS._cleanup, 'v334_searchowner.lua', 'v417_fix.lua')
-   -- ACE's _exhausted_ground_item_finder (lines 39-73), unchanged, for the slot of the other mod's twin (see above)
-   local function ace_exhausted_finder(self)
-      if self._ground_item_finder then
-         self._ground_item_finder:destroy()
-         self._ground_item_finder = nil
-      end
-      local is_valid_storage_predicate = stonehearth.ai:filter_from_key('is_nonempty_public_storage', '', function(storage_entity)
-            local storage = storage_entity:get_component('stonehearth:storage')
-            return storage and storage:is_public() and not storage:is_empty()
-         end)
-      local process_storage = function(storage_entity)
-            local found_item = false
-            storage_entity:get_component('stonehearth:storage'):eval_best_passing_item(self._filter_fn, function(id, item)
-                  if self:_add_result(item) then
-                     found_item = true
-                     return true
-                  end
-               end)
-            return found_item
-         end
-      if #self._results >= self._max_results then
-         return
-      end
-      if stonehearth.ai:fast_call_filter_fn(is_valid_storage_predicate, self._entity) then
-         process_storage(self._entity)
-      end
-      self._storage_item_finder = self:_search(self._entity, is_valid_storage_predicate, process_storage, function()
-            self:_done_searching()
-         end)
-   end
-   if took_v1448 then
-      NIS._exhausted_ground_item_finder = ace_exhausted_finder
-   elseif rawget(_G, OTHER_MOD) ~= nil and type(radiant.on_game_loop_once) == 'function' then
-      -- ours first (the order changes from boot to boot): the twin pins ACE's lines, which ours leaves alone, so it installs
-      -- after ours; at the first game loop its slot gets ACE's lines back, as in the other order
-      radiant.on_game_loop_once('stonehearth_expanded_ace nearby_search_early_finish (after another mod)', function()
-            if twin_holds(NIS._exhausted_ground_item_finder, 'v1448_restock_done.lua') then
-               NIS._exhausted_ground_item_finder = ace_exhausted_finder
-               log('nearby_search_early_finish: with another mod\'s fix present: its fix installed after ours; ACE\'s _exhausted_ground_item_finder put back in its place at the first game loop (the same fix)')
-            else
-               log('nearby_search_early_finish: with another mod\'s fix present: its fix is not in _exhausted_ground_item_finder at the first game loop (nothing to take)')
-            end
-         end)
-   end
-   local ace_init, ace_destroy, ace_search, ace_done = NIS.__init, NIS.destroy, NIS._search, NIS._done_searching
-   local n = { searches = 0, late = 0, skipped = 0, timers = 0 }
-   stonehearth_expanded_ace._nearby_search_early_finish = n              -- (offline test)
-   local ran = first_run('nearby_search_early_finish')
-   local report = every_minute('nearby_search_early_finish', function()
-      return string.format('%d nearby-item searches so far; item searches for a search that had already ended: %d destroyed at once, %d not started; %d timeouts removed',
-            n.searches, n.late, n.skipped, n.timers)
-   end)
-   NIS._done_searching = function(self)
-      self._stonehearth_expanded_ended = true
-      return ace_done(self)
-   end
-   NIS.destroy = function(self)
-      self._stonehearth_expanded_ended = true
-      return ace_destroy(self)
-   end
-   NIS._search = function(self, src_entity, filter_fn, found_cb, exhausted_cb)
-      if self._stonehearth_expanded_ended then
-         if radiant.entities.get_world_location(src_entity) then
-            n.skipped = n.skipped + 1       -- over already: ACE would start one more item search for it
-            ran()
-            report()
-         end                                -- (out of the world: ACE calls exhausted_cb, which does nothing now)
-         return nil
-      end
-      local search = ace_search(self, src_entity, filter_fn, found_cb, exhausted_cb)
-      if search ~= nil and self._stonehearth_expanded_ended then
-         n.late = n.late + 1                -- it ended the search while its callbacks were being added (not seen in game)
-         ran()
-         report()
-         search:destroy()
-         return nil
-      end
-      return search
-   end
-   NIS.__init = function(self, ...)
-      n.searches = n.searches + 1
-      ace_init(self, ...)
-      if self._stonehearth_expanded_ended and self._timeout_timer ~= nil then
-         n.timers = n.timers + 1            -- ACE started the timeout after the search had ended
-         ran()
-         report()
-         self._timeout_timer:destroy()
-         self._timeout_timer = nil
-      end
-   end
-   log('nearby_search_early_finish: on (a nearby-item search that has ended keeps no item search or timeout running'
-         .. (took_v1448 and '; another mod loaded first: ACE\'s _exhausted_ground_item_finder put back in place of its fix of the same bug' or '')
-         .. (over_chain and '; over another mod\'s wrappers (another bug\'s fix, kept)' or '') .. ')')
-end
-
 -- PATCH 38 (GAMEPLAY change; opt-in, play test) --------------------------------------------------------------------------
 -- Play-test note 29 ("archers with crossbows don't obey targeting commands"), measured in game (docs\chase_and_orders.md,
 -- run 20261121_081755: 1 of 17 crossbow shots at the ordered goblin). A player's attack order is a once-task
@@ -4784,7 +4018,7 @@ local function fix_follow_attack_order()
          .. (over_k4 and '; another mod\'s pass-through holds _attack_target (v120_wins.lua, another bug))' or ')'))
 end
 
--- Batch 2 (ACE side): PATCH 40-44, 46, 48, 49, 51------------------------------------------------------------
+-- Batch 2 (ACE side): PATCH 41, 43, 44, 46, 48, 49, 51------------------------------------------------------------
 -- All opt-in (gameplay / timing), switch mods.stonehearth.stonehearth_expanded_<name> = 1. Written from the ACE 0.9.6.21b and stock files
 -- and our notes, in our own words.
 local function load_action(uris)   -- an AI action's class (a compound action's base action), or nil
@@ -4841,103 +4075,6 @@ local function compare_versions(a, b)
    return 0
 end
 stonehearth_expanded_ace._compare_versions = compare_versions      -- (offline test)
-
--- PATCH 40 (GAMEPLAY; on by default, off: mods.stonehearth.stonehearth_expanded_storage_rating_free = 0; catalogue C6) -------------
--- ACE's find_reachable_storage_containing_best_entity_type_action.lua rates each candidate storage (rating builder
--- 61-87) by the best matching item in it, reserved or not, and with no item rating every storage gets 1, so the first
--- storage found wins even when another worker has reserved every match in it; the next step (find_entity_type_in_storage)
--- then finds nothing to take and the fetch stalls. With the switch on, the rating counts only the matches this worker
--- could reserve (stonehearth.ai:can_acquire_ai_lease, as that next step asks); a storage whose matches are all reserved
--- rates 0, so any storage with a free match beats it. The storage filter (cached per key, 33-59) is ACE's own closure,
--- and reservations stay out of it (they change without a filter refresh). start_thinking is ACE's lines 89-97 with the
--- new rating builder. ACE's gold-coin chain (pickup_gold_coins_from_any_storage_action.lua, description
--- 'stonehearth:loot:gold') takes its coins without a reservation (pickup_gold_coins_adjacent), so a reserved coin pile
--- can still be taken from: that chain keeps ACE's rating (2026-12-12).
--- With another mod loaded first (the game session): its fix of the same bug (which checks ACE's
--- start_thinking itself) holds start_thinking; ours is a full replacement that never calls it and takes the slot (D.0:
--- ours runs). Until 2026-12-12 ours stood down there.
-local FRS_ACE_FILE = 'stonehearth_ace/ai/actions/find_reachable_storage_containing_best_entity_type_action.lua'
-
-local function fix_storage_rating_free()
-   if not opted_in('stonehearth_expanded_storage_rating_free', 1) then
-      return 'off (mods.stonehearth.stonehearth_expanded_storage_rating_free = 0; default 1)'
-   end
-   local FRS = load_action({ 'stonehearth:actions:find_reachable_storage_containing_best_entity_type',
-                             'stonehearth/ai/actions/find_reachable_storage_containing_best_entity_type_action.lua' })
-   local took_v566 = type(FRS) == 'table' and twin_holds(FRS.start_thinking, 'v566_fix.lua')
-   if type(FRS) ~= 'table' or not took_v566 and not same_span(FRS.start_thinking, FRS_ACE_FILE, 89, 97) then
-      return 'FindReachableStorageContainingBestEntityType is not the ACE 0.9.6.21b one (' .. FRS_ACE_FILE .. ':89-97)'
-   end
-   local n = { rated = 0, all_reserved = 0 }
-   stonehearth_expanded_ace._storage_rating_free = n                    -- (offline test)
-   local ran = first_run('storage_rating_free')
-   local report = every_minute('storage_rating_free', function()
-      return string.format('%d storages rated; %d had matches but all reserved by others and rated 0 (ACE: rated as free)', n.rated, n.all_reserved)
-   end)
-   -- ACE's storage filter builder (lines 33-59), unchanged
-   local function make_storage_filter_fn(entity, args_filter_fn, owner_player_id, ignore_consumers)
-      return function(storage)
-            local storage_comp = storage:get_component('stonehearth:storage')
-            if not storage_comp then
-               return false
-            end
-            if storage:get_component('stonehearth:stockpile') then
-               return false
-            end
-            if ignore_consumers and storage:get_component('stonehearth_ace:consumer') then
-               return false
-            end
-            if not storage_comp:is_public() or not storage_comp:allow_item_removal() then
-               return false
-            end
-            return storage_comp:storage_contains_filter_fn(args_filter_fn)
-         end
-   end
-   -- ACE's rating builder (lines 61-87) counting only matches the worker could reserve; no item rating = 1 per free match
-   local function make_storage_rating_fn(item_filter_fn, item_rating_fn, owner_player_id, leases)
-      return function(storage_entity, entity)
-            local storage = storage_entity:get_component('stonehearth:storage')
-            local storage_location = radiant.entities.get_world_grid_location(storage_entity)
-            local best_rating, reserved = 0, 0
-            local is_max_rating_fn = function(id, item)
-                  if leases and not stonehearth.ai:can_acquire_ai_lease(item, entity, owner_player_id) then
-                     reserved = reserved + 1
-                     return
-                  end
-                  local rating = 1
-                  if item_rating_fn then
-                     rating = item_rating_fn(item, entity, nil, storage_location)  -- (ACE: 3rd/4th args for rate_item)
-                  end
-                  if rating > best_rating then
-                     best_rating = rating
-                     if rating == 1 then
-                        return true
-                     end
-                  end
-               end
-            storage:eval_best_passing_item(item_filter_fn, is_max_rating_fn)
-            n.rated = n.rated + 1
-            if best_rating == 0 and reserved > 0 then
-               n.all_reserved = n.all_reserved + 1
-               report()
-            end
-            return best_rating
-         end
-   end
-   FRS.start_thinking = function(self, ai, entity, args)
-      ran()
-      local key = tostring(args.filter_fn) .. '|' .. tostring(args.owner_player_id) .. '|' .. tostring(args.ignore_consumers)
-      local storage_filter_fn = stonehearth.ai:filter_from_key('stonehearth:find_reachable_storage_containing_best_entity_type', key,
-                                                               make_storage_filter_fn(entity, args.filter_fn, args.owner_player_id, args.ignore_consumers))
-      ai:set_think_output({
-         storage_filter_fn = storage_filter_fn,
-         storage_rating_fn = make_storage_rating_fn(args.filter_fn, args.rating_fn, args.owner_player_id,
-                                                    args.description ~= 'stonehearth:loot:gold'),   -- (the coin chain needs no lease)
-      })
-   end
-   log('storage_rating_free: on (a storage whose matches are all reserved rates below one with a free match'
-         .. (took_v566 and '; another mod loaded first: ours replaced its fix of the same bug)' or ')'))
-end
 
 -- PATCH 41 (GAMEPLAY: timing; on by default, off: mods.stonehearth.stonehearth_expanded_storage_lease_wake = 0; catalogue C7) ------
 -- ACE's find_entity_type_in_storage (monkey_patches/ace_find_entity_type_in_storage_action.lua start_thinking 6-61) picks
@@ -5091,127 +4228,6 @@ local function fix_storage_lease_wake()
    end
    log('storage_lease_wake: on (a storage pick with every match reserved waits for a release instead of idling'
          .. (took_v1048 and '; another mod loaded first: ours replaced its fix of the same bug)' or ')'))
-end
-
--- PATCH 42 (GAMEPLAY; on by default, off: mods.stonehearth.stonehearth_expanded_restock_wake_on_space = 0; catalogue C10) ----------
--- ACE's restock director (services/server/inventory/restock_director.lua): items it could not place go to _failed_items
--- and are only offered again by a timer every 5 or 10 game minutes (_request_process_failed_items 577-604). Each storage
--- has a 'stonehearth:storage:fullness_changed' listener (_on_storage_added 472-481), but it acts only on "full" (cancel
--- that storage's errands); the "has room again" event (ace_storage_component.lua:661) is ignored, so items wait for the
--- timer though space is free. With the switch on, that listener (same slot, so ACE's storage-removed path and PATCH 11
--- still destroy it) keeps ACE's "full" branch and, on "has room again", re-offers the waiting items that pass that
--- storage's filter, as ACE does for a new storage (486-498); several such events in one tick are handled once, on the
--- next game loop. A stopped (rebooted) director does nothing.
-local RD_SPACE_FILE = 'stonehearth_ace/services/server/inventory/restock_director.lua'
-
-local function fix_restock_wake_on_space()
-   if not opted_in('stonehearth_expanded_restock_wake_on_space', 1) then
-      return 'off (mods.stonehearth.stonehearth_expanded_restock_wake_on_space = 0; default 1)'
-   end
-   local RD = radiant.mods.require('stonehearth.services.server.inventory.restock_director')
-   -- Another mod's copy (a speed fix of a
-   -- different problem) replaces _on_storage_removed, a function this patch does not change, only checks. The
-   -- replacement still destroys the removed storage's fullness listener where ACE's does, so the listener ours adds is
-   -- cleaned up as before. That mod first: _on_storage_removed may be its copy, and ours wraps ACE's _on_storage_added
-   -- (checked) as usual. Ours first: its pin on _on_storage_added finds ours and it skips itself (only a speed
-   -- loss).
-   local over_v1027 = type(RD) == 'table' and twin_holds(RD._on_storage_removed, 'v1021_wins.lua')
-   if type(RD) ~= 'table' or not same_span(RD._on_storage_added, RD_SPACE_FILE, 438, 505)
-         or not (over_v1027 or same_span(RD._on_storage_removed, RD_SPACE_FILE, 507, 527))
-         or not same_span(RD._on_item_added, RD_SPACE_FILE, 404, 436) or not same_span(RD._mark_ready_to_generate_new_errands, RD_SPACE_FILE, 394, 401) then
-      return 'RestockDirector is not the ACE 0.9.6.21b one (' .. RD_SPACE_FILE .. ':394-436, 438-527)'
-   end
-   local n = { events = 0, offered = 0 }
-   stonehearth_expanded_ace._restock_wake_on_space = n                  -- (offline test)
-   local ran = first_run('restock_wake_on_space')
-   local report = every_minute('restock_wake_on_space', function()
-      return string.format('%d "storage has room again" events; %d waiting items offered again at once (ACE: at the next 5-10 game min requeue)',
-            n.events, n.offered)
-   end)
-   local function process(self)
-      self._stonehearth_expanded_space_timer = nil
-      local keys = rawget(self, '_stonehearth_expanded_space_keys')
-      self._stonehearth_expanded_space_keys = nil
-      if not self._started or keys == nil then
-         return
-      end
-      local offer = {}
-      for key in pairs(keys) do
-         local entry = self._storages_by_filter[key]
-         if entry then
-            local filter_fn = entry.filter_fn
-            for item_id, item in pairs(self._reconsidering_items) do
-               if not offer[item_id] and stonehearth.ai:fast_call_filter_fn(filter_fn, item) then
-                  offer[item_id] = { 'reconsidering', item }
-               end
-            end
-            for item_id, item in pairs(self._failed_items) do
-               if not offer[item_id] and stonehearth.ai:fast_call_filter_fn(filter_fn, item) then
-                  offer[item_id] = { 'failed', item }
-               end
-            end
-         end
-      end
-      local count = 0
-      for item_id, o in pairs(offer) do                    -- (as restock_director.lua:486-498)
-         if o[1] == 'reconsidering' then
-            self._reconsidering_items[item_id] = nil
-         else
-            self._failed_items[item_id] = nil
-         end
-         self:_on_item_added(o[2])
-         count = count + 1
-      end
-      if count > 0 then
-         n.offered = n.offered + count
-         report()
-         self:_mark_ready_to_generate_new_errands()
-      end
-   end
-   local function room_again(self, key)
-      ran()
-      n.events = n.events + 1
-      if not self._started then
-         return
-      end
-      local keys = rawget(self, '_stonehearth_expanded_space_keys')
-      if keys == nil then
-         keys = {}
-         self._stonehearth_expanded_space_keys = keys
-      end
-      keys[key] = true
-      if rawget(self, '_stonehearth_expanded_space_timer') == nil then
-         self._stonehearth_expanded_space_timer = radiant.on_game_loop_once('stonehearth_expanded_ace restock room again', function()
-               process(self)
-            end)
-      end
-   end
-   local ace_added = RD._on_storage_added
-   RD._on_storage_added = function(self, storage_entity)
-      local r = ace_added(self, storage_entity)
-      local storage_id = storage_entity:get_id()
-      local key = self._storage_filters[storage_id]
-      local entry = key and self._storages_by_filter[key]
-      local old = entry and entry.fullness_listeners[storage_id]
-      if old then
-         old:destroy()
-         entry.fullness_listeners[storage_id] = radiant.events.listen(storage_entity, 'stonehearth:storage:fullness_changed', function(is_full)
-               if is_full then
-                  -- ACE's listener (restock_director.lua:473-480): cancel the errands for this storage
-                  for errand_id, errand in pairs(self._errands) do
-                     if errand.storage == storage_entity then
-                        self:_on_errand_failed(errand_id)
-                     end
-                  end
-               else
-                  room_again(self, key)
-               end
-            end)
-      end
-      return r
-   end
-   log('restock_wake_on_space: on (a storage that has room again offers the waiting items at once'
-         .. (over_v1027 and '; another mod\'s copy holds _on_storage_removed (v1021_wins.lua, another bug))' or ')'))
 end
 
 -- PATCH 43 (timing; on by default, off: mods.stonehearth.stonehearth_expanded_restock_watchdog_spread = 0; catalogue C9) ----------
@@ -5406,10 +4422,12 @@ local function fix_best_item_consistent()
 end
 
 -- PATCH 46 (GAMEPLAY: closes an exploit; on by default, off: mods.stonehearth.stonehearth_expanded_consumable_use_once = 0; E12) ---
--- ACE's use_equipped_consumable_action.lua run (124-136) applies the consumable (use_consumable), plays its use effect,
--- and only then destroys it. A save made during that animation keeps the item in the equipment slot with its effect
--- already applied, so after loading it is used again. With the switch on the item is destroyed right after it was
--- applied, before the animation (which then plays without the item in the slot).
+-- ACE's use_equipped_consumable_action.lua run (124-135; 124-136 before 0.9.6.23b) applies the consumable (use_consumable),
+-- plays its use effect, and only then destroys it. A save made during that animation keeps the item in the equipment slot
+-- with its effect already applied, so after loading it is used again. With the switch on the item is destroyed right after
+-- it was applied, before the animation (which then plays without the item in the slot). What is used is ACE 0.9.6.23b's
+-- choice: the item the action became ready for, if it still exists and its use test still passes (our own check for that,
+-- PATCH 207, is gone: ACE has it now; this copy brings it to an older ACE too).
 local UEC_ACE_FILE = 'stonehearth_ace/ai/actions/use_equipped_consumable_action.lua'
 
 local function fix_consumable_use_once()
@@ -5418,29 +4436,22 @@ local function fix_consumable_use_once()
    end
    local UEC = load_action({ 'stonehearth_ace:actions:use_equipped_consumable', UEC_ACE_FILE })
    local okl, ConsumablesLib = pcall(radiant.mods.require, 'stonehearth.ai.lib.consumables_lib')
-   -- With another mod loaded first (the game session) the slot holds its fix of the same bug (which pins ACE's run
-   -- itself), or its ready check (PATCH 207's twin; no pin) over it. Ours is a full copy
-   -- and takes the slot (D.0: ours runs): over the first alone; over the ready check only while PATCH 207 is on (it then goes around
-   -- this copy; ACE's file is checked as 207 does, ACE's run being gone from the slot). With PATCH 207 off, its ready check keeps
-   -- the slot (that mod's ready check of a bug ours is off for). Until 2026-12-12 this fix stood down in every game with that mod
-   -- (PATCH 207 then took the slot with its own copy in this order).
+   -- With another mod loaded first (the game session) the slot can hold its fix of the same bug, or its ready check over it
+   -- (the one ACE 0.9.6.23b has itself). Ours is a full copy with both and takes the slot (D.0: ours runs); over the ready
+   -- check ACE's run cannot be seen, so ACE's version and the function next to it are checked instead.
    local took
    if type(UEC) ~= 'table' then
-      return 'UseEquippedConsumable is not the ACE 0.9.6.21b one (' .. UEC_ACE_FILE .. ':124-136)'
+      return 'UseEquippedConsumable not found'
    elseif twin_holds(UEC.run, 'v608_potiononce.lua') then
       took = 'another mod loaded first: ours replaced its fix of the same bug'
    elseif twin_holds(UEC.run, 'v1486_potioncheck.lua') then
-      if not opted_in('stonehearth_expanded_consumable_ready_check', 1) then
-         return twin_watch.add('consumable_use_once', 'UseEquippedConsumable:run', 'v1486_potioncheck.lua',
-               function() return UEC.run end)
-      end
       local v = ace_version()
-      if not v or (compare_versions(v, '0.9.6.23') or 1) > 0 or not same_span(UEC._destroy_listeners, UEC_ACE_FILE, 113, 122) then
-         return 'another mod\'s ready check holds UseEquippedConsumable:run and this ACE (' .. tostring(v) .. ') is not 0.9.6.23 or older: ACE\'s run cannot be checked'
+      if not v or (compare_versions(v, '0.9.6.23b') or 1) > 0 or not same_span(UEC._destroy_listeners, UEC_ACE_FILE, 113, 122) then
+         return 'another mod\'s ready check holds UseEquippedConsumable:run and this ACE (' .. tostring(v) .. ') is not 0.9.6.23b or older: ACE\'s run cannot be checked'
       end
-      took = 'another mod loaded first: ours replaced its fixes in that slot (PATCH 207 goes around ours)'
-   elseif not same_span(UEC.run, UEC_ACE_FILE, 124, 136) then
-      return 'UseEquippedConsumable is not the ACE 0.9.6.21b one (' .. UEC_ACE_FILE .. ':124-136)'
+      took = 'another mod loaded first: ours replaced its fixes in that slot'
+   elseif not same_span(UEC.run, UEC_ACE_FILE, 124, 135, 124, 136) then
+      return 'UseEquippedConsumable is not the ACE 0.9.6.21b-0.9.6.23b one (' .. UEC_ACE_FILE .. ':124-135 / 124-136)'
    end
    if not okl or type(ConsumablesLib) ~= 'table' or type(ConsumablesLib.use_consumable) ~= 'function' then
       return 'ConsumablesLib not found'
@@ -5451,10 +4462,9 @@ local function fix_consumable_use_once()
    local report = every_minute('consumable_use_once', function()
       return string.format('%d equipped consumables used and removed before their animation (ACE: after it)', n.used)
    end)
-   UEC.run = function(self, ai, entity, args)                     -- ACE 124-136, the destroy moved before the effect
-      local equipment_comp = entity:get_component('stonehearth:equipment')
-      local consumable = equipment_comp and equipment_comp:get_item_in_slot('consumable')
-      if consumable then
+   UEC.run = function(self, ai, entity, args)                     -- ACE 124-135, the destroy moved before the effect
+      local consumable = self._equipped_consumable
+      if self._ready and consumable and consumable:is_valid() and self._recheck_fn and self._recheck_fn() then
          if ConsumablesLib.use_consumable(consumable, entity, entity) then
             ran()
             local data = ConsumablesLib.get_consumable_data(consumable)
@@ -5468,7 +4478,6 @@ local function fix_consumable_use_once()
          end
       end
    end
-   stonehearth_expanded_ace._consumable_use_once_run = UEC.run          -- (PATCH 207 goes around this copy)
    log('consumable_use_once: on (an equipped consumable is removed before its use animation' .. (took and ('; ' .. took) or '') .. ')')
 end
 
@@ -6129,53 +5138,6 @@ local function fix_jungle_day_repeat()
       return r
    end
    log('jungle_day_repeat: on (a Jungle Day picked again the next day gives that day\'s weather its 3x crop growth too)')
-end
-
--- PATCH 54 (exact; opt-in) -----------------------------------------------------------------------------------------------
--- Forum cross-check (docs\forum_dev_notes.md 2b #12). ACE's own encounter script data/gm/campaigns/game_events/arcs/trigger/
--- game_events/encounters/add_lone_wanderer.lua keeps the fallback spawn spot in a plain field, set only in
--- _find_spawn_location (:71-78, from start). The searcher it makes is saved and resumes after a load, and its callback
--- (:35-45) then checks are_strictly_connected(location, nil, 0) (:64) or, on 'abort', places the wanderer at nil (:41).
--- With mods.stonehearth_expanded_bugfix.immigrant_fallback_restore = true (the same key as stonehearth_expanded_bugfix's stock add_citizen part), a
--- callback that finds no fallback spot first works it out with ACE's own _get_fallback_spawn_location (:23-33), as
--- _find_spawn_location does; then ACE's callback runs unchanged. With the field set nothing changes.
-local WANDERER_FILE = 'stonehearth_ace/data/gm/campaigns/game_events/arcs/trigger/game_events/encounters/add_lone_wanderer.lua'
-
-local function fix_wanderer_fallback_restore()
-   local okc, mode = true, flag('mods.stonehearth_expanded_bugfix.immigrant_fallback_restore', true)
-   if not okc or mode ~= true then
-      return 'off (mods.stonehearth_expanded_bugfix.immigrant_fallback_restore = false; default true)'
-   end
-   local ok, W = pcall(radiant.mods.load_script, WANDERER_FILE)
-   if not ok or type(W) ~= 'table' then
-      return 'AddLoneWanderer not found'
-   end
-   -- With another mod loaded first (the game session): its fix of the same bug wraps
-   -- _find_spawn_location (it also saves the spot in its own save field) and _find_location_callback; ours goes over the
-   -- callback and works the spot out first, so its own restore finds it set (D.0: ours runs). The result is the
-   -- same spot: ACE's _get_fallback_spawn_location has no random part (the town's landing spot, then a terrain search
-   -- from there), so only a terrain change at that spot since the save could give another. Ours first: its fix skips.
-   local over_v1193 = twin_holds(W._find_location_callback, 'v1193_wandererfallback.lua')
-   if not (over_v1193 or same_span(W._find_location_callback, WANDERER_FILE, 35, 45)) or not same_span(W._get_fallback_spawn_location, WANDERER_FILE, 23, 33)
-         or not (same_span(W._find_spawn_location, WANDERER_FILE, 71, 78) or twin_holds(W._find_spawn_location, 'v1193_wandererfallback.lua')) then
-      return 'AddLoneWanderer is not ACE 0.9.6.21b\'s (add_lone_wanderer.lua:23-45, 71-78)'
-   end
-   local ace_cb = W._find_location_callback
-   local n = 0
-   W._find_location_callback = function(self, op, location)
-      if self._fallback_location == nil and self._sv and self._sv.player_id and (op == 'check_location' or op == 'abort') then
-         self._fallback_location = self:_get_fallback_spawn_location()   -- as _find_spawn_location does (:72)
-         n = n + 1
-         stonehearth_expanded_ace._wanderer_fallback_restore = n     -- (offline test)
-         if n == 1 or n % 100 == 0 then
-            log(string.format('wanderer_fallback_restore: a lone wanderer search resumed after a load; its fallback spawn spot was worked out again (%s; %d times)',
-                  tostring(self._fallback_location), n))
-         end
-      end
-      return ace_cb(self, op, location)                                -- ACE's callback, unchanged
-   end
-   log('wanderer_fallback_restore: on (a lone wanderer search resumed after a load gets its fallback spawn spot back'
-         .. (over_v1193 and '; another mod loaded first: its fix stays under ours and finds the spot set)' or ')'))
 end
 
 -- PATCH 55 (error path; opt-in) ------------------------------------------------------------------------------------------
@@ -6969,7 +5931,7 @@ end
 -- in a save are left as they are (their job reports max level, so they get no more XP); the repair is a separate choice.
 -- How: for the length of one add_exp call the component gets its own level_up field (found before the class method), which
 -- calls ACE's level_up (162-249) unless the job is maxed; the field is removed again on every exit path.
--- With another mod (comparison B1): its twin of PATCH 206 wraps ACE's level_up (it checks ACE's 162-249 before it wraps).
+-- With another mod (comparison B1): its level titles fix wraps ACE's level_up (it checks ACE's 162-249 before it wraps).
 -- When that mod applied first, its wrapper in the slot is accepted; the field above calls the class's level_up as it is at
 -- that moment, so in either order both run: that wrapper around ACE's level-up, and no level-up past the cap. (Before,
 -- this refused that wrapper, and on such boots nobody capped the level.) Any other function there still stands it down.
@@ -7170,7 +6132,7 @@ end
 --  - it decides only between foods that already rate the same: two different ACE ratings are at least 0.1 / 6 = 0.0167
 --    apart (the x 1.1 preference step), and the tie-break adds at most 0.0003;
 --  - a rating of 1 or more is left as it is (it still ends the search at once);
---  - storages, rated by their best food (ACE / PATCH 40 storage rating), follow.
+--  - storages, rated by their best food (ACE's storage rating), follow.
 local EATING_ACE_FILE = 'stonehearth_ace/monkey_patches/ace_eating_lib.lua'
 local FOOD_QUALITY_STEP = 0.0001
 local function fix_food_quality_first()
@@ -7235,7 +6197,7 @@ local LATE_FIXES = {}
 -- as "all taken": in rain a sponge then gets its full rate from a puddle that loses nothing, water from nothing. ACE
 -- makes rain a water source only on purpose elsewhere (rainfall-based sponges fill in rain, unsheltered), so that 0 is
 -- taken as a slip, not a design (user rule 2026-11-26: "if ACE is correct then do ACE's way"; it is not here): a 0 in
--- rain is answered "nothing taken" too. Same line span in both versions. Reported to ACE (docs\ace_discord_0.9.6.22).
+-- rain is answered "nothing taken" too. Same line span in all versions up to 0.9.6.23b (which still returns 0). Reported to ACE (docs\ace_discord_0.9.6.22).
 do   -- PATCH 98: its locals stay in this block (the main chunk may hold at most 200 locals)
 local WATER_ACE_FILE = 'stonehearth_ace/monkey_patches/ace_water_component.lua'
 
@@ -7262,6 +6224,14 @@ local function fix_water_rain_evaporate()
    local report = every_minute('water_rain_evaporate', function()
       return string.format('%d sponge / pump draws from a puddle in rain answered "nothing taken" (ACE 0.9.6.21b: a script error each; 0.9.6.22: "all taken", water from nothing)', n.rain)
    end)
+   local function raining()                                          -- as ACE asks (0.9.6.23b: the service; before: the weather)
+      local weather = stonehearth.weather
+      if type(weather.is_rain) == 'function' then
+         return weather:is_rain()
+      end
+      local now = weather:get_current_weather()
+      return now ~= nil and now:is_rain()
+   end
    local function install(ace_evaporate)
       WC.evaporate = function(self, amount, ...)
          if amount == nil then
@@ -7271,7 +6241,7 @@ local function fix_water_rain_evaporate()
          -- 0.9.6.21b answers nothing in rain, 0.9.6.22 answers 0 (its rain branch returns before taking anything, and 0
          -- reads as "all taken"); either way the puddle was not touched: nothing taken. Outside rain a 0 is ACE's real
          -- "all taken" and is passed on.
-         if left == nil or (left == 0 and stonehearth.weather:get_current_weather():is_rain()) then
+         if left == nil or (left == 0 and raining()) then
             ran()
             n.rain = n.rain + 1
             report()
@@ -8422,10 +7392,10 @@ local function fix_combat_probe_kite()
    -- (a start / stop already there is accepted only from stonehearth_expanded_bugfix kite_finish, which chains ours too)
    local prev_start = type(KITE) == 'table' and rawget(KITE, 'start') or nil
    local prev_stop = type(KITE) == 'table' and rawget(KITE, 'stop') or nil
-   if type(KITE) ~= 'table' or not same_span(KITE.start_thinking, KITE_ACE_FILE, 16, 45)
-         or not same_span(KITE._choose_destination, KITE_ACE_FILE, 47, 91)
+   if type(KITE) ~= 'table' or not same_span(KITE.start_thinking, KITE_ACE_FILE, 16, 45, 16, 50)
+         or not same_span(KITE._choose_destination, KITE_ACE_FILE, 47, 91, 52, 96)
          or ((prev_start ~= nil or prev_stop ~= nil) and not rawget(KITE, '_shexp_kite_finish')) then
-      return 'CombatIdleKite is not ACE 0.9.6.21b-0.9.6.22c\'s (' .. KITE_ACE_FILE .. ':16-45, 47-91, no start / stop)'
+      return 'CombatIdleKite is not ACE 0.9.6.21b-0.9.6.23b\'s (' .. KITE_ACE_FILE .. ':16-50, 47-96, no start / stop)'
    end
    local terrain = radiant.terrain
    if type(terrain) ~= 'table' or type(terrain.get_direct_path_end_point) ~= 'function' then
@@ -8991,10 +7961,10 @@ local function fix_kite_path_grid_ace()
    -- otherwise) wraps start_thinking, which only calls the destination function ours
    -- replaces; accepted, both run (until 2026-12-12 it made this fix stand down in every game with that mod).
    local over_v1538 = twin_holds(think, 'v1538_kiteloc.lua')
-   local think_ok = same_span(think, KITE_GRID_FILE, 16, 45) or (type(cp) == 'table' and think ~= nil and think == cp.kite_think) or over_v1538
-   local choose_ok = same_span(choose, KITE_GRID_FILE, 47, 91) or (type(cp) == 'table' and choose ~= nil and choose == cp.kite_choose)
+   local think_ok = same_span(think, KITE_GRID_FILE, 16, 45, 16, 50) or (type(cp) == 'table' and think ~= nil and think == cp.kite_think) or over_v1538
+   local choose_ok = same_span(choose, KITE_GRID_FILE, 47, 91, 52, 96) or (type(cp) == 'table' and choose ~= nil and choose == cp.kite_choose)
    if not (think_ok and choose_ok) then
-      return 'CombatIdleKite is not ACE 0.9.6.21b-0.9.6.22c\'s (' .. KITE_GRID_FILE .. ':16-45, 47-91) or PATCH 111\'s wrappers of it'
+      return 'CombatIdleKite is not ACE 0.9.6.21b-0.9.6.23b\'s (' .. KITE_GRID_FILE .. ':16-50, 47-96) or PATCH 111\'s wrappers of it'
    end
    local report = every_minute('kite_path_grid_ace', function()
       return string.format('%d kite checks so far between whole blocks (%d with the unit or target off the grid, %d on the same block: as before)',
@@ -9533,190 +8503,6 @@ local function fix_projectile_offworld_target()
    log('projectile_offworld_target: on (a projectile waits while its target is out of the world, instead of a script error on every game loop)')
 end
 LATE_FIXES.projectile_offworld_target = fix_projectile_offworld_target
-end
-
--- PATCH 118 (error path; on unless mods.stonehearth.stonehearth_expanded_fish_trap_setup_destroyed = 0) -----
--- ACE's FishTrapComponent:_perform_server_setup (components/fish_trap/fish_trap_component.lua:43-75; it runs when a placed
--- trap gets its parent) looks for its water (recheck_water_entity, :61). With no water in front of it, or none left in
--- its square, _update_water_region destroys the trap entity (:421), and the setup goes on with the destroyed entity:
--- get_component on it is a script error, and the transform listener it would add belongs to nothing. Now the setup stops
--- right there when the trap is gone (its destroy has already taken down the season listener). The rest is ACE's text
--- line for line; the same lines in ACE 0.9.6.21b-0.9.6.22c.
-do   -- PATCH 118: its locals stay in this block (the main chunk may hold at most 200 locals)
-local FISH_TRAP_ACE_FILE = 'stonehearth_ace/components/fish_trap/fish_trap_component.lua'
-
-local function fix_fish_trap_setup_destroyed()
-   if not opted_in('stonehearth_expanded_fish_trap_setup_destroyed', 1) then
-      return 'off (mods.stonehearth.stonehearth_expanded_fish_trap_setup_destroyed = 0; default 1)'
-   end
-   local okr, FTC = pcall(radiant.mods.require, 'stonehearth_ace.components.fish_trap.fish_trap_component')
-   if not okr or type(FTC) ~= 'table' then
-      return 'FishTrapComponent not found'
-   end
-   -- With another mod loaded (it installs first, 5a543958): its fix of the same bug (the same edit in its own copy of ACE's body)
-   -- holds the slot. Ours is a full copy of ACE's function with the fix and never calls the
-   -- one under it, so it takes the slot (D.0: ours runs, that fix is never called). This is ACE's own component, which that mod
-   -- wraps in place, so ACE's function cannot be checked apart: that fix's own pin (ACE's span and a hash of its body)
-   -- stands for it. A fix of another bug in the same file holds another slot and stays; others are reached
-   -- through self. Until 2026-12-12 ours stood down for that fix.
-   local took_v1282 = twin_holds(FTC._perform_server_setup, 'v1282_stab.lua')
-   if not took_v1282 and not same_span(FTC._perform_server_setup, FISH_TRAP_ACE_FILE, 43, 75) then
-      return 'FishTrapComponent:_perform_server_setup is not the ACE 0.9.6.21b-0.9.6.22c one (' .. FISH_TRAP_ACE_FILE .. ':43-75)'
-   end
-   local n = { gone = 0 }
-   stonehearth_expanded_ace._fish_trap_setup_destroyed = n                  -- (offline test)
-   local ran = first_run('fish_trap_setup_destroyed')
-   local report = every_minute('fish_trap_setup_destroyed', function()
-      return string.format('%d fish traps without water stopped their setup after removing themselves (ACE: a script error each)', n.gone)
-   end)
-   -- ACE 43-75
-   FTC._perform_server_setup = function(self)
-      self:_destroy_parent_listener()
-
-      local biome = stonehearth.world_generation:get_biome_alias()
-      local settings = radiant.shallow_copy(self._json)
-
-      local biome_settings = biome and settings.biomes and (settings.biomes[biome] or settings.biomes['*'])
-      if biome_settings then
-         settings.biomes = nil
-         radiant.util.merge_into_table(settings, biome_settings)
-      end
-      self._biome_settings = settings
-
-      self._season_listener = radiant.events.listen(stonehearth.seasons, 'stonehearth:seasons:changed', function()
-            self:_update_settings_for_season()
-            self:_recalc_effective_water_volume()
-         end)
-      self:_update_settings_for_season()
-      self:recheck_water_entity(true)
-
-      if not self._entity:is_valid() then                          -- [stonehearth_expanded] no water: the trap removed itself
-         ran()
-         n.gone = n.gone + 1
-         report()
-         return
-      end
-
-      if not self._entity:get_component('stonehearth:ghost_form') then
-         self._transform_listener = radiant.events.listen(self._entity, 'stonehearth_ace:on_transformed', function()
-            self:reset_trap()
-         end)
-
-         if self._is_create then
-            self:reset_trap()
-         else
-            self:_drop_trap()
-            self:_run_trip_effects()
-         end
-      end
-   end
-   log('fish_trap_setup_destroyed: on (a fish trap that removes itself for lack of water stops its setup)'
-         .. (took_v1282 and '; with another mod\'s fix present: ours replaced its fix of the same bug (v1282_stab.lua) in the slot' or ''))
-end
-LATE_FIXES.fish_trap_setup_destroyed = fix_fish_trap_setup_destroyed
-end
-
--- PATCH 119 (error path; on unless mods.stonehearth.stonehearth_expanded_harvest_crop_gone_ace = 0) --
--- ACE's HarvestCropAdjacent:_harvest_one_time (monkey_patches/ace_harvest_crop_adjacent.lua:45-129, mixed into the stock
--- action) plays the harvest animation (:59) and then reads the crop again without a check (:61-66): the stock run has
--- unprotected the crop (harvest_crop_adjacent.lua:134), so a crop destroyed during the animation (its field removed,
--- the field's crop changed) is a script error there, and a crop that is no longer the one at that spot would be harvested
--- from the field by the old crop's count. Now, when after the animation the crop is gone or is not the field's crop at
--- that spot any more, nothing is harvested and the harvest loop ends, as stonehearth_expanded_bugfix harvest_crop_gone
--- does for stock (run's own end: the hand was not full, so nothing is dropped). The rest is ACE's text (its commented-out
--- lines 82-128 left out); the same lines in ACE 0.9.6.21b-0.9.6.22c.
-do   -- PATCH 119: its locals stay in this block (the main chunk may hold at most 200 locals)
-local HARVEST_ACE_FILE = 'stonehearth_ace/monkey_patches/ace_harvest_crop_adjacent.lua'
-
-local function fix_harvest_crop_gone_ace()
-   if not opted_in('stonehearth_expanded_harvest_crop_gone_ace', 1) then
-      return 'off (mods.stonehearth.stonehearth_expanded_harvest_crop_gone_ace = 0; default 1)'
-   end
-   local okr, HCA = pcall(radiant.mods.require, 'stonehearth.ai.actions.harvest_crop_adjacent')
-   if not okr or type(HCA) ~= 'table' then
-      return 'HarvestCropAdjacent not found'
-   end
-   -- With another mod loaded (it installs first, 5a543958): its fix of the same bug (in its own copy of ACE's body)
-   -- holds the slot over ACE's function. Ours is a full copy of ACE's function with
-   -- the fix and never calls the one under it, so it takes the slot (D.0: ours runs, that fix is never called; no fix of that mod
-   -- for another bug is in this slot: its others hold other methods, reached through self). ACE's own function is
-   -- then checked in ACE's module. Until 2026-12-12 ours stood down for that fix.
-   local ace_fn = HCA._harvest_one_time
-   local took_v1464 = twin_holds(ace_fn, 'v1464_harvestguard.lua')
-   if took_v1464 then
-      local okm, ACEH = pcall(radiant.mods.require, 'stonehearth_ace.monkey_patches.ace_harvest_crop_adjacent')
-      ace_fn = okm and type(ACEH) == 'table' and rawget(ACEH, '_harvest_one_time') or nil
-   end
-   if not same_span(ace_fn, HARVEST_ACE_FILE, 45, 129) then
-      return 'HarvestCropAdjacent:_harvest_one_time is not the ACE 0.9.6.21b-0.9.6.22c one (' .. HARVEST_ACE_FILE .. ':45-129)'
-   end
-   local n = { gone = 0 }
-   stonehearth_expanded_ace._harvest_crop_gone_ace = n                    -- (offline test)
-   local ran = first_run('harvest_crop_gone_ace')
-   local report = every_minute('harvest_crop_gone_ace', function()
-      return string.format('%d harvests found their crop gone after the animation and stopped (ACE: a script error, or another crop harvested)', n.gone)
-   end)
-   local function crop_still_here(self)
-      local crop = self._crop
-      if crop == nil or not crop:is_valid() then
-         return false
-      end
-      -- (2026-12-12) still valid and on its tile but without its stonehearth:crop component: ACE's
-      -- _get_actual_spawn_count (ace_harvest_crop_adjacent.lua:148) would index that missing component; not harvested
-      if crop:get_component('stonehearth:crop') == nil then
-         return false
-      end
-      local ok, at = pcall(function() return self._farmer_field:crop_at(self._location) end)
-      return ok and at == crop
-   end
-   -- ACE 45-81
-   HCA._harvest_one_time = function(self, ai, entity)
-      assert(self._crop and self._crop:is_valid())
-
-      local carrying = radiant.entities.get_carrying(entity)
-
-      -- make sure we can pick up more of the crop
-      if carrying then
-         if not self:_can_carry_more(entity, carrying) then
-            return false
-         end
-      end
-
-      -- all good!  harvest once
-      radiant.entities.turn_to_face(entity, self._crop)
-      ai:execute('stonehearth:run_effect', { effect = 'fiddle' })
-
-      if not crop_still_here(self) then                            -- [stonehearth_expanded] gone during the animation
-         ran()
-         n.gone = n.gone + 1
-         report()
-         return false
-      end
-
-      local crop_uri = self._crop:get_uri()
-      local crop_comp = self._crop:get_component('stonehearth:crop')
-      local is_megacrop = crop_comp and crop_comp:is_megacrop()
-
-      local harvest_count = self:_get_actual_spawn_count(entity)
-      local result = self._farmer_field:try_harvest_crop(entity, self._location.x - self._origin.x + 1, self._location.z - self._origin.z + 1, harvest_count)
-
-      if result then
-         if is_megacrop then
-            local megacrop_data = radiant.entities.get_entity_data(self._crop, 'stonehearth_ace:megacrop') or {}
-            if megacrop_data.effect then
-               ai:execute('stonehearth:run_effect', { effect = megacrop_data.effect })
-            end
-         end
-
-         --Fire the event that describes the harvest
-         radiant.events.trigger(entity, 'stonehearth:harvest_crop', {crop_uri = crop_uri})
-         return true
-      end
-   end
-   log('harvest_crop_gone_ace: on (a crop gone during the harvest animation is not harvested)'
-         .. (took_v1464 and '; with another mod\'s fix present: ours replaced its fix of the same bug (v1464_harvestguard.lua) in the slot' or ''))
-end
-LATE_FIXES.harvest_crop_gone_ace = fix_harvest_crop_gone_ace
 end
 
 -- PATCH 120 (error path; on unless mods.stonehearth.stonehearth_expanded_water_top_layer_height_ace = 0)
@@ -10318,190 +9104,6 @@ end
 
 -- [batch 2a-2c: blocks above this line]
 
--- PATCH 150 (GAMEPLAY: behaviour, needs play test; on by default, off: mods.stonehearth.stonehearth_expanded_building_demolish_exact_stacks = 0)
--- ---------------------------------------------------------------------------------------------
--- Demolishing a started building gives its banked material back: ACE's BuildingDestructionJob:start
--- (ace_building_destruction_job.lua:7-26) makes items of each material's default resource for the banked count in
--- _create_banked_resource_entities (28-49) and spills them at the delivery area. Its loop (39-43) makes whole items until
--- the count is covered, so the last item holds a full stack whatever is left: 48 banked thatch come back as one bale of
--- 120, 10 wood as a 60-stack (material made from nothing, again at every demolish). Fixed as PATCH 36 does it for a
--- finished building: full items, and the last one holds exactly the stacks left (set_stacks). An item without stacks
--- counts as one (ACE raises there). The same function in ACE 0.9.6.21b, 0.9.6.22, 0.9.6.22b and 0.9.6.22c; the spill
--- and the bank's destruction stay ACE's.
-do   -- PATCH 150: its locals stay in this block (the main chunk may hold at most 200 locals)
-local DEMOLISH_FILE = 'stonehearth_ace/monkey_patches/ace_building_destruction_job.lua'
-
-local function fix_building_demolish_exact_stacks()
-   if not opted_in('stonehearth_expanded_building_demolish_exact_stacks', 1) then
-      return 'off (mods.stonehearth.stonehearth_expanded_building_demolish_exact_stacks = 0; default 1)'
-   end
-   local okr, BDJ = pcall(radiant.mods.require, 'stonehearth.components.building2.building_destruction_job')
-   -- With another mod loaded (it installs first, 5a543958): its fix of the same bug holds the slot
-   -- with a wrapper over its own copy of ACE's body. Ours is a full copy of ACE's function with the fix and never calls
-   -- the one under it, so it takes the slot (D.0: ours runs, that fix is never called; no fix of that mod for another bug is
-   -- in this slot, its related fix sits in another slot). ACE's own function is then checked in ACE's module. Until 2026-12-12
-   -- ours stood down for that fix. (It also rounds a fractional banked count up; in ACE the count is always whole.)
-   local ace_fn = okr and type(BDJ) == 'table' and BDJ._create_banked_resource_entities or nil
-   local took_v1348 = twin_holds(ace_fn, 'v1348_trade.lua')
-   if took_v1348 then
-      local okm, ACEB = pcall(radiant.mods.require, 'stonehearth_ace.monkey_patches.ace_building_destruction_job')
-      ace_fn = okm and type(ACEB) == 'table' and rawget(ACEB, '_create_banked_resource_entities') or nil
-   end
-   if not okr or type(BDJ) ~= 'table' or not same_span(ace_fn, DEMOLISH_FILE, 28, 49) then
-      return 'BuildingDestructionJob._create_banked_resource_entities is not ACE 0.9.6.21b-0.9.6.22c\'s (' .. DEMOLISH_FILE .. ':28-49)'
-   end
-   local n = { items = 0, trimmed = 0, saved = 0 }
-   stonehearth_expanded_ace._building_demolish_exact_stacks = n          -- (offline test)
-   local ran = first_run('building_demolish_exact_stacks')
-   local told = every_minute('building_demolish_exact_stacks', function()
-         return string.format('%d last item(s) cut to the banked count: %d stacks not made from nothing (%d items made so far)',
-               n.trimmed, n.saved, n.items)
-      end)
-   BDJ._create_banked_resource_entities = function(self, banked_resources)
-      ran()
-      local player_id = radiant.entities.get_player_id(self._building_entity)
-      local items = {}
-      for material, resource in pairs(banked_resources) do
-         local num = resource.count
-         if num > 0 then
-            local resource_data = stonehearth.constants.resources[material]
-            local res = resource_data and resource_data.default_resource
-            if res then
-               while num > 0 do
-                  local item = radiant.entities.create_entity(res, { owner = player_id })
-                  items[item:get_id()] = item
-                  n.items = n.items + 1
-                  local stacks_comp = item:get_component('stonehearth:stacks')
-                  local full = stacks_comp and stacks_comp:get_stacks() or 1
-                  if full < 1 then
-                     full = 1                                       -- (never loops forever)
-                  end
-                  if stacks_comp and full > num then
-                     stacks_comp:set_stacks(num)                    -- the rest, exactly (ACE: a full item)
-                     n.trimmed, n.saved = n.trimmed + 1, n.saved + (full - num)
-                     told()
-                     full = num
-                  end
-                  num = num - full
-               end
-            end
-         end
-      end
-      return items
-   end
-   log('building_demolish_exact_stacks: on (a demolished building gives back exactly its banked material, the last item holds the rest)'
-         .. (took_v1348 and '; with another mod\'s fix present: ours replaced its fix of the same bug (v1348_trade.lua) in the slot' or ''))
-end
-LATE_FIXES.building_demolish_exact_stacks = fix_building_demolish_exact_stacks
-end
-
--- PATCH 151 (GAMEPLAY: behaviour, needs play test; on by default, off: mods.stonehearth.stonehearth_expanded_healer_clear_no_patient = 0)
--- ---------------------------------------------------------------------------------------------
--- ACE's FindHealableTargetObserver:_heal_target (ace_find_healable_target_observer.lua:43-101; 38-96 in 0.9.6.21b) gets
--- the best patient, or nil when nobody needs healing. Its early return "keep healing the combat patient, ignore a
--- non-combat one" (57-60: `current_target_in_combat and not target_in_combat`) is also true for nil (not
--- target_in_combat), so when the combat patient is healed up the healer keeps its heal task for a patient who needs
--- nothing and keeps the healed friend as its primary target; it looks for nobody else until that task ends some other way
--- (maybe one cause of the "cleric stuck" reports; PATCH 104 only ends a heal still running after 30 s). Fixed: that
--- return only for a real non-combat patient (`target and ...`); nil goes on as before ACE's change: the friendly primary
--- target is cleared and the task ends. Everything else is ACE's function, line for line (the same text in 0.9.6.21b to
--- 0.9.6.22c).
-do   -- PATCH 151: its locals stay in this block (the main chunk may hold at most 200 locals)
-local HEALER_FILE = 'stonehearth_ace/monkey_patches/ace_find_healable_target_observer.lua'
-
-local function fix_healer_clear_no_patient()
-   if not opted_in('stonehearth_expanded_healer_clear_no_patient', 1) then
-      return 'off (mods.stonehearth.stonehearth_expanded_healer_clear_no_patient = 0; default 1)'
-   end
-   local okr, FHT = pcall(radiant.mods.require, 'stonehearth.ai.observers.find_healable_target_observer')
-   -- With another mod loaded (it installs first, 5a543958): its fix of the same case holds
-   -- the slot over ACE's function. Ours is a full copy of ACE's function with the fix and never calls the one under it,
-   -- so it takes the slot (D.0: ours runs, that fix is never called; no fix of that mod for another bug is in this slot). ACE's own
-   -- function is then checked in ACE's module. Until 2026-12-12 ours stood down for that fix.
-   local ace_heal = okr and type(FHT) == 'table' and FHT._heal_target or nil
-   local took_v1487 = twin_holds(ace_heal, 'v1487_heal_release.lua')
-   if took_v1487 then
-      local okm, ACEF = pcall(radiant.mods.require, 'stonehearth_ace.monkey_patches.ace_find_healable_target_observer')
-      ace_heal = okm and type(ACEF) == 'table' and rawget(ACEF, '_heal_target') or nil
-   end
-   if not okr or type(FHT) ~= 'table' or not same_span(ace_heal, HEALER_FILE, 38, 96, 43, 101) then
-      return 'FindHealableTargetObserver._heal_target is not ACE 0.9.6.21b-0.9.6.22c\'s (' .. HEALER_FILE .. ':38-96 / 43-101)'
-   end
-   local n = { cleared = 0 }
-   stonehearth_expanded_ace._healer_clear_no_patient = n                -- (offline test)
-   local ran = first_run('healer_clear_no_patient')
-   local told = every_minute('healer_clear_no_patient', function()
-         return string.format('%d heal task(s) of a healed combat patient ended (ACE kept them)', n.cleared)
-      end)
-   FHT._heal_target = function(self, target)
-      self._log:info('setting target to %s', tostring(target))
-
-      -- in order to not have to override a bunch of other functions that deal with self._task and self._current_target,
-      -- only handle either combat or non-combat at a time; any combat target is prioritized over a non-combat target,
-      -- and if there's an active non-combat task, it will be canceled if a combat target is found
-      local target_in_combat = target and target:is_valid() and stonehearth.combat:is_in_combat(target)
-      local current_target_in_combat = self._current_target and self._current_target:is_valid() and stonehearth.combat:is_in_combat(self._current_target)
-
-      if self._task then
-         if target == self._current_target then
-            -- we're already healing that target, nothing to do
-            assert(target == self._task:get_args().target)
-            return
-         elseif target and current_target_in_combat and not target_in_combat then   -- [stonehearth_expanded] `target and`
-            -- we're currently healing a combat target, and we found a non-combat target, so ignore the new one
-            return
-         elseif not target and current_target_in_combat then
-            ran()                                                  -- (ACE returned here: no patient, the task stays)
-            n.cleared = n.cleared + 1
-            told()
-         end
-      end
-      local current_target = stonehearth.combat:get_primary_target(self._entity)
-      if current_target and current_target:is_valid() and not target then
-         -- if we are trying to clear the primary target but the primary target is not friendly
-         -- that target is set by the other target observer and we should leave it as is.
-         -- TODO(yshan): consolidate the target observers.
-         if stonehearth.player:are_entities_friendly(current_target, self._entity) then
-            stonehearth.combat:set_primary_target(self._entity, target)
-         end
-      elseif current_target ~= target and (not target or target_in_combat) then
-         stonehearth.combat:set_primary_target(self._entity, target)
-      end
-
-      if target ~= self._current_target then
-         self:_destroy_task()
-         self._current_target = target
-      end
-
-      if target and target:is_valid() then
-         assert(not self._task)
-         if target_in_combat then
-            self._task = self._entity:add_component('stonehearth:ai')
-                              :get_task_group('stonehearth:task_groups:solo:combat_unit_control')
-                              :create_task('stonehearth:combat:heal_after_cooldown', { target = target })
-         else
-            self._task = stonehearth.town:get_town(self._entity)
-                              :create_task_for_group('stonehearth:task_groups:healing',
-                                                     'stonehearth:combat:heal_after_cooldown',
-                                                     { target = target })
-         end
-
-         self._task:once()
-            :notify_completed(
-               function ()
-                  self._task = nil
-                  self:_check_for_target()
-               end
-            )
-            :start()
-      end
-   end
-   log('healer_clear_no_patient: on (a healer whose combat patient is healed up drops that heal task and looks for others)'
-         .. (took_v1487 and '; with another mod\'s fix present: ours replaced its fix of the same bug (v1487_heal_release.lua) in the slot' or ''))
-end
-LATE_FIXES.healer_clear_no_patient = fix_healer_clear_no_patient
-end
-
 -- PATCH 153 (GAMEPLAY: behaviour, needs play test; on by default, off: mods.stonehearth.stonehearth_expanded_maintain_auto_order_items = 0)
 -- ---------------------------------------------------------------------------------------------
 -- ACE's CraftOrderList:request_order_of (ace_craft_order_list.lua:382-404) makes the automatic order for a missing
@@ -10583,40 +9185,31 @@ end
 -- (ace_craft_order_list.lua:201-359) puts the real count back (268: `ingredient.count = ingredient.original_count or
 -- ingredient.count`), but only on the "auto-queue recipe dependencies" path: with that ACE setting off, add_order returns
 -- through insert_order before (252-254) and the order keeps the multiplied count: 50 coins become 2500, the crafter
--- waits for coins it can never collect and the order loops. Fixed: before ACE's add_order runs, the same reset as line
--- 268 (only where original_count differs), so both paths store the real count. With the setting on (ACE's default) the
--- result is the same as ACE's: nothing before line 268 reads the counts. add_order itself is ACE's (pinned; the same text
--- in 0.9.6.21b to 0.9.6.23).
--- Saved orders (2026-12-12, D.0): an order saved with the multiplied count (a save made before this fix, or with it off)
--- stays stuck after a load. CraftOrder:restore (ACE's, ace_craft_order.lua:24-36, the same in 0.9.6.21b to 0.9.6.23; a
--- loaded order runs it before activate, a new one never) now gets the same reset first and marks the order changed.
+-- waits for coins it can never collect and the order loops. With the setting on (ACE's default) the
+-- result was right. ACE 0.9.6.23b resets the counts before that return, so our part for new orders is gone.
+-- Saved orders (2026-12-12, D.0): an order saved with the multiplied count (a save made with an older ACE) stays stuck after
+-- a load. CraftOrder:restore (ACE's, ace_craft_order.lua:24-36, the same in 0.9.6.21b to 0.9.6.23b; a loaded order runs it
+-- before activate, a new one never) now gets that reset first and marks the order changed.
 -- With another mod: its fix of this bug wraps CraftOrder.activate without a pin and makes the same reset for every new and
--- loaded order. Ours runs first on both paths (every new order goes through add_order: insert_order's only callers are
--- add_order's two returns; a loaded one through restore, before activate), so that fix finds the counts already right and
--- changes nothing; it stays installed (no setting of that mod's is written).
+-- loaded order. Ours runs before it on a load, so that fix finds the counts already right and changes nothing; it stays
+-- installed (no setting of that mod's is written).
 do   -- PATCH 154: its locals stay in this block (the main chunk may hold at most 200 locals)
-local ADD_ORDER_FILE = 'stonehearth_ace/monkey_patches/ace_craft_order_list.lua'
 local RESTORE_FILE = 'stonehearth_ace/monkey_patches/ace_craft_order.lua'
 
 local function fix_auto_queue_off_counts()
    if not opted_in('stonehearth_expanded_auto_queue_off_counts', 1) then
       return 'off (mods.stonehearth.stonehearth_expanded_auto_queue_off_counts = 0; default 1)'
    end
-   local okr, COL = pcall(radiant.mods.require, 'stonehearth.components.workshop.craft_order_list')
-   if not okr or type(COL) ~= 'table' or not same_span(COL.add_order, ADD_ORDER_FILE, 201, 359) then
-      return 'CraftOrderList.add_order is not ACE 0.9.6.21b-0.9.6.23\'s (' .. ADD_ORDER_FILE .. ':201-359)'
-   end
    local okc, CO = pcall(radiant.mods.require, 'stonehearth.components.workshop.craft_order')
    if not okc or type(CO) ~= 'table' or not same_span(CO.restore, RESTORE_FILE, 24, 36) then
-      return 'CraftOrder.restore is not ACE 0.9.6.21b-0.9.6.23\'s (' .. RESTORE_FILE .. ':24-36)'
+      return 'CraftOrder.restore is not ACE 0.9.6.21b-0.9.6.23b\'s (' .. RESTORE_FILE .. ':24-36)'
    end
-   local ace_add_order, ace_restore = COL.add_order, CO.restore
-   local n = { reset = 0, loaded = 0 }
+   local ace_restore = CO.restore
+   local n = { loaded = 0 }
    stonehearth_expanded_ace._auto_queue_off_counts = n                  -- (offline test)
    local ran = first_run('auto_queue_off_counts')
    local told = every_minute('auto_queue_off_counts', function()
-         return string.format('%d ingredient count(s) of a new order and %d of a saved order put back to the recipe\'s count',
-               n.reset, n.loaded)
+         return string.format('%d ingredient count(s) of saved orders put back to the recipe\'s count', n.loaded)
       end)
    local function put_back(recipe)                       -- every ingredient with original_count back to it; the number changed
       local ingredients = type(recipe) == 'table' and recipe.ingredients
@@ -10624,7 +9217,7 @@ local function fix_auto_queue_off_counts()
       if type(ingredients) == 'table' then
          for _, ingredient in pairs(ingredients) do
             if type(ingredient) == 'table' and ingredient.original_count ~= nil and ingredient.count ~= ingredient.original_count then
-               ingredient.count = ingredient.original_count       -- as ACE's line 268, before its auto-queue-off return
+               ingredient.count = ingredient.original_count       -- as ACE's add_order does for a new one
                changed = changed + 1
             end
          end
@@ -10634,10 +9227,6 @@ local function fix_auto_queue_off_counts()
          told()
       end
       return changed
-   end
-   COL.add_order = function(self, player_id, recipe, condition, building, associated_orders)
-      n.reset = n.reset + put_back(recipe)
-      return ace_add_order(self, player_id, recipe, condition, building, associated_orders)
    end
    CO.restore = function(self, ...)
       local sv = rawget(self, '_sv')
@@ -10651,8 +9240,7 @@ local function fix_auto_queue_off_counts()
       end
       return ace_restore(self, ...)
    end
-   log('auto_queue_off_counts: on (an order keeps the recipe\'s ingredient counts also with "auto-queue recipe dependencies" off;'
-         .. ' a saved order is put right at load' .. (rawget(_G, OTHER_MOD) ~= nil and '; another mod\'s fix of this bug then finds nothing to change)' or ')'))
+   log('auto_queue_off_counts: on (a saved order with multiplied ingredient counts is put right at load' .. (rawget(_G, OTHER_MOD) ~= nil and '; another mod\'s fix of this bug then finds nothing to change)' or ')'))
 end
 LATE_FIXES.auto_queue_off_counts = fix_auto_queue_off_counts
 end
@@ -13150,48 +11738,72 @@ LATE_FIXES.skep_timer_saved = fix_skep_timer_saved
 end
 
 -- PATCH 193 (exact; on unless mods.stonehearth.stonehearth_expanded_restock_extra_items_compact = 0) ------------
--- ACE's restock errand (RestockDirector:_generate_next_errand, restock_director.lua 753-867; our PATCH 5 copy runs it)
+-- ACE's restock errand (RestockDirector:_generate_next_errand, restock_director.lua 753-867, 770-887 in 0.9.6.23b; lines below: 0.9.6.22)
 -- trims the nearby items it found for the errand by setting list slots to nil inside the loop (:824-831): invalid ones
 -- and ones another errand covers. The list then has holes, and every later ipairs stops at the first: the items after it
 -- are not marked as covered (:848, so another errand can take them too), the hauler's pick-up list (execute_restock_
 -- errand_action :133 / :205) never sees them, the errand's rating counts #list of a list with holes (:984), and the
--- storage space reserved for them (radiant.size, :833) is never used. Now, right after the trim, the remaining items
--- move up to close the holes, in their order; nothing else changes (the same items, the same lease count). In PATCH 5's
--- copy of the function (ACE's own runs only with PATCH 5 off): needs restock_cache_leak (PATCH 5).
+-- storage space reserved for them (radiant.size, :833) is never used. Now the list is trimmed, by the same test, right
+-- before ACE's callback gets it, with the remaining items moved up in their order: ACE's loop then finds nothing to take
+-- out. The nearby search (NearbyItemSearch, made only by the restock director) is given that callback; the test needs the
+-- items other errands cover, which is the exclusion list the director hands to the search (the same table). Until ACE
+-- 0.9.6.23b this sat in PATCH 5's copy of the errand function, which is gone (ACE has that fix now).
 do   -- PATCH 193: its locals stay in this block (the main chunk may hold at most 200 locals)
+local RD_FILE_193 = 'stonehearth_ace/services/server/inventory/restock_director.lua'
+local NIS_FILE_193 = 'stonehearth_ace/services/server/inventory/nearby_item_search.lua'
+
 local function fix_restock_extra_items_compact()
    if not opted_in('stonehearth_expanded_restock_extra_items_compact', 1) then
       return 'off (mods.stonehearth.stonehearth_expanded_restock_extra_items_compact = 0; default 1)'
    end
-   if not RESTOCK_SYNC.patched then
-      local okr, RD = pcall(radiant.mods.require, 'stonehearth.services.server.inventory.restock_director')
-      if okr and type(RD) == 'table' and twin_holds(RD._generate_next_errand, 'v567_restockholes.lua') then
-         return 'another mod\'s fix of this bug holds RestockDirector:_generate_next_errand (v567_restockholes.lua)'
-      end
-      return 'needs restock_cache_leak (PATCH 5), which is not applied'
+   local okr, RD = pcall(radiant.mods.require, 'stonehearth.services.server.inventory.restock_director')
+   local okn, NIS = pcall(radiant.mods.require, 'stonehearth.services.server.inventory.nearby_item_search')
+   if not okr or type(RD) ~= 'table' or not okn or type(NIS) ~= 'table' or type(NIS.__init) ~= 'function' then
+      return 'RestockDirector / NearbyItemSearch not found'
+   end
+   if twin_holds(RD._generate_next_errand, 'v567_restockholes.lua') then
+      return 'another mod\'s fix of this bug holds RestockDirector:_generate_next_errand (v567_restockholes.lua)'
+   end
+   if not same_span(RD._generate_next_errand, RD_FILE_193, 770, 887, 753, 867, 743, 857)
+         or not same_span(NIS._done_searching, NIS_FILE_193, 122, 140, 114, 132) then
+      return 'the restock errand functions are not the ACE 0.9.6.21b-0.9.6.23b ones (' .. RD_FILE_193 .. ':743-887, ' .. NIS_FILE_193 .. ':114-140)'
    end
    local n = { compacted = 0, moved = 0 }
    stonehearth_expanded_ace._restock_extra_items_compact = n          -- (offline test)
    local ran = first_run('restock_extra_items_compact')
-   RESTOCK_SYNC.compact_fn = function(list, listed)
-      local kept = 0
+   local function trim(list, covered)
+      local listed, kept = #list, 0
       for i = 1, listed do
          local item = list[i]
-         if item ~= nil then
+         if item and item:is_valid() and not covered[item:get_id()] then    -- ACE's test
             kept = kept + 1
             if kept ~= i then
                list[kept] = item
-               list[i] = nil
                n.moved = n.moved + 1
             end
          end
+      end
+      for i = listed, kept + 1, -1 do
+         list[i] = nil
       end
       if kept < listed then
          ran()
          n.compacted = n.compacted + 1
       end
    end
-   RESTOCK_SYNC.compact = true
+   local ace_init = NIS.__init
+   NIS.__init = function(self, player_id, src_entity, filter_fn, inclusion_filter_fn, exclusion_filter, max_results, done_cb, ...)
+      local cb = done_cb
+      if type(done_cb) == 'function' and type(exclusion_filter) == 'table' then
+         cb = function(items, ...)
+            if type(items) == 'table' then
+               trim(items, exclusion_filter)
+            end
+            return done_cb(items, ...)
+         end
+      end
+      return ace_init(self, player_id, src_entity, filter_fn, inclusion_filter_fn, exclusion_filter, max_results, cb, ...)
+   end
    log('restock_extra_items_compact: on (a restock errand\'s extra-item list has no holes after its trim)')
 end
 LATE_FIXES.restock_extra_items_compact = fix_restock_extra_items_compact
@@ -14021,208 +12633,6 @@ end
 -- written), in either load order; where ours would have to knock out that mod's fixes of other bugs, its fix runs. Each block
 -- says which case it is.
 
--- PATCH 206 (GAMEPLAY, the user's yes 2026-12-05; on unless mods.stonehearth.stonehearth_expanded_level_titles_event = 0)
--- No hearthling ever gets ACE's "levels" title. The pieces, by ACE file:
---   components/statistics/statistics_component.lua   38-40 set_stat: stores, no event
---                                                    43-50 increment_stat: stores, then 79-87 _trigger_on_changed
---                                                          sends stonehearth_ace:stat_changed
---   components/titles/titles_component.lua           19 listens for stat_changed; 225-235 adds the ranks reached
---   data/titles/population_titles.json               "levels" = statistic totals / levels; ranks at 91, 61, 31, 16,
---                                                    11 and 6 combined job levels (rank 6 down to rank 1)
---   monkey_patches/ace_job_component.lua             162-249 level_up (the same in 0.9.6.21b-22c): at 173 it writes
---                                                    the new total through set_stat('totals', 'levels', ...)
--- Fix: when ACE's level_up has run and the statistic now holds the new total level, ours fires the missing event with
--- ACE's own _trigger_on_changed, asynchronously like increment_stat does; the titles component then awards each rank
--- that total has reached, by ACE's rules for numeric titles. Hearthlings from older saves get their level titles at
--- their next level-up. It works the same in single player and multiplayer.
--- PATCH 73 (level_cap_on_big_xp) calls the class's level_up as it is at each level-up, so it calls this one.
--- With another mod: its fix (v1375_leveltitles.lua, nothing else in that file) is the same fix, single player
--- only; ours does it in multiplayer too, so ours runs. Ours first: that mod's pin of ACE's level_up sees ours and skips its
--- fix. That mod first: ours takes the slot (goes around ACE's own level_up, read from ACE's monkey-patch module), so its
--- wrapper is no longer called.
-do   -- PATCH 206: its locals stay in this block (the main chunk may hold at most 200 locals)
-local JOB_FILE_206 = 'stonehearth_ace/monkey_patches/ace_job_component.lua'
-local STATS_FILE_206 = 'stonehearth_ace/components/statistics/statistics_component.lua'
-
-local function fix_level_titles_event()
-   if not opted_in('stonehearth_expanded_level_titles_event', 1) then
-      return 'off (mods.stonehearth.stonehearth_expanded_level_titles_event = 0; default 1)'
-   end
-   local okj, JC = pcall(radiant.mods.require, 'stonehearth.components.job.job_component')
-   if not okj or type(JC) ~= 'table' then
-      return 'JobComponent not found'
-   end
-   local oks, SC = pcall(radiant.mods.require, 'stonehearth_ace.components.statistics.statistics_component')
-   if not oks or type(SC) ~= 'table' or not same_span(SC.set_stat, STATS_FILE_206, 38, 40)
-         or not same_span(SC._trigger_on_changed, STATS_FILE_206, 79, 87) then
-      return 'StatisticsComponent set_stat / _trigger_on_changed are not the ACE 0.9.6.21b-0.9.6.22c ones (' .. STATS_FILE_206 .. ':38-40, 79-87)'
-   end
-   local ace_level_up, over_twin = JC.level_up, false
-   if twin_holds(ace_level_up, 'v1375_leveltitles.lua') then
-      local okm, ACEJ = pcall(radiant.mods.require, 'stonehearth_ace.monkey_patches.ace_job_component')
-      ace_level_up = okm and type(ACEJ) == 'table' and rawget(ACEJ, 'level_up') or nil
-      if not same_span(ace_level_up, JOB_FILE_206, 162, 249) then
-         return 'another mod\'s fix holds JobComponent:level_up and ACE\'s own level_up is not the ACE 0.9.6.21b-0.9.6.22c one (' .. JOB_FILE_206 .. ':162-249)'
-      end
-      over_twin = true
-   elseif not same_span(ace_level_up, JOB_FILE_206, 162, 249) then
-      return 'JobComponent:level_up is not the ACE 0.9.6.21b-0.9.6.22c one (' .. JOB_FILE_206 .. ':162-249)'
-   end
-   local n = { sent = 0 }
-   stonehearth_expanded_ace._level_titles_event = n                    -- (offline test)
-   local ran = first_run('level_titles_event')
-   JC.level_up = function(self, ...)
-      ace_level_up(self, ...)                                         -- (ACE's level_up returns nothing)
-      local sv = rawget(self, '_sv')
-      local total = sv and sv.total_level
-      local entity = rawget(self, '_entity')
-      local stats = type(total) == 'number' and entity and entity:is_valid() and entity:get_component('stonehearth_ace:statistics')
-      if stats and stats:get_stat('totals', 'levels') == total then   -- what ACE's line 173 just wrote
-         stats:_trigger_on_changed('totals', 'levels', total)
-         n.sent = n.sent + 1
-         ran()
-      end
-   end
-   log('level_titles_event: on (a level-up tells the titles the new total level, so the level titles are given)'
-         .. (over_twin and '; another mod loaded first: ours took JobComponent:level_up, its fix there is off' or ''))
-end
-LATE_FIXES.level_titles_event = fix_level_titles_event
-end
-
--- PATCH 207 (GAMEPLAY, the user's yes 2026-12-05; on unless mods.stonehearth.stonehearth_expanded_consumable_ready_check = 0)
--- ACE's UseEquippedConsumable action (ai/actions/use_equipped_consumable_action.lua; one file for 0.9.6.21b-22c)
--- becomes ready when the item in the consumable slot signals that it can be used (:22-39). At that point it notes the
--- item (_equipped_consumable, set by :55-75) and the test function that came with the signal (_recheck_fn). Some time
--- can pass before run (:124-136) actually executes, for example while the hearthling fights or finishes other work,
--- and run then consumes whatever is in the slot at that later moment without calling the test again. A hearthling
--- that had been healed meanwhile would still drink its healing potion, and one whose slot now held a different potion
--- (an antidote instead of a healing potion) drank that for nothing. Fix: just before the use, the slot must still hold
--- the item the action became ready for, and the test, if one was given, must still pass; if not, nothing is consumed
--- and run returns. The action's own ready flag is cleared then, without calling ACE's _unready_up (the engine accepts
--- clear_think_output only from an action that is thinking or ready, not from one that is running), so the item's next
--- usable signal makes it ready again just as in ACE. When there is no item, no noted item or no test, ACE's run is
--- followed as it is.
--- PATCH 46 (consumable_use_once): this goes around its copy of run (or around ACE's run with 46 off).
--- With another mod: its fix (v1486_potioncheck.lua) is the same check, single player only, and it calls
--- _unready_up while the action runs (the engine logs a bad unit transition and ignores it); ours does neither, so ours
--- runs. That fix wraps whatever run is live, without a pin:
---   ours first: that mod's twin of PATCH 46 skips at its pin, and its fix goes over ours; at the first game loop
---   ours is put back into the slot (its fix off);
---   that mod first: its fix sits over its twin of PATCH 46. With PATCH 46's switch on, PATCH 46 takes the slot (2026-12-12) and ours
---   goes around its copy (both of that mod's twins off: ours fixes both bugs); should 46 not hold it, ours takes the slot with its
---   own copy of ACE's run in PATCH 46's order; ACE's run is gone from the slot then, so the ACE version (0.9.6.23 or
---   older; use_equipped_consumable_action.lua is the same file in 0.9.6.21b-0.9.6.23) and ACE's functions around it
---   are checked instead. With PATCH 46 off, that mod's run stays.
---   that mod first with only its twin of PATCH 46 in the slot: PATCH 46 replaces it (2026-12-12) and ours goes around 46's copy.
-do   -- PATCH 207: its locals stay in this block (the main chunk may hold at most 200 locals)
-local UEC_FILE_207 = 'stonehearth_ace/ai/actions/use_equipped_consumable_action.lua'
-
--- why the run must not use the item in the slot now, or nil
-local function not_ready_reason(self, entity)
-   local equipment = entity and entity:get_component('stonehearth:equipment')
-   local item = equipment and equipment:get_item_in_slot('consumable')
-   if not item then
-      return nil                                                       -- ACE's run does nothing either
-   end
-   local readied = rawget(self, '_equipped_consumable')
-   if readied ~= nil and (not readied:is_valid() or readied:get_id() ~= item:get_id()) then
-      return 'swapped'
-   end
-   local recheck = rawget(self, '_recheck_fn')
-   if type(recheck) == 'function' then
-      local ok, still = pcall(recheck)
-      if ok and not still then
-         return 'not_needed'
-      end
-   end
-   return nil
-end
-
-local function fix_consumable_ready_check()
-   if not opted_in('stonehearth_expanded_consumable_ready_check', 1) then
-      return 'off (mods.stonehearth.stonehearth_expanded_consumable_ready_check = 0; default 1)'
-   end
-   local UEC = load_action({ 'stonehearth_ace:actions:use_equipped_consumable', UEC_FILE_207 })
-   if type(UEC) ~= 'table' then
-      return 'UseEquippedConsumable not found'
-   end
-   -- what ACE keeps while ready: the readied item and the condition check (read above)
-   if not same_span(UEC.start_thinking, UEC_FILE_207, 13, 20) or not same_span(UEC._on_equipped_consumable_usable, UEC_FILE_207, 22, 39)
-         or not same_span(UEC._update_equipped_consumable, UEC_FILE_207, 55, 75) or not same_span(UEC._ready_up, UEC_FILE_207, 77, 83) then
-      return 'UseEquippedConsumable is not the ACE 0.9.6.21b-0.9.6.22c one (' .. UEC_FILE_207 .. ':13-20, 22-39, 55-75, 77-83)'
-   end
-   local okl, ConsumablesLib = pcall(radiant.mods.require, 'stonehearth.ai.lib.consumables_lib')
-   if not okl or type(ConsumablesLib) ~= 'table' or type(ConsumablesLib.use_consumable) ~= 'function' then
-      return 'ConsumablesLib not found'
-   end
-   local inner, took = UEC.run, nil
-   local use_once_run = stonehearth_expanded_ace._consumable_use_once_run   -- PATCH 46's copy, when it holds the slot
-   if use_once_run ~= nil and inner == use_once_run then
-      took = nil
-   elseif same_span(inner, UEC_FILE_207, 124, 136) or twin_holds(inner, 'v608_potiononce.lua') then
-      took = nil
-   elseif twin_holds(inner, 'v1486_potioncheck.lua') then
-      if not opted_in('stonehearth_expanded_consumable_use_once', 1) then
-         return twin_watch.add('consumable_ready_check', 'UseEquippedConsumable:run', 'v1486_potioncheck.lua',
-               function() return UEC.run end)
-      end
-      local v = ace_version()
-      if not v or (compare_versions(v, '0.9.6.23') or 1) > 0 or not same_span(UEC._destroy_listeners, UEC_FILE_207, 113, 122) then
-         return 'another mod\'s fix holds UseEquippedConsumable:run and this ACE (' .. tostring(v) .. ') is not 0.9.6.23 or older: ACE\'s run cannot be checked'
-      end
-      inner = function(self, ai, entity, args)                         -- ACE 124-136 in PATCH 46's order (item removed before its effect)
-         local equipment_comp = entity:get_component('stonehearth:equipment')
-         local consumable = equipment_comp and equipment_comp:get_item_in_slot('consumable')
-         if consumable then
-            if ConsumablesLib.use_consumable(consumable, entity, entity) then
-               local data = ConsumablesLib.get_consumable_data(consumable)
-               local use_effect = data and data.use_effect
-               radiant.entities.destroy_entity(consumable)
-               if use_effect then
-                  ai:execute('stonehearth:run_effect', { effect = use_effect })
-               end
-            end
-         end
-      end
-      took = 'another mod loaded first: ours took UseEquippedConsumable:run with its own copy of ACE\'s run in PATCH 46\'s order; that mod\'s fixes there are off'
-   else
-      return 'UseEquippedConsumable:run is neither ACE\'s (' .. UEC_FILE_207 .. ':124-136) nor PATCH 46\'s copy'
-   end
-   local n = { checked = 0, swapped = 0, not_needed = 0 }
-   stonehearth_expanded_ace._consumable_ready_check = n                 -- (offline test)
-   local ran = first_run('consumable_ready_check')
-   local report = every_minute('consumable_ready_check', function()
-      return string.format('%d equipped consumables not used: %d another item was in the slot, %d no longer needed (ACE: used)',
-         n.swapped + n.not_needed, n.swapped, n.not_needed)
-   end)
-   local ours
-   ours = function(self, ai, entity, args)
-      n.checked = n.checked + 1
-      local why = not_ready_reason(self, entity)
-      if why then
-         n[why] = n[why] + 1
-         ran()
-         report()
-         self._ready = false                                           -- ACE's flag (_unready_up's call is not allowed while running)
-         return
-      end
-      return inner(self, ai, entity, args)
-   end
-   UEC.run = ours
-   if rawget(_G, OTHER_MOD) ~= nil and type(radiant.on_game_loop_once) == 'function' then
-      radiant.on_game_loop_once('stonehearth_expanded_ace consumable_ready_check (other mod)', function()
-         if UEC.run ~= ours and twin_holds(UEC.run, 'v1486_potioncheck.lua') then
-            UEC.run = ours
-            log('consumable_ready_check: another mod\'s fix went over ours after our install: ours is back in UseEquippedConsumable:run (the other mod\'s fix is not used)')
-         end
-      end)
-   end
-   log('consumable_ready_check: on (what the action readied is consumed only if still equipped and its use test still passes)'
-         .. (took and ('; ' .. took) or ''))
-end
-LATE_FIXES.consumable_ready_check = fix_consumable_ready_check
-end
-
 -- PATCH 208 (GAMEPLAY: CPU, and what a hauler is offered; the user's yes 2026-12-05; on unless
 -- mods.stonehearth.stonehearth_expanded_errand_valid_window = 0)
 -- The constant ERRAND_VALIDITY_CACHE_EXPIRY_SEC (20, stock data/constants.json:704) reads as seconds, but ACE's
@@ -14261,14 +12671,14 @@ local function fix_errand_valid_window()
    end
    local over_twin = twin_holds(RD._is_errand_valid, 'v1104_validwindow.lua')
    if over_twin then
-      if not (same_span(RD.get_errand, RD_FILE_208, 137, 139)
-              and (same_span(RD._rate_errand_for_entity_location, RD_FILE_208, 972, 979)
+      if not (same_span(RD.get_errand, RD_FILE_208, 137, 139, 146, 148)
+              and (same_span(RD._rate_errand_for_entity_location, RD_FILE_208, 972, 979, 992, 999)
                    or same_span(RD._rate_errand_for_entity_location, RD_FILE_208, 962, 969))) then
-         return 'another mod\'s fix holds RestockDirector:_is_errand_valid and ACE\'s file is not 0.9.6.21b-0.9.6.22c\'s (' .. RD_FILE_208
-               .. ':137-139, 962-969 / 972-979)'
+         return 'another mod\'s fix holds RestockDirector:_is_errand_valid and ACE\'s file is not 0.9.6.21b-0.9.6.23b\'s (' .. RD_FILE_208
+               .. ':137-148, 962-999)'
       end
-   elseif not same_span(RD._is_errand_valid, RD_FILE_208, 950, 970, 940, 960) then
-      return 'RestockDirector:_is_errand_valid is not the ACE 0.9.6.21b-0.9.6.22c one (' .. RD_FILE_208 .. ':940-960 / 950-970)'
+   elseif not same_span(RD._is_errand_valid, RD_FILE_208, 970, 990, 950, 970, 940, 960) then
+      return 'RestockDirector:_is_errand_valid is not the ACE 0.9.6.21b-0.9.6.23b one (' .. RD_FILE_208 .. ':940-960 / 950-970 / 970-990)'
    end
    local window_ms = window_s * 1000
    local gamestate_now = radiant.gamestate.now
@@ -15249,7 +13659,7 @@ local function fix_stack_expiry_modifiers()
       if rawget(_G, OTHER_MOD) ~= nil and twin_holds(now, 'v508_stackexpiry.lua') then
          -- Another mod's fix of the same bug holds the slot: ours takes ACE's own function and goes in its place (D.0: ours
          -- runs, that fix is never called). ACE's as it was when this file loaded or, when that fix was in before that (that mod
-         -- first, game run 20261212_130727), ACE's function in ACE's own module (as craft_order_self_list and harvest_crop_gone_ace do)
+         -- first, game run 20261212_130727), ACE's function in ACE's own module (as craft_order_self_list does)
          local at_load = rawget(stonehearth_expanded_ace, '_buff_set_timer_ace_at_load')
          if type(at_load) == 'function' then
             ace = at_load
@@ -15304,18 +13714,17 @@ end
 LATE_FIXES.stack_expiry_modifiers = fix_stack_expiry_modifiers
 end
 
-local ORDER = { 'canonical_path_cache', 'shop_stock_lookup', 'fabricate_chunk_once', 'shepherd_door_refresh', 'restock_cache_leak',
+local ORDER = { 'canonical_path_cache', 'shop_stock_lookup', 'fabricate_chunk_once', 'shepherd_door_refresh',
                 'building_leftovers',   -- before building_cost_cache (with another mod first it puts ACE's try_bank_resource back in the slot PATCH 6 wraps)
                 'building_cost_cache', 'skip_full_chunks', 'presence_teardown', 'food_choice_memory',
-                'restock_zombie_cleanup', 'workshop_gone_crafter', 'spawn_missing_uri', 'restock_sync_search', 'restock_uncover',
-                'restock_full_backpack', 'restock_shared_cache', 'harvest_filter_memo', 'heal_effect_stop', 'restock_probe',
-                'ai_destroyed_task_group', 'restock_watchdog_quiet',   -- restock_watchdog_quiet after restock_probe (it wraps the probe's take)
+                'workshop_gone_crafter', 'spawn_missing_uri',
+                'harvest_filter_memo', 'heal_effect_stop', 'restock_probe',
+                'ai_destroyed_task_group', 'restock_watchdog_quiet',
                 'stale_target_drop_ace', 'calorie_hourly_ace', 'needs_materials_marker_ace', 'dynasty_gong', 'celebration_music',
                 'drop_all_once', 'reembark_missing_mod', 'job_index_not_entity', 'ingredient_no_conversation', 'miner_near_ladder',
                 'backpack_unload_wait',
-                'nearby_search_early_finish',   -- after restock_cache_leak (wraps its __init)
                 'follow_attack_order',   -- after stale_target_drop_ace (both wrap ACE's find-target observer)
-                'storage_rating_free', 'storage_lease_wake', 'restock_wake_on_space', 'restock_watchdog_spread',
+                'storage_lease_wake', 'restock_watchdog_spread',
                 'best_item_consistent',   -- after food_choice_memory (accepts its wrappers)
                 'consumable_use_once', 'cistern_roof_recheck', 'graze_needs_feed',
                 'rabbit_chop_length',
@@ -15324,7 +13733,7 @@ local ORDER = { 'canonical_path_cache', 'shop_stock_lookup', 'fabricate_chunk_on
                 'jungle_day_bonus',   -- before jungle_day_repeat (PATCH 70 steps aside for it)
                 'jungle_day_repeat',
                 'fabricate_failsafe_wait',   -- after fabricate_chunk_once (PATCH 4 holds the failsafe)
-                'wanderer_fallback_restore', 'pasture_feed_spot_ace',
+                'pasture_feed_spot_ace',
                 'path_points_reuse',
                 'place_on_structure_recheck', 'storage_dead_entries',
                 'swimming_target_skip',   -- after stale_target_drop_ace (accepts its wrapper of the target score)
@@ -15350,24 +13759,22 @@ local ORDER = { 'canonical_path_cache', 'shop_stock_lookup', 'fabricate_chunk_on
                 'mining_tostring_cut',
                 'egg_hunt_ladders',
                 'mine_ladders_bottom_up',
-                'projectile_offworld_target', 'fish_trap_setup_destroyed', 'harvest_crop_gone_ace', 'water_top_layer_height_ace',
+                'projectile_offworld_target', 'water_top_layer_height_ace',
                 'sleep_alarm_sweep_ace', 'reembark_pets_release', 'vine_season_first_model',
                 'engineer_recipe_texts', 'elbezar_return_edge',
-                'building_demolish_exact_stacks', 'healer_clear_no_patient', 'maintain_auto_order_items',
+                'maintain_auto_order_items',
                 'auto_queue_off_counts', 'pasture_type_old_animals',
                 'combat_rest_until_start',
                 'unequip_to_storage',   -- after task_start_backpack_ace and backpack_to_storage_ace (uses their storage machinery)
                 'builder_material_rerate',
                 'roots_release_after_load', 'skep_timer_saved',
-                'restock_extra_items_compact',   -- after restock_cache_leak (works in its copy of the errand function)
+                'restock_extra_items_compact',
                 'material_release_costs_changed',   -- after building_cost_cache (accepts its wrappers)
                 'fabricate_filter_per_player',   -- after fabricate_chunk_once (accepts its start_thinking wrapper)
                 'egg_hunt_spacing',   -- after egg_hunt_nil_spot (its copy of _create_egg holds the spacing cap)
                 'egg_hunt_after_load',
                 'placement_task_no_catalog', 'vine_walk_ground',
                 'place_turned_envelope',   -- after place_on_structure_recheck (lives in its copy)
-                'level_titles_event',   -- after level_cap_on_big_xp (PATCH 73 calls the class's level_up, so it calls this one)
-                'consumable_ready_check',   -- after consumable_use_once (goes around its copy of run)
                 'errand_valid_window', 'npc_entity_gear',
                 'shop_alias_targets',   -- after shop_stock_lookup (lives in its matcher)
                 'host_only_settings', 'title_criteria_sender',
@@ -15378,18 +13785,12 @@ local APPLY = {
    shop_stock_lookup     = fix_shop_stock_lookup,
    fabricate_chunk_once  = fix_fabricate_chunk_once,
    shepherd_door_refresh = fix_shepherd_door_refresh,
-   restock_cache_leak    = fix_restock_cache_leak,
    building_cost_cache   = fix_building_cost_cache,
    skip_full_chunks      = fix_skip_full_chunks,
    presence_teardown     = fix_presence_teardown,
    food_choice_memory    = fix_food_choice_memory,
-   restock_zombie_cleanup = fix_restock_zombie_cleanup,
    workshop_gone_crafter = fix_workshop_gone_crafter,
    spawn_missing_uri     = fix_spawn_missing_uri,
-   restock_sync_search   = fix_restock_sync_search,
-   restock_uncover       = fix_restock_uncover,
-   restock_full_backpack = fix_restock_full_backpack,
-   restock_shared_cache  = fix_restock_shared_cache,
    harvest_filter_memo   = fix_harvest_filter_memo,
    heal_effect_stop      = fix_heal_effect_stop,
    restock_probe         = fix_restock_probe,
@@ -15407,11 +13808,8 @@ local APPLY = {
    miner_near_ladder     = fix_miner_near_ladder,
    backpack_unload_wait  = fix_backpack_unload_wait,
    building_leftovers    = fix_building_leftovers,
-   nearby_search_early_finish = fix_nearby_search_early_finish,
    follow_attack_order   = fix_follow_attack_order,
-   storage_rating_free   = fix_storage_rating_free,
    storage_lease_wake    = fix_storage_lease_wake,
-   restock_wake_on_space = fix_restock_wake_on_space,
    restock_watchdog_spread = fix_restock_watchdog_spread,
    best_item_consistent  = fix_best_item_consistent,
    consumable_use_once   = fix_consumable_use_once,
@@ -15422,7 +13820,6 @@ local APPLY = {
    gift_letter_expired_repair = fix_gift_letter_expired_repair,
    jungle_day_repeat     = fix_jungle_day_repeat,
    fabricate_failsafe_wait = fix_fabricate_failsafe_wait,
-   wanderer_fallback_restore = fix_wanderer_fallback_restore,
    pasture_feed_spot_ace = fix_pasture_feed_spot_ace,
    path_points_reuse     = fix_path_points_reuse,
    place_on_structure_recheck = fix_place_on_structure_recheck,
@@ -15458,16 +13855,12 @@ local APPLY = {
    egg_hunt_ladders      = LATE_FIXES.egg_hunt_ladders,
    mine_ladders_bottom_up = LATE_FIXES.mine_ladders_bottom_up,
    projectile_offworld_target = LATE_FIXES.projectile_offworld_target,
-   fish_trap_setup_destroyed = LATE_FIXES.fish_trap_setup_destroyed,
-   harvest_crop_gone_ace = LATE_FIXES.harvest_crop_gone_ace,
    water_top_layer_height_ace = LATE_FIXES.water_top_layer_height_ace,
    sleep_alarm_sweep_ace = LATE_FIXES.sleep_alarm_sweep_ace,
    reembark_pets_release = LATE_FIXES.reembark_pets_release,
    vine_season_first_model = LATE_FIXES.vine_season_first_model,
    engineer_recipe_texts = LATE_FIXES.engineer_recipe_texts,
    elbezar_return_edge   = LATE_FIXES.elbezar_return_edge,
-   building_demolish_exact_stacks = LATE_FIXES.building_demolish_exact_stacks,
-   healer_clear_no_patient = LATE_FIXES.healer_clear_no_patient,
    maintain_auto_order_items = LATE_FIXES.maintain_auto_order_items,
    auto_queue_off_counts = LATE_FIXES.auto_queue_off_counts,
    pasture_type_old_animals = LATE_FIXES.pasture_type_old_animals,
@@ -15485,8 +13878,6 @@ local APPLY = {
    placement_task_no_catalog = LATE_FIXES.placement_task_no_catalog,
    vine_walk_ground      = LATE_FIXES.vine_walk_ground,
    place_turned_envelope = LATE_FIXES.place_turned_envelope,
-   level_titles_event    = LATE_FIXES.level_titles_event,
-   consumable_ready_check = LATE_FIXES.consumable_ready_check,
    errand_valid_window   = LATE_FIXES.errand_valid_window,
    npc_entity_gear       = LATE_FIXES.npc_entity_gear,
    shop_alias_targets    = LATE_FIXES.shop_alias_targets,
