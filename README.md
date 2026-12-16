@@ -188,16 +188,27 @@ Most of these fix a base-game bug.
   - **Ingredients nobody can reach**, for example stone at the bottom of a pit: the crafter builds up to two ladders to
     them. The ladders stay; remove them like any other ladder (on by default, can be turned off: Settings → Gameplay →
     "Ladders to unreachable ingredients").
-  - **A hearthling walled in by a building**, for example in a window gap, gets a ladder out. It comes down afterwards.
+  - **A hearthling walled in by a building**, for example in a window gap, or left on top of a finished one gets a ladder
+    down. It is removed afterwards.
   - **Firstbloom eggs** (with ACE): an egg you ordered collected on a cliff or a roof, or down a pit, gets a ladder. It
     comes down once the egg is gone.
 - **You can see what they are doing:** "grabbing equipment" while a hearthling puts on armor, a weapon, a tool or clothes
   (before: often "restocking items"); "stuck: can't reach Stone" or "stuck: waiting for a ladder to Stone" instead of
   "idle" when a crafter cannot get an ingredient; the citizens window shows the new job title right after a change of job.
 - **Crafters** no longer give up on an ingredient because they were busy with other work, and try a stuck order again as
-  soon as the ingredient is in reach instead of up to two hours later.
-- **Hauling:** a hearthling goes straight to its next task instead of emptying its backpack first; the items go into
-  storage when it has nothing else to do.
+  soon as the ingredient is in reach instead of up to two hours later. A crafter already carrying some of the ingredients
+  fetches only what is still missing.
+- **Carrying and hauling:**
+  - A hearthling goes straight to its next task instead of emptying its backpack first; the items go into storage when it
+    has nothing else to do.
+  - A hearthling that starts something else puts what it carries into its backpack instead of on the ground. Builders do
+    the same with material they cannot use right now.
+  - An idle hearthling waits about 6 game seconds before it puts things away, so its next task can take them along.
+- **Move orders:** a fighter stands still while its path is worked out (at most 30 seconds), then goes; in big towns such
+  orders often seemed ignored. A party member that cannot reach its own place in the formation goes to the spot you
+  clicked.
+- **Rescues:** a soldier's Move order onto a downed hearthling starts the rescue; the rescue icon goes away once it is
+  done, and the Cancel tool really ends it.
 - **Expanded's Ranged Kiting** (on by default, can be turned off): ranged units finish stepping back from a close enemy
   before they shoot again (Settings → Gameplay).
 - **Compact command buttons** (on by default, can be turned off): hearthlings with more than 4 command buttons (workers,
@@ -213,14 +224,25 @@ Most of these fix a base-game bug.
 - **Multiplayer chat:** a quiet sound for new messages from other players (on by default, can be turned off: Settings →
   Gameplay → "Chat sound for new messages") and emojis (a picker next to the chat input, or typed codes such as `:)`
   and `:smile:`; players without Stonehearth Expanded see the code as typed).
-- **Building sites stay clear:** no items dropped on buildings under construction; exhausted hearthlings walk off first.
-- **Combat:** units drop targets that fled out of sight, re-plan chases around corners, keep their backpacks packed in
-  a fight and stay out of conversations under orders; party attacks need a hostile target; a fleeing citizen also
-  flees a second attacker; shelter is found even when reserved.
+- **Building:**
+  - Building sites stay clear: no items dropped on buildings under construction; exhausted hearthlings walk off first.
+  - More builders can work on the same wall. A finished building's scaffolding comes down as soon as nobody is on it or
+    near it; before, it came down after 30 seconds, even with someone still on it.
+  - A building no longer waits forever for furniture you cancelled.
+  - The material you pick for placed stairs is kept, and so are holes cut into stairs. Doors, windows and paint turn with a
+    rotated wall.
+  - Each building keeps its newest 50 undo steps.
+- **Combat:** units drop targets that fled out of sight, re-plan chases around corners, take roads on long chases, keep
+  their backpacks packed in a fight and stay out of conversations under orders; party attacks need a hostile target; a
+  fleeing citizen also flees a second attacker; shelter is found even when reserved; a raider that cannot find its way
+  home leaves after a day.
 - **Hearthlings:** the best-made food is eaten first among equal choices; a big XP gain stops at the job's max level;
-  strong opinions stay.
+  strong opinions stay; a lonely hearthling looks for company again; a sleep that was cut off before it began no longer
+  counts as a full night's rest; farmers fill the basket exactly.
 - **Items:** a full crate is emptied once, not once per item; backpacks are fully unloaded into storage; unreachable
   items no longer slow searches for reachable ones.
+- **Trapping:** a trapped animal appears on the ground near the trap, not up in a tree; a placed trap gets the trapper's
+  perk bonus.
 - **Town and events:** leftover hunted / released / escaped animals despawn (quest animals stay; Settings → Gameplay →
   "Leftover animals leave" turns it off); Jungle Day and gift letters work; raid sizes keep growing after a load;
   Abandon is not offered on four story quests that would end their story line; command settings are kept on load.
@@ -241,11 +263,21 @@ are removed from it.
   read from the wrong unit; premium feed that never raised animal quality; pets leaving their item form in town;
   the hunter's "avoid hunting" switch; 16-hour egg hunts; a full drink never counting as sated; field growth after
   floods or frost; cistern roofs; storage and many error-path fixes.
-- **Minor gameplay:** hunger and thirst burn hourly as intended (about 28 % slower than the bug); attack orders are
-  followed (crossbows too); archers and trappers stop targeting fish; miners keep digging instead of walking to an
-  unfinished ladder; mining ladders come down from the bottom up, after the mined items are carried off (with ACE's "Auto
-  Remove Mining Zone Ladders"); a merchant comes and waits by the fire in a town without market stalls; unused building
-  material is dropped instead of vanishing.
+- **Minor gameplay:**
+  - **Hearthlings:** hunger and thirst burn hourly as intended (about 28 % slower than the bug); gear a hearthling takes
+    off goes into storage, not on the ground; weather and wound penalties end when their stacks run out.
+  - **Combat:** attack orders are followed (crossbows too); archers and trappers stop targeting fish; soldiers rest until
+    90 % health instead of getting up and going back to bed in a loop; a cleric in training stops when its target walks
+    away.
+  - **Mining and building:** miners keep digging instead of walking to an unfinished ladder; mining ladders come down from
+    the bottom up, after the mined items are carried off (with ACE's "Auto Remove Mining Zone Ladders"); unused building
+    material is dropped instead of vanishing.
+  - **Farms and animals:** fields follow each season change at once; on Jungle Day crops grow 3 times faster for the whole
+    24 hours; after you change a pasture's animal, the old ones go to a pasture of their own kind.
+  - **Crafting and trade:** an automatic Maintain order keeps that many items in stock, not that many crafts; a merchant
+    comes and waits by the fire in a town without market stalls; traders also stock 16 goods that ACE's lists had under
+    wrong names.
+  - **Firstbloom:** the eggs are spread out, and a hunt keeps counting after you load a save.
 
 </details>
 
