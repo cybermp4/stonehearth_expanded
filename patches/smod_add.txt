@@ -102,6 +102,10 @@ stonehearth/ui/stonehearth_expanded/compact_commands.less <= patches/smod_new/st
 # draws the same layout itself) is installed. Loaded by app.js (_shexpBakedUi).
 stonehearth/ui/stonehearth_expanded/template_layout.js <= patches/smod_new/stonehearth/ui/stonehearth_expanded/template_layout.js
 stonehearth/ui/stonehearth_expanded/reload_button.js <= patches/smod_new/stonehearth/ui/stonehearth_expanded/reload_button.js
+# dm pause guard (GitHub #27): a stonehearth:dm_pause_game call (the autosave's pause) that gets no answer within 60 s
+# is undone with stonehearth:dm_resume_game, so a lost answer cannot leave the game paused for good. Loaded by app.js
+# (_shexpBakedUi).
+stonehearth/ui/stonehearth_expanded/dm_pause_guard.js <= patches/smod_new/stonehearth/ui/stonehearth_expanded/dm_pause_guard.js
 stonehearth/ui/stonehearth_expanded/template_layout.less <= patches/smod_new/stonehearth/ui/stonehearth_expanded/template_layout.less
 # Hearthling names (1.1 item 7, user 2026-12-04 "Toggle, if alt is free then yes"): a tap of Left Alt alone shows / hides
 # your hearthlings' names above their heads. The key handling is UI (loaded by app.js, _shexpBakedUi); the labels are
