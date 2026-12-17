@@ -7946,6 +7946,11 @@ end
 -- 133 destinations of 520 thinks (20 of 546 without).
 do   -- PATCH 114: its locals stay in this block (the main chunk may hold at most 200 locals)
 local KITE_GRID_FILE = 'stonehearth_ace/ai/actions/combat/combat_idle_kite_action.lua'
+-- The Military mod (Steam Workshop 3853602145, folder militaire, version 5) puts its own copy over the same stock path
+-- (its manifest's overrides). The copy is ACE's file with one guard added in start_thinking (no kite with a weapon that
+-- has no range, :42-47); _choose_destination is ACE's text 6 lines lower. Without this, a game with that mod keeps
+-- ACE's bug (the log said "CombatIdleKite is not ACE 0.9.6.21b-0.9.6.23b's"), and its archers almost never step back.
+local KITE_MILITAIRE_FILE = 'militaire/ai/actions/combat_idle_kite_action.lua'
 local KG = { checks = 0, off_grid = 0, same_block = 0 }
 stonehearth_expanded_ace._kite_path_grid = KG                    -- (offline test)
 
@@ -7961,10 +7966,14 @@ local function fix_kite_path_grid_ace()
    -- otherwise) wraps start_thinking, which only calls the destination function ours
    -- replaces; accepted, both run (until 2026-12-12 it made this fix stand down in every game with that mod).
    local over_v1538 = twin_holds(think, 'v1538_kiteloc.lua')
+   local militaire = same_span(think, KITE_MILITAIRE_FILE, 16, 56) and same_span(choose, KITE_MILITAIRE_FILE, 58, 102)
    local think_ok = same_span(think, KITE_GRID_FILE, 16, 45, 16, 50) or (type(cp) == 'table' and think ~= nil and think == cp.kite_think) or over_v1538
+         or militaire
    local choose_ok = same_span(choose, KITE_GRID_FILE, 47, 91, 52, 96) or (type(cp) == 'table' and choose ~= nil and choose == cp.kite_choose)
+         or militaire
    if not (think_ok and choose_ok) then
-      return 'CombatIdleKite is not ACE 0.9.6.21b-0.9.6.23b\'s (' .. KITE_GRID_FILE .. ':16-50, 47-96) or PATCH 111\'s wrappers of it'
+      return 'CombatIdleKite is not ACE 0.9.6.21b-0.9.6.23b\'s (' .. KITE_GRID_FILE .. ':16-50, 47-96), the Military mod\'s copy of it ('
+            .. KITE_MILITAIRE_FILE .. ':16-56, 58-102) or PATCH 111\'s wrappers of it'
    end
    local report = every_minute('kite_path_grid_ace', function()
       return string.format('%d kite checks so far between whole blocks (%d with the unit or target off the grid, %d on the same block: as before)',
@@ -7991,7 +8000,8 @@ local function fix_kite_path_grid_ace()
    end
    KG.fn = KITE._choose_destination
    log('kite_path_grid_ace: on (ACE\'s combat idle kite checks the direct path between whole-block locations, so ranged units step back on open ground; a wall, fence or moat between still stops it'
-         .. (over_v1538 and '; another mod\'s guard on start_thinking stays under it)' or ')'))
+         .. (over_v1538 and '; another mod\'s guard on start_thinking stays under it)'
+             or militaire and '; on the Military mod\'s copy of ACE\'s kite, whose own guard stays)' or ')'))
 end
 LATE_FIXES.kite_path_grid_ace = fix_kite_path_grid_ace
 end

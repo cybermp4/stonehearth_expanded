@@ -11767,7 +11767,11 @@ end)()
 -- target and the leash) and a listener for its 'stonehearth:combat:primary_target_changed' (stock combat_state_component
 -- set_primary_target, only on a real change); both go with the hold. Counted once per real-time minute while it holds.
 ;(function()   -- (a function of its own: the main chunk has no room left for more active locals, at most 200)
+-- The Military mod (Steam Workshop 3853602145, folder militaire, version 5) puts its own AttackRanged over the stock path
+-- (its manifest's overrides): stock's file with one guard added in start_thinking (no ranged attack with a weapon that has
+-- no range), so _choose_attack_action and stop_thinking are stock's text 6 lines lower (54-69, 71-78). Accepted as stock.
 local KF = { HOLD_MS = 1500, NEAR = 10, CLEAR = 12, ATTACK_FILE = 'stonehearth/ai/actions/combat/attack_ranged_action.lua',
+             MILITAIRE_ATTACK_FILE = 'militaire/ai/actions/attack_ranged_action.lua',
              KITE_URIS = { 'stonehearth:actions:combat:idle:kite', 'stonehearth/ai/actions/combat/combat_idle_kite_action.lua' },
              DEFAULTS = 'stonehearth/stonehearth_expanded/defaults.json', errors = 0 }
 stonehearth_expanded_bugfix._kite_finish = KF                                       -- (offline test)
@@ -11791,9 +11795,12 @@ stonehearth_expanded_bugfix._fix_kite_finish = function()
    if not okA or type(AR) ~= 'table' then
       return 'AttackRanged not found'
    end
-   if not same_span(AR._choose_attack_action, KF.ATTACK_FILE, 48, 63) or not same_span(AR.stop_thinking, KF.ATTACK_FILE, 65, 72)
-         or type(AR.run) ~= 'function' then
-      return 'AttackRanged is not the stock one (' .. KF.ATTACK_FILE .. ':48-63, 65-72)'
+   local stock_ar = same_span(AR._choose_attack_action, KF.ATTACK_FILE, 48, 63) and same_span(AR.stop_thinking, KF.ATTACK_FILE, 65, 72)
+   local militaire_ar = same_span(AR._choose_attack_action, KF.MILITAIRE_ATTACK_FILE, 54, 69)
+         and same_span(AR.stop_thinking, KF.MILITAIRE_ATTACK_FILE, 71, 78)
+   if not (stock_ar or militaire_ar) or type(AR.run) ~= 'function' then
+      return 'AttackRanged is not the stock one (' .. KF.ATTACK_FILE .. ':48-63, 65-72) or the Military mod\'s copy of it ('
+            .. KF.MILITAIRE_ATTACK_FILE .. ':54-69, 71-78)'
    end
    local KITE
    for _, uri in ipairs(KF.KITE_URIS) do
