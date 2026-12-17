@@ -47,8 +47,28 @@ public static class L {
             .Where(c => c != "en").OrderBy(c => c, StringComparer.Ordinal);
     }
     // Windows' display language (two letters, e.g. "ru"), and the code Automatic picks: that one if the exe has it
+    // (Chinese: "zh-tw" for Traditional Chinese, "zh" for Simplified; see WindowsLanguage)
     public static string WindowsLanguage() {
-        try { return CultureInfo.CurrentUICulture.TwoLetterISOLanguageName.ToLowerInvariant(); } catch { return "en"; }
+        try {
+            var c = CultureInfo.CurrentUICulture;
+            string two = c.TwoLetterISOLanguageName.ToLowerInvariant();
+            // Chinese: the two-letter code is "zh" for Simplified and Traditional alike; Traditional Chinese gets its own
+            // code "zh-tw" (launcher\lang\zh-tw.txt), Simplified stays "zh" (a zh.txt later)
+            if (two == "zh") return IsTraditionalChinese(c) ? "zh-tw" : "zh";
+            return two;
+        } catch { return "en"; }
+    }
+    // zh-TW, zh-HK, zh-MO (and zh-Hant...) are Traditional; zh-CN, zh-SG (and zh-Hans...) are Simplified
+    static bool IsTraditionalChinese(CultureInfo c) {
+        for (var x = c; x != null && x.Name.Length > 0; x = x.Parent) {
+            string n = x.Name.ToLowerInvariant();
+            if (n == "zh-hant" || n.StartsWith("zh-hant-", StringComparison.Ordinal)) return true;
+            if (n == "zh-hans" || n.StartsWith("zh-hans-", StringComparison.Ordinal)) return false;
+            if (n == "zh-tw" || n == "zh-hk" || n == "zh-mo") return true;
+            if (n == "zh-cn" || n == "zh-sg" || n == "zh") return false;
+            if (x.Parent == x) break;
+        }
+        return false;
     }
     public static string AutoCode() {
         string w = WindowsLanguage();

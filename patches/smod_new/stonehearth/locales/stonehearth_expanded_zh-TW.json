@@ -1,0 +1,425 @@
+{
+   "ace": {
+      "menu_music": {
+         "label": "恢復預設的主選單音樂",
+         "off": "關閉",
+         "off_text": "播放進行中的季節活動音樂，否則播放標題音樂。",
+         "on": "開啟",
+         "on_text": "一律播放遊戲本身的標題音樂。",
+         "text": "使用 ACE 時，主選單會播放進行中的季節活動音樂，例如初綻節。"
+      }
+   },
+   "chat": {
+      "emoji_button": "表情符號（輸入代碼如 :) 或 :smile: 也可以）"
+   },
+   "discord": {
+      "day": "第 __day__ 天",
+      "hearthlings_one": "1 位爐民",
+      "hearthlings_other": "__n__ 位爐民",
+      "hosting": "主機",
+      "in_town": "在城鎮中",
+      "join": {
+         "ask": "詢問我",
+         "ask_text": "朋友可以要求加入。你在 Discord 中接受。",
+         "label": "透過 Discord 加入",
+         "off": "關閉",
+         "off_text": "你的 Discord 狀態上不顯示「要求加入」按鈕。",
+         "text": "朋友可以從你的 Discord 狀態要求加入你主持的遊戲。"
+      },
+      "loading_town": "正在載入城鎮",
+      "main_menu": "在主選單",
+      "multiplayer": "多人遊戲",
+      "new_town": "正在開始新城鎮",
+      "paused": "已暫停",
+      "season_day": "__season__，第 __day__ 天",
+      "setting": {
+         "label": "Discord 狀態",
+         "on": "開啟",
+         "on_text": "爐民、季節、天氣等。不含城鎮名稱。",
+         "on_town": "開啟，含城鎮名稱",
+         "on_town_text": "同上，另外加上你的城鎮名稱。",
+         "text": "在你的 Discord 個人檔案上顯示你在遊戲中正在做什麼。需要 Discord 應用程式。"
+      }
+   },
+   "game_speed": {
+      "capped": "爐民超過 __limit__ 位時停用：在這個速度下，單位無法夠快地尋路。",
+      "capped_all": "爐民超過 __limit__ 位（所有城鎮合計）時停用：在這個速度下，單位無法夠快地尋路。",
+      "capped_host": "爐民超過 __limit__ 位（主機的城鎮）時停用：在這個速度下，單位無法夠快地尋路。",
+      "lowered": "遊戲速度已降為 __speed__x：城鎮有 __n__ 位爐民。",
+      "lowered_all": "遊戲速度已降為 __speed__x：所有城鎮合計有 __n__ 位爐民。",
+      "lowered_host": "遊戲速度已降為 __speed__x：主機的城鎮有 __n__ 位爐民。",
+      "off_2x_4x": "爐民超過 __limit__ 位時，2x 和 4x 會停用：單位無法夠快地尋路。",
+      "off_4x": "爐民超過 __limit__ 位時，4x 會停用：單位無法夠快地尋路。"
+   },
+   "graphics": {
+      "anim": {
+         "cpu": "CPU（遊戲預設）",
+         "cpu_threads": "CPU 多執行緒",
+         "label": "動畫（角色姿勢）"
+      },
+      "ao": {
+         "enhanced": "增強",
+         "fallback_note": "Fallback 渲染不會使用（它沒有環境光遮蔽）",
+         "game_default": "遊戲預設",
+         "label": "環境光遮蔽（角落和物體下方的陰影）"
+      },
+      "fps_limit": {
+         "label": "畫面更新率上限",
+         "value": "__n__ FPS"
+      },
+      "heading": "Stonehearth Expanded",
+      "lod0": {
+         "full": "完整",
+         "game_default": "遊戲預設",
+         "label": "遠距離細節（遠處保持完整造型，不切換為較簡單的模型）",
+         "note": "會改變遠處的外觀；遊戲預設 = 遊戲原本的繪製方式"
+      },
+      "off": "關閉",
+      "particles": {
+         "full": "完整",
+         "label": "粒子效果（煙霧、火焰、閃光）",
+         "minimal": "最少",
+         "reduced": "減少"
+      },
+      "preset_expanded": "Expanded",
+      "render_scale": {
+         "full": "100 %（關閉）",
+         "label": "渲染比例（僅 3D 畫面，介面保持清晰）"
+      },
+      "speed_note": "影響速度，不影響記憶體"
+   },
+   "launcher_check": {
+      "a": {
+         "text": "Stonehearth Expanded 需要它的啟動器，這是另外下載的。這個工作坊項目只會顯示這則訊息。請安裝啟動器並用它啟動遊戲。",
+         "title": "Stonehearth Expanded 需要它的啟動器"
+      },
+      "b": {
+         "text": "Stonehearth Expanded 已安裝但沒有執行，因此它的修正已關閉。通常是 Steam 的「驗證遊戲檔案的完整性」還原了原始檔案：請啟動 Stonehearth Expanded 啟動器並按「開始遊戲」。如果一再發生，可能是防毒軟體或「智慧型應用程式控制」封鎖了它。啟動器會顯示是哪一個。",
+         "title": "Stonehearth Expanded 沒有執行"
+      },
+      "c": {
+         "text": "Stonehearth Expanded 的各部分版本不一致（啟動器 __launcher__，模組 __mod__）。請更新啟動器。在那之前，部分功能會保持關閉。",
+         "title": "Stonehearth Expanded 的各部分版本不一致"
+      },
+      "continue": "繼續",
+      "dont_show_again": "不要再顯示",
+      "get": "取得 Stonehearth Expanded",
+      "install": "安裝",
+      "link_not_running": "Stonehearth Expanded 已安裝但沒有執行",
+      "link_version": "Stonehearth Expanded __version__",
+      "search": "請在 Nexus Mods 或 GitHub 搜尋「Stonehearth Expanded」。",
+      "update": "更新"
+   },
+   "mods_refresh": {
+      "busy": "正在重新整理...",
+      "button": "重新整理",
+      "confirm_cancel": "取消",
+      "confirm_ok": "重新整理",
+      "confirm_text": "工作坊的下載或上傳仍在進行中。重新整理後，這個畫面不會顯示它的進度。",
+      "confirm_title": "要重新整理模組清單嗎？",
+      "tooltip": "找出遊戲啟動後新增或移除的模組。模組清單會重新載入，這個畫面會再次開啟。尚未套用的變更會保留。"
+   },
+   "mp_host_left": {
+      "ok": "確定",
+      "text": "多人遊戲已結束：主機離開了、將你移除，或連線中斷。",
+      "title": "多人遊戲已結束"
+   },
+   "reload_button": {
+      "failed": "重新載入失敗",
+      "label": "重新載入",
+      "loading": "載入中...",
+      "players": "這個遊戲中有其他玩家",
+      "save_name": "重新載入（模組製作）",
+      "saving": "儲存中...",
+      "tooltip": "將這個遊戲儲存到它自己的欄位並重新載入，讓變更過的模組檔案重新讀取。"
+   },
+   "settings": {
+      "after_restart": "重新啟動後",
+      "ambient_occlusion": "環境光遮蔽",
+      "animal_despawn": {
+         "label": "剩餘動物離開",
+         "mod_note": "已安裝 Hunter Tweaks，它會自行標記 The Hunter 的狩獵動物。這項設定涵蓋其餘的動物。",
+         "off": "關閉",
+         "off_text": "原版遊戲：牠們會永遠留下。",
+         "on": "開啟",
+         "on_text": "建議。載入儲存檔時也會處理舊的動物。重新馴養的寵物不會再消失。",
+         "text": "未被獵捕的動物和從陷阱放出的小動物會在一天後離開。寵物和牧場動物會留下。"
+      },
+      "bar": {
+         "change": "變更",
+         "cpu_value": "__threads__ 個執行緒的 __pct__ %",
+         "live_use": "即時用量 __where__",
+         "measuring": "測量中…",
+         "newer_host": "需要較新的介面主程式",
+         "used_of_total_gb": "__used__ / __total__ GB"
+      },
+      "building_expansion": {
+         "label": "啟用 Building Expansion",
+         "name": "Building Expansion",
+         "text": "工作坊模組：編輯已完成的建築、合併建築、油漆桶等等。"
+      },
+      "changes_one": "1 項變更（滑鼠移上去查看清單）",
+      "changes_other": "__n__ 項變更（滑鼠移上去查看清單）",
+      "chat_sound": {
+         "label": "新訊息的聊天音效",
+         "off": "關閉",
+         "off_text": "沒有音效。",
+         "on": "開啟",
+         "on_text": "最多每 2 秒一次，你輸入時不播放。",
+         "text": "多人遊戲：其他玩家發言時播放輕微的音效。僅限這台電腦。"
+      },
+      "combat_expansion": {
+         "label": "啟用 Combat Expansion",
+         "name": "Combat Expansion",
+         "text": "工作坊模組：為步兵和騎士提供更多武器和角色。"
+      },
+      "compact_commands": {
+         "label": "精簡指令按鈕",
+         "mod_note": "Combat Expansion 已經為戰鬥單位這樣做了。這項設定涵蓋你的其他爐民。",
+         "off": "關閉",
+         "off_text": "原版遊戲：一排大型按鈕。",
+         "on": "開啟",
+         "on_text": "所有按鈕都能放下（Combat Expansion 的配置）。",
+         "text": "指令按鈕超過 4 個時，改以較小的按鈕分排顯示。僅限這台電腦。"
+      },
+      "crafter_ladders": {
+         "label": "通往無法到達的材料的梯子",
+         "off": "關閉",
+         "off_text": "原版遊戲：工匠會放棄，稍後再試。",
+         "on": "開啟",
+         "on_text": "梯子會保留。可以像其他梯子一樣移除。",
+         "text": "當工匠的材料放在沒有人能走到的地方時，工匠會建造最多兩座梯子通往那裡。"
+      },
+      "follow_camera": {
+         "label": "啟用 Improved Follow Camera",
+         "name": "Improved Follow Camera",
+         "text": "工作坊模組：更近的跟隨鏡頭，以及隱藏游標的按鍵。不需要 ACE 也能使用。"
+      },
+      "force_32bit": "強制使用 32 位元",
+      "game": "遊戲",
+      "hearthling_names": {
+         "label": "啟用 Hearthling Names",
+         "off": "關閉",
+         "off_text": "不顯示名稱。單獨按左 Alt 沒有作用。",
+         "on": "開啟",
+         "on_text": "左 Alt 會顯示和隱藏名稱。",
+         "text": "輕按左 Alt 可顯示或隱藏爐民頭頂上的名字。"
+      },
+      "integrated_gpu": "（內建顯示：共用系統記憶體）",
+      "interface": "介面",
+      "interface_heading": "介面",
+      "kind": {
+         "estimate": "估計",
+         "measured": "實測",
+         "none": "不使用記憶體",
+         "unknown": "尚未測量"
+      },
+      "kite_finish": {
+         "label": "Expanded 的遠程風箏戰術",
+         "off": "關閉",
+         "off_text": "原版遊戲：一旦能再次射擊，就停止後退。",
+         "on": "開啟",
+         "on_text": "牠們會先退完，然後再次射擊。",
+         "text": "敵人靠近時，遠程單位如何後退。敵人也一樣。"
+      },
+      "legend": {
+         "budget": "可用上限",
+         "freed": "釋放",
+         "game": "遊戲",
+         "interface": "介面",
+         "more": "更多"
+      },
+      "lua_gc": {
+         "generational": "分代式",
+         "generational_text": "較少卡頓，快約 3 %，多用 1.5 到 2 GB 記憶體。",
+         "label": "Lua 垃圾回收器",
+         "no_dll": "需要 Stonehearth Expanded 的 Lua 程式庫",
+         "note": "分代式會多用 1.5 到 2 GB 記憶體：僅適合有 16 GB 以上記憶體的電腦。",
+         "standard": "標準",
+         "standard_text": "原版遊戲。記憶體少於 16 GB 時最佳。",
+         "text": "遊戲如何釋放不再使用的指令碼記憶體。多人遊戲中由主機決定。"
+      },
+      "memory_ram": "記憶體 (RAM)",
+      "needs_modern": "需要 Modern 介面引擎",
+      "needs_windows10": "需要 Windows 10 或 11",
+      "net_compression": {
+         "enhanced": "增強",
+         "enhanced_text": "每位玩家的 CPU 用量少約 3 倍，資料量多 1.5 %。",
+         "label": "多人遊戲壓縮",
+         "note": "增強模式有助於主機應付更多玩家。",
+         "standard": "標準",
+         "standard_text": "原版遊戲。",
+         "text": "你主持的遊戲如何將資料傳送給加入的玩家。"
+      },
+      "no_memory": {
+         "anim_mode": "相同的動畫工作分配到更多執行緒",
+         "ao_quality": "在同一個繪製步驟中使用我們的著色器；沒有新的緩衝區",
+         "draw_distance": "鏡頭繪製的距離；不會為此配置記憶體",
+         "enable_dynamic_icons": "只有圖示",
+         "enable_ssao": "切換環境光遮蔽的繪製步驟；它的緩衝區本來就存在",
+         "frame_timing": "只有畫面時間資訊",
+         "fullscreen": "視窗模式；長條圖使用目前的視窗大小",
+         "max_lights": "繪製多少光源；沒有緩衝區",
+         "max_shadows": "多少盞燈會繪製陰影；它們的貼圖本來就存在",
+         "msaa_samples": "切換邊緣平滑的繪製步驟；它的緩衝區本來就存在",
+         "particles": "較少的新粒子；只有每幀的資料"
+      },
+      "no_status": "使用 Modern 介面引擎時顯示",
+      "not_available": "這台電腦無法使用：__why__。",
+      "off": "關閉",
+      "on": "開啟",
+      "pet_expansion": {
+         "label": "啟用 Pet Expansion",
+         "name": "Pet Expansion",
+         "text": "工作坊模組：寵物訓練師職業、更多寵物、寵物床和寵物總覽。"
+      },
+      "processor": "處理器",
+      "ram_lower": "RAM",
+      "restart_dialog": {
+         "message": "遊戲需要重新啟動才能套用變更：",
+         "title": "需要重新啟動"
+      },
+      "restart_note": "需要重新啟動遊戲。",
+      "speed_cap": {
+         "label": "依城鎮大小限制速度",
+         "note": "大型城鎮不建議關閉：在高速下，尋路會跟不上，工作會停滯。",
+         "off": "關閉",
+         "off_text": "任何速度、任何城鎮大小。",
+         "on": "開啟",
+         "on_text": "建議。大型城鎮也能跟上。",
+         "text": "爐民超過 80 位時不能用 4x，超過 100 位時只能用 1x。多人遊戲中由主機決定。"
+      },
+      "system_heading": "Stonehearth Expanded",
+      "template_layout": {
+         "label": "模板格狀排列與資料夾",
+         "mod_note": "已安裝 Building Expansion，它已經用這種方式顯示模板。",
+         "off": "關閉",
+         "off_text": "原版遊戲：一個長清單。",
+         "on": "開啟",
+         "on_text": "為你的模板、原版遊戲和每個模組分別建立資料夾。",
+         "text": "建築模板以格狀排列並分資料夾顯示。僅限這台電腦。"
+      },
+      "tip": {
+         "after_ok": "按下確定後：",
+         "cpu_not_estimated": "這裡的選項不顯示處理器成本。",
+         "cpu_share": "最近 __seconds__ 秒的處理器用量（全部 __threads__ 個執行緒）：遊戲 __game__ %，介面 __ui__ %。一個忙碌的執行緒 = __one__ %。",
+         "in_use": "目前：遊戲 __game__，介面 __ui__，總計 __total__。",
+         "in_use_budget": "目前：遊戲 __game__，介面 __ui__，總計 __total__。Windows 給遊戲 __budget__。",
+         "live_use_is": "即時用量是 __where__。",
+         "no_changes": "沒有待套用的變更。變更這個分頁上的選項，即可在這裡看到它的成本：橘色 = 更多記憶體，綠色 = 釋放。",
+         "pending_changes": "待套用的變更"
+      },
+      "ui_gpu_raster": {
+         "cpu": "CPU",
+         "cpu_text": "在處理器上。最適合大多數玩家。",
+         "gpu": "顯示卡",
+         "gpu_text": "在顯示卡上。使用更多記憶體，我們的測試中沒有速度提升。",
+         "label": "介面渲染",
+         "text": "介面在哪裡繪製。僅限 Modern 引擎。"
+      },
+      "ui_host": {
+         "classic": "Classic",
+         "classic_text": "原本的瀏覽器（Chrome 54）。總是能運作。",
+         "label": "介面引擎",
+         "linux_untested": "未在 Linux / Proton 上測試",
+         "modern": "Modern",
+         "modern_text": "Chromium 156：較省記憶體、較快、下拉選單正常運作。Windows 10 或 11。失敗時會改用 Classic。",
+         "text": "由哪個瀏覽器繪製遊戲的介面。"
+      },
+      "ui_retry_next_start": "下次啟動時會再次嘗試 Modern 介面。",
+      "unit": {
+         "gb": "__n__ GB",
+         "mb": "__n__ MB",
+         "zero_mb": "±0 MB"
+      },
+      "unreachable_storage": {
+         "label": "無法到達的儲存區警告",
+         "off": "關閉",
+         "off_text": "原版遊戲：沒有警告。",
+         "on": "開啟",
+         "on_text": "它的視窗會顯示「沒有人能到達這個儲存區」。",
+         "text": "警告沒有任何爐民能到達的儲存區。"
+      },
+      "video_memory": "顯示記憶體",
+      "video_memory_lower": "顯示記憶體",
+      "why": {
+         "measured": "每個數值需要啟動一次遊戲",
+         "render_buffers": "依視窗大小配置的渲染緩衝區",
+         "shadow_quality": "依陰影緩衝區大小，並按實測的最高等級縮放"
+      },
+      "workshop_mod": {
+         "ace_required": "[需要 ACE]",
+         "missing_note": "你沒有訂閱 __mod__。請在啟動器中勾選它，或在工作坊訂閱，然後重新啟動遊戲。",
+         "needs_ace": "需要 ACE",
+         "no_ace_note": "__mod__ 需要 ACE。請在啟動器中開啟 ACE。",
+         "not_subscribed": "需要工作坊模組",
+         "off": "關閉",
+         "off_text": "__mod__ 不會載入。",
+         "on": "開啟",
+         "on_text": "__mod__ 會在下次啟動時載入。",
+         "open_web": "在瀏覽器中開啟",
+         "open_workshop": "在 Steam 工作坊中開啟"
+      }
+   },
+   "storage": {
+      "unreachable": "沒有人能到達這個儲存區"
+   },
+   "template_layout": {
+      "base_game": "Stonehearth",
+      "your_templates": "你的模板"
+   },
+   "title_corner": {
+      "discord_tooltip": "點擊加入 ACE Discord！",
+      "kofi_tooltip": "點擊在 Ko-fi 上支援 ACE！",
+      "link_discord": "Stonehearth Expanded Discord",
+      "link_github": "GitHub 上的 Stonehearth Expanded",
+      "link_kofi": "在 Ko-fi 上支援這個專案",
+      "link_steam": "Cyber 的其他模組",
+      "workshop": "工作坊"
+   },
+   "ui_status": {
+      "classic_failed_before": "正在使用 Classic 介面（Chrome 54）：Modern 介面在先前的工作階段失敗了（__what__）。__retry__",
+      "classic_remembered": "正在使用 Classic 介面（Chrome 54）：__why__。之後的啟動也會使用 Classic。__retry__",
+      "classic_this_session": "這次工作階段使用 Classic 介面（Chrome 54）：__why__。下次啟動時會再次嘗試 Modern。",
+      "crash_restart": "介面當機並自行重新啟動（第 __n__ 次，最多 3 次）。遊戲繼續執行。",
+      "details_in_log": "詳細資訊在 hook.log。",
+      "failed": {
+         "crashed_3_times": "它的處理程序在一次工作階段中當機了 3 次",
+         "page_process": "遊戲介面載入前，它的頁面處理程序一直當機",
+         "stopped_starting": "它的處理程序在啟動時停止；可能缺少它的某個檔案，或被防毒軟體封鎖",
+         "unknown": "請查看 hook.log"
+      },
+      "gpu": {
+         "copy_failed": "複製介面影像失敗",
+         "no_gpu": "介面處理程序無法使用顯示卡",
+         "no_interop": "顯示卡驅動程式無法與遊戲共用介面影像",
+         "no_texture": "找不到遊戲的介面材質",
+         "no_upload": "這個遊戲版本沒有可掛接的 OpenGL 材質上傳",
+         "test": "測試開關",
+         "unknown": "未知的原因"
+      },
+      "gpu_switched": "介面渲染已切換為 CPU：__why__。一切仍可正常運作。",
+      "page_process_restarted": "Modern 介面一直當機，因此已重新啟動它。之後的啟動會使用 Classic 介面（Chrome 54）。__retry__",
+      "retry": "若要再次嘗試，請在「設定 > 圖像 > 介面引擎」中選擇 Modern。",
+      "warning_title": "介面警告",
+      "why": {
+         "host_missing": "缺少 ShUiHost.exe（stonehearth_expanded.dll 旁邊的 uihost 資料夾）",
+         "linux": "Modern 介面未在 Linux / Proton 上測試",
+         "not_hooked": "無法接管這個遊戲版本的瀏覽器啟動程序",
+         "page_process": "Modern 介面的頁面處理程序在啟動時一直當機",
+         "stopped_starting": "Modern 介面在啟動時停止（可能缺少它的某個檔案，或被防毒軟體封鎖）",
+         "timeout": "Modern 介面沒有及時啟動",
+         "unknown": "Modern 介面無法啟動",
+         "windows10": "Modern 介面需要 Windows 10 或 11"
+      }
+   },
+   "workshop_requests": {
+      "downloaded": "__name__ 已下載。請重新啟動遊戲以使用它。",
+      "needs_ace": "__name__ 需要 ACE。請在啟動器中開啟 ACE。",
+      "no_steam": "Steam 沒有在執行。你的工作坊變更會等到下次啟動。",
+      "ok": "確定",
+      "subscribing": "正在從 Steam 工作坊下載 __name__：__percent__ %",
+      "title": "Steam 工作坊",
+      "unsubscribed": "已取消訂閱 __name__。Steam 會在你離開遊戲時刪除它。"
+   }
+}

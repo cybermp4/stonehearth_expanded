@@ -60,6 +60,7 @@ stonehearth/ui/stonehearth_expanded/stonehearth_expanded_presence.js <= patches/
 # translators copy to stonehearth_expanded_<language>.json in the same folder. The game never loads the English one (the
 # English is in the code); app.js loads the file of the game's language, if there is one.
 stonehearth/locales/stonehearth_expanded_en.json <= patches/smod_new/stonehearth/locales/stonehearth_expanded_en.json
+stonehearth/locales/stonehearth_expanded_zh-TW.json <= patches/smod_new/stonehearth/locales/stonehearth_expanded_zh-TW.json
 # Title screen (the user's main-menu sketch 2026-11-23, docs/title_corner.md): the link icons (Steam - Discord - GitHub -
 # Ko-fi, user 2026-12-13, as in the launcher), our version line, ACE's text with the Ko-fi / Discord logo icon left of
 # it (every 30 s the other) in that corner, and the Workshop half of the Mods button. Expanded only (the script checks
