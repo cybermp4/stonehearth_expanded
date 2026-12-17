@@ -725,22 +725,69 @@ function PAIRS.where(fn)
    end
    return string.format('%s:%s-%s', src, tostring(info.linedefined), tostring(info.lastlinedefined))
 end
+-- The other mod's fix of a bug can sit under a wrapper: a third mod (or another patch of the other mod) that replaced the
+-- function later and calls the one it replaced (one user's game, 2026-12-16: Prioritize wraps FabricateChunk:_start_item_finder
+-- and CollectBuildingMaterial:start_thinking over the other mod's fixes, and the slot check called that "neither mod fixes
+-- this bug"). Looks through the functions fn keeps as upvalues, at most 4 levels down and 64 functions, for one defined in
+-- the other mod's file; returns the first one found, or nil. Only debug.getupvalue / debug.getinfo are read; nothing is
+-- called or changed.
+function PAIRS.under(fn, file)
+   if type(fn) ~= 'function' or not debug or type(debug.getupvalue) ~= 'function' then
+      return nil
+   end
+   local seen, queue, head, n = { [fn] = true }, { { fn, 0 } }, 1, 0
+   while queue[head] ~= nil do
+      local f, depth = queue[head][1], queue[head][2]
+      head = head + 1
+      for i = 1, 255 do
+         local ok, name, v = pcall(debug.getupvalue, f, i)
+         if not ok or name == nil then
+            break
+         end
+         if type(v) == 'function' and not seen[v] then
+            seen[v] = true
+            n = n + 1
+            if PAIRS.holds(v, file) then
+               return v
+            end
+            if n >= 64 then
+               return nil
+            end
+            if depth + 1 < 4 then
+               queue[#queue + 1] = { v, depth + 1 }
+            end
+         end
+      end
+   end
+   return nil
+end
 -- At the first game loop: for each fix of ours that stood down for "another mod is installed" (and has a slot to look at), is
--- the other mod's fix of the bug really in that slot?
+-- the other mod's fix of the bug really in that slot (or under a wrapper that calls it)?
 function PAIRS.check()
    for _, name in ipairs(PAIRS.order) do
       local row = PAIRS.ROWS[name]
       local ok, fn = pcall(row.get)
-      local held
+      local held, under
       for _, file in ipairs(row.files) do
          if ok and PAIRS.holds(fn, file) then
             held = file
             break
          end
       end
+      if ok and not held then
+         for _, file in ipairs(row.files) do
+            if PAIRS.under(fn, file) ~= nil then
+               under = file
+               break
+            end
+         end
+      end
       local where = ok and PAIRS.where(fn) or ('not found: ' .. tostring(fn))
       if held then
          log(string.format('%s: the other mod\'s fix holds %s (%s)', name, row.slot, held))
+      elseif under then
+         log(string.format('%s: the other mod\'s fix (%s) is under a wrapper in %s (%s); the wrapper calls it, so it still runs',
+               name, under, row.slot, where))
       elseif ok and where:find(PAIRS.OTHER_MOD .. '/patches/', 1, true) then
          log(string.format('%s: %s is held by another patch of the other mod (%s); its fix may sit under it', name, row.slot,
                (where:gsub('^.*' .. PAIRS.OTHER_MOD .. '/patches/', ''))))

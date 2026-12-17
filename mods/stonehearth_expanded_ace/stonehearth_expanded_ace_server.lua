@@ -373,13 +373,53 @@ function twin_watch.add(name, slot, twin_file, get)
    twin_watch.list[#twin_watch.list + 1] = { name = name, slot = slot, file = twin_file, get = get }
    return 'another mod is installed (its fix of this bug is the one used)'
 end
+-- The other mod's fix of a bug can sit under a wrapper: a third mod (or another patch of the other mod) that replaced the
+-- function later and calls the one it replaced (one user's game, 2026-12-16: Prioritize wraps FabricateChunk:_start_item_finder
+-- and CollectBuildingMaterial:start_thinking over the other mod's fixes, and the slot check called that "neither mod fixes
+-- this bug"). Looks through the functions fn keeps as upvalues, at most 4 levels down and 64 functions, for one defined in
+-- the other mod's file; returns the first one found, or nil. Only debug.getupvalue / debug.getinfo are read; nothing is
+-- called or changed.
+function twin_watch.under(fn, twin_file)
+   if type(fn) ~= 'function' or not debug or type(debug.getupvalue) ~= 'function' then
+      return nil
+   end
+   local seen, queue, head, n = { [fn] = true }, { { fn, 0 } }, 1, 0
+   while queue[head] ~= nil do
+      local f, depth = queue[head][1], queue[head][2]
+      head = head + 1
+      for i = 1, 255 do
+         local ok, name, v = pcall(debug.getupvalue, f, i)
+         if not ok or name == nil then
+            break
+         end
+         if type(v) == 'function' and not seen[v] then
+            seen[v] = true
+            n = n + 1
+            if twin_holds(v, twin_file) then
+               return v
+            end
+            if n >= 64 then
+               return nil
+            end
+            if depth + 1 < 4 then
+               queue[#queue + 1] = { v, depth + 1 }
+            end
+         end
+      end
+   end
+   return nil
+end
 function twin_watch.check()
    for _, w in ipairs(twin_watch.list) do
       local ok, fn = pcall(w.get)
       local info = ok and type(fn) == 'function' and debug and debug.getinfo and debug.getinfo(fn, 'S')
       local src = info and (tostring(info.source):gsub('\\', '/'):gsub('^@', '')) .. ':' .. tostring(info.linedefined) or tostring(fn)
+      local under = ok and not twin_holds(fn, w.file) and twin_watch.under(fn, w.file) or nil
       if ok and twin_holds(fn, w.file) then
          log(string.format('%s: the other mod\'s fix of this bug holds %s (%s)', w.name, w.slot, w.file))
+      elseif under ~= nil then
+         log(string.format('%s: the other mod\'s fix of this bug (%s) is under a wrapper in %s (%s); the wrapper calls it, so it still runs',
+               w.name, w.file, w.slot, src))
       elseif ok and src:find(OTHER_MOD .. '/patches/', 1, true) then
          log(string.format('%s: %s is held by another patch of that mod (%s); its fix of this bug may sit under it', w.name, w.slot, (src:gsub('^.*/', ''))))
       else
