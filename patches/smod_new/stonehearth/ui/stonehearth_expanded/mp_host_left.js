@@ -11,6 +11,12 @@
 //  - when the title screen is up and the page noted a guest game but no purposeful leave, the stock confirm dialog says
 //    the multiplayer game ended (the host left it, removed this player, or the connection was lost: the guest's UI
 //    cannot tell these apart). Both notes are cleared at the title screen either way, so it shows once.
+//  - GitHub #24: when the guest was dropped, the game's own title screen already shows its "Disconnected" pop-up with
+//    the reason (title.js: stonehearth.session get_disconnect_reason_command, shown as soon as the title page is made,
+//    while it is still black), and then ours came on top once the main menu showed: two messages for one event. The
+//    reason is asked here too, as soon as the title page exists (before the player can press its OK, which clears it);
+//    when the game has a reason, its pop-up is the one the player sees and ours stays away. Ours is only for a guest
+//    game that ended without any reason from the game.
 (function() {
    if (!window.App || App._shexpHostLeft) { return; }
    var state = App._shexpHostLeft = { shown: 0 };   // (tests read it and call state.tick)
@@ -25,6 +31,31 @@
       return String(english);
    };
    var esc = function(s) { return $('<div></div>').text(s).html(); };
+
+   // GitHub #24: the game's own disconnect reason, asked once per title page while a guest game is noted
+   var ask = null;
+   var titlePage = function() { return $('#titlescreen')[0] || null; };
+   var askReason = function(page) {
+      var a = ask = { page: page, done: false, reason: '' };
+      var finish = function(reason) {
+         if (a.done) { return; }
+         a.done = true;
+         a.reason = (typeof reason === 'string') ? reason : '';
+      };
+      try {
+         var d = (window.radiant && typeof radiant.call_obj === 'function') ?
+            radiant.call_obj('stonehearth.session', 'get_disconnect_reason_command') : null;
+         if (d && typeof d.done === 'function') {
+            d.done(function(r) { finish(r && r.reason); });
+            if (typeof d.fail === 'function') { d.fail(function() { finish(''); }); }
+            setTimeout(function() { finish(''); }, 5000);   // no answer: decide without it
+         } else {
+            finish('');
+         }
+      } catch (e) {
+         finish('');
+      }
+   };
 
    // leaving on purpose: noted before the call goes out (the page is replaced soon after)
    if (window.radiant && typeof radiant.call === 'function' && !radiant.call._shexpHostLeft) {
@@ -65,13 +96,24 @@
             set(GUEST, '1');
             del(LEFT);   // a new guest game: an older "left on purpose" no longer applies
          }
-      } else if (titleUp()) {
+      } else {
+         var page = titlePage();
+         if (!page) { return; }
          var guest = get(GUEST), left = get(LEFT);
-         if (guest || left) {
-            del(GUEST);
-            del(LEFT);
-            if (guest && !left) { showPopup(); }
+         if (guest && !left && (!ask || ask.page !== page)) { askReason(page); }
+         if (!titleUp() || !(guest || left)) { return; }
+         if (guest && !left && ask && !ask.done) { return; }   // the game's answer is on its way (at most 5 s)
+         del(GUEST);
+         del(LEFT);
+         if (guest && !left) {
+            if (ask && ask.reason) {
+               state.stock = (state.stock || 0) + 1;
+               console.log('stonehearth_expanded: mp host left: the game shows its own disconnect pop-up (' + ask.reason + ') - ours not shown');
+            } else {
+               showPopup();
+            }
          }
+         ask = null;
       }
    };
    setInterval(tick, 1000);

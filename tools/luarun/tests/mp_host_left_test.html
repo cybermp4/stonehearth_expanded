@@ -10,7 +10,7 @@
 <div id="titlescreen" style="width:200px;height:100px;display:none">title</div>
 <pre id="out">running</pre>
 <script>
-var screen = 'title', calls = [], dialogs = [];
+var screen = 'title', calls = [], dialogs = [], objCalls = [], reasonNext = '', pendingReason = null;
 function show(name) { screen = name; $('#titlescreen').toggle(name === 'title'); }
 window.App = {
   getCurrentScreenName: function () { return screen; },
@@ -22,7 +22,15 @@ window.App = {
     dialogs.push(v); return v; } }
 };
 window.Ember = { run: { scheduleOnce: function (q, ctx, fn) { fn.call(ctx); } } };
-window.radiant = { call: function (fn) { calls.push({ fn: fn, args: Array.prototype.slice.call(arguments, 1), self: this }); return 'deferred:' + fn; } };
+window.radiant = { call: function (fn) { calls.push({ fn: fn, args: Array.prototype.slice.call(arguments, 1), self: this }); return 'deferred:' + fn; },
+  // GitHub #24: the game's disconnect reason (stonehearth.session); reasonNext === null leaves the answer pending
+  call_obj: function (obj, fn) {
+    objCalls.push(obj + ' ' + fn);
+    var r = reasonNext, cbs = [];
+    var d = { done: function (cb) { if (r === null) { cbs.push(cb); } else { cb({ reason: r }); } return d; }, fail: function () { return d; } };
+    if (r === null) { pendingReason = function (reason) { cbs.forEach(function (cb) { cb({ reason: reason }); }); }; }
+    return d;
+  } };
 try { sessionStorage.clear(); } catch (e) { }
 </script>
 <script src="/repo/patches/smod_new/stonehearth/ui/stonehearth_expanded/mp_host_left.js"></script>
@@ -43,7 +51,7 @@ try {
   title();
   check('guest game ended without leaving -> title: one pop-up', dialogs.length === 1);
   check('pop-up title', dialogs.length && dialogs[0].$('.title').text() === 'Multiplayer game ended', dialogs.length && dialogs[0].$('.title').text());
-  check('pop-up text names the host / connection', dialogs.length && /host left it, removed you, or the connection to the host was lost/.test(dialogs[0].$('p').text()));
+  check('pop-up text names the host / connection', dialogs.length && /the host left, removed you, or the connection was lost/.test(dialogs[0].$('p').text()));
   check('pop-up has one OK button', dialogs.length && dialogs[0].opts.buttons.length === 1 && dialogs[0].opts.buttons[0].label === 'OK');
   check('notes cleared', !sessionStorage.getItem('stonehearth_expanded_mp_guest') && !sessionStorage.getItem('stonehearth_expanded_mp_left'));
   tick(3);
@@ -63,6 +71,19 @@ try {
   check('(the note was set during that same game, so no pop-up)', dialogs.length === 1);
   game(false); show('loading'); tick(2); title();
   check('guest game -> loading screen -> title: pop-up', dialogs.length === 2);
+  // GitHub #24: the game's own "Disconnected" pop-up already says why; ours must not come on top of it
+  reasonNext = 'closed'; game(false); title();
+  check('#24: guest dropped, the game has a reason -> no second pop-up', dialogs.length === 2, dialogs.length);
+  check('#24: the reason was asked from stonehearth.session', objCalls[objCalls.length - 1] === 'stonehearth.session get_disconnect_reason_command', objCalls[objCalls.length - 1]);
+  check('#24: counted as the game\'s pop-up', S.stock === 1, S.stock);
+  check('#24: notes cleared', !sessionStorage.getItem('stonehearth_expanded_mp_guest') && !sessionStorage.getItem('stonehearth_expanded_mp_left'));
+  reasonNext = ''; game(false); title();
+  check('#24: guest game ended, no reason from the game -> our pop-up', dialogs.length === 3, dialogs.length);
+  reasonNext = null; game(false); title();
+  check('#24: answer pending -> nothing yet, notes kept', dialogs.length === 3 && sessionStorage.getItem('stonehearth_expanded_mp_guest') === '1');
+  pendingReason('kick'); tick(1);
+  check('#24: answer came (kick) -> still no second pop-up, notes cleared', dialogs.length === 3 && S.stock === 2 && !sessionStorage.getItem('stonehearth_expanded_mp_guest'));
+  reasonNext = '';
   var before = radiant.call;
   var again = document.createElement('script'); again.src = '/repo/patches/smod_new/stonehearth/ui/stonehearth_expanded/mp_host_left.js';
   again.onload = function () {
