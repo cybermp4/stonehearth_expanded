@@ -2695,7 +2695,14 @@ local function fix_stale_target_drop_ace()
    -- over that wrapper (the other four spans check ACE's file) and the result is ours over ACE's. Ours first: its pin sees
    -- ours and skips (a cost only, nothing else of that mod's).
    local over_v1447 = twin_holds(FTO._on_sensor_contents_changed, 'v1447_empty_aggro.lua')
-   if not same_span(FTO._calculate_target_cost_benefit, FTO_ACE_FILE, 620, 691)
+   -- Rogue (Workshop 3817675108) wraps _calculate_target_cost_benefit at its server init (rogue/rogue_server.lua:42-45):
+   -- a hidden target scores 0, every other call goes to the function under it with the same arguments. With Rogue
+   -- installed the slot was not ACE's, so this fix stood down and party members kept a fled hostile as their primary
+   -- target for good; ACE's join_combat (any party member with a target counts as fighting) then sent the others in an
+   -- aggressive stance to them all night, out of bed and back (GitHub issue #26). Ours wraps the function under it, so
+   -- it goes over Rogue's the same way (the other four spans still check ACE's file): Rogue's check runs under ours.
+   local over_rogue = same_span(FTO._calculate_target_cost_benefit, 'rogue/rogue_server.lua', 42, 45)
+   if not (over_rogue or same_span(FTO._calculate_target_cost_benefit, FTO_ACE_FILE, 620, 691))
          or not (over_v1447 or same_span(FTO._on_sensor_contents_changed, FTO_ACE_FILE, 397, 406))
          or not same_span(FTO._update_all_target_scores, FTO_ACE_FILE, 321, 337)
          or not same_span(FTO._update_target_score, FTO_ACE_FILE, 339, 362)
@@ -2704,8 +2711,9 @@ local function fix_stale_target_drop_ace()
    end
    install_stale_target_drop(FTO, grace_ms, 'stale_target_drop_ace')
    stonehearth_expanded_ace._stale_target_score = FTO._calculate_target_cost_benefit   -- (PATCH 68 accepts this wrapper)
-   log(string.format('stale_target_drop_ace: on (grace %d s of game simulation%s)', grace_ms / 1000,
-         over_v1447 and '; over another mod\'s pass-through (v1447_empty_aggro.lua)' or ''))
+   log(string.format('stale_target_drop_ace: on (grace %d s of game simulation%s%s)', grace_ms / 1000,
+         over_v1447 and '; over another mod\'s pass-through (v1447_empty_aggro.lua)' or '',
+         over_rogue and '; over Rogue\'s pass-through (rogue/rogue_server.lua)' or ''))
 end
 
 -- PATCH 24 --------------------------------------------------------------------------------------------------------------
